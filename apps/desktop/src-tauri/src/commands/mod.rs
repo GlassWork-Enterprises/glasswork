@@ -32,6 +32,7 @@ pub mod sessions;
 pub mod settings;
 pub mod simple_loop;
 pub mod smoke;
+pub mod spreadsheet_clipboard;
 pub mod spreadsheet_preview;
 pub mod table_capture;
 pub mod trusted_sources;

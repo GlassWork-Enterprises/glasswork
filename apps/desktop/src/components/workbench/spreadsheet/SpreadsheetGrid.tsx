@@ -87,6 +87,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { openSpreadsheetWorkbook } from '@/lib/spreadsheetWorkbook';
+import { macSpreadsheetClipboard } from '@/lib/spreadsheetClipboard';
 import {
   CHART_MAX_INFERRED_SERIES,
   CHART_SOURCE_MAX_COLS,
@@ -619,6 +620,19 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
   const clipboardLiveRef = useRef(clipboard);
   clipboardLiveRef.current = clipboard;
   const clipboardCapturePromiseRef = useRef<Promise<void> | null>(null);
+  const clipboardOwnershipRef = useRef<string | null>(null);
+  const cutsInFlightRef = useRef(new WeakSet<SpreadsheetClipboard>());
+  const copyCaptureGenerationRef = useRef(0);
+  const clipboardCaptureKindRef = useRef<SpreadsheetClipboard['kind'] | null>(null);
+  const cancelClipboardOperation = useCallback(() => {
+    // Disarm both the marquee and any asynchronous capture that could re-arm it.
+    copyCaptureGenerationRef.current += 1;
+    clipboardCaptureKindRef.current = null;
+    clipboardCapturePromiseRef.current = null;
+    clipboardOwnershipRef.current = null;
+    clipboardLiveRef.current = null;
+    setClipboard(null);
+  }, []);
   // Windows Excel's Paste Special chord is a sequential menu sequence:
   // Alt, then E, then S. Keep the short-lived prefix local to the grid rather
   // than turning keyboard.ts into a state machine.
@@ -970,9 +984,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
   // model A into model B would write A's cells into B AND clear B's cells
   // under A's source rect. Sheet switches keep the buffer (Excel pastes
   // across sheets), so this keys on session/model only — not the sheet.
-  useEffect(() => {
-    setClipboard(null);
-  }, [session.id, modelId]);
+  useLayoutEffect(() => {
+    cancelClipboardOperation();
+  }, [session.id, modelId, cancelClipboardOperation]);
 
   useEffect(() => {
     const workbookKey = `${session.id}:${modelId ?? 'snapshot'}`;
@@ -2883,18 +2897,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
   // clipboard, so the next paste moves the wrong range). Same ref
   // discipline as formatCycleInFlightRef, but a generation counter because
   // captures may overlap; only the newest one may commit.
-  const copyCaptureGenerationRef = useRef(0);
-  const clipboardCaptureKindRef = useRef<SpreadsheetClipboard['kind'] | null>(null);
-  const cancelClipboardOperation = useCallback(() => {
-    // Invalidate an in-flight raw-content read as well as a committed
-    // buffer. Otherwise its eventual resolution can resurrect the marquee
-    // immediately after Escape appeared to cancel it.
-    copyCaptureGenerationRef.current += 1;
-    clipboardCaptureKindRef.current = null;
-    clipboardCapturePromiseRef.current = null;
-    clipboardLiveRef.current = null;
-    setClipboard(null);
-  }, []);
+  // The signed Mac webview cannot reliably read plain text through the
+  // Clipboard API. Use the native pasteboard for explicit clipboard actions.
+  const macPasteboard = macSpreadsheetClipboard.available();
   // After switching apps we cannot assume our Cut still owns the pasteboard.
   // Disarm the move rather than silently clearing cells on an external paste.
   useEffect(() => {
@@ -2912,6 +2917,12 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     const stale = () => generation !== copyCaptureGenerationRef.current;
     const rect = selectionRect(selection);
     const run = (async () => {
+      // Take the baseline at the user's gesture, before loading a range.
+      // A copy in another application during that read must not be overwritten.
+      const baseline = macPasteboard
+        ? await macSpreadsheetClipboard.generation().catch(() => null)
+        : null;
+      if (stale()) return;
       if (modelActive) {
       const loaded = await modelGrid.loadRect(rect.minRow, rect.maxRow, rect.minCol + 1, rect.maxCol + 1);
       if (stale()) return;
@@ -2950,15 +2961,25 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       // A newer capture committed while this one awaited: drop it — never
       // let a stale buffer reach the internal clipboard or the OS clipboard.
       if (stale()) return;
+      if (macPasteboard) {
+        const owned = baseline === null ? null : await macSpreadsheetClipboard.write(buffer.text, baseline).catch(() => null);
+        if (stale()) return;
+        if (owned === null) {
+          clipboardOwnershipRef.current = null;
+          clipboardLiveRef.current = null;
+          setClipboard(null);
+          showInfo('The clipboard changed or is unavailable. Copy or cut the cells again.');
+          return;
+        }
+        clipboardOwnershipRef.current = owned;
+      } else {
+        // Other webviews keep their existing immediate in-app clipboard path.
+        void navigator.clipboard.writeText(buffer.text).catch(() => {
+          // Clipboard access denied: the internal buffer still serves in-app paste.
+        });
+      }
       clipboardLiveRef.current = buffer;
       setClipboard(buffer);
-      // Publish to the OS clipboard as a best-effort side effect, but do not
-      // keep the in-app capture pending on WebKit's clipboard permission
-      // path. Workbench already owns the exact typed/formula buffer needed by
-      // an immediate Cmd/Ctrl+V or Enter paste.
-      void navigator.clipboard.writeText(buffer.text).catch(() => {
-        // Clipboard access denied: the internal buffer still serves in-app paste.
-      });
     })();
     clipboardCapturePromiseRef.current = run;
     void run.finally(() => {
@@ -2970,34 +2991,63 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     return run;
   };
 
-  // Paste anchored at the active cell in ONE apply batch (= one undo). The
-  // internal buffer wins for the lifetime of Workbench's own copy/cut
-  // operation: copy
-  // rewrites relative formula refs by the paste offset, cut moves formulas
-  // (refs into the moved block follow it, others stay verbatim) and folds
-  // its source clears into the same batch. The system clipboard is read only
-  // when there is no Workbench buffer (external paste). Reading it after an
-  // awaited copy capture loses WKWebView's user gesture and opens the native
-  // "Paste" permission bubble, making the first paste appear ignored.
-  // `endClipboardOp` (Enter-paste) makes the paste one-shot: the buffer and
-  // marquee drop even for a copy (Excel's Enter-to-paste).
+  // Resolve both Paste and Paste Special through the same ownership check.
+  // On Mac the internal formula/style buffer is usable only while its native
+  // write still owns the pasteboard. An identical external string is NOT
+  // ownership. No polling, and an ambiguous/failed check cannot clear cells.
+  const resolveClipboardForPaste = async () => {
+    const capture = copyCaptureGenerationRef.current;
+    await clipboardCapturePromiseRef.current;
+    if (capture !== copyCaptureGenerationRef.current) return null;
+    const buffer = clipboardLiveRef.current;
+    if (macPasteboard) {
+      const result = await macSpreadsheetClipboard.read(
+        buffer ? clipboardOwnershipRef.current : null,
+      ).catch(() => null);
+      if (capture !== copyCaptureGenerationRef.current) return null;
+      if (result?.owned && buffer && clipboardOwnershipRef.current !== null) {
+        return { buffer, external: null, generation: capture };
+      }
+      if (buffer) cancelClipboardOperation();
+      if (!result) showInfo('The clipboard could not be read.');
+      return { buffer: null, external: result?.text ?? null, generation: copyCaptureGenerationRef.current };
+    }
+    if (buffer) return { buffer, external: null, generation: capture };
+    const external = await navigator.clipboard.readText().catch(() => null);
+    if (capture !== copyCaptureGenerationRef.current) return null;
+    return { buffer: null, external, generation: capture };
+  };
+
+  const applyClipboardOperations = async (
+    operations: SpreadsheetOperation[],
+    buffer: SpreadsheetClipboard | null,
+    generation: number,
+    endClipboardOp = false,
+  ) => {
+    if (generation !== copyCaptureGenerationRef.current) return false;
+    const cut = buffer?.kind === 'cut' ? buffer : null;
+    if (cut && cutsInFlightRef.current.has(cut)) return false;
+    if (cut) cutsInFlightRef.current.add(cut);
+    try {
+      const applied = await applyModelOperations(operations);
+      // Consume before releasing the reservation: a second Cmd+V that
+      // already checked ownership must not submit the same source clear.
+      if (applied && generation === copyCaptureGenerationRef.current && (cut || endClipboardOp)) {
+        cancelClipboardOperation();
+      }
+      return applied;
+    } finally {
+      if (cut) cutsInFlightRef.current.delete(cut);
+    }
+  };
+
+  // Paste anchored at the active cell in ONE apply batch (= one undo).
   const pasteClipboard = async (endClipboardOp = false) => {
     const anchor = selectionLiveRef.current.anchor;
-    // A quick Cmd+C/X then Cmd+V/Enter is one user gesture. Do not make the
-    // second key wait for a second press merely because the first capture is
-    // still loading raw values from the native model.
-    await clipboardCapturePromiseRef.current;
-    const buffer = clipboardLiveRef.current;
-    let external: string | null = null;
-    if (!buffer) {
-      try {
-        external = await navigator.clipboard.readText();
-      } catch {
-        external = null;
-      }
-    }
+    const resolved = await resolveClipboardForPaste();
+    if (!resolved || resolved.generation !== copyCaptureGenerationRef.current) return;
+    const { buffer, external } = resolved;
     let operations: SpreadsheetOperation[];
-    let consumesCut = false;
     if (buffer) {
       const sameSheet = buffer.sheetName === modelSheetName;
       const { dest, sourceClears } = buildPasteEdits(buffer, anchor, sameSheet);
@@ -3014,7 +3064,6 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
                 cells: [...sourceClears, ...dest],
               },
             ];
-      consumesCut = buffer.kind === 'cut';
     } else if (external) {
       const cells: SpreadsheetCellEdit[] = [];
       parseTsv(external).forEach((row, rowOffset) => {
@@ -3031,13 +3080,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     } else {
       return;
     }
-    const applied = await applyModelOperations(operations);
-    // A cut buffer is one-shot (Excel); a copy marquee survives repeat
-    // mod+V pastes but an Enter-paste ends the clipboard op either way.
-    if (applied && (consumesCut || endClipboardOp)) {
-      clipboardLiveRef.current = null;
-      setClipboard(null);
-    }
+    const applied = await applyClipboardOperations(operations, buffer, resolved.generation, endClipboardOp);
     // No v1 repeat template for paste (Excel would repeat the paste);
     // disarm so Cmd+Y cannot replay an OLDER action after it.
     if (applied) disarmRepeat();
@@ -3046,32 +3089,29 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
   const pasteClipboardSpecial = async (options: PasteSpecialOptions) => {
     const selectedRect = selectionRect(selectionLiveRef.current);
     const anchor = { row: selectedRect.minRow, col: selectedRect.minCol };
-    await clipboardCapturePromiseRef.current;
-    let buffer = clipboardLiveRef.current;
+    const resolved = await resolveClipboardForPaste();
+    if (!resolved || resolved.generation !== copyCaptureGenerationRef.current) return;
+    let { buffer } = resolved;
     if (!buffer) {
-      try {
-        const text = await navigator.clipboard.readText();
-        const rows = parseTsv(text);
-        if (rows.length === 0) return;
-        buffer = {
-          kind: 'copy',
-          sheetName: modelSheetName,
-          rect: {
-            minRow: anchor.row,
-            maxRow: anchor.row + rows.length - 1,
-            minCol: anchor.col,
-            maxCol: anchor.col + Math.max(0, ...rows.map((row) => row.length - 1)),
-          },
-          text,
-          cells: rows.map((row) => row.map((value) => ({
-            v: value,
-            ...(value.startsWith('=') ? { f: value } : {}),
-          }))),
-        };
-      } catch {
-        showInfo('Copy cells before opening Paste Special.');
-        return;
-      }
+      const text = resolved.external;
+      if (!text) return;
+      const rows = parseTsv(text);
+      if (rows.length === 0) return;
+      buffer = {
+        kind: 'copy',
+        sheetName: modelSheetName,
+        rect: {
+          minRow: anchor.row,
+          maxRow: anchor.row + rows.length - 1,
+          minCol: anchor.col,
+          maxCol: anchor.col + Math.max(0, ...rows.map((row) => row.length - 1)),
+        },
+        text,
+        cells: rows.map((row) => row.map((value) => ({
+          v: value,
+          ...(value.startsWith('=') ? { f: value } : {}),
+        }))),
+      };
     }
     const sourceRows = options.transpose ? buffer.cells[0]?.length ?? 0 : buffer.cells.length;
     const sourceCols = options.transpose ? buffer.cells.length : buffer.cells[0]?.length ?? 0;
@@ -3088,6 +3128,18 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     const cols = fillsSelection ? selectedCols : sourceCols;
     if (rows > 0 && cols > 0) {
       await modelGrid.loadRect(anchor.row, anchor.row + rows - 1, anchor.col + 1, anchor.col + cols);
+    }
+    if (resolved.generation !== copyCaptureGenerationRef.current) return;
+    // Paste Special may await destination hydration. Recheck native Cut
+    // ownership before applying a move if another app copied during that wait.
+    if (macPasteboard && buffer.kind === 'cut') {
+      const result = await macSpreadsheetClipboard.read(clipboardOwnershipRef.current).catch(() => null);
+      if (resolved.generation !== copyCaptureGenerationRef.current) return;
+      if (!result?.owned) {
+        cancelClipboardOperation();
+        showInfo('The clipboard changed. Paste Special again to use its contents.');
+        return;
+      }
     }
     const sameSheet = buffer.sheetName === modelSheetName;
     const { dest, sourceClears, styles } = buildPasteSpecialEdits(
@@ -3113,12 +3165,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       operations.push({ type: 'set_cell_styles', sheet_name: modelSheetName, styles });
     }
     if (operations.length === 0) return;
-    const applied = await applyModelOperations(operations);
+    const applied = await applyClipboardOperations(operations, buffer, resolved.generation);
     if (applied) {
-      if (buffer.kind === 'cut') {
-        clipboardLiveRef.current = null;
-        setClipboard(null);
-      }
       disarmRepeat();
       setPasteSpecialOpen(false);
     }

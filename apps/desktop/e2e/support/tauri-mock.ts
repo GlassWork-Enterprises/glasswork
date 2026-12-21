@@ -1340,6 +1340,20 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   // returns a 1x1 PNG as raw bytes, matching the ipc::Response shape.
   // The webview handed every image over itself; no native fallback needed.
   attachment_clipboard_image: () => null,
+  spreadsheet_clipboard_generation: () => String((window as any).__SPREADSHEET_CLIPBOARD_MOCK__?.generation ?? 0),
+  spreadsheet_clipboard_write: ({ text, expectedGeneration }) => {
+    const before = (window as any).__SPREADSHEET_CLIPBOARD_MOCK__?.generation ?? 0;
+    if (String(before) !== expectedGeneration) return null;
+    const generation = before + 1;
+    (window as any).__SPREADSHEET_CLIPBOARD_MOCK__ = { generation, text };
+    return String(generation);
+  },
+  spreadsheet_clipboard_read: ({ ownedGeneration }) => {
+    const board = (window as any).__SPREADSHEET_CLIPBOARD_MOCK__;
+    return board && String(board.generation) === ownedGeneration
+      ? { owned: true, text: null }
+      : { owned: false, text: board?.text ?? null };
+  },
   attachment_store_put: ({ request }) => {
     const { dataBase64, mime: requested } = (request ?? {}) as { dataBase64?: string; mime?: string };
     const data = String(dataBase64 ?? '');

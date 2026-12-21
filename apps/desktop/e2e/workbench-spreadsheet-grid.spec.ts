@@ -2250,8 +2250,8 @@ test.describe('Workbench spreadsheet live grid', () => {
     await expect(cell(main, 'E10')).not.toHaveText(seededSpreadsheetCellValue(2, 2));
   });
 
-  for (const capture of ['completed', 'pending'] as const) {
-    test(`window blur cancels a ${capture} cut before external paste`, async ({ page }) => {
+  for (const scenario of ['new owner', 'identical text', 'pending cut', 'plain paste', 'owned cut'] as const) {
+    test(`Mac native clipboard: ${scenario}`, async ({ page }) => {
       await forcePlatform(
         page,
         'MacIntel',
@@ -2259,13 +2259,13 @@ test.describe('Workbench spreadsheet live grid', () => {
       );
       const main = await openSpreadsheetGrid(page);
       await page.evaluate(() => {
-        let text = '';
+        // Simulate signed WKWebView: the web clipboard path cannot be used.
         Object.defineProperties(navigator.clipboard, {
-          readText: { value: async () => text },
-          writeText: { value: async (value: string) => { text = value; } },
+          readText: { value: async () => { throw new Error('Web clipboard read denied'); } },
+          writeText: { value: async () => { throw new Error('Web clipboard write denied'); } },
         });
       });
-      if (capture === 'pending') {
+      if (scenario === 'pending cut') {
         await mockTauriCommand(page, 'spreadsheet_sql_run', (args) => {
           const request = (args as { request: { modelId?: unknown } }).request;
           return new Promise((resolve) => {
@@ -2280,33 +2280,78 @@ test.describe('Workbench spreadsheet live grid', () => {
         });
       }
 
-      await cell(main, 'B2').click();
-      await page.keyboard.press('Meta+x');
+      const sourceText = seededSpreadsheetCellValue(2, 2);
+      const externalText = scenario === 'identical text' ? sourceText : '90210';
       const marquee = main.getByTestId('spreadsheet-clipboard-marquee');
-      if (capture === 'pending') {
-        await page.waitForFunction(() => !!(window as any).__FINISH_CUT_CAPTURE__);
-      } else {
-        await expect(marquee).toBeVisible();
+      if (scenario !== 'plain paste') {
+        await cell(main, 'B2').click();
+        await page.keyboard.press('Meta+x');
+        if (scenario === 'pending cut') {
+          await page.waitForFunction(() => !!(window as any).__FINISH_CUT_CAPTURE__);
+        } else {
+          await expect(marquee).toBeVisible();
+        }
       }
-      await page.evaluate(async () => {
-        window.dispatchEvent(new Event('blur'));
-        await navigator.clipboard.writeText('90210');
-        (window as any).__FINISH_CUT_CAPTURE__?.();
-      });
-      await expect(marquee).toHaveCount(0);
+      if (scenario !== 'owned cut') {
+        // A native app takes ownership. WKWebView need not deliver blur.
+        await page.evaluate((text) => {
+          const w = window as any;
+          const generation = (w.__SPREADSHEET_CLIPBOARD_MOCK__?.generation ?? 0) + 1;
+          w.__SPREADSHEET_CLIPBOARD_MOCK__ = { generation, text };
+          w.__FINISH_CUT_CAPTURE__?.();
+        }, externalText);
+      }
+
       const before = (await applyOperationCalls(page)).length;
       await cell(main, 'E10').click();
       await page.keyboard.press('Meta+v');
-
-      await expect(cell(main, 'E10')).toHaveText('90210');
-      await expect(cell(main, 'B2')).toHaveText(seededSpreadsheetCellValue(2, 2));
+      const owned = scenario === 'owned cut';
+      await expect(cell(main, 'E10')).toHaveText(owned ? sourceText : externalText);
+      await expect(marquee).toHaveCount(0);
       const pastes = (await applyOperationCalls(page)).slice(before);
       expect(pastes).toHaveLength(1);
-      expect(pastes[0].operations).toEqual([
-        { type: 'set_cells', sheet_name: expect.any(String), cells: [{ cell_ref: 'E10', value: '90210' }] },
-      ]);
+      const [op] = pastes[0].operations;
+      expect(op.type).toBe('set_cells');
+      expect(op.cells.map((edit: any) => edit.cell_ref)).toEqual(owned ? ['B2', 'E10'] : ['E10']);
+      if (owned) {
+        await expect(cell(main, 'B2')).not.toHaveText(sourceText);
+        await page.keyboard.press('Meta+z');
+        await expect(cell(main, 'E10')).not.toHaveText(sourceText);
+      }
+      await expect(cell(main, 'B2')).toHaveText(sourceText);
     });
   }
+
+  test('rapid native pastes reserve a Cut only once while the move is pending', async ({ page }) => {
+    await forcePlatform(
+      page,
+      'MacIntel',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'
+    );
+    const main = await openSpreadsheetGrid(page);
+    await mockTauriCommand(page, 'spreadsheet_apply_operations', () =>
+      new Promise((resolve) => {
+        (window as any).__FINISH_CUT_MOVE__ = () => resolve({ applied: true, sequence: 9001 });
+      })
+    );
+    await cell(main, 'B2').click();
+    await page.keyboard.press('Meta+x');
+    const marquee = main.getByTestId('spreadsheet-clipboard-marquee');
+    await expect(marquee).toBeVisible();
+    const applyBefore = (await applyOperationCalls(page)).length;
+    const readsBefore = (await getTauriCalls(page)).filter((call) => call.cmd === 'spreadsheet_clipboard_read').length;
+
+    await cell(main, 'E10').click();
+    await page.keyboard.press('Meta+v');
+    await page.waitForFunction(() => !!(window as any).__FINISH_CUT_MOVE__);
+    await cell(main, 'F10').click();
+    await page.keyboard.press('Meta+v');
+    await expect.poll(async () => (await getTauriCalls(page))
+      .filter((call) => call.cmd === 'spreadsheet_clipboard_read').length).toBe(readsBefore + 2);
+    expect((await applyOperationCalls(page)).length).toBe(applyBefore + 1);
+    await page.evaluate(() => (window as any).__FINISH_CUT_MOVE__());
+    await expect(marquee).toHaveCount(0);
+  });
 
   // Latest capture wins: copy/cut awaits a raw-content read
   // (spreadsheet_sql_run), so two quick chords can resolve out of order.
