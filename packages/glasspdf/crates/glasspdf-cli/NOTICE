@@ -1,0 +1,11 @@
+GlassPDF
+Copyright (c) 2026 GlassWork Enterprises Inc. and GlassWork contributors
+
+glasspdf-cli is licensed under the Apache License, Version 2.0. See
+LICENSE. It originated in GlassWork and retains the same attribution.
+
+It links glasspdf-core and glasspdf-agent, whose NOTICE files list what
+they carry (pdfium-render in modified form, the Inter typeface) and what a
+host that distributes PDFium must carry. glasspdf-cli adds no dependency
+of its own. See Cargo.lock and scripts/dependency-audit.py for the full
+resolved inventory.

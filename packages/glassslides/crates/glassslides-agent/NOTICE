@@ -1,0 +1,20 @@
+GlassSlides agent tools
+Copyright (c) 2026 GlassWork Enterprises Inc. and GlassWork contributors
+
+The glassslides-agent crate is licensed under the Apache License, Version
+2.0. See LICENSE. It is an internal adapter and is not published.
+
+No Microsoft code, fonts, or proprietary PowerPoint runtime is bundled.
+Native PowerPoint rendering is unverified: the renders it returns are
+GlassSlides' own previews.
+
+It links glassslides-core, which embeds the fonts and depends on the shared
+code listed in crates/glassslides-core/NOTICE (Inter, Carlito, Liberation and
+Caladea, under the SIL Open Font License 1.1 or the Apache License 2.0).
+Those notices and license files apply to anything built with this crate too.
+
+Linked Rust dependencies use permissive licenses; see
+crates/glassslides-core/NOTICE and Cargo.lock for the resolved inventory.
+The crate adds no dependency beyond the core's: serde, serde_json, sha2 and
+base64 are MIT OR Apache-2.0, Schemars 0.8.22 is MIT, and zip (MIT) is a
+test-only dependency here.

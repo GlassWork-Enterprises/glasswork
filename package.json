@@ -1,0 +1,30 @@
+{
+  "name": "glasswork-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GlassWork monorepo workspace",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@10.28.1",
+  "engines": {
+    "node": ">=22.11.0"
+  },
+  "scripts": {
+    "dev": "pnpm --dir apps/desktop dev",
+    "build": "pnpm --dir apps/desktop build",
+    "preview": "pnpm --dir apps/desktop preview",
+    "tauri": "pnpm --dir apps/desktop tauri",
+    "tauri:dev": "pnpm --dir apps/desktop tauri:dev",
+    "tauri:build": "pnpm --dir apps/desktop tauri:build",
+    "test": "pnpm --dir apps/desktop test",
+    "test:watch": "pnpm --dir apps/desktop test:watch",
+    "test:ui": "pnpm --dir apps/desktop test:ui",
+    "lint": "pnpm --dir apps/desktop lint",
+    "typecheck": "pnpm --dir apps/desktop typecheck",
+    "e2e": "pnpm --dir apps/desktop e2e",
+    "e2e:ui": "pnpm --dir apps/desktop e2e:ui",
+    "check": "pnpm --dir apps/desktop check",
+    "check:rust": "cd apps/desktop/src-tauri && cargo clippy --all-targets -- -D warnings && cargo test --lib",
+    "quality": "pnpm check && pnpm check:rust && pnpm build"
+  }
+}

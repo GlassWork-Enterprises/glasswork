@@ -1,0 +1,16 @@
+id: xlsx-atomic-03
+title: "Apply a number format"
+format: xlsx
+category: atomic
+lane: A
+seed: seed/formats.xlsx
+prompt: "On the Data sheet of formats.xlsx, apply the number format #,##0.00 to the range C2:C5."
+budget:
+  max_tool_calls: 6
+assertions:
+  - kind: number_format
+    sheet: "Data"
+    range: "C2:C5"
+    equals: "#,##0.00"
+  - kind: file_well_formed
+    path: "formats.xlsx"

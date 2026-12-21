@@ -1,0 +1,21 @@
+diff --git a/src/pdf/document/page/field/radio.rs b/src/pdf/document/page/field/radio.rs
+index 10f6c29..fb1cb24 100644
+--- a/src/pdf/document/page/field/radio.rs
++++ b/src/pdf/document/page/field/radio.rs
+@@ -74,6 +74,16 @@ impl<'a> PdfFormRadioButtonField<'a> {
+ 
+         match self.is_checked_impl() {
+             Ok(true) => Ok(true),
++            // `Off` is the off state whatever `/V` says. A group with
++            // nothing selected has `/V /Off` and every widget `/AS /Off`, which the
++            // comparison below would read as checked.
++            _ if matches!(
++                self.appearance_stream_impl().as_deref(),
++                Some("Off" | "/Off")
++            ) =>
++            {
++                Ok(false)
++            }
+             Ok(false) => Ok(self.group_value() == self.appearance_stream_impl()),
+             Err(err) => match self.group_value() {
+                 None => Err(err),

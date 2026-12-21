@@ -1,0 +1,35 @@
+[workspace]
+members = ["crates/glassslides-core", "crates/glassslides-cli", "crates/glassslides-agent"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+authors = ["GlassWork Enterprises Inc."]
+repository = "https://github.com/GlassWork-Enterprises/glasswork"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+quick-xml = "0.41"
+# The zip packages/glassdocx takes (see there). The deflate backend is
+# glassslides-core's flate2 pin, not zip's default.
+zip = { version = "9", default-features = false, features = ["deflate64", "deflate-flate2", "deflate-zopfli", "lzma", "time", "zstd", "xz"] }
+base64 = "0.21"
+# PNG/JPEG headers only: the preview path never decodes pixels through this
+# crate (resvg shapes the text); kept to the same pinned version as the
+# desktop so no second copy enters the tree.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+# Deterministic fixed-stage SVG rasterizer for slide previews. Pure Rust, no
+# C toolchain — so it runs in `cargo test` and CI. `text` brings the
+# fontdb/rustybuzz shaping stack; the renderer loads ONLY the bundled faces
+# (assets/fonts) and never calls `load_system_fonts`, which is what keeps the
+# previews machine-independent. Apache-2.0 OR MIT (see NOTICE).
+resvg = { version = "0.47", default-features = false, features = ["text", "raster-images"] }
+# Preview text layout shapes each run exactly as resvg does, so the lines it
+# breaks are the lines resvg draws. Pinned to the version resvg already
+# resolves, so no second copy enters the tree. MIT.
+rustybuzz = "=0.20.1"

@@ -1,0 +1,609 @@
+import { test, expect, type Page } from '@playwright/test';
+import type { NativeEmbeddingStatus } from '../src/lib/ipc/nativeEmbeddings';
+import {
+  bypassOnboarding,
+  FIRST_RUN_STORAGE_KEY,
+  getTauriCalls,
+  installTauriMock,
+  mockTauriCommand,
+  type CommandHandler,
+} from './support/tauri-mock';
+
+// The first-run "Connect a model" screen (components/onboarding/
+// FirstRunScreen.tsx) and its gate (lib/firstRun.ts). These specs install
+// the mock WITHOUT bypassOnboarding, on a fresh install's settings: the
+// default mock stores no provider key.
+
+/** A mock handler answering `value` (handlers cross into the page as source). */
+const returns = (value: unknown) => new Function(`return ${JSON.stringify(value)};`) as CommandHandler;
+
+// Model weights are absent but a compatible native runtime is bundled.
+const uninstalledNativeEmbedding = returns([{
+  modelId: 'embeddinggemma-2', state: 'not_installed', installed: false,
+  supported: true, engineAvailable: true, downloadedBytes: 0, totalBytes: 309855456,
+  message: 'Native embedding weights are not installed.',
+}] satisfies NativeEmbeddingStatus[]);
+
+/** `chatModels` is the host's answer to which installed models can chat
+ *  (Ollama's own capability report); by default, every non-embedder. */
+function ollama(reachable: boolean, installedModels: string[], chatModels?: string[]) {
+  return returns(ollamaStatus(reachable, installedModels, chatModels));
+}
+
+function ollamaStatus(
+  reachable: boolean,
+  installedModels: string[],
+  chatModels = installedModels.filter((name) => !name.includes('embed'))
+) {
+  return {
+    runtimeId: 'ollama',
+    endpoint: 'http://127.0.0.1:11434',
+    reachable,
+    version: reachable ? '0.20.0' : null,
+    installedModels,
+    chatModels: reachable ? chatModels : [],
+    defaultModelId: 'gemma4-e4b',
+    defaultAvailable: installedModels.includes('gemma4:e4b'),
+    recommendedModelId: 'gemma4-e4b',
+    recommendedAvailable: installedModels.includes('gemma4:e4b'),
+    health: reachable ? 'ready' : 'missing_runtime',
+    managedState: 'external_or_future_sidecar',
+    sidecarBundled: false,
+    installUrl: 'https://ollama.com/download',
+    mlx: {
+      appleSilicon: false,
+      unifiedMemorySufficient: false,
+      ollamaVersion: null,
+      mlxCapableVersion: false,
+      envRequested: false,
+      supported: false,
+      recommendation: 'The MLX backend is Apple Silicon only.',
+    },
+    embeddingModels: [{ id: 'nomic-embed-text', installed: installedModels.includes('nomic-embed-text:latest') }],
+  };
+}
+
+/** A fresh install's settings (signed out, on the shipped GlassWork Pro
+ *  default) and an empty key store, both persisting like the host's:
+ *  Workroom re-reads settings on mount and Settings re-reads keys on open,
+ *  so the default mock's fixed answers would hide what was saved.
+ *  `defaultProvider` overrides the shipped default; `keys` seeds the store. */
+function freshInstall(
+  defaultProvider?: { providerType: string; model: string },
+  keys: Record<string, string> = {}
+): Record<string, CommandHandler> {
+  return {
+    get_settings: new Function(
+      `return window.__FIRST_RUN_SETTINGS__ ?? ${JSON.stringify({
+        defaultProvider: defaultProvider ?? { providerType: 'glasswork_pro', model: 'glassrouter/auto' },
+        agent: {},
+        extensions: { runTree: true },
+      })};`
+    ) as CommandHandler,
+    update_settings: ({ settings }: Record<string, unknown>) => {
+      (window as any).__FIRST_RUN_SETTINGS__ = settings;
+      return null;
+    },
+    has_api_key: new Function(
+      'args',
+      `const keys = window.__FIRST_RUN_KEYS__ ?? ${JSON.stringify(keys)}; return Boolean(keys[args.provider]?.trim());`
+    ) as CommandHandler,
+    set_api_key: new Function(
+      'args',
+      `window.__FIRST_RUN_KEYS__ = { ...(window.__FIRST_RUN_KEYS__ ?? ${JSON.stringify(keys)}), [args.provider]: args.apiKey }; return null;`
+    ) as CommandHandler,
+    delete_api_key: new Function(
+      'args',
+      `const keys = { ...(window.__FIRST_RUN_KEYS__ ?? ${JSON.stringify(keys)}) }; delete keys[args.provider]; window.__FIRST_RUN_KEYS__ = keys; return null;`
+    ) as CommandHandler,
+  };
+}
+
+const install = (page: Page, defaults: Record<string, CommandHandler> = {}) =>
+  installTauriMock(page, { defaults: { ...freshInstall(), ...defaults } });
+
+const firstRunHeading = (page: Page) => page.getByRole('heading', { name: 'Connect a model' });
+const workroomHeading = (page: Page) => page.getByRole('heading', { name: /what should we work on\?/i });
+const composer = (page: Page) => page.getByPlaceholder('Ask anything, or describe a task to delegate...');
+
+async function chooseProvider(page: Page, name: string) {
+  await page.getByRole('combobox', { name: 'Provider' }).click();
+  await page.getByRole('option', { name, exact: true }).click();
+}
+
+const recordedOutcome = (page: Page) =>
+  page.evaluate((key) => localStorage.getItem(key), FIRST_RUN_STORAGE_KEY);
+
+const savedDefault = async (page: Page) =>
+  ((await getTauriCalls(page)).filter((call) => call.cmd === 'update_settings').at(-1)?.args.settings as
+    | { defaultProvider?: unknown }
+    | undefined)?.defaultProvider;
+
+/** Send a task and return the run's model: the landed default must run. */
+async function sendTask(page: Page) {
+  const main = page.locator('main');
+  await main.getByRole('textbox', { name: /Ask anything/i }).fill('Summarise this sheet');
+  await main.getByRole('button', { name: /^Send$/i }).click();
+  await expect.poll(async () => (await getTauriCalls(page)).some((call) => call.cmd === 'agent_start')).toBe(true);
+  const start = (await getTauriCalls(page)).find((call) => call.cmd === 'agent_start')!;
+  const { providerType, model } = start.args.config as { providerType: string; model: string };
+  return { providerType, model };
+}
+
+test.describe('First-run model setup', () => {
+  test('a launch with no model opens the screen, and a valid key lands in Workroom on that model', async ({ page }) => {
+    await install(page, { native_embedding_status: uninstalledNativeEmbedding });
+    await page.goto('/');
+    await expect(firstRunHeading(page)).toBeVisible();
+    await expect(workroomHeading(page)).toHaveCount(0);
+    await expect(page.getByText(/GlassRouter|credits|sign in/i)).toHaveCount(0);
+
+    await chooseProvider(page, 'Anthropic');
+    await expect(page.getByText('claude-opus-5', { exact: true })).toBeVisible();
+    const key = page.getByRole('textbox', { name: 'API key' });
+    await expect(key).toHaveAttribute('type', 'password');
+    await key.fill('  sk-ant-test-key \n');
+    await page.getByRole('button', { name: 'Test and save' }).click();
+
+    await expect(workroomHeading(page)).toBeVisible();
+    await expect(composer(page)).toBeFocused();
+    await expect(page.getByRole('button', { name: /^Model: .*(Opus 5|claude-opus-5)/i }).first()).toBeVisible();
+
+    const calls = await getTauriCalls(page);
+    const check = calls.findIndex((call) => call.cmd === 'llm_check_api_key');
+    const save = calls.findIndex((call) => call.cmd === 'set_api_key');
+    expect(calls.some((call) => call.cmd === 'native_embedding_install')).toBe(false);
+    expect(calls[check]?.args).toEqual({
+      request: { providerType: 'anthropic', model: 'claude-opus-5', apiKey: 'sk-ant-test-key' },
+    });
+    // Tested first, saved after, trimmed the same way.
+    expect(save).toBeGreaterThan(check);
+    expect(calls[save]?.args).toEqual({ provider: 'anthropic', apiKey: 'sk-ant-test-key' });
+    expect(await savedDefault(page)).toMatchObject({ providerType: 'anthropic', model: 'claude-opus-5' });
+    expect(await recordedOutcome(page)).toBe('connected');
+
+    // The next launch goes straight to Workroom.
+    await page.reload();
+    await expect(workroomHeading(page)).toBeVisible();
+    await expect(firstRunHeading(page)).toHaveCount(0);
+  });
+
+  test('a rejected key shows why, saves nothing, and can be corrected', async ({ page }) => {
+    await install(page);
+    await page.goto('/');
+    await mockTauriCommand(page, 'llm_check_api_key', () => ({
+      outcome: 'invalid_key',
+      detail: 'OpenAI API error: Incorrect API key provided.',
+    }));
+    await chooseProvider(page, 'Openai');
+    await page.getByRole('textbox', { name: 'API key' }).fill('sk-wrong');
+    await page.getByRole('button', { name: 'Test and save' }).click();
+
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText(
+      'Openai refused this key. Check that you copied all of it and that its account can use gpt-5.5.'
+    );
+    await expect(alert).toContainText('Incorrect API key provided');
+    await expect(firstRunHeading(page)).toBeVisible();
+    const calls = await getTauriCalls(page);
+    expect(calls.some((call) => call.cmd === 'set_api_key')).toBe(false);
+    expect(calls.some((call) => call.cmd === 'update_settings')).toBe(false);
+
+    // Editing the key clears the stale error.
+    await page.getByRole('textbox', { name: 'API key' }).fill('sk-right');
+    await expect(alert).toHaveCount(0);
+  });
+
+  test('billing and network failures each say what to do', async ({ page }) => {
+    await install(page);
+    await page.goto('/');
+    await chooseProvider(page, 'Openai');
+    await page.getByRole('textbox', { name: 'API key' }).fill('sk-test');
+
+    await mockTauriCommand(page, 'llm_check_api_key', () => ({
+      outcome: 'billing',
+      detail: 'insufficient_quota: You exceeded your current quota.',
+    }));
+    await page.getByRole('button', { name: 'Test and save' }).click();
+    await expect(page.getByRole('alert')).toContainText('accepted the key, but the account needs credit');
+
+    await mockTauriCommand(page, 'llm_check_api_key', () => ({
+      outcome: 'unreachable',
+      detail: 'OpenAI chat request failed (connection): dns error',
+    }));
+    await page.getByRole('button', { name: 'Test and save' }).click();
+    await expect(page.getByRole('alert')).toContainText('Could not reach Openai. Check your internet connection');
+  });
+
+  test('Ollama started after launch: Check again lists its models; pick one and land in Workroom on it', async ({ page }) => {
+    // A launch that already finds an Ollama chat model never opens the
+    // screen, so the pick follows Ollama coming up while it is open.
+    await install(page, { local_model_runtime_status: ollama(false, []) });
+    await page.goto('/');
+    await page.getByRole('tab', { name: 'Local model' }).click();
+    await expect(page.getByText('Ollama is not running on this computer.')).toBeVisible();
+    await mockTauriCommand(
+      page,
+      'local_model_runtime_status',
+      ollama(true, ['nomic-embed-text:latest', 'qwen3:14b', 'gemma4:e4b'])
+    );
+    await page.getByRole('button', { name: 'Check again' }).click();
+
+    const models = page.getByRole('radiogroup', { name: 'Installed Ollama models' });
+    // Embedders cannot chat, so they are not offered.
+    await expect(models.getByRole('radio')).toHaveCount(2);
+    await expect(models.getByRole('radio', { name: /qwen3:14b/ })).toHaveAttribute('aria-checked', 'true');
+    await models.getByRole('radio', { name: /Gemma 4 E4B/ }).click();
+    await page.getByRole('button', { name: 'Use Gemma 4 E4B' }).click();
+
+    await expect(workroomHeading(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Model: Gemma 4 E4B/ }).first()).toBeVisible();
+    expect(await savedDefault(page)).toMatchObject({ providerType: 'ollama', model: 'gemma4:e4b' });
+    expect(await recordedOutcome(page)).toBe('connected');
+  });
+
+  test('Ollama not running: install link and Check again; running with no models: the pull command', async ({ page }) => {
+    await install(page, { local_model_runtime_status: ollama(false, []) });
+    await page.goto('/');
+    await page.getByRole('tab', { name: 'Local model' }).click();
+    await expect(page.getByText('Ollama is not running on this computer.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Download Ollama' }).click();
+    await expect
+      .poll(async () =>
+        JSON.stringify((await getTauriCalls(page)).find((call) => call.cmd === 'plugin:shell|open')?.args ?? null)
+      )
+      .toContain('https://ollama.com/download');
+
+    await mockTauriCommand(page, 'local_model_runtime_status', ollama(true, []));
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.getByText('Ollama is running but has no models yet.')).toBeVisible();
+    await expect(page.getByText('ollama pull gemma4:e4b')).toBeVisible();
+    await expect(firstRunHeading(page)).toBeVisible();
+  });
+
+  test('Skip for now reaches Workroom without downloading optional model weights', async ({ page }) => {
+    await install(page, { native_embedding_status: uninstalledNativeEmbedding });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+    await expect(workroomHeading(page)).toBeVisible();
+    expect(await recordedOutcome(page)).toBe('skipped');
+    const calls = await getTauriCalls(page);
+    expect(calls.some((call) => call.cmd === 'set_api_key' || call.cmd === 'update_settings')).toBe(false);
+    expect(calls.some((call) => call.cmd === 'native_embedding_install')).toBe(false);
+
+    await page.reload();
+    await expect(workroomHeading(page)).toBeVisible();
+    await expect(firstRunHeading(page)).toHaveCount(0);
+  });
+
+  // PRIV-05: the update check is the one automatic request a fresh install
+  // makes, so the screen names its host before it runs.
+  test('the screen names github.com, which the update check reaches only once the screen is answered', async ({ page }) => {
+    await install(page);
+    await page.goto('/');
+    await expect(firstRunHeading(page)).toBeVisible();
+    await expect(page.getByText('GlassWork checks github.com for updates and installs them.')).toBeVisible();
+    const updateChecks = async () =>
+      (await getTauriCalls(page)).filter((call) => call.cmd === 'plugin:updater|check').length;
+    expect(await updateChecks()).toBe(0);
+
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+    await expect(workroomHeading(page)).toBeVisible();
+    await expect.poll(updateChecks).toBe(1);
+  });
+
+  test('a launch never makes an embedding model the default, even when Ollama lists it first', async ({ page }) => {
+    // Ollama lists the most recently pulled model first, and a custom-named
+    // embedder slips past any name list: only the host's capability answer
+    // (chatModels) decides what can chat.
+    await install(page, {
+      local_model_runtime_status: ollama(true, ['team-retriever:latest', 'mxbai-embed-large:latest', 'qwen3:14b'], [
+        'qwen3:14b',
+      ]),
+      agent_start: () => null,
+    });
+    await page.goto('/');
+    await expect(workroomHeading(page)).toBeVisible();
+    expect(await savedDefault(page)).toMatchObject({ providerType: 'ollama', model: 'qwen3:14b' });
+    expect(await sendTask(page)).toEqual({ providerType: 'ollama', model: 'qwen3:14b' });
+  });
+
+  test('a launch that finds an Ollama chat model never shows the screen, and its first send runs on that model', async ({ page }) => {
+    await install(page, {
+      local_model_runtime_status: ollama(true, ['nomic-embed-text:latest', 'qwen3:14b']),
+      agent_start: () => null,
+    });
+    await page.goto('/');
+    await expect(workroomHeading(page)).toBeVisible();
+    await expect(firstRunHeading(page)).toHaveCount(0);
+    expect(await savedDefault(page)).toMatchObject({ providerType: 'ollama', model: 'qwen3:14b' });
+    await expect(page.getByRole('button', { name: /^Model: .*qwen3/i }).first()).toBeVisible();
+    expect(await sendTask(page)).toEqual({ providerType: 'ollama', model: 'qwen3:14b' });
+    await expect(page.getByText('No model provider is connected yet', { exact: false })).toHaveCount(0);
+  });
+
+  test('a user with a stored key never sees the screen, and lands on that provider', async ({ page }) => {
+    await install(page, {
+      has_api_key: ({ provider }) => provider === 'openai',
+      agent_start: () => null,
+    });
+    await page.goto('/');
+    await expect(workroomHeading(page)).toBeVisible();
+    await expect(firstRunHeading(page)).toHaveCount(0);
+    expect(await recordedOutcome(page)).toBe('connected');
+    expect(await savedDefault(page)).toMatchObject({ providerType: 'openai', model: 'gpt-5.5' });
+    expect(await sendTask(page)).toEqual({ providerType: 'openai', model: 'gpt-5.5' });
+  });
+
+  test('an upgrade whose default is Ollama never sees the screen, even with Ollama down', async ({ page }) => {
+    await install(page, {
+      ...freshInstall({ providerType: 'ollama', model: 'gemma4:e4b' }),
+      local_model_runtime_status: ollama(false, []),
+    });
+    await page.goto('/');
+    await expect(workroomHeading(page)).toBeVisible();
+    await expect(firstRunHeading(page)).toHaveCount(0);
+    expect(await recordedOutcome(page)).toBe('connected');
+    // The gate kept the user's own choice.
+    expect((await getTauriCalls(page)).some((call) => call.cmd === 'update_settings')).toBe(false);
+  });
+});
+
+const openModelsSettings = async (page: Page) => {
+  await page.locator('header').getByRole('button', { name: /^Settings$/ }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('tab', { name: /Models/i }).click();
+  return settings;
+};
+
+const keyField = (page: Page, provider: string) =>
+  page.getByRole('dialog', { name: 'Settings' }).getByLabel(`${provider} API key`, { exact: true });
+
+/** Settings shows whether a key is stored, never the key itself (SEC-02). */
+const expectStored = async (page: Page, provider: string, stored: boolean) => {
+  const field = keyField(page, provider);
+  await expect(field).toHaveValue('');
+  await expect(field).toHaveAttribute(
+    'placeholder',
+    stored ? 'Stored on this device. Enter a new API key to replace it.' : `Enter your ${provider} API key`
+  );
+};
+
+const callsTo = async (page: Page, cmd: string) =>
+  (await getTauriCalls(page)).filter((call) => call.cmd === cmd).map((call) => call.args);
+
+test('a saved Ollama Cloud choice opens setup without sending or losing the draft', async ({ page }) => {
+  await bypassOnboarding(page);
+  await install(page, {
+    ...freshInstall({ providerType: 'ollama', model: 'kimi-k2.5:cloud' }),
+    local_model_runtime_status: ollama(true, ['kimi-k2.5:cloud']),
+    agent_start: () => null,
+  });
+  await page.goto('/');
+  const composer = page.locator('main').getByRole('textbox', { name: /Ask anything/i });
+  const send = page.locator('main').getByRole('button', { name: /^Send$/i });
+  const dialog = page.getByRole('dialog', { name: 'Connect a model to use AI' });
+  const draft = 'Keep this prompt unsent during setup';
+  await composer.fill(draft);
+  await send.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/not ready to run locally/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Set up Ollama' }).click();
+  await expect(dialog.getByText(/Start Ollama, then use the composer/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(composer).toHaveValue(draft);
+  expect(await callsTo(page, 'agent_start')).toEqual([]);
+  expect(await callsTo(page, 'set_api_key')).toEqual([]);
+
+  await send.click();
+  await dialog.getByRole('button', { name: 'Add an API key' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await keyField(page, 'Anthropic').fill('sk-ant-synthetic-key');
+  await settings.getByRole('button', { name: 'Save Changes' }).click();
+  await expect(page.getByText('claude-opus-5 from Anthropic is now your default model.')).toBeVisible();
+  await settings.getByRole('button', { name: 'Close settings' }).click();
+  await expect(composer).toHaveValue(draft);
+  expect(await callsTo(page, 'agent_start')).toEqual([]);
+  await send.click();
+  await expect.poll(async () => (await callsTo(page, 'agent_start')).length).toBe(1);
+  expect((await callsTo(page, 'agent_start'))[0].config).toMatchObject({
+    providerType: 'anthropic', model: 'claude-opus-5',
+  });
+});
+
+test.describe('Settings > Models keys', () => {
+  test('after Skip, a key saved in Settings becomes the default and the next send runs on it', async ({ page }) => {
+    await install(page, { agent_start: () => null });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+    await expect(workroomHeading(page)).toBeVisible();
+
+    const settings = await openModelsSettings(page);
+    await keyField(page, 'Anthropic').fill('  sk-ant-from-settings ');
+    await settings.getByRole('button', { name: 'Save Changes' }).click();
+    // Says what changed: the default was the placeholder, so it moved.
+    await expect(page.getByText('claude-opus-5 from Anthropic is now your default model.')).toBeVisible();
+    expect(await callsTo(page, 'set_api_key')).toEqual([{ provider: 'anthropic', apiKey: 'sk-ant-from-settings' }]);
+    expect(await savedDefault(page)).toMatchObject({ providerType: 'anthropic', model: 'claude-opus-5' });
+
+    await settings.getByRole('button', { name: 'Close settings' }).click();
+    expect(await sendTask(page)).toEqual({ providerType: 'anthropic', model: 'claude-opus-5' });
+    await expect(page.getByText('No model provider is connected yet', { exact: false })).toHaveCount(0);
+  });
+
+  test('a save that stores one key and then fails still lands on a default that runs', async ({ page }) => {
+    await install(page, {
+      agent_start: () => null,
+      set_api_key: new Function(
+        'args',
+        `if (args.provider === 'openai') throw 'Failed to save API key: the OS credential vault is locked';
+         window.__FIRST_RUN_KEYS__ = { ...(window.__FIRST_RUN_KEYS__ ?? {}), [args.provider]: args.apiKey }; return null;`
+      ) as CommandHandler,
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+
+    const settings = await openModelsSettings(page);
+    await keyField(page, 'Anthropic').fill('sk-ant-x');
+    await keyField(page, 'Openai').fill('sk-openai-x');
+    await settings.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByText('Failed to save settings', { exact: true })).toBeVisible();
+    await expect(page.getByText('claude-opus-5 from Anthropic is now your default model.')).toBeVisible();
+    expect(await savedDefault(page)).toMatchObject({ providerType: 'anthropic', model: 'claude-opus-5' });
+
+    await settings.getByRole('button', { name: 'Close settings' }).click();
+    expect(await sendTask(page)).toEqual({ providerType: 'anthropic', model: 'claude-opus-5' });
+  });
+
+  test('a key already stored fixes a default that cannot run on the next save', async ({ page }) => {
+    // Past the first-run gate on the placeholder default with a key stored:
+    // what an earlier save that stored the key but never adopted it left.
+    await bypassOnboarding(page);
+    await install(page, { ...freshInstall(undefined, { anthropic: 'sk-ant-stored' }), agent_start: () => null });
+    await page.goto('/');
+
+    const settings = await openModelsSettings(page);
+    await expectStored(page, 'Anthropic', true);
+    await settings.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByText('claude-opus-5 from Anthropic is now your default model.')).toBeVisible();
+    expect(await callsTo(page, 'set_api_key')).toEqual([]);
+
+    await settings.getByRole('button', { name: 'Close settings' }).click();
+    expect(await sendTask(page)).toEqual({ providerType: 'anthropic', model: 'claude-opus-5' });
+  });
+
+  test("removing the default model's key keeps that default, even with another key stored", async ({ page }) => {
+    await bypassOnboarding(page);
+    await install(
+      page,
+      freshInstall({ providerType: 'anthropic', model: 'claude-opus-5' }, { anthropic: 'sk-ant-old', openai: 'sk-openai' })
+    );
+    await page.goto('/');
+    await openModelsSettings(page);
+    await expectStored(page, 'Anthropic', true);
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.getByRole('button', { name: 'Remove Anthropic key' }).click();
+    await expect(page.getByText(/claude-opus-5 was your default model/)).toBeVisible();
+    await expect(page.getByText(/is now your default model/)).toHaveCount(0);
+    await expectStored(page, 'Anthropic', false);
+    const defaults = (await callsTo(page, 'update_settings')).map(
+      (args) => (args.settings as { defaultProvider?: { providerType?: string } }).defaultProvider?.providerType
+    );
+    expect(defaults.filter((providerType) => providerType !== 'anthropic')).toEqual([]);
+  });
+
+  test('a key saved while the default runs leaves the default alone', async ({ page }) => {
+    await bypassOnboarding(page);
+    await install(page, freshInstall({ providerType: 'openai', model: 'gpt-5.5' }, { openai: 'sk-openai' }));
+    await page.goto('/');
+    await expect(workroomHeading(page)).toBeVisible();
+
+    const settings = await openModelsSettings(page);
+    await expectStored(page, 'Openai', true);
+    await keyField(page, 'Anthropic').fill('sk-ant-second');
+    await settings.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
+    await expect(page.getByText(/is now your default model/)).toHaveCount(0);
+    // Only the new key is written; the unchanged one is not saved again.
+    expect(await callsTo(page, 'set_api_key')).toEqual([{ provider: 'anthropic', apiKey: 'sk-ant-second' }]);
+    const defaults = (await callsTo(page, 'update_settings')).map(
+      (args) => (args.settings as { defaultProvider?: unknown }).defaultProvider
+    );
+    expect(defaults.every((value) => JSON.stringify(value).includes('"openai"'))).toBe(true);
+  });
+
+  test('Remove deletes a stored key after confirming; the default it served then asks for a model', async ({ page }) => {
+    await bypassOnboarding(page);
+    await install(page, {
+      ...freshInstall({ providerType: 'anthropic', model: 'claude-opus-5' }, { anthropic: 'sk-ant-old' }),
+      agent_start: () => null,
+    });
+    await page.goto('/');
+    await expect(workroomHeading(page)).toBeVisible();
+
+    await openModelsSettings(page);
+    await expectStored(page, 'Anthropic', true);
+    const remove = page.getByRole('button', { name: 'Remove Anthropic key' });
+
+    // Declining the confirmation keeps the key. The mock's window.confirm
+    // is the shell's (always truthy), so only the awaited native dialog
+    // can stop the delete.
+    let declined = '';
+    page.once('dialog', (dialog) => {
+      declined = dialog.message();
+      void dialog.dismiss();
+    });
+    await remove.click();
+    await expect.poll(() => declined).toContain('Remove the stored Anthropic API key');
+    await expectStored(page, 'Anthropic', true);
+    expect(await callsTo(page, 'delete_api_key')).toEqual([]);
+    expect(await callsTo(page, 'plugin:dialog|message')).toEqual([
+      expect.objectContaining({ buttons: { OkCancelCustom: ['Remove', 'Cancel'] }, kind: 'warning' }),
+    ]);
+    expect(await callsTo(page, 'plugin:dialog|confirm')).toEqual([]);
+
+    let prompt = '';
+    page.once('dialog', (dialog) => {
+      prompt = dialog.message();
+      void dialog.accept();
+    });
+    await remove.click();
+    await expectStored(page, 'Anthropic', false);
+    expect(prompt).toContain('Anthropic');
+    expect(await callsTo(page, 'delete_api_key')).toEqual([{ provider: 'anthropic' }]);
+    await expect(page.getByText('Removed the Anthropic key', { exact: true })).toBeVisible();
+    await expect(page.getByText(/claude-opus-5 was your default model/)).toBeVisible();
+    await expect(remove).toHaveCount(0);
+
+    // The default stays the user's choice, but a send now says what to do
+    // instead of starting a run that has no key.
+    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close settings' }).click();
+    const main = page.locator('main');
+    await main.getByRole('textbox', { name: /Ask anything/i }).fill('Summarise this sheet');
+    await main.getByRole('button', { name: /^Send$/i }).click();
+    await expect(page.getByText(/GlassWork has no Anthropic API key/)).toBeVisible();
+    expect(await callsTo(page, 'agent_start')).toEqual([]);
+    // The guide links to Models, where the key is gone for good.
+    await page.getByRole('dialog', { name: 'Connect a model to use AI' })
+      .getByRole('button', { name: 'Add an API key' }).click();
+    await expectStored(page, 'Anthropic', false);
+  });
+
+  test("saving with a stored key's field empty keeps that key", async ({ page }) => {
+    await bypassOnboarding(page);
+    await install(page, freshInstall({ providerType: 'openai', model: 'gpt-5.5' }, { openai: 'sk-openai', anthropic: 'sk-ant-old' }));
+    await page.goto('/');
+    const settings = await openModelsSettings(page);
+    await expectStored(page, 'Anthropic', true);
+    await settings.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
+    expect(await callsTo(page, 'delete_api_key')).toEqual([]);
+    expect(await callsTo(page, 'set_api_key')).toEqual([]);
+
+    // Reopening reads the store again: both keys stay.
+    await settings.getByRole('button', { name: 'Close settings' }).click();
+    await openModelsSettings(page);
+    await expectStored(page, 'Anthropic', true);
+    await expectStored(page, 'Openai', true);
+  });
+
+  test('a failed delete says so and keeps showing the key', async ({ page }) => {
+    await bypassOnboarding(page);
+    await install(page, {
+      ...freshInstall({ providerType: 'openai', model: 'gpt-5.5' }, { openai: 'sk-openai' }),
+      delete_api_key: () => {
+        throw 'Failed to delete API key: the OS credential vault still holds the key for openai: access denied';
+      },
+    });
+    await page.goto('/');
+    await openModelsSettings(page);
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.getByRole('button', { name: 'Remove Openai key' }).click();
+    await expect(page.getByText('Could not remove the Openai key', { exact: true })).toBeVisible();
+    await expect(page.getByText(/still holds the key for openai/)).toBeVisible();
+    await expectStored(page, 'Openai', true);
+    await expect(page.getByText('Removed the Openai key', { exact: true })).toHaveCount(0);
+  });
+});

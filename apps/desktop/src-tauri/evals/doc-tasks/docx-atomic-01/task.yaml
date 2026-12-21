@@ -1,0 +1,20 @@
+id: docx-atomic-01
+title: "Insert a paragraph"
+format: docx
+category: atomic
+lane: A
+seed: seed/memo.docx
+prompt: "In memo.docx, insert a new paragraph reading exactly 'Approved.' immediately after the first paragraph."
+budget:
+  max_tool_calls: 6
+assertions:
+  - kind: paragraph_text
+    index: 1
+    equals: "Approved."
+  - kind: paragraph_count
+    equals: 5
+  - kind: paragraph_text
+    index: 0
+    equals: "Project Memo"
+  - kind: file_well_formed
+    path: "memo.docx"

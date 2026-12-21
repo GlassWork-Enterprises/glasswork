@@ -1,0 +1,5 @@
+{
+  "what": "an empty region — headers, gridlines and paper only, so a blank sheet reads as blank rather than as a broken render",
+  "rowStart": 1, "rowEnd": 3, "colStart": 1, "colEnd": 3,
+  "cells": []
+}

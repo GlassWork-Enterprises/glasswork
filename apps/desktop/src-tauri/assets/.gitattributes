@@ -1,0 +1,10 @@
+# The headless chart bundle is a build artifact of
+# `pnpm --dir apps/desktop build:chart-bundle`: 1.2 MB of minified vega on
+# one line. Diffing or merging it by hand is never the right move — rebuild
+# it from source and let chart_render::bundle's staleness test confirm it
+# matches what it was built from.
+#
+# This file lives one directory ABOVE the bundle on purpose: the vite build
+# sets `emptyOutDir`, so anything inside chart-render/ is deleted on every
+# rebuild.
+chart-render/chart-render.js -diff -merge linguist-generated

@@ -1,0 +1,320 @@
+# Release signing setup
+
+What each release secret is, how to get it, and what the release workflow
+(`.github/workflows/release.yml`) does with it. All secrets are repository
+secrets on `GlassWork-Enterprises/glasswork`.
+
+## What the workflow enforces
+
+- **Every tag build (`v*`) must be signed and notarized for macOS.** The
+  `release-secrets` job runs first and fails in seconds, before any build or
+  upload, when a secret below is missing.
+- **A signed build fails when signing, notarization or stapling fails.** After
+  the build, the workflow verifies the `.app` and the copy of it inside the
+  `.dmg` (see [What the macOS checks prove](#what-the-macos-checks-prove)).
+- **The updater key and its password are mandatory for every build**,
+  signed or not, and every updater signature must verify with the public
+  key the app ships (see [Updater signing](#updater-signing-all-platforms)).
+- **The first public preview is Mac-only.** The release job creates a
+  universal DMG for Apple Silicon and Intel. Windows and Linux stay in
+  development and CI, but their installer and updater assets do not ship.
+- **An unsigned internal build needs a manual run.** Run the workflow by hand
+  with `unsigned_test_build` checked. It skips Apple signing and notarization,
+  gets its own tag (`v<version>-unsigned.<run number>`), and creates a draft
+  named `(UNSIGNED TEST BUILD)`. Never publish that draft: Gatekeeper blocks
+  it on every other Mac.
+- **A build never reuses another commit's release.** tauri-action uploads
+  into any release that already has the tag, published or not, and keeps
+  that release's name and body
+  ([`create-release.ts`](https://github.com/tauri-apps/tauri-action/blob/v0/src/create-release.ts)).
+  So `.github/scripts/release-draft-guard.sh` fails when the tag's release
+  is already published, or is a draft made from a different commit. A
+  re-run of the same commit reuses its own draft. `release-secrets`,
+  `tauri-release` (before it uploads) and `publish-release` run
+  it, because "Re-run failed jobs" does not re-run a job that passed.
+- **Runs for the same tag queue; they never cancel each other.** A cancel
+  during an upload would leave a partial draft. Each unsigned test build
+  has its own tag, so it never waits for or cancels a signed build.
+- **Only the jobs that make a release can write.** The workflow token is
+  read-only, except in `release-secrets` (GitHub shows drafts only to push
+  access), `tauri-release` and `publish-release`, and their checkouts keep
+  the token out of `.git/config`. Besides the `release-secrets` presence
+  check, the Apple secrets reach only the two steps that sign. The step
+  that signs the native resources deletes its keychain, and the Developer
+  ID key in it, when it ends; the bundler deletes its own keychain when it
+  is done
+  ([`keychain.rs`](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.10.0/crates/tauri-macos-sign/src/keychain.rs)).
+- **Every build passes the safety gate first, unsigned test builds
+  included.** Release preflight runs `evals/safety/run.py --release`, which
+  fails on every known gap listed in `evals/safety/xfail.toml`. No release
+  can build while that file lists one.
+
+### Publishing
+
+Never publish a release by hand. tauri-action uploads the Mac
+files and merges `latest.json` into the draft before the packaged
+checks run, so a draft can hold files that failed a check. Every draft is
+named `GlassWork v<version> (UNVERIFIED)` (or `(UNSIGNED TEST BUILD)`).
+
+The `publish-release` job is the only publisher, and it runs only for a
+tag push (`git push origin v<version>`). It starts after
+`tauri-release` has built, uploaded and passed all of its checks:
+signing, notarization, updater signatures and the packaged smoke. A failed Mac build blocks it. Then it:
+
+1. waits in the `release` environment for your approval, and fails at
+   once if that environment has no required reviewer;
+2. checks that `latest.json` names this version and contains the two Mac
+   updater keys (`darwin-aarch64`, `darwin-x86_64`), plus only their optional
+   `-app` aliases, all pointing to the same release archive; it also checks
+   that the draft contains only one DMG, the archive, its signature and the
+   manifest;
+3. downloads the file each `latest.json` entry names and verifies the
+   entry's signature against it with the public key the app ships, as
+   every installed copy will;
+4. renames the draft `GlassWork v<version>` and publishes it.
+
+Step 3 matters because only `latest.json` ships, and tauri-action never
+replaces a macOS entry the draft's `latest.json` already holds, while it
+does replace the archive that entry names
+([`upload-version-json.ts`](https://github.com/tauri-apps/tauri-action/blob/v0/src/upload-version-json.ts)).
+A second macOS build into the same draft (a re-run, or a tag push after a
+manual run of the same commit) would otherwise ship the first build's
+signature for the second build's archive, and every Mac would refuse the
+update. The macOS leg also drops the draft's `darwin-*` entries before it
+builds, so a rebuild writes fresh ones.
+
+**Before the first tag push, once the repository is public:** create the
+`release` environment (Settings > Environments > New environment, named
+`release`), check Required reviewers and add yourself. Leave "Prevent
+self-review" off: you push the tag, and it would stop you approving your
+own run. GitHub offers required reviewers on the Free, Pro and Team plans
+only for public repositories, and with self-review prevented the person who
+started a deployment cannot approve it
+([GitHub: Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)).
+Until the environment has a reviewer, `publish-release` fails and nothing
+publishes; add the reviewer, then re-run the failed job.
+
+**To release,** push the tag. While `publish-release` waits for your
+approval, run the clean-machine tests (step 11) on both an Apple Silicon
+Mac and an Intel Mac for the universal DMG from that draft. Check the site
+and the draft offer only the Mac download. Do not approve if either Mac
+test is missing or fails. Then approve. GitHub fails a job not approved within 30 days
+([GitHub: Controlling deployments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments)).
+A manual run is a test build, and its draft stays a draft. A tag push of
+the same commit reuses that draft but rebuilds the Mac installer and replaces
+its files, so certify the tag build's draft, not the manual one.
+
+## Secrets
+
+| Secret | What it is | Status (2026-10-17) |
+|---|---|---|
+| `TAURI_SIGNING_PRIVATE_KEY` | Updater private key (minisign) | Set |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Its password | Set |
+| `APPLE_CERTIFICATE` | Base64 of the Developer ID Application `.p12` (certificate and private key) | **Missing** |
+| `APPLE_CERTIFICATE_PASSWORD` | The password you set when exporting that `.p12` | **Missing** |
+| `APPLE_SIGNING_IDENTITY` | The certificate's name, for example `Developer ID Application: GlassWork Enterprises Inc. (ABCDE12345)` | **Missing** |
+| `APPLE_ID` | Email of the Apple Account that notarizes (a member of the team) | **Missing** |
+| `APPLE_PASSWORD` | An app-specific password for that Apple Account, not its sign-in password | **Missing** |
+| `APPLE_TEAM_ID` | The team's 10-character Team ID | **Missing** |
+
+The Tauri bundler reads these names
+([Tauri: macOS code signing](https://v2.tauri.app/distribute/sign/macos/)).
+It notarizes only when `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` are
+all set; without them it warns and skips notarization, which is why the
+`release-secrets` job requires them.
+
+## macOS owner checklist
+
+You need this before the first public release. Start with step 1: the
+D-U-N-S Number alone can take up to 7 business days before Apple's own
+enrollment review begins.
+
+1. **Get a D-U-N-S Number for GlassWork Enterprises Inc.** Apple uses it to
+   verify the company's identity, legal entity status and address. Check
+   whether the company already has one with
+   [Apple's D-U-N-S lookup](https://developer.apple.com/enroll/duns-lookup/);
+   if not, request one there, free. Dun & Bradstreet takes up to 5 business
+   days, and Apple needs up to 2 more business days to receive it
+   ([Apple: D-U-N-S Number](https://developer.apple.com/support/D-U-N-S/)).
+   Have the company's registration documents ready; D&B may ask for them.
+2. **Enroll GlassWork Enterprises Inc. in the Apple Developer Program as an
+   organization** (99 USD per membership year). You become the Account Holder,
+   so you need legal authority to bind the company. You also need an Apple
+   Account with two-factor authentication under your legal name, a work email
+   on the company's domain, and a public website on that domain. Apple does
+   not accept DBAs or trade names
+   ([Apple: Enrollment](https://developer.apple.com/programs/enroll/)).
+3. **Create a certificate signing request** on your Mac: Keychain Access >
+   Certificate Assistant > Request a Certificate From a Certificate Authority.
+   Enter your email and a name such as `GlassWork Developer ID`, leave the CA
+   email empty, and choose "Saved to disk"
+   ([Apple: Create a certificate signing request](https://developer.apple.com/help/account/certificates/create-a-certificate-signing-request/)).
+4. **Create the Developer ID Application certificate.** Only the Account
+   Holder can. In Certificates, Identifiers & Profiles, open Certificates,
+   click +, choose Developer ID > Developer ID Application, upload the request
+   from step 3, and download the `.cer`. Double-click it to install it in your
+   login keychain
+   ([Apple: Create Developer ID certificates](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)).
+   Notarization needs a Developer ID certificate, not a Mac Distribution,
+   Apple Development or other certificate
+   ([Apple: Notarizing macOS software](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)).
+5. **Export it as a `.p12`.** In Keychain Access, open the login keychain's
+   My Certificates tab, expand the certificate, right-click its private key,
+   choose Export, and set a strong password. Then encode it:
+
+   ```bash
+   openssl base64 -A -in GlassWork-DeveloperID.p12 -out certificate-base64.txt
+   ```
+
+   ([Tauri: macOS code signing](https://v2.tauri.app/distribute/sign/macos/)).
+   Store the `.p12` and its password in the password manager as the backup.
+6. **Read the signing identity.** Run `security find-identity -v -p codesigning`
+   and copy the `Developer ID Application: ...` name as printed,
+   including the Team ID in parentheses. The name comes from Apple's record of
+   the company and may not match "GlassWork Enterprises Inc." character for
+   character. The bundler refuses an identity that the certificate does not
+   contain
+   ([tauri-bundler `sign.rs`](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.10.0/crates/tauri-bundler/src/bundle/macos/sign.rs)).
+7. **Find the Team ID**: the 10 characters in parentheses in step 6, also
+   shown on your Apple Developer account's membership page
+   ([Tauri: macOS code signing](https://v2.tauri.app/distribute/sign/macos/)).
+8. **Create an app-specific password** for the Apple Account that will
+   notarize: at [account.apple.com](https://account.apple.com), Sign-In and
+   Security > App-Specific Passwords. Changing or resetting that account's
+   password revokes every app-specific password; generate a new one and update
+   `APPLE_PASSWORD` when that happens
+   ([Apple: App-specific passwords](https://support.apple.com/en-us/102654)).
+9. **Store the six secrets.** Values without `--body` are read from a prompt
+   or from standard input, so they never land in your shell history:
+
+   ```bash
+   REPO=GlassWork-Enterprises/glasswork
+   gh secret set APPLE_CERTIFICATE -R "$REPO" < certificate-base64.txt
+   gh secret set APPLE_CERTIFICATE_PASSWORD -R "$REPO"   # paste the .p12 password
+   gh secret set APPLE_SIGNING_IDENTITY -R "$REPO" --body 'Developer ID Application: GlassWork Enterprises Inc. (ABCDE12345)'
+   gh secret set APPLE_ID -R "$REPO" --body 'you@your-company-domain'
+   gh secret set APPLE_PASSWORD -R "$REPO"               # paste the app-specific password
+   gh secret set APPLE_TEAM_ID -R "$REPO" --body 'ABCDE12345'
+   gh secret list -R "$REPO"
+   rm certificate-base64.txt
+   ```
+
+   Replace the identity, email and Team ID with your own values.
+10. **Clear the way for the first signed build.**
+    - Check that the version has no release yet. 0.0.1, the current one,
+      has none. A version whose draft came from another commit needs a bump,
+      because `release-secrets` refuses to reuse that draft.
+      `apps/desktop/package.json`,
+      `apps/desktop/src-tauri/tauri.conf.json`,
+      `apps/desktop/src-tauri/Cargo.toml` and the `glasswork` entry in
+      `apps/desktop/src-tauri/Cargo.lock` must all carry the new version
+      (`node scripts/check-desktop-version.mjs` checks them).
+    - Delete the twelve old unsigned drafts (v1.1.0 to v1.1.13); none of
+      them may ever be published. List them, then delete each one. The
+      delete keeps the git tag
+      ([GitHub CLI manual](https://cli.github.com/manual/gh_release_delete)):
+
+      ```bash
+      gh release list -R "$REPO" --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName'
+      gh release delete v1.1.13 -R "$REPO" --yes   # repeat for each listed tag
+      ```
+
+    - Make sure `evals/safety/xfail.toml` lists no gaps, or preflight fails.
+    - Once the repository is public, create the `release` environment with
+      yourself as its required reviewer (see [Publishing](#publishing)).
+      Until then `publish-release` refuses to publish.
+11. **Test one signed build.** Run the Build and Release workflow by hand with
+    the new version and `unsigned_test_build` unchecked. A green run
+    leaves a signed, notarized draft, which nothing publishes (see
+    [Publishing](#publishing)). Download its `.dmg` with Safari on a Mac
+    that has never run GlassWork, so it is quarantined, then install and open
+    it. Apple recommends this clean-machine test because a Mac that has seen
+    the app caches its notarization
+    ([Apple Developer Forums: Testing a notarised product](https://developer.apple.com/forums/thread/130560)).
+    macOS still asks once whether to open an app downloaded from the
+    internet; a notarized build must show only that question, with no
+    "unidentified developer" or malware warning
+    ([Apple: Safely open apps on your Mac](https://support.apple.com/en-us/102445)).
+    Also try voice input by hand. Notarization requires the hardened runtime,
+    which denies the microphone unless the app is signed with the
+    `com.apple.security.device.audio-input` entitlement
+    ([Apple: Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime)).
+    `apps/desktop/src-tauri/Entitlements.plist` declares it, and
+    `contract_locks.rs` keeps it there, but no CI job runs a signed build.
+
+## What the macOS checks prove
+
+1. `release-secrets` proves every secret is set.
+2. The workflow signs the native resources Tauri does not sign (PDFium, the
+   llama.cpp libraries and `llama-server`) with the hardened runtime and a
+   secure timestamp, because notarization rejects any unsigned Mach-O in the
+   bundle.
+3. Tauri signs the app with the hardened runtime and
+   `apps/desktop/src-tauri/Entitlements.plist` (`bundle.macOS.entitlements`),
+   submits it with `notarytool`, staples the ticket to the `.app`, and signs
+   the `.dmg`
+   ([`app.rs`](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.10.0/crates/tauri-bundler/src/bundle/macos/app.rs),
+   [`dmg/mod.rs`](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.10.0/crates/tauri-bundler/src/bundle/macos/dmg/mod.rs)).
+   A submission Apple does not accept fails the build
+   ([`tauri-macos-sign`](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.10.0/crates/tauri-macos-sign/src/lib.rs)).
+   (`pnpm-lock.yaml` resolves `@tauri-apps/cli` to 2.10.0.)
+4. The verify step runs `codesign --verify --strict` on the `.dmg`. Then, for
+   the `.app` and for the copy inside the mounted `.dmg`, it runs
+   `codesign --verify --deep --strict`, `spctl --assess --type execute`
+   (which must report `source=Notarized Developer ID`) and
+   `xcrun stapler validate`.
+
+Tauri staples the `.app`, not the `.dmg`, so the workflow does not run
+`stapler validate` on the `.dmg`. Apple documents shipping a disk image
+without notarization when the item inside carries its own stapled ticket
+(its example is an installer package;
+[Apple: Customizing the notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)).
+
+## Updater signing (all platforms)
+
+**Done (2026-08-16).** Both secrets are set, and the matching public key
+(minisign key id `4EEDC34CBECA8E7C`) sits in `tauri.conf.json` under
+`plugins.updater.pubkey`. The key has a password, so `release-secrets`
+requires `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` too. Every build must produce
+`.sig` files, and `.github/scripts/verify-updater-signatures.mjs` checks
+each one against that public key, as the installed updater will. A key
+secret that does not match it fails the build instead of shipping updates
+that every installed copy refuses.
+
+The keypair was generated with (run from the repo root):
+
+```bash
+pnpm --dir apps/desktop exec tauri signer generate -w ~/.tauri/glasswork-updater.key
+```
+
+Losing this private key means shipped apps can never auto-update again. It
+lives in `~/.tauri/glasswork-updater.key` on the generating machine and its
+password in the password manager; keep an offline backup of both. Rotating it
+requires shipping a release signed by the old key whose config carries the new
+public key.
+
+## Windows (deferred until a later release)
+
+An unsigned Windows installer triggers a SmartScreen warning. When you
+want to remove the warning, two routes exist
+([Tauri: Windows code signing](https://v2.tauri.app/distribute/sign/windows/)):
+
+1. **Azure Artifact Signing** (formerly Trusted Signing): needs a paid Azure
+   subscription (free and trial ones are refused) and an identity validation
+   of GlassWork Enterprises Inc. Tauri calls `artifact-signing-cli` from
+   `bundle.windows.signCommand`, with `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`
+   and `AZURE_TENANT_ID` as secrets. It issues no EV certificates, and
+   SmartScreen reputation builds with download history
+   ([Microsoft: Artifact Signing FAQ](https://learn.microsoft.com/en-us/azure/artifact-signing/faq)).
+2. **An OV or EV certificate from a certificate authority**, wired through
+   `bundle.windows.signCommand` as the issuer documents. Tauri's thumbprint
+   guide covers only OV certificates bought before June 1, 2023.
+
+When restoring Windows release packaging, add a check in `release.yml` to fail on an
+unsigned installer.
+
+## Google OAuth built-in client (optional, not signing)
+
+`GLASSWORK_GOOGLE_OAUTH_CLIENT_ID` / `GLASSWORK_GOOGLE_OAUTH_CLIENT_SECRET`
+compile a default Google client into the binary. Absent secrets only disable
+the built-in client; bring-your-own still works.

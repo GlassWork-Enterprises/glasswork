@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions
+    url: https://github.com/GlassWork-Enterprises/glasswork/blob/main/docs/faq.md
+    about: Check the FAQ and the docs first. If they don't answer it, open a change request and say what you want to do.
+  - name: Report a security vulnerability
+    url: https://github.com/GlassWork-Enterprises/glasswork/blob/main/SECURITY.md
+    about: Report vulnerabilities privately, never in a public issue. SECURITY.md says how.

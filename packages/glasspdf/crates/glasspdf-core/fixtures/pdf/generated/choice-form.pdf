@@ -1,0 +1,71 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R 8 0 R] /NeedAppearances true /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R 7 0 R 9 0 R 10 0 R 11 0 R] >>
+endobj
+4 0 obj
+<< /Length 159  >>
+stream
+BT /F1 14 Tf 30 370 Td (Choice form fixture) Tj ET BT /F1 12 Tf 30 326 Td (Color) Tj ET BT /F1 12 Tf 30 280 Td (Size) Tj ET BT /F1 12 Tf 30 184 Td (Plan) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /T (Color) /Opt [(Red) (Green) (Blue)] /V (Red) /DA (/Helv 12 Tf 0 g) /Rect [120 320 270 344] /P 3 0 R /F 4 /MK << /BG [1 1 1] /BC [0 0 0] >> >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (Size) /Opt [(Small) (Medium) (Large)] /V (Medium) /DA (/Helv 12 Tf 0 g) /Rect [120 230 270 300] /P 3 0 R /F 4 /MK << /BG [1 1 1] /BC [0 0 0] >> >>
+endobj
+8 0 obj
+<< /FT /Btn /Ff 49152 /T (Plan) /Kids [9 0 R 10 0 R 11 0 R] /V /Off >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Widget /Parent 8 0 R /Rect [120 180 136 196] /P 3 0 R /F 4 /AS /Off /MK << /BC [0 0 0] /BG [1 1 1] /CA (l) >> /AP << /N << /Basic 12 0 R /Off 13 0 R >> >> >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Widget /Parent 8 0 R /Rect [180 180 196 196] /P 3 0 R /F 4 /AS /Off /MK << /BC [0 0 0] /BG [1 1 1] /CA (l) >> /AP << /N << /Plus 12 0 R /Off 13 0 R >> >> >>
+endobj
+11 0 obj
+<< /Type /Annot /Subtype /Widget /Parent 8 0 R /Rect [240 180 256 196] /P 3 0 R /F 4 /AS /Off /MK << /BC [0 0 0] /BG [1 1 1] /CA (l) >> /AP << /N << /Pro 12 0 R /Off 13 0 R >> >> >>
+endobj
+12 0 obj
+<< /Length 49 /Type /XObject /Subtype /Form /BBox [0 0 16 16] >>
+stream
+0 0 0 rg 4 4 8 8 re f 0 0 0 RG 0.5 0.5 15 15 re S
+endstream
+endobj
+13 0 obj
+<< /Length 27 /Type /XObject /Subtype /Form /BBox [0 0 16 16] >>
+stream
+0 0 0 RG 0.5 0.5 15 15 re S
+endstream
+endobj
+xref
+0 14
+0000000000 65535 f 
+0000000015 00000 n 
+0000000186 00000 n 
+0000000243 00000 n 
+0000000411 00000 n 
+0000000622 00000 n 
+0000000692 00000 n 
+0000000904 00000 n 
+0000001111 00000 n 
+0000001197 00000 n 
+0000001396 00000 n 
+0000001595 00000 n 
+0000001793 00000 n 
+0000001941 00000 n 
+trailer
+<< /Size 14 /Root 1 0 R >>
+startxref
+2067
+%%EOF

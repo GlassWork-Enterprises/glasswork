@@ -1,0 +1,362 @@
+{
+  "name": "flat-overlay",
+  "description": "Write onto a flat page with no form: find a label by search, overlay text beside it, re-verify, publish.",
+  "session_id": "cassette-flat-overlay",
+  "host": {
+    "sources": {
+      "memory://overlapping-text.pdf": "generated/overlapping-text.pdf"
+    },
+    "clock_unix_seconds": 1790000000,
+    "annotation_id_prefix": "cassette-"
+  },
+  "steps": [
+    {
+      "tool": "open_pdf",
+      "request": {
+        "source": "memory://overlapping-text.pdf"
+      },
+      "result": {
+        "capabilities": {
+          "annotations": true,
+          "edits": true,
+          "links": true,
+          "ocr": false,
+          "renders_pages": true,
+          "search": true,
+          "stable_citations": true,
+          "text_selection": true
+        },
+        "complete": true,
+        "contract_version": 1,
+        "fidelity_warnings": [],
+        "form_state": {
+          "field_count": 0,
+          "fillable_count": 0
+        },
+        "limits": {
+          "core": {
+            "max_drawn_text_chars": 2000,
+            "max_image_bytes": 8388608,
+            "max_image_pixels": 25000000,
+            "max_inserted_pages": 1000,
+            "max_redact_areas": 1000,
+            "max_render_pixels": 20480000,
+            "max_render_width_px": 3200,
+            "max_search_results": 500,
+            "max_transaction_edits": 128,
+            "min_render_width_px": 160
+          },
+          "tool": {
+            "max_documents": 16,
+            "max_operations": 128,
+            "max_render_bytes": 2097152,
+            "max_render_width_px": 1600,
+            "max_request_bytes": 2097152,
+            "max_result_bytes": 65536,
+            "max_retained_bytes": 536870912
+          }
+        },
+        "next_cursor": null,
+        "page_count": 1,
+        "pdf_id": "pdf-9b1bdec42bff743f7c790423-1",
+        "revision": {
+          "byte_size": 1469,
+          "content_hash": "d80b23fef642f39c5276e2e029036ac80f69ae14991450a20da71ff854141e05"
+        },
+        "security": {
+          "encrypted": false,
+          "opened_with_host_password": false,
+          "permissions": {
+            "annotate": true,
+            "assemble": true,
+            "encrypted": false,
+            "extract": true,
+            "fill_forms": true,
+            "modify_contents": true,
+            "print": true
+          }
+        },
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "inspect_pdf",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "query": {
+          "kind": "describe"
+        },
+        "revision": {
+          "$ref": "0/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "items": [
+          {
+            "height_points": 200.0,
+            "intrinsic_rotation_degrees": 0.0,
+            "label": "1",
+            "page_number": 1,
+            "width_points": 300.0
+          }
+        ],
+        "next_cursor": null,
+        "pdf_id": "pdf-9b1bdec42bff743f7c790423-1",
+        "revision": {
+          "byte_size": 1469,
+          "content_hash": "d80b23fef642f39c5276e2e029036ac80f69ae14991450a20da71ff854141e05"
+        },
+        "total": 1,
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "inspect_pdf",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "query": {
+          "kind": "search",
+          "query": "repeat repeat"
+        },
+        "revision": {
+          "$ref": "0/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "items": [
+          {
+            "bboxes": [
+              [
+                30.780000686645508,
+                92.6240005493164,
+                101.29199981689453,
+                103.4000015258789
+              ]
+            ],
+            "excerpt": "YoY 37.5% YoY -0.1% repeat repeat Turn",
+            "page_number": 1
+          }
+        ],
+        "next_cursor": null,
+        "pdf_id": "pdf-9b1bdec42bff743f7c790423-1",
+        "revision": {
+          "byte_size": 1469,
+          "content_hash": "d80b23fef642f39c5276e2e029036ac80f69ae14991450a20da71ff854141e05"
+        },
+        "total": 1,
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "apply_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "transaction": {
+          "base_revision": {
+            "$ref": "0/revision"
+          },
+          "edits": [
+            {
+              "op": "overlay",
+              "operations": [
+                {
+                  "kind": "text",
+                  "page": 1,
+                  "size": 9.0,
+                  "text": "Checked 2026-09-28",
+                  "x": 120.0,
+                  "y": 95.0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion_state": "edited_not_saved",
+        "contract_version": 1,
+        "next_cursor": null,
+        "pdf_id": "pdf-9b1bdec42bff743f7c790423-1",
+        "receipt": {
+          "base_revision": {
+            "byte_size": 1469,
+            "content_hash": "d80b23fef642f39c5276e2e029036ac80f69ae14991450a20da71ff854141e05"
+          },
+          "base_revision_guarded": true,
+          "output_revision": "written-revision-1",
+          "preservation": {
+            "annotations_changed_pages": [],
+            "byte_identical": false,
+            "byte_identity_reason": "FPDF_SaveAsCopy rewrites the whole file: object numbers, offsets and stream encodings change on every page, touched or not. Untouched pages are preserved semantically (text, links, annotations, image count), never byte for byte.",
+            "form_values_changed": [],
+            "geometry_changed_pages": [],
+            "image_count_changed_pages": [],
+            "links_changed_pages": [],
+            "page_count_after": 1,
+            "page_count_before": 1,
+            "text_changed_pages": [],
+            "untouched_pages": []
+          },
+          "steps": [
+            {
+              "collision_count": 0,
+              "content_removal_performed": false,
+              "font": "Inter (embedded)",
+              "op": "overlay",
+              "operations": 1,
+              "output_revision": "written-revision-1",
+              "page_count": 1,
+              "placements": [
+                {
+                  "bounds": [
+                    120.54000091552734,
+                    94.9010009765625,
+                    212.72698974609375,
+                    101.75
+                  ],
+                  "collisions": [],
+                  "page": 1,
+                  "text": "Checked 2026-09-28",
+                  "visible_in_render": true
+                }
+              ],
+              "source_revision": {
+                "byte_size": 1469,
+                "content_hash": "d80b23fef642f39c5276e2e029036ac80f69ae14991450a20da71ff854141e05"
+              },
+              "texts_extracted": 1,
+              "texts_missing": [],
+              "visual_verification": "text_measured_rects_not_measured"
+            }
+          ],
+          "verification": {
+            "annotations_not_removed": [],
+            "annotations_not_updated": [],
+            "annotations_not_visible": [],
+            "annotations_text_clipped": [],
+            "annotations_unverified": [],
+            "annotations_without_appearance": [],
+            "fields_not_set": [],
+            "fields_not_visible": [],
+            "fields_unverified": [],
+            "form_warnings": [],
+            "overlay_collisions": 0,
+            "overlay_texts_missing": [],
+            "overlay_texts_not_visible": [],
+            "overlay_texts_unverified": [],
+            "pages_mismatched": [],
+            "passed": true,
+            "redaction_leaks": [],
+            "redaction_unverified": [],
+            "stamps_not_visible": [],
+            "stamps_unverified": [],
+            "status": "passed",
+            "text_occluded": [],
+            "watermarks_missing": []
+          }
+        },
+        "revision": "written-revision-1",
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "verify_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "revision": {
+          "$ref": "3/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "next_cursor": null,
+        "pdf_id": "pdf-9b1bdec42bff743f7c790423-1",
+        "revision": "written-revision-1",
+        "status": "verified",
+        "truncated": false,
+        "verification": {
+          "coverage": {
+            "checks_not_run": [],
+            "checks_run": [
+              "annotations",
+              "field_values",
+              "image_count",
+              "links",
+              "overlay_text_extraction",
+              "overlay_visibility",
+              "page_geometry",
+              "preservation",
+              "replay",
+              "text"
+            ],
+            "pages_compared": 1,
+            "pages_total": 1
+          },
+          "differences": [],
+          "replay_receipt_status": "passed",
+          "status": "passed",
+          "supplied_output_status": "passed"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "tool": "save_pdf",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "revision": {
+          "$ref": "3/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion": "verified",
+        "completion_state": "saved",
+        "content_hash": "written-revision-1",
+        "contract_version": 1,
+        "next_cursor": null,
+        "output": {
+          "reference": "memory://out/1",
+          "revision": "written-revision-1"
+        },
+        "pdf_id": "pdf-9b1bdec42bff743f7c790423-1",
+        "preservation": {
+          "annotations_changed_pages": [],
+          "byte_identical": false,
+          "byte_identity_reason": "FPDF_SaveAsCopy rewrites the whole file: object numbers, offsets and stream encodings change on every page, touched or not. Untouched pages are preserved semantically (text, links, annotations, image count), never byte for byte.",
+          "form_values_changed": [],
+          "geometry_changed_pages": [],
+          "image_count_changed_pages": [],
+          "links_changed_pages": [],
+          "page_count_after": 1,
+          "page_count_before": 1,
+          "text_changed_pages": [],
+          "untouched_pages": []
+        },
+        "revision": "written-revision-1",
+        "truncated": false,
+        "warnings": []
+      }
+    }
+  ]
+}

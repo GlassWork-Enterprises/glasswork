@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "title": "GlassWork",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 800,
+        "minHeight": 600,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": true,
+        "transparent": false
+      }
+    ]
+  },
+  "bundle": {
+    "linux": {
+      "deb": {
+        "depends": ["libasound2", "libspeechd2", "speech-dispatcher"]
+      },
+      "rpm": {
+        "depends": ["alsa-lib", "speech-dispatcher", "speech-dispatcher-libs"]
+      }
+    }
+  }
+}

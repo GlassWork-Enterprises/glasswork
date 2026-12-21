@@ -1,0 +1,2896 @@
+{
+  "schemaVersion": 1,
+  "scenario": "pdf-fill-form",
+  "pinFullPrompt": false,
+  "profile": "workroom",
+  "sessionId": "replay-session",
+  "userPrompt": "In form.pdf, fill the Name field with 'Ada Lovelace' and do not change any other field. Then stamp 'Reviewed' at the top right of page 1 and save the result as form-reviewed.pdf.",
+  "config": {
+    "providerType": "anthropic",
+    "model": "claude-opus-5",
+    "contextWindowTokens": null,
+    "apiKey": null,
+    "baseUrl": null,
+    "maxIterations": 12,
+    "maxToolCalls": null,
+    "tools": [
+      "inspect",
+      "pdf_edit"
+    ],
+    "permissionMode": null,
+    "workingDirectory": "/workspace",
+    "projectId": null,
+    "profile": "workroom",
+    "bashAllowlist": [],
+    "subagentDepth": null,
+    "parentSessionId": null,
+    "maxBudgetUsd": null,
+    "promptExtensionIds": [],
+    "conversationThreadId": null,
+    "conversationRunId": "replay-conversation-run",
+    "spreadsheetModelScope": null,
+    "spreadsheetModelScopes": [],
+    "providerRequestBudgetTokens": null,
+    "attachments": [],
+    "workbenchFiles": [],
+    "pinnedConstraints": []
+  },
+  "constraints": {
+    "constraints": []
+  },
+  "repoRules": null,
+  "toolManifest": [
+    {
+      "name": "inspect",
+      "category": "read",
+      "description": "Inspect a known resource: files, directories, URLs, documents (PDF/PPTX/images; audio files are not supported), and spreadsheets. Pass the target (path, URL, or the resourceId echoed by an earlier result) plus an optional request. Default reads the target (file text, extracted document text, directory listing, fetched URL, spreadsheet summary). DOCX reads through open_docx and inspect_docx. URL tables: request type tables lists static HTML tables; type table plus tableIndex reads bounded structured rows/columns with headers and sourceHash. Spreadsheet requests: {\"type\":\"query\",\"sql\"|\"template\",...} for cell values and audits over the live model, {\"type\":\"render\",\"range\":...} for a PNG (~3,000 tokens — assert first, look second), {\"type\":\"check\"} for the structural audit. Artifact verify (workbooks, DOCX, PPTX, PDF): {\"type\":\"verify\",\"expectedText\":...} verifies a written artifact's extracted text, not image pixels or DOCX image alt text. Inspect DOCX alt text with inspect_docx query:image_placements; review images visually. PDF forms, text boxes, annotations, images and OCR use open_pdf/inspect_pdf. Opening, version selection, and live-model routing are automatic: if a file's version family has a live model, requests read that model, never a stale file copy. Special targets: \"sources\" lists this project's research sources; \"runs\" reads this conversation's run ledger (statuses, errors, per-run tool-call trace) for debugging what a previous run actually did.",
+      "sideEffects": "Reads are read-only (files, directories, URLs, documents, spreadsheet summaries). Spreadsheet query/render/check open the target as a live model first, importing it on first touch (model DuckDB file plus SQLite metadata); check additionally records check_* diagnostics rows.",
+      "parametersSchema": {
+        "properties": {
+          "documentation": {
+            "additionalProperties": false,
+            "description": "For software or API documentation pages only; omit it for files and for general web pages. Optional documentation context: restrict to official source hosts you have established, fetch actual pages, and keep requested version/platform explicit. This only narrows project web permission; it does not certify authority or version compatibility.",
+            "properties": {
+              "domains": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "minItems": 1,
+                "type": "array"
+              },
+              "platform": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "product": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "domains"
+            ],
+            "type": "object"
+          },
+          "request": {
+            "description": "JSON object, not a string. Start with {\"type\":\"map\"}; cells: {\"type\":\"query\",\"template\":\"cell_range\",\"params\":{\"sheet\":\"Sheet1\",\"range\":\"A1:H40\"}}. summary is bounded, check audits structure, render draws a region, verify reads a saved file. Page/narrow truncated results; summaries are partial. For known HTML URLs, {\"type\":\"tables\"} lists source tables; {\"type\":\"table\",\"tableIndex\":0,\"rowOffset\":0,\"rowLimit\":40} reads structured cells, spans and headers beyond prose-excerpt limits. All table indices/offsets are zero-based. Follow next offsets and pass expectedSourceHash because each page fetches again. Preserve useful results explicitly with text_edit when available; inspection writes no files.",
+            "properties": {
+              "baselinePath": {
+                "description": "Original .xlsx/.xlsm workbook for preservation comparison. Checks scalar values/types, retained parts, sheet/formula cells, missing/error caches, and changed cache types/values (numeric tolerance 1e-12). Dropped parts, removed formulas, lost caches, new errors and results that became text (a number, boolean or error that now holds text or a blank) fail preservation. Scalar changes, additions/removals and other changed formula results pass with reviewRequired:true; preservation.changedScalars, addedScalars and changedFormulaCaches sample them. Confirm each follows from the requested edits and disclose material changes. This does not identify intended edits or establish financial correctness or task completeness.",
+                "type": "string"
+              },
+              "columnLimit": {
+                "description": "table/read only: column window size, default 20, maximum 50.",
+                "maximum": 50,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "columnOffset": {
+                "description": "table/read only: zero-based first logical column, default 0.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "cursor": {
+                "description": "Continuation cursor from the previous page, unmodified.",
+                "type": "string"
+              },
+              "endLine": {
+                "description": "text only: last 1-based line of a plain-text/source file slice; give with startLine.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "expectedSourceHash": {
+                "description": "Optional sourceHash from the prior page: a versioned revision of all ordered parsed table structure and full normalized cell/caption text and bound adjacent unit notes, not unrelated page text. Each request fetches again; a mismatch fails. rawHtmlHash separately identifies the fetched HTML.",
+                "type": "string"
+              },
+              "expectedText": {
+                "description": "Optional body/page text checks. On a PDF, a string the page text lacks is also matched against text and choice form field values; the check then reports foundIn:\"form_field\" and field. Checkbox and radio states, annotation contents and DOCX image alt text are not checked: reopen a saved PDF with open_pdf, then inspect_pdf with its pdf_id and revision and query:{kind:'forms'} or query:{kind:'annotations',page:1}. For text drawn into PDF images, textSource:ocr checks rendered pixels. Whitespace runs are equivalent for prose probes; case and punctuation must match. Check DOCX alt text with inspect_docx query:image_placements and image content visually. Prose strings must appear as substrings. Numeric-only strings require a complete numeric token with the requested sign; -1 never matches -104, and 1 never matches -1, 1,000, 1.5 or 1e3. A display-formatted number (\"$1,313,963.90\", \"7.50%\") also matches its raw stored value (1313963.9, 0.075) because spreadsheet extraction renders numeric cells unformatted. Formatted probes ($, %, 1.47x) also match exact saved Excel displays, reported as foundIn:formatted_cell with sheet/cell; this does not prove formula freshness. Plain raw numeric probes remain strict. Raw numeric matches allow at most four representable floating-point steps, reported as numericToleranceUlps.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "focus": {
+                "description": "Topic or question for selecting a relevant file, document, or URL passage. A fetched passage is an excerpt: missing text does not mean missing source data. Refetch with a focused topic when needed.",
+                "type": "string"
+              },
+              "highlight": {
+                "description": "A1 ranges to outline in a spreadsheet render.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "include": {
+                "description": "summary only: sections cells, charts, outliers; defaults to all. Use type:summary with include:[outliers] for a bounded problems-only view. check uses rules, not include.",
+                "items": {
+                  "enum": [
+                    "cells",
+                    "charts",
+                    "outliers"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "limit": {
+                "description": "For target sources, maximum sources to list.",
+                "type": "integer"
+              },
+              "maxCells": {
+                "default": 300,
+                "description": "Cell budget (hard cap 1000). Oversized ranges are clamped and reported in 'truncated', never rejected.",
+                "type": "integer"
+              },
+              "maxFindings": {
+                "default": 100,
+                "maximum": 500,
+                "type": "integer"
+              },
+              "maxRows": {
+                "default": 200,
+                "description": "Row cap, default 200, hard limit 500. Results are also size-capped; when 'truncated' is true, narrow the query or page with LIMIT/OFFSET instead of raising maxRows. cell_range returns one row per cell (A1:I63 can be 567 rows), so read tall ranges in row bands. maxCells is summary's cell budget and does not apply to query.",
+                "type": "integer"
+              },
+              "outputDir": {
+                "description": "Optional directory for render outputs. Office conversions use a unique child directory so later-page inspection refers to the same conversion.",
+                "type": "string"
+              },
+              "page": {
+                "description": "Slides: the 1-based slide an inspection page starts at (nextPage). PDF pages are read with inspect_pdf.",
+                "type": "integer"
+              },
+              "params": {
+                "description": "Params (unknown fields rejected): formula_audit/diagnostics{sheet?}; hardcode_audit{sheet?,minColumn?:2} (includes text constants); source_coverage{sheet?,missingOnly?:true}; dependency_trace{cell,sheet?}; formula_search{formula,sheet?}; row_lookup{sheet,keyColumn,keyValue,valueColumn} (columns: A, BC); cell_range{sheet,range,styles?:false} (one A1 rectangle). Omit sheet for workbook-wide audits. assumption_book/scenario_outputs take none. cell_range returns one row per non-empty cell; styles:true adds formatting.",
+                "type": "object"
+              },
+              "range": {
+                "description": "A1 range such as 'A1:H40' or 'Model!A1:H40'; a bare cell ('B4') reads one cell. Omitted: summary reads the occupied extents clamped to maxCells; render draws at most 50 rows x 15 columns. Without scale, a render region past about 15 default-width columns and 57 default-height rows is refused; draw it in bands. An explicit scale clamps the region to 200 rows x 40 columns and reports the rest; its image can exceed the 1568px cap.",
+                "type": "string"
+              },
+              "render": {
+                "description": "If true, the selected page must render for ok:true. One preview covers renderPage (default 1) only; it is not a visual correctness or hidden-content-removal check.",
+                "type": "boolean"
+              },
+              "renderPage": {
+                "default": 1,
+                "description": "One-based PDF/converted Office page (or slide) to preview; requires render:true. The result covers this page only. Use the returned PDF path and pageCount to inspect remaining pages without converting the Office file again.",
+                "maximum": 10000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "revision": {
+                "description": "Slides: the slides.revision of the first page; required on every later page.",
+                "properties": {
+                  "byte_size": {
+                    "type": "integer"
+                  },
+                  "content_hash": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "byte_size",
+                  "content_hash"
+                ],
+                "type": "object"
+              },
+              "rowLimit": {
+                "description": "table/read only: row window size, default 40, maximum 100.",
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "rowOffset": {
+                "description": "table/read only: zero-based first source row, default 0.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "rules": {
+                "description": "check only: subset of structural audit rules; omit to run all six. include:[outliers] belongs to summary and is not an audit filter.",
+                "items": {
+                  "enum": [
+                    "hardcoded_constant_in_formula_band",
+                    "inconsistent_formula_in_band",
+                    "plug_constant_in_formula",
+                    "semantic_number_format",
+                    "error_value",
+                    "circular_reference"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "runId": {
+                "description": "For target runs, the run whose trace to read.",
+                "type": "string"
+              },
+              "scale": {
+                "maximum": 3,
+                "minimum": 0.75,
+                "type": "number"
+              },
+              "shapeOffset": {
+                "description": "Slides: the zero-based object a page starts at on that slide (nextShapeOffset).",
+                "type": "integer"
+              },
+              "sheet": {
+                "description": "Sheet name for summary, render, check and a query with no sql or template. On a live model, summary and render default to the sheet named in range, else the first sheet; check without sheet audits every sheet. Until query, render, check or map opens a file as a live model, summary lists every sheet and ignores sheet and range.",
+                "type": "string"
+              },
+              "sql": {
+                "description": "Send exactly one read-only DuckDB statement per call. display_value may be empty text, not NULL. For dates use TRY_STRPTIME(NULLIF(display_value, ''), '%m/%d/%Y') with the actual format; for numbers use TRY_CAST. Review/count failed conversions before filtering NULLs. Tables: sheets(id, model_id, sheet_index, name, start_row, start_column, row_count, column_count, visibility); cells(model_id, sheet_id, sheet_name, row_index, column_index, cell_ref, display_value, value_json, value_type, formula, number_format, source_id, assumption_id); formulas(model_id, sheet_id, cell_ref, formula, normalized_formula); cell_values(model_id, sheet_id, cell_ref, value_json, calculated_value_json); formats(model_id, sheet_id, cell_ref, format_json); comments(model_id, sheet_id, cell_ref, author, body); sources(model_id, title, uri, source_type, excerpt, retrieved_at); assumptions(model_id, label, value_json, source_id, rationale); dependencies(model_id, sheet_id, cell_ref, depends_on_sheet_id, depends_on_cell_ref, depends_on_cell_end, depends_on_first_row, depends_on_last_row, depends_on_first_col, depends_on_last_col, dependency_kind); diagnostics(model_id, sheet_id, cell_ref, diagnostic_kind, severity, message); named_ranges(id, model_id, sheet_id, scope_sheet_id, name, range_ref, hidden); column_widths(model_id, sheet_id, col, width); row_heights(model_id, sheet_id, row, height); cell_styles(model_id, sheet_id, cell_ref, font_color, bold, italic, underline, fill_color, border_json, align_h, align_v); charts(id, model_id, sheet_id, sheet_name, anchor_cell, width_px, height_px, spec_json); exports(model_id, snapshot_id, format, path, content_hash). Example: SELECT sheet_name, cell_ref, display_value, formula FROM cells WHERE sheet_name='Sheet1' ORDER BY row_index, column_index LIMIT 50. There is no value column: display_value is formatted text, value_json the typed value, value_type n/b/e/s (e = a real error). Formula search: use the formula_search template with {\"sheet\":\"Sheet1\",\"formula\":\"SUM(I4:I11)\"}; the formulas table has sheet_id, not sheet_name. Row lookup: after identifying table columns, use row_lookup with {\"sheet\":\"tlog\",\"keyColumn\":\"A\",\"keyValue\":\"cust1\",\"valueColumn\":\"C\"} instead of scanning the workbook repeatedly. Tables carrying sheet_id join to sheets.id (never sheets.sheet_index); for common cell/value/format inspection prefer the cell_range template with params {\"sheet\":\"Sheet1\",\"range\":\"A1:C20\"}. charts.id is what add_chart/update_chart/delete_chart reference as chart_id. Note: column_widths.width and row_heights.height store pixels, not the Excel units the edit operations take (chars = (px-5)/7, points = px/2). Pattern matching: DuckDB has no REGEXP operator — use LIKE ('O%') or regexp_matches(cell_ref, '^[NO]').",
+                "type": "string"
+              },
+              "startLine": {
+                "description": "text only: first 1-based line of a plain-text/source file slice; give with endLine.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "tableIndex": {
+                "description": "Zero-based table index from a tables result. Nested tables have separate indices; read requires this field.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "tableLimit": {
+                "description": "tables/list only: maximum tables, default 20.",
+                "maximum": 50,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "tableOffset": {
+                "description": "tables/list only: zero-based first table, default 0.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "template": {
+                "enum": [
+                  "formula_audit",
+                  "source_coverage",
+                  "hardcode_audit",
+                  "dependency_trace",
+                  "assumption_book",
+                  "diagnostics",
+                  "scenario_outputs",
+                  "cell_range",
+                  "formula_search",
+                  "row_lookup"
+                ],
+                "type": "string"
+              },
+              "textSource": {
+                "default": "selectable",
+                "description": "PDF only: selectable checks the stored text layer; ocr checks text recognized from rendered pixels of the exact saved revision (up to 50 pages), with backend/confidence reported. Use ocr for image-backed flyers, never add tiny/invisible text to satisfy verification. OCR is fallible; review the returned render as well. Other formats use selectable.",
+                "enum": [
+                  "selectable",
+                  "ocr"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "description": "Operation to perform. Omit request entirely for the default read.",
+                "enum": [
+                  "summary",
+                  "text",
+                  "tables",
+                  "table",
+                  "map",
+                  "query",
+                  "render",
+                  "check",
+                  "ocr",
+                  "verify"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          "target": {
+            "description": "File path or resourceId from an earlier result. Spreadsheet resources accept resourceId!Sheet!Range. URLs are accepted only when this profile permits web access.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "open_pdf",
+      "category": "read",
+      "description": "Open a host-resolved PDF. Returns a revision-bound handle: copy its pdf_id and revision into later calls. Reports capabilities (ocr among them), the tool and core limits, security, form state and fidelity warnings. Never send a password: the host supplies one for an encrypted file.",
+      "sideEffects": "Retains run-scoped document state and records its audit trace.",
+      "parametersSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "description": "A host-resolved reference, never a path this crate interprets. An encrypted document's password comes from the host, never from here.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "OpenPdfRequest",
+        "type": "object"
+      }
+    },
+    {
+      "name": "inspect_pdf",
+      "category": "read",
+      "description": "Read one exact revision: describe, text, search, render, content, links, forms, annotations, structure, outline, metadata, security, fonts, tables, images or ocr. Follow next_cursor until complete; truncated means a core cap stopped the read. render returns a base64 PNG at most 1600 px wide; ocr needs capabilities.ocr.",
+      "sideEffects": "Retains run-scoped document state and records its audit trace.",
+      "parametersSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "definitions": {
+          "PdfQuery": {
+            "description": "What `inspect_pdf` reads. Pages are 1-based. A kind without fields is an empty struct, not a unit variant: serde ignores `deny_unknown_fields` on an internally tagged unit variant, so `{\"kind\": \"forms\", \"page\": 2}` would read every page's fields instead of being refused.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "Every page's number, label, size in points and intrinsic rotation.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "describe"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "The text layer, one record per page: `page` alone, or every page. Never OCR: an image-only page has empty text.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "text"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "default": null,
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Text-layer matches with their boxes, at most the core's `max_search_results`.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "search"
+                    ],
+                    "type": "string"
+                  },
+                  "query": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "query"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "One page as a PNG, `width_px` clamped to the tool's render width.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "render"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "width_px": {
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page",
+                  "width_px"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "One page's selectable text spans with their boxes (PDF points, bottom-left origin).",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "content"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "One page's link boxes and targets.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "links"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Every form field: name, kind, page, rect, value and what it accepts.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "forms"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Every annotation (widgets and links included), or one page's.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "annotations"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "default": null,
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "One page's tagged structure elements, pre-order.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "structure"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "The outline (bookmarks), depth first.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "outline"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "The `/Info` dictionary's standard entries.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "metadata"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Encryption, `/P` permissions and the form's signature traits.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "security"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "The fonts every page draws text with, and whether each is embedded.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "fonts"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Detected table candidates (glass-tabular's own camelCase records).",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "tables"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "One page's image objects: box, pixel size and filters.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "images"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Text the host's OCR engine recognizes on `pages`; refused unless the host advertises OCR (`capabilities.ocr` in `open_pdf`).",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "ocr"
+                    ],
+                    "type": "string"
+                  },
+                  "pages": {
+                    "items": {
+                      "format": "uint32",
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "pages"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "PdfRevision": {
+            "description": "Content-addressed identity of one set of PDF bytes. Two handles opened from equal bytes carry equal revisions; every write produces a new one.",
+            "properties": {
+              "byte_size": {
+                "description": "`byteSize` and `contentHash` are the legacy spellings, still read: published manifests on disk carry them.",
+                "format": "uint64",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "content_hash": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "byte_size",
+              "content_hash"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "cursor": {
+            "default": null,
+            "description": "Omit for the first page; otherwise pass next_cursor verbatim. The token is bound to this handle, revision and complete query, not to the page size.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "default": 50,
+            "description": "At most 100 records; the result byte budget can end a page earlier.",
+            "format": "uint",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "pdf_id": {
+            "type": "string"
+          },
+          "query": {
+            "$ref": "#/definitions/PdfQuery"
+          },
+          "revision": {
+            "$ref": "#/definitions/PdfRevision"
+          }
+        },
+        "required": [
+          "pdf_id",
+          "query",
+          "revision"
+        ],
+        "title": "InspectPdfRequest",
+        "type": "object"
+      }
+    },
+    {
+      "name": "apply_pdf_edits",
+      "category": "write",
+      "description": "Apply one typed transaction guarded by transaction.base_revision (required), at most 128 edits. Each edit is verified on the saved output; an edit whose checks fail is not committed. stamp_image names a host image reference (PNG or JPEG, at most 8 MiB), never bytes. Does not publish a file: read the receipt, then save.",
+      "sideEffects": "Retains run-scoped document state and records its audit trace.",
+      "parametersSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "definitions": {
+          "AnnotationOp": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "A `/Text` annotation: a comment icon a viewer opens into a popup.",
+                "properties": {
+                  "at": {
+                    "description": "`[x, y]` of the icon's bottom-left corner; the icon is 20×20pt.",
+                    "items": {
+                      "format": "float",
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "author": {
+                    "default": "GlassWork",
+                    "type": "string"
+                  },
+                  "color": {
+                    "default": [
+                      255,
+                      220,
+                      60
+                    ],
+                    "items": {
+                      "format": "uint8",
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "contents": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "sticky_note"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "description": "1-based page number.",
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "at",
+                  "contents",
+                  "kind",
+                  "page"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Text drawn inside a box. Stored as a `/Stamp` carrying a real text object — the one route where pdfium builds an appearance with font resources — not as an editable `/FreeText`, whose default-appearance string the C API cannot set. The text is not in the page's selectable text layer.",
+                "properties": {
+                  "author": {
+                    "default": "GlassWork",
+                    "type": "string"
+                  },
+                  "color": {
+                    "default": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "items": {
+                      "format": "uint8",
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "contents": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "free_text"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "description": "1-based page number.",
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "rect": {
+                    "items": {
+                      "format": "float",
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "size": {
+                    "default": 10.0,
+                    "format": "float",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "contents",
+                  "kind",
+                  "page",
+                  "rect"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A highlight, underline or strikeout over text. Target either `text` (found on the page; `occurrence` disambiguates, 1-based) or explicit `rects` — one, never both.",
+                "properties": {
+                  "author": {
+                    "default": "GlassWork",
+                    "type": "string"
+                  },
+                  "color": {
+                    "default": null,
+                    "description": "Defaults per kind: highlight yellow, underline and strikeout red.",
+                    "items": {
+                      "format": "uint8",
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "contents": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "enum": [
+                      "highlight"
+                    ],
+                    "type": "string"
+                  },
+                  "occurrence": {
+                    "default": null,
+                    "format": "uint",
+                    "minimum": 1.0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "opacity": {
+                    "default": 1.0,
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "page": {
+                    "description": "1-based page number.",
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "rects": {
+                    "default": null,
+                    "items": {
+                      "items": {
+                        "format": "float",
+                        "type": "number"
+                      },
+                      "maxItems": 4,
+                      "minItems": 4,
+                      "type": "array"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "text": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A highlight, underline or strikeout over text. Target either `text` (found on the page; `occurrence` disambiguates, 1-based) or explicit `rects` — one, never both.",
+                "properties": {
+                  "author": {
+                    "default": "GlassWork",
+                    "type": "string"
+                  },
+                  "color": {
+                    "default": null,
+                    "description": "Defaults per kind: highlight yellow, underline and strikeout red.",
+                    "items": {
+                      "format": "uint8",
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "contents": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "enum": [
+                      "underline"
+                    ],
+                    "type": "string"
+                  },
+                  "occurrence": {
+                    "default": null,
+                    "format": "uint",
+                    "minimum": 1.0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "opacity": {
+                    "default": 1.0,
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "page": {
+                    "description": "1-based page number.",
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "rects": {
+                    "default": null,
+                    "items": {
+                      "items": {
+                        "format": "float",
+                        "type": "number"
+                      },
+                      "maxItems": 4,
+                      "minItems": 4,
+                      "type": "array"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "text": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A highlight, underline or strikeout over text. Target either `text` (found on the page; `occurrence` disambiguates, 1-based) or explicit `rects` — one, never both.",
+                "properties": {
+                  "author": {
+                    "default": "GlassWork",
+                    "type": "string"
+                  },
+                  "color": {
+                    "default": null,
+                    "description": "Defaults per kind: highlight yellow, underline and strikeout red.",
+                    "items": {
+                      "format": "uint8",
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "contents": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "enum": [
+                      "strikeout"
+                    ],
+                    "type": "string"
+                  },
+                  "occurrence": {
+                    "default": null,
+                    "format": "uint",
+                    "minimum": 1.0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "opacity": {
+                    "default": 1.0,
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "page": {
+                    "description": "1-based page number.",
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "rects": {
+                    "default": null,
+                    "items": {
+                      "items": {
+                        "format": "float",
+                        "type": "number"
+                      },
+                      "maxItems": 4,
+                      "minItems": 4,
+                      "type": "array"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "text": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A stroked (optionally filled) box annotation.",
+                "properties": {
+                  "author": {
+                    "default": "GlassWork",
+                    "type": "string"
+                  },
+                  "color": {
+                    "default": [
+                      220,
+                      0,
+                      0
+                    ],
+                    "items": {
+                      "format": "uint8",
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "contents": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "fill": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "enum": [
+                      "square"
+                    ],
+                    "type": "string"
+                  },
+                  "opacity": {
+                    "default": 1.0,
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "page": {
+                    "description": "1-based page number.",
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "rect": {
+                    "items": {
+                      "format": "float",
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "stroke_width": {
+                    "default": 1.0,
+                    "description": "Only `1.0` is accepted: pdfium's C API exposes no border setter, and its generator draws the spec default of 1pt. Refused rather than silently drawn at the wrong width.",
+                    "format": "float",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page",
+                  "rect"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A clickable area opening an external URL. Internal page targets are refused: pdfium's C API offers `FPDFAnnot_SetURI` only, no destination setter, and a `/Dest` needs a named destination the API cannot create.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "link"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "description": "1-based page number.",
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "page_target": {
+                    "default": null,
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "rect": {
+                    "items": {
+                      "format": "float",
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "url": {
+                    "default": null,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page",
+                  "rect"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "AnnotationRef": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "index": {
+                    "format": "uint",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "page": {
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "index",
+                  "page"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "Which existing annotation an edit addresses: its `/NM` id, as `annotations` lists it, or its 1-based page and 0-based position in that page's `/Annots`. A position shifts when annotations are removed or pages move, so a transaction takes one only with `base_revision` and never after an edit that removes annotations or deletes, reorders or inserts pages."
+          },
+          "AnnotationUpdate": {
+            "additionalProperties": false,
+            "description": "New metadata for one existing annotation; what is absent is kept. Only `/Contents` and the author (`/T`) change, and `/M` is stamped. Colour is not offered: PDFium refuses to recolour an annotation that has an appearance stream, so remove it and annotate again.",
+            "properties": {
+              "author": {
+                "description": "The author, `/T`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contents": {
+                "description": "The comment text. An empty string clears it. Refused for a `/FreeText` or a GlassPDF `free_text`, whose text is drawn into the appearance (remove it and create a new one), and for another writer's stamp, which may draw it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "target": {
+                "$ref": "#/definitions/AnnotationRef"
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "type": "object"
+          },
+          "FieldValue": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "description": "One of a single-select combo or list box's options, by its label exactly as `options` lists it.",
+                "properties": {
+                  "choice": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "choice"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "The radio widget whose `index_in_group` this is, among the widgets that share the field's name.",
+                "properties": {
+                  "group_option": {
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "group_option"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A value to write into a field: text for a text field, a boolean for a checkbox or a lone radio button, `{\"choice\": label}` for a combo or list box, `{\"group_option\": n}` for a radio group. Untagged: a string is always `Text` and a boolean `Checked`; an object is told by its one key."
+          },
+          "OverlayAlign": {
+            "description": "Horizontal anchoring of overlaid text relative to its `x`.",
+            "oneOf": [
+              {
+                "description": "`x` is the left edge (default).",
+                "enum": [
+                  "left"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "`x` is the horizontal centre — for a value centred in a box.",
+                "enum": [
+                  "center"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "`x` is the right edge — for a number in a numeric column.",
+                "enum": [
+                  "right"
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "OverlayOp": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "Text placed at a point on a page. Coordinates are PDF points with the origin at the page's bottom-left corner — the same space `page_content` reports text spans in, so a caller can read a label's box and write to the right of it.",
+                "properties": {
+                  "align": {
+                    "allOf": [
+                      {
+                        "$ref": "#/definitions/OverlayAlign"
+                      }
+                    ],
+                    "default": "left"
+                  },
+                  "kind": {
+                    "enum": [
+                      "text"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "description": "1-based page number.",
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "size": {
+                    "default": 10.0,
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "text": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "x": {
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "y": {
+                    "description": "Baseline of the text.",
+                    "format": "float",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page",
+                  "text",
+                  "x",
+                  "y"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Visual drawing only: underlying text, images and signatures remain; this is NOT redaction. rect is [left, bottom, right, top] in PDF points, origin bottom-left. White cover example: {kind:'rect', page:1, rect:[72,100,200,120], stroke_width:0, fill:true, color:[255,255,255]}.",
+                "properties": {
+                  "color": {
+                    "default": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "description": "RGB used for the stroke and, when enabled, the fill. Defaults to black; white is `[255, 255, 255]`.",
+                    "items": {
+                      "format": "uint8",
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "fill": {
+                    "default": false,
+                    "description": "Fill the rectangle with `color`: a boolean, never a color string.",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "enum": [
+                      "rect"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "rect": {
+                    "items": {
+                      "format": "float",
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "stroke_width": {
+                    "default": 0.75,
+                    "format": "float",
+                    "minimum": 0.0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "page",
+                  "rect"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "PdfOperation": {
+            "description": "One edit, tagged by op. An unknown field is refused, never ignored.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "overlay"
+                    ],
+                    "type": "string"
+                  },
+                  "operations": {
+                    "items": {
+                      "$ref": "#/definitions/OverlayOp"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "op",
+                  "operations"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "fields": {
+                    "additionalProperties": {
+                      "$ref": "#/definitions/FieldValue"
+                    },
+                    "type": "object"
+                  },
+                  "op": {
+                    "enum": [
+                      "fill_form"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "fields",
+                  "op"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Turn `pages` (every page when absent) clockwise by `degrees`, a multiple of 90.",
+                "properties": {
+                  "degrees": {
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "op": {
+                    "enum": [
+                      "rotate"
+                    ],
+                    "type": "string"
+                  },
+                  "pages": {
+                    "default": null,
+                    "items": {
+                      "format": "uint32",
+                      "minimum": 1.0,
+                      "type": "integer"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "degrees",
+                  "op"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "annotations": {
+                    "items": {
+                      "$ref": "#/definitions/AnnotationOp"
+                    },
+                    "type": "array"
+                  },
+                  "op": {
+                    "enum": [
+                      "annotate"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "annotations",
+                  "op"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "remove_annotations"
+                    ],
+                    "type": "string"
+                  },
+                  "targets": {
+                    "items": {
+                      "$ref": "#/definitions/AnnotationRef"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "op",
+                  "targets"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "update_annotations"
+                    ],
+                    "type": "string"
+                  },
+                  "updates": {
+                    "items": {
+                      "$ref": "#/definitions/AnnotationUpdate"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "op",
+                  "updates"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Delete these pages; at least one page must remain. To extract pages, delete the rest: forms, outline and links to kept pages survive.",
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "delete_pages"
+                    ],
+                    "type": "string"
+                  },
+                  "pages": {
+                    "items": {
+                      "format": "uint32",
+                      "minimum": 1.0,
+                      "type": "integer"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "op",
+                  "pages"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "`order[k]` is the page that becomes page `k + 1`: every page number exactly once. Links, outline and fields follow their pages.",
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "reorder_pages"
+                    ],
+                    "type": "string"
+                  },
+                  "order": {
+                    "items": {
+                      "format": "uint32",
+                      "minimum": 1.0,
+                      "type": "integer"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "op",
+                  "order"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Insert `count` blank pages after page `after` (0: before page 1), sized like page `after` (page 1 for 0) unless a side is given.",
+                "properties": {
+                  "after": {
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "count": {
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "height_points": {
+                    "default": null,
+                    "format": "float",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "op": {
+                    "enum": [
+                      "insert_blank_pages"
+                    ],
+                    "type": "string"
+                  },
+                  "width_points": {
+                    "default": null,
+                    "format": "float",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "after",
+                  "count",
+                  "op"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Set the visible area of `pages` (every page when absent) to `rect`, `[left, bottom, right, top]` in PDF points inside the MediaBox. Hides, never removes: text outside stays in the file.",
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "crop"
+                    ],
+                    "type": "string"
+                  },
+                  "pages": {
+                    "default": null,
+                    "items": {
+                      "format": "uint32",
+                      "minimum": 1.0,
+                      "type": "integer"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "rect": {
+                    "items": {
+                      "format": "float",
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "op",
+                  "rect"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Bake the form fields and annotations of `pages` (every page when absent) into page content. Values stop being editable, links stop working, and pop-ups, hidden and non-printing annotations go undrawn.",
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "flatten"
+                    ],
+                    "type": "string"
+                  },
+                  "pages": {
+                    "default": null,
+                    "items": {
+                      "format": "uint32",
+                      "minimum": 1.0,
+                      "type": "integer"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "op"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A text watermark, centred on each page it targets (every page when pages is absent) and turned rotation_degrees counter-clockwise as the page is displayed. It is a real, selectable text object in the embedded Inter face; background puts it under the page's content. Example: {op:'watermark', text:'DRAFT', opacity:0.2}.",
+                "properties": {
+                  "color": {
+                    "default": [
+                      128,
+                      128,
+                      128
+                    ],
+                    "description": "RGB, 0-255.",
+                    "items": {
+                      "format": "uint8",
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "layer": {
+                    "allOf": [
+                      {
+                        "$ref": "#/definitions/WatermarkLayer"
+                      }
+                    ],
+                    "default": "foreground"
+                  },
+                  "op": {
+                    "enum": [
+                      "watermark"
+                    ],
+                    "type": "string"
+                  },
+                  "opacity": {
+                    "default": 0.20000000298023224,
+                    "description": "Fill alpha: above 0, at most 1.",
+                    "format": "float",
+                    "maximum": 1.0,
+                    "minimum": 0.01,
+                    "type": "number"
+                  },
+                  "pages": {
+                    "default": null,
+                    "items": {
+                      "format": "uint32",
+                      "minimum": 1.0,
+                      "type": "integer"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "rotation_degrees": {
+                    "default": 45.0,
+                    "description": "Counter-clockwise, as the page is displayed.",
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "size": {
+                    "default": 48.0,
+                    "description": "Font size in points.",
+                    "format": "float",
+                    "maximum": 500.0,
+                    "minimum": 1.0,
+                    "type": "number"
+                  },
+                  "text": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "text"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "An image (a logo, a stamp, a picture of a signature) placed on a page. rect is [left, bottom, right, top] in PDF points, origin bottom-left; the image stays upright as the page is displayed. asset names a PNG or JPEG the host resolves (GlassWork: a file path the run may read). A picture of a signature is not a digital signature.",
+                "properties": {
+                  "asset": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "op": {
+                    "enum": [
+                      "stamp_image"
+                    ],
+                    "type": "string"
+                  },
+                  "page": {
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "preserve_aspect": {
+                    "default": true,
+                    "description": "Fit inside `rect` at the image's own aspect ratio, centred (default); false stretches it to fill `rect`.",
+                    "type": "boolean"
+                  },
+                  "rect": {
+                    "items": {
+                      "format": "float",
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "asset",
+                  "op",
+                  "page",
+                  "rect"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Remove what lies under areas and prove it; must be the last edit, so its checks describe the transaction's output.",
+                "properties": {
+                  "areas": {
+                    "items": {
+                      "$ref": "#/definitions/RedactArea"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "fill": {
+                    "default": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "description": "RGB, 0-255.",
+                    "items": {
+                      "format": "uint8",
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "graphics_policy": {
+                    "allOf": [
+                      {
+                        "$ref": "#/definitions/StraddlePolicy"
+                      }
+                    ],
+                    "default": "refuse",
+                    "description": "For an image, vector path or shading that crosses an area's edge."
+                  },
+                  "op": {
+                    "enum": [
+                      "redact"
+                    ],
+                    "type": "string"
+                  },
+                  "text_policy": {
+                    "allOf": [
+                      {
+                        "$ref": "#/definitions/StraddlePolicy"
+                      }
+                    ],
+                    "default": "refuse",
+                    "description": "For a text object that crosses an area's edge."
+                  }
+                },
+                "required": [
+                  "areas",
+                  "op"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "PdfRevision": {
+            "description": "Content-addressed identity of one set of PDF bytes. Two handles opened from equal bytes carry equal revisions; every write produces a new one.",
+            "properties": {
+              "byte_size": {
+                "description": "`byteSize` and `contentHash` are the legacy spellings, still read: published manifests on disk carry them.",
+                "format": "uint64",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "content_hash": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "byte_size",
+              "content_hash"
+            ],
+            "type": "object"
+          },
+          "PdfTransaction": {
+            "additionalProperties": false,
+            "description": "Unknown fields are refused: a misspelled guard would otherwise be dropped and the transaction would run unguarded.",
+            "properties": {
+              "actor": {
+                "default": null,
+                "description": "Who the edit is attributed to — an OS login name for a human edit, the agent's name for an agent run. Stamped by the host command, never trusted from the wire alone; the response carries the transaction as applied so the ledger records what ran, not what was sent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "base_revision": {
+                "$ref": "#/definitions/PdfRevision",
+                "description": "The revision the edits were composed against: copy it from the latest open, inspect or apply result. Any other revision is refused as stale."
+              },
+              "edits": {
+                "items": {
+                  "$ref": "#/definitions/PdfOperation"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "base_revision",
+              "edits"
+            ],
+            "type": "object"
+          },
+          "RedactArea": {
+            "additionalProperties": false,
+            "description": "One rectangle to redact.",
+            "properties": {
+              "page": {
+                "format": "uint32",
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              "rect": {
+                "description": "`[left, bottom, right, top]` in PDF points, origin bottom-left.",
+                "items": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              }
+            },
+            "required": [
+              "page",
+              "rect"
+            ],
+            "type": "object"
+          },
+          "StraddlePolicy": {
+            "description": "What happens to an object that crosses an area's edge.",
+            "oneOf": [
+              {
+                "description": "Refuse the redaction, naming the object and its bounds (default).",
+                "enum": [
+                  "refuse"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "Remove the whole object, including what it draws outside the area; the report lists that collateral.",
+                "enum": [
+                  "remove_whole_object"
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "WatermarkLayer": {
+            "description": "Where a watermark sits relative to the page's own content.",
+            "oneOf": [
+              {
+                "description": "Drawn over everything the page draws (default).",
+                "enum": [
+                  "foreground"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "Drawn under everything the page draws: text keeps its ink, and an opaque image or fill hides the watermark.",
+                "enum": [
+                  "background"
+                ],
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "properties": {
+          "pdf_id": {
+            "type": "string"
+          },
+          "transaction": {
+            "allOf": [
+              {
+                "$ref": "#/definitions/PdfTransaction"
+              }
+            ],
+            "description": "`base_revision` is required: copy the revision from the latest open, inspect or apply result."
+          }
+        },
+        "required": [
+          "pdf_id",
+          "transaction"
+        ],
+        "title": "ApplyPdfEditsRequest",
+        "type": "object"
+      }
+    },
+    {
+      "name": "verify_pdf_edits",
+      "category": "read",
+      "description": "Replay the last transaction on the revision before it and re-check this revision's bytes: status is verified, incomplete (a check could not run), failed or unedited.",
+      "sideEffects": "Retains run-scoped document state and records its audit trace.",
+      "parametersSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "definitions": {
+          "PdfRevision": {
+            "description": "Content-addressed identity of one set of PDF bytes. Two handles opened from equal bytes carry equal revisions; every write produces a new one.",
+            "properties": {
+              "byte_size": {
+                "description": "`byteSize` and `contentHash` are the legacy spellings, still read: published manifests on disk carry them.",
+                "format": "uint64",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "content_hash": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "byte_size",
+              "content_hash"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "pdf_id": {
+            "type": "string"
+          },
+          "revision": {
+            "$ref": "#/definitions/PdfRevision"
+          }
+        },
+        "required": [
+          "pdf_id",
+          "revision"
+        ],
+        "title": "VerifyPdfEditsRequest",
+        "type": "object"
+      }
+    },
+    {
+      "name": "save_pdf",
+      "category": "write",
+      "description": "Re-verify, then publish this revision through the host's destination policy and audit. A failed re-verification publishes nothing; an incomplete one publishes with completion incomplete. GlassWork defaults to the next sibling version of the source (report.pdf -> report_v02.pdf) and never overwrites an existing file or the source.",
+      "sideEffects": "Publishes a new versioned PDF and records its audit trace.",
+      "parametersSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "definitions": {
+          "PdfRevision": {
+            "description": "Content-addressed identity of one set of PDF bytes. Two handles opened from equal bytes carry equal revisions; every write produces a new one.",
+            "properties": {
+              "byte_size": {
+                "description": "`byteSize` and `contentHash` are the legacy spellings, still read: published manifests on disk carry them.",
+                "format": "uint64",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "content_hash": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "byte_size",
+              "content_hash"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "destination": {
+            "default": null,
+            "description": "Omit to let the host choose its normal versioned destination.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pdf_id": {
+            "type": "string"
+          },
+          "revision": {
+            "$ref": "#/definitions/PdfRevision"
+          }
+        },
+        "required": [
+          "pdf_id",
+          "revision"
+        ],
+        "title": "SavePdfRequest",
+        "type": "object"
+      }
+    },
+    {
+      "name": "pdf_export",
+      "category": "write",
+      "description": "Make PDFs and files around them; never edits an existing PDF (open_pdf, apply_pdf_edits and save_pdf do). Every write produces a NEW file and never rewrites a source. create_pdf_from_html typesets a new formatted document from self-contained HTML (letterhead, tables, styled text) through headless Chromium; local assets use assets:[{name,path}] and asset:name URLs. Use textMode:image for raster artwork, never invisible text to satisfy checks. Keep an editable HTML or Slides source for later text/shape edits (a layered PPTX can be an output chip; an HTML source stays in the trace); a flattened PDF is a preview. create_text_pdf writes a plain single-font text PDF; split writes each page to a new page-N.pdf and merge joins PDFs into one new file; both report what the copies dropped; extract_image saves one image a page draws (inspect_pdf's images query lists page and index) as a new PNG, for reuse as an HTML asset; ocr writes recognized text to a .txt/.md file (inspect_pdf's ocr query reads it into the reply) and needs an OCR engine on this machine. runtime_info checks renderer and OCR readiness without starting a download. publish_manifest verifies every PDF member and atomically writes a JSON manifest of exact verified revisions only if all supplied checks pass. Every result reports what was verified on the written output.",
+      "sideEffects": "runtime_info reads renderer readiness without starting a download. publish_manifest replaces only its requested JSON manifest after every PDF member passes. Other actions write a new file: generated or merged PDFs, split pages, an extracted PNG, or OCR text output. A source PDF is never rewritten.",
+      "parametersSchema": {
+        "properties": {
+          "action": {
+            "description": "Required fields per action: create_pdf_from_html{outputPath, html, assets?:[{name,path}], textMode?:'selectable'|'image', imagePages?:[n]} — self-contained HTML with inline CSS, images as data: URIs or asset:name references, @page for size/margins; file/http image URLs are rejected; a blank page is refused in every mode, and selectable mode refuses a page without selectable text unless imagePages lists it; the result reads back pagesWithoutText, fonts{embedded, notEmbedded}, sizeGate, links (missingExternal), outline, tagged and imageDpi, and its warnings must be relayed; create_text_pdf{outputPath, title?, text?}; split{path, outputDir} — new page-N.pdf files only; merge{paths, outputPath} — reports the form fields, outline and /Info the copy dropped; extract_image{path, page, index, outputPath} — a new .png, never replacing a file; ocr{path, outputPath, maxPages?} — .txt or .md, never the source; refused when this machine has no OCR engine; runtime_info{}; publish_manifest{manifestPath, batch}.",
+            "enum": [
+              "runtime_info",
+              "publish_manifest",
+              "create_pdf_from_html",
+              "create_text_pdf",
+              "split",
+              "merge",
+              "extract_image",
+              "ocr"
+            ],
+            "type": "string"
+          },
+          "assets": {
+            "description": "For HTML creation: local PNG/JPEG files, at most 32 MB total. Reference each as asset:name in img src or CSS url(). The host checks read permissions and embeds the bytes; no local server or base64 in your call is needed.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "path"
+              ],
+              "type": "object"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
+          "batch": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "clientId": {
+                  "description": "Unique client/account label. Include its actual document identity in expectedText.",
+                  "type": "string"
+                },
+                "expectedText": {
+                  "description": "Required per-client checks, including identity and exact values. This checklist is recorded, not inferred from the clientId label.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "path": {
+                  "description": "Existing completed PDF; no two members may name the same canonical file.",
+                  "type": "string"
+                },
+                "render": {
+                  "default": false,
+                  "description": "Require a successful page-1 render. This is not visual review or all-page coverage.",
+                  "type": "boolean"
+                },
+                "textSource": {
+                  "default": "selectable",
+                  "description": "ocr checks this member's expectedText against text recognized from its rendered pixels (image-backed PDFs, up to 50 pages each; OCR members of one batch may total at most 200 pages). OCR is fallible; the member's verification.verificationScope.text records which source was checked.",
+                  "enum": [
+                    "selectable",
+                    "ocr"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "clientId",
+                "path",
+                "expectedText"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "html": {
+            "description": "For create_pdf_from_html: a complete HTML document. Fonts: Inter and JetBrains Mono are available by name; any other face depends on this machine's installed fonts unless inlined as a data: URI. External stylesheets, font sources and script src are refused, as is a font that fails to load. The result's fonts lists the faces the PDF embeds and those it does not. Headings become the PDF's outline.",
+            "type": "string"
+          },
+          "imagePages": {
+            "description": "For HTML creation in selectable mode: 1-based pages that are artwork (a cover image) and may lack selectable text; verify them with textSource:'ocr'. Any other textless page is refused, and so is a blank page even when listed; it is most often an overflow page, so fix the HTML.",
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "For extract_image: the image's 0-based index on that page, as inspect_pdf's images query lists it.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "manifestPath": {
+            "description": "For publish_manifest: .json destination, distinct from every input PDF. Publication records supplied checks and exact hashes; it does not make member files immutable or certify visual correctness.",
+            "type": "string"
+          },
+          "maxPages": {
+            "description": "OCR page cap. Default 5.",
+            "type": "integer"
+          },
+          "outputDir": {
+            "description": "Output directory for split pages.",
+            "type": "string"
+          },
+          "outputPath": {
+            "description": "Output path for generated or merged PDFs, an extracted .png, or OCR text.",
+            "type": "string"
+          },
+          "page": {
+            "description": "For extract_image: the 1-based page that draws the image.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "path": {
+            "description": "Source PDF for split, extract_image and ocr.",
+            "type": "string"
+          },
+          "paths": {
+            "description": "Input PDFs for merge.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          },
+          "textMode": {
+            "default": "selectable",
+            "description": "For HTML creation: selectable requires a real text layer on every page not listed in imagePages. image permits raster/image-backed artwork and reports text availability separately; verify visible text with inspect request {type:'verify',textSource:'ocr',expectedText:[...],render:true}, then review the render. Never add invisible or tiny duplicate text to pass a check. Preserve an editable HTML/Slides source for object edits.",
+            "enum": [
+              "selectable",
+              "image"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "todo_write",
+      "category": "read",
+      "description": "Publish or update the agent's progress checklist for this run. Send the FULL updated list each call (this tool replaces — it does not append). Use it for multi-step tasks so the user sees what's done, what's in progress, and what's pending. Mark exactly ONE todo as in_progress at a time. Update the list in the same turn as your next tool call (tick what just finished, start what comes next); do not spend a turn on todo_write alone, except the final all-complete update before your answer. Skip this tool for trivial single-step requests.",
+      "sideEffects": "Updates the run's progress checklist visible to the user. No external effect.",
+      "parametersSchema": {
+        "properties": {
+          "todos": {
+            "description": "The full updated todo list. Replaces previous content.",
+            "items": {
+              "properties": {
+                "activeForm": {
+                  "description": "Present-continuous form rendered while in_progress, e.g. 'Running tests'.",
+                  "type": "string"
+                },
+                "content": {
+                  "description": "Imperative form, e.g. 'Run tests'.",
+                  "type": "string"
+                },
+                "status": {
+                  "description": "Lifecycle state of this todo.",
+                  "enum": [
+                    "pending",
+                    "in_progress",
+                    "completed"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "content",
+                "status"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "todos"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "artifact_outputs",
+      "category": "read",
+      "description": "Select this run's final deliverable files for the user's output chips. Call once before the final answer when this run saved or exported a file, with the FULL list of final paths from successful save receipts, including editable Office sources such as a layered .pptx. Only Office, PDF, image and audio files recorded by this run can be chips; HTML, Markdown and text sources stay in the trace, so omit them. Omit tests, previews and discarded/superseded drafts; they remain in the trace. If this run wrote no file, do not call this tool. An empty list means every file this run wrote is a probe or discarded draft. This does not verify files or change/delete their contents. Call again if the final selection changes.",
+      "sideEffects": "Persists the run's output selection; does not modify user files.",
+      "parametersSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "type": "array"
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "type": "object"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "content": "",
+      "model": "claude-opus-5",
+      "usage": null,
+      "toolCalls": [
+        {
+          "id": "call_1",
+          "function": {
+            "name": "open_pdf",
+            "arguments": "{\"source\":\"form.pdf\"}"
+          }
+        }
+      ]
+    },
+    {
+      "content": "",
+      "model": "claude-opus-5",
+      "usage": null,
+      "toolCalls": [
+        {
+          "id": "call_2",
+          "function": {
+            "name": "inspect_pdf",
+            "arguments": "{\"pdf_id\":\"pdf-05d33df967130bdb5d7368f9-1\",\"query\":{\"kind\":\"forms\"},\"revision\":{\"byte_size\":1091,\"content_hash\":\"abc2be90c4222990acc9bf34bd1374cd7b3ea6c618722ac13df4adde3f5d7db5\"}}"
+          }
+        }
+      ]
+    },
+    {
+      "content": "",
+      "model": "claude-opus-5",
+      "usage": null,
+      "toolCalls": [
+        {
+          "id": "call_3",
+          "function": {
+            "name": "inspect_pdf",
+            "arguments": "{\"pdf_id\":\"pdf-05d33df967130bdb5d7368f9-1\",\"query\":{\"kind\":\"content\",\"page\":1},\"revision\":{\"byte_size\":1091,\"content_hash\":\"abc2be90c4222990acc9bf34bd1374cd7b3ea6c618722ac13df4adde3f5d7db5\"}}"
+          }
+        }
+      ]
+    },
+    {
+      "content": "",
+      "model": "claude-opus-5",
+      "usage": null,
+      "toolCalls": [
+        {
+          "id": "call_4",
+          "function": {
+            "name": "apply_pdf_edits",
+            "arguments": "{\"pdf_id\":\"pdf-05d33df967130bdb5d7368f9-1\",\"transaction\":{\"base_revision\":{\"byte_size\":1091,\"content_hash\":\"abc2be90c4222990acc9bf34bd1374cd7b3ea6c618722ac13df4adde3f5d7db5\"},\"edits\":[{\"fields\":{\"Name\":\"Ada Lovelace\"},\"op\":\"fill_form\"},{\"op\":\"overlay\",\"operations\":[{\"kind\":\"text\",\"page\":1,\"size\":12,\"text\":\"Reviewed\",\"x\":200,\"y\":340}]}]}}"
+          }
+        }
+      ]
+    },
+    {
+      "content": "",
+      "model": "claude-opus-5",
+      "usage": null,
+      "toolCalls": [
+        {
+          "id": "call_5",
+          "function": {
+            "name": "verify_pdf_edits",
+            "arguments": "{\"pdf_id\":\"pdf-05d33df967130bdb5d7368f9-1\",\"revision\":{\"byte_size\":222543,\"content_hash\":\"written-revision-1\"}}"
+          }
+        }
+      ]
+    },
+    {
+      "content": "",
+      "model": "claude-opus-5",
+      "usage": null,
+      "toolCalls": [
+        {
+          "id": "call_6",
+          "function": {
+            "name": "save_pdf",
+            "arguments": "{\"destination\":\"form-reviewed.pdf\",\"pdf_id\":\"pdf-05d33df967130bdb5d7368f9-1\",\"revision\":{\"byte_size\":222543,\"content_hash\":\"written-revision-1\"}}"
+          }
+        }
+      ]
+    },
+    {
+      "content": "",
+      "model": "claude-opus-5",
+      "usage": null,
+      "toolCalls": [
+        {
+          "id": "call_7",
+          "function": {
+            "name": "open_pdf",
+            "arguments": "{\"source\":\"form-reviewed.pdf\"}"
+          }
+        }
+      ]
+    },
+    {
+      "content": "",
+      "model": "claude-opus-5",
+      "usage": null,
+      "toolCalls": [
+        {
+          "id": "call_8",
+          "function": {
+            "name": "inspect_pdf",
+            "arguments": "{\"pdf_id\":\"pdf-05d33df967130bdb5d7368f9-2\",\"query\":{\"kind\":\"forms\"},\"revision\":{\"byte_size\":222543,\"content_hash\":\"written-revision-1\"}}"
+          }
+        }
+      ]
+    },
+    {
+      "content": "",
+      "model": "claude-opus-5",
+      "usage": null,
+      "toolCalls": [
+        {
+          "id": "call_9",
+          "function": {
+            "name": "inspect",
+            "arguments": "{\"request\":{\"expectedText\":[\"Expense form\",\"Reviewed\"],\"type\":\"verify\"},\"target\":\"form-reviewed.pdf\"}"
+          }
+        }
+      ]
+    },
+    {
+      "content": "",
+      "model": "claude-opus-5",
+      "usage": null,
+      "toolCalls": [
+        {
+          "id": "call_10",
+          "function": {
+            "name": "artifact_outputs",
+            "arguments": "{\"paths\":[\"/workspace/form-reviewed.pdf\"]}"
+          }
+        }
+      ]
+    },
+    {
+      "content": "Filled Name with 'Ada Lovelace'; Department and Amount are still empty. Stamped 'Reviewed' at the top right of page 1 and saved form-reviewed.pdf. form.pdf is unchanged.",
+      "model": "claude-opus-5",
+      "usage": null
+    }
+  ],
+  "toolCalls": [
+    {
+      "toolName": "open_pdf",
+      "input": {
+        "source": "form.pdf"
+      },
+      "intent": {
+        "category": "read",
+        "resource": "none",
+        "paths": [
+          {
+            "path": "form.pdf",
+            "operation": "read"
+          }
+        ]
+      },
+      "result": {
+        "success": true,
+        "output": "{\n  \"capabilities\": {\n    \"annotations\": true,\n    \"edits\": true,\n    \"links\": true,\n    \"ocr\": false,\n    \"renders_pages\": true,\n    \"search\": true,\n    \"stable_citations\": true,\n    \"text_selection\": true\n  },\n  \"complete\": true,\n  \"contract_version\": 1,\n  \"fidelity_warnings\": [],\n  \"form_state\": {\n    \"field_count\": 3,\n    \"fillable_count\": 3\n  },\n  \"limits\": {\n    \"core\": {\n      \"max_drawn_text_chars\": 2000,\n      \"max_image_bytes\": 8388608,\n      \"max_image_pixels\": 25000000,\n      \"max_inserted_pages\": 1000,\n      \"max_redact_areas\": 1000,\n      \"max_render_pixels\": 20480000,\n      \"max_render_width_px\": 3200,\n      \"max_search_results\": 500,\n      \"max_transaction_edits\": 128,\n      \"min_render_width_px\": 160\n    },\n    \"tool\": {\n      \"max_documents\": 16,\n      \"max_operations\": 128,\n      \"max_render_bytes\": 2097152,\n      \"max_render_width_px\": 1600,\n      \"max_request_bytes\": 2097152,\n      \"max_result_bytes\": 65536,\n      \"max_retained_bytes\": 536870912\n    }\n  },\n  \"next_cursor\": null,\n  \"page_count\": 1,\n  \"pdf_id\": \"pdf-05d33df967130bdb5d7368f9-1\",\n  \"revision\": {\n    \"byte_size\": 1091,\n    \"content_hash\": \"abc2be90c4222990acc9bf34bd1374cd7b3ea6c618722ac13df4adde3f5d7db5\"\n  },\n  \"security\": {\n    \"encrypted\": false,\n    \"opened_with_host_password\": false,\n    \"permissions\": {\n      \"annotate\": true,\n      \"assemble\": true,\n      \"encrypted\": false,\n      \"extract\": true,\n      \"fill_forms\": true,\n      \"modify_contents\": true,\n      \"print\": true\n    }\n  },\n  \"truncated\": false,\n  \"warnings\": []\n}",
+        "error": null,
+        "progress": "evidence"
+      }
+    },
+    {
+      "toolName": "inspect_pdf",
+      "input": {
+        "pdf_id": "pdf-05d33df967130bdb5d7368f9-1",
+        "query": {
+          "kind": "forms"
+        },
+        "revision": {
+          "byte_size": 1091,
+          "content_hash": "abc2be90c4222990acc9bf34bd1374cd7b3ea6c618722ac13df4adde3f5d7db5"
+        }
+      },
+      "intent": {
+        "category": "read",
+        "resource": "none",
+        "paths": [
+          {
+            "path": "form.pdf",
+            "operation": "read"
+          }
+        ]
+      },
+      "result": {
+        "success": true,
+        "output": "{\n  \"complete\": true,\n  \"contract_version\": 1,\n  \"items\": [\n    {\n      \"fillable\": true,\n      \"index_in_group\": null,\n      \"kind\": \"text\",\n      \"max_length\": null,\n      \"multiselect\": false,\n      \"name\": \"Name\",\n      \"nearby_text\": null,\n      \"options\": [],\n      \"page\": 1,\n      \"rect\": [\n        30.0,\n        280.0,\n        270.0,\n        305.0\n      ],\n      \"value\": null\n    },\n    {\n      \"fillable\": true,\n      \"index_in_group\": null,\n      \"kind\": \"text\",\n      \"max_length\": null,\n      \"multiselect\": false,\n      \"name\": \"Department\",\n      \"nearby_text\": null,\n      \"options\": [],\n      \"page\": 1,\n      \"rect\": [\n        30.0,\n        240.0,\n        270.0,\n        265.0\n      ],\n      \"value\": null\n    },\n    {\n      \"fillable\": true,\n      \"index_in_group\": null,\n      \"kind\": \"text\",\n      \"max_length\": null,\n      \"multiselect\": false,\n      \"name\": \"Amount\",\n      \"nearby_text\": null,\n      \"options\": [],\n      \"page\": 1,\n      \"rect\": [\n        30.0,\n        200.0,\n        270.0,\n        225.0\n      ],\n      \"value\": null\n    }\n  ],\n  \"next_cursor\": null,\n  \"pdf_id\": \"pdf-05d33df967130bdb5d7368f9-1\",\n  \"revision\": {\n    \"byte_size\": 1091,\n    \"content_hash\": \"abc2be90c4222990acc9bf34bd1374cd7b3ea6c618722ac13df4adde3f5d7db5\"\n  },\n  \"total\": 3,\n  \"truncated\": false,\n  \"warnings\": []\n}",
+        "error": null,
+        "progress": "evidence"
+      }
+    },
+    {
+      "toolName": "inspect_pdf",
+      "input": {
+        "pdf_id": "pdf-05d33df967130bdb5d7368f9-1",
+        "query": {
+          "kind": "content",
+          "page": 1
+        },
+        "revision": {
+          "byte_size": 1091,
+          "content_hash": "abc2be90c4222990acc9bf34bd1374cd7b3ea6c618722ac13df4adde3f5d7db5"
+        }
+      },
+      "intent": {
+        "category": "read",
+        "resource": "none",
+        "paths": [
+          {
+            "path": "form.pdf",
+            "operation": "read"
+          }
+        ]
+      },
+      "result": {
+        "success": true,
+        "output": "{\n  \"complete\": true,\n  \"contract_version\": 1,\n  \"items\": [\n    {\n      \"bbox\": [\n        31.106000900268555,\n        337.2279968261719,\n        115.47000122070312,\n        350.1919860839844\n      ],\n      \"text\": \"Expense form\"\n    }\n  ],\n  \"next_cursor\": null,\n  \"pdf_id\": \"pdf-05d33df967130bdb5d7368f9-1\",\n  \"revision\": {\n    \"byte_size\": 1091,\n    \"content_hash\": \"abc2be90c4222990acc9bf34bd1374cd7b3ea6c618722ac13df4adde3f5d7db5\"\n  },\n  \"total\": 1,\n  \"truncated\": false,\n  \"warnings\": []\n}",
+        "error": null,
+        "progress": "evidence"
+      }
+    },
+    {
+      "toolName": "apply_pdf_edits",
+      "input": {
+        "pdf_id": "pdf-05d33df967130bdb5d7368f9-1",
+        "transaction": {
+          "base_revision": {
+            "byte_size": 1091,
+            "content_hash": "abc2be90c4222990acc9bf34bd1374cd7b3ea6c618722ac13df4adde3f5d7db5"
+          },
+          "edits": [
+            {
+              "fields": {
+                "Name": "Ada Lovelace"
+              },
+              "op": "fill_form"
+            },
+            {
+              "op": "overlay",
+              "operations": [
+                {
+                  "kind": "text",
+                  "page": 1,
+                  "size": 12,
+                  "text": "Reviewed",
+                  "x": 200,
+                  "y": 340
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "intent": {
+        "category": "write",
+        "resource": "none",
+        "paths": [
+          {
+            "path": "form.pdf",
+            "operation": "read"
+          }
+        ]
+      },
+      "result": {
+        "success": true,
+        "output": "{\n  \"complete\": true,\n  \"completion_state\": \"edited_not_saved\",\n  \"contract_version\": 1,\n  \"next_cursor\": null,\n  \"pdf_id\": \"pdf-05d33df967130bdb5d7368f9-1\",\n  \"receipt\": {\n    \"base_revision\": {\n      \"byte_size\": 1091,\n      \"content_hash\": \"abc2be90c4222990acc9bf34bd1374cd7b3ea6c618722ac13df4adde3f5d7db5\"\n    },\n    \"base_revision_guarded\": true,\n    \"output_revision\": {\n      \"byte_size\": 222543,\n      \"content_hash\": \"written-revision-1\"\n    },\n    \"preservation\": {\n      \"annotations_changed_pages\": [],\n      \"byte_identical\": false,\n      \"byte_identity_reason\": \"FPDF_SaveAsCopy rewrites the whole file: object numbers, offsets and stream encodings change on every page, touched or not. Untouched pages are preserved semantically (text, links, annotations, image count), never byte for byte.\",\n      \"form_values_changed\": [],\n      \"geometry_changed_pages\": [],\n      \"image_count_changed_pages\": [],\n      \"links_changed_pages\": [],\n      \"page_count_after\": 1,\n      \"page_count_before\": 1,\n      \"text_changed_pages\": [],\n      \"untouched_pages\": []\n    },\n    \"steps\": [\n      {\n        \"filled\": [\n          {\n            \"group_option\": null,\n            \"kind\": \"text\",\n            \"name\": \"Name\",\n            \"nearby_text\": null,\n            \"page\": 1,\n            \"read_back\": \"Ada Lovelace\",\n            \"set_as_requested\": true,\n            \"visible_in_render\": true\n          }\n        ],\n        \"form\": {\n          \"sig_flags_append_only\": false,\n          \"usage_rights_signature\": false,\n          \"xfa\": \"none\"\n        },\n        \"note\": \"Text values are stored in /V and PDFium regenerated the widget appearance where the form allows it; checkboxes and radios were toggled through pdfium's own click path, and combo and list box options selected through pdfium's own selection, which write proper names and appearances. set_as_requested compares each value read back from the saved file with the request. visible_in_render is measured with PDFium: the saved page was rendered and each field's rectangle compared against the source. It is false when the render does not agree with the request: no ink for a written value, or ink left after a clear or untick. Other viewers' font substitution and XFA behavior are not verified; the field's value and PDFium visibility are separate from cross-viewer fidelity.\",\n        \"op\": \"fill_form\",\n        \"output_revision\": {\n          \"byte_size\": 2631,\n          \"content_hash\": \"written-revision-2\"\n        },\n        \"source_revision\": {\n          \"byte_size\": 1091,\n          \"content_hash\": \"abc2be90c4222990acc9bf34bd1374cd7b3ea6c618722ac13df4adde3f5d7db5\"\n        },\n        \"warnings\": []\n      },\n      {\n        \"collision_count\": 0,\n        \"content_removal_performed\": false,\n        \"font\": \"Inter (embedded)\",\n        \"op\": \"overlay\",\n        \"operations\": 1,\n        \"output_revision\": {\n          \"byte_size\": 222543,\n          \"content_hash\": \"written-revision-1\"\n        },\n        \"page_count\": 1,\n        \"placements\": [\n          {\n            \"bounds\": [\n              201.05599975585938,\n              339.8680114746094,\n              254.58799743652344,\n              349.1440124511719\n            ],\n            \"collisions\": [],\n            \"page\": 1,\n            \"text\": \"Reviewed\",\n            \"visible_in_render\": true\n          }\n        ],\n        \"source_revision\": {\n          \"byte_size\": 2631,\n          \"content_hash\": \"written-revision-2\"\n        },\n        \"texts_extracted\": 1,\n        \"texts_missing\": [],\n        \"visual_verification\": \"text_measured_rects_not_measured\"\n      }\n    ],\n    \"verification\": {\n      \"annotations_not_removed\": [],\n      \"annotations_not_updated\": [],\n      \"annotations_not_visible\": [],\n      \"annotations_text_clipped\": [],\n      \"annotations_unverified\": [],\n      \"annotations_without_appearance\": [],\n      \"fields_not_set\": [],\n      \"fields_not_visible\": [],\n      \"fields_unverified\": [],\n      \"form_warnings\": [],\n      \"overlay_collisions\": 0,\n      \"overlay_texts_missing\": [],\n      \"overlay_texts_not_visible\": [],\n      \"overlay_texts_unverified\": [],\n      \"pages_mismatched\": [],\n      \"passed\": true,\n      \"redaction_leaks\": [],\n      \"redaction_unverified\": [],\n      \"stamps_not_visible\": [],\n      \"stamps_unverified\": [],\n      \"status\": \"passed\",\n      \"text_occluded\": [],\n      \"watermarks_missing\": []\n    }\n  },\n  \"revision\": {\n    \"byte_size\": 222543,\n    \"content_hash\": \"written-revision-1\"\n  },\n  \"truncated\": false,\n  \"warnings\": []\n}",
+        "error": null,
+        "progress": "evidence"
+      }
+    },
+    {
+      "toolName": "verify_pdf_edits",
+      "input": {
+        "pdf_id": "pdf-05d33df967130bdb5d7368f9-1",
+        "revision": {
+          "byte_size": 222543,
+          "content_hash": "written-revision-1"
+        }
+      },
+      "intent": {
+        "category": "read",
+        "resource": "none",
+        "paths": [
+          {
+            "path": "form.pdf",
+            "operation": "read"
+          }
+        ]
+      },
+      "result": {
+        "success": true,
+        "output": "{\n  \"complete\": true,\n  \"contract_version\": 1,\n  \"next_cursor\": null,\n  \"pdf_id\": \"pdf-05d33df967130bdb5d7368f9-1\",\n  \"revision\": {\n    \"byte_size\": 222543,\n    \"content_hash\": \"written-revision-1\"\n  },\n  \"status\": \"verified\",\n  \"truncated\": false,\n  \"verification\": {\n    \"coverage\": {\n      \"checks_not_run\": [],\n      \"checks_run\": [\n        \"annotations\",\n        \"field_read_back\",\n        \"field_values\",\n        \"field_visibility\",\n        \"image_count\",\n        \"links\",\n        \"overlay_text_extraction\",\n        \"overlay_visibility\",\n        \"page_geometry\",\n        \"preservation\",\n        \"replay\",\n        \"text\"\n      ],\n      \"pages_compared\": 1,\n      \"pages_total\": 1\n    },\n    \"differences\": [],\n    \"replay_receipt_status\": \"passed\",\n    \"status\": \"passed\",\n    \"supplied_output_status\": \"passed\"\n  },\n  \"warnings\": []\n}",
+        "error": null,
+        "progress": "evidence"
+      }
+    },
+    {
+      "toolName": "save_pdf",
+      "input": {
+        "destination": "form-reviewed.pdf",
+        "pdf_id": "pdf-05d33df967130bdb5d7368f9-1",
+        "revision": {
+          "byte_size": 222543,
+          "content_hash": "written-revision-1"
+        }
+      },
+      "intent": {
+        "category": "write",
+        "resource": "none",
+        "paths": [
+          {
+            "path": "form.pdf",
+            "operation": "read"
+          },
+          {
+            "path": "/workspace/form-reviewed.pdf",
+            "operation": "write"
+          }
+        ]
+      },
+      "result": {
+        "success": true,
+        "output": "{\n  \"complete\": true,\n  \"completion\": \"verified\",\n  \"completion_state\": \"saved\",\n  \"content_hash\": \"written-revision-1\",\n  \"contract_version\": 1,\n  \"next_cursor\": null,\n  \"output\": {\n    \"reference\": \"/workspace/form-reviewed.pdf\",\n    \"revision\": {\n      \"byte_size\": 222543,\n      \"content_hash\": \"written-revision-1\"\n    }\n  },\n  \"path\": \"/workspace/form-reviewed.pdf\",\n  \"pdf_id\": \"pdf-05d33df967130bdb5d7368f9-1\",\n  \"preservation\": {\n    \"annotations_changed_pages\": [],\n    \"byte_identical\": false,\n    \"byte_identity_reason\": \"FPDF_SaveAsCopy rewrites the whole file: object numbers, offsets and stream encodings change on every page, touched or not. Untouched pages are preserved semantically (text, links, annotations, image count), never byte for byte.\",\n    \"form_values_changed\": [],\n    \"geometry_changed_pages\": [],\n    \"image_count_changed_pages\": [],\n    \"links_changed_pages\": [],\n    \"page_count_after\": 1,\n    \"page_count_before\": 1,\n    \"text_changed_pages\": [],\n    \"untouched_pages\": []\n  },\n  \"revision\": {\n    \"byte_size\": 222543,\n    \"content_hash\": \"written-revision-1\"\n  },\n  \"truncated\": false,\n  \"warnings\": []\n}",
+        "error": null,
+        "progress": "evidence"
+      }
+    },
+    {
+      "toolName": "open_pdf",
+      "input": {
+        "source": "form-reviewed.pdf"
+      },
+      "intent": {
+        "category": "read",
+        "resource": "none",
+        "paths": [
+          {
+            "path": "form-reviewed.pdf",
+            "operation": "read"
+          }
+        ]
+      },
+      "result": {
+        "success": true,
+        "output": "{\n  \"capabilities\": {\n    \"annotations\": true,\n    \"edits\": true,\n    \"links\": true,\n    \"ocr\": false,\n    \"renders_pages\": true,\n    \"search\": true,\n    \"stable_citations\": true,\n    \"text_selection\": true\n  },\n  \"complete\": true,\n  \"contract_version\": 1,\n  \"fidelity_warnings\": [],\n  \"form_state\": {\n    \"field_count\": 3,\n    \"fillable_count\": 3\n  },\n  \"limits\": {\n    \"core\": {\n      \"max_drawn_text_chars\": 2000,\n      \"max_image_bytes\": 8388608,\n      \"max_image_pixels\": 25000000,\n      \"max_inserted_pages\": 1000,\n      \"max_redact_areas\": 1000,\n      \"max_render_pixels\": 20480000,\n      \"max_render_width_px\": 3200,\n      \"max_search_results\": 500,\n      \"max_transaction_edits\": 128,\n      \"min_render_width_px\": 160\n    },\n    \"tool\": {\n      \"max_documents\": 16,\n      \"max_operations\": 128,\n      \"max_render_bytes\": 2097152,\n      \"max_render_width_px\": 1600,\n      \"max_request_bytes\": 2097152,\n      \"max_result_bytes\": 65536,\n      \"max_retained_bytes\": 536870912\n    }\n  },\n  \"next_cursor\": null,\n  \"page_count\": 1,\n  \"pdf_id\": \"pdf-05d33df967130bdb5d7368f9-2\",\n  \"revision\": {\n    \"byte_size\": 222543,\n    \"content_hash\": \"written-revision-1\"\n  },\n  \"security\": {\n    \"encrypted\": false,\n    \"opened_with_host_password\": false,\n    \"permissions\": {\n      \"annotate\": true,\n      \"assemble\": true,\n      \"encrypted\": false,\n      \"extract\": true,\n      \"fill_forms\": true,\n      \"modify_contents\": true,\n      \"print\": true\n    }\n  },\n  \"truncated\": false,\n  \"warnings\": []\n}",
+        "error": null,
+        "progress": "evidence"
+      }
+    },
+    {
+      "toolName": "inspect_pdf",
+      "input": {
+        "pdf_id": "pdf-05d33df967130bdb5d7368f9-2",
+        "query": {
+          "kind": "forms"
+        },
+        "revision": {
+          "byte_size": 222543,
+          "content_hash": "written-revision-1"
+        }
+      },
+      "intent": {
+        "category": "read",
+        "resource": "none",
+        "paths": [
+          {
+            "path": "form-reviewed.pdf",
+            "operation": "read"
+          }
+        ]
+      },
+      "result": {
+        "success": true,
+        "output": "{\n  \"complete\": true,\n  \"contract_version\": 1,\n  \"items\": [\n    {\n      \"fillable\": true,\n      \"index_in_group\": null,\n      \"kind\": \"text\",\n      \"max_length\": null,\n      \"multiselect\": false,\n      \"name\": \"Name\",\n      \"nearby_text\": null,\n      \"options\": [],\n      \"page\": 1,\n      \"rect\": [\n        30.0,\n        280.0,\n        270.0,\n        305.0\n      ],\n      \"value\": \"Ada Lovelace\"\n    },\n    {\n      \"fillable\": true,\n      \"index_in_group\": null,\n      \"kind\": \"text\",\n      \"max_length\": null,\n      \"multiselect\": false,\n      \"name\": \"Department\",\n      \"nearby_text\": null,\n      \"options\": [],\n      \"page\": 1,\n      \"rect\": [\n        30.0,\n        240.0,\n        270.0,\n        265.0\n      ],\n      \"value\": null\n    },\n    {\n      \"fillable\": true,\n      \"index_in_group\": null,\n      \"kind\": \"text\",\n      \"max_length\": null,\n      \"multiselect\": false,\n      \"name\": \"Amount\",\n      \"nearby_text\": null,\n      \"options\": [],\n      \"page\": 1,\n      \"rect\": [\n        30.0,\n        200.0,\n        270.0,\n        225.0\n      ],\n      \"value\": null\n    }\n  ],\n  \"next_cursor\": null,\n  \"pdf_id\": \"pdf-05d33df967130bdb5d7368f9-2\",\n  \"revision\": {\n    \"byte_size\": 222543,\n    \"content_hash\": \"written-revision-1\"\n  },\n  \"total\": 3,\n  \"truncated\": false,\n  \"warnings\": []\n}",
+        "error": null,
+        "progress": "evidence"
+      }
+    },
+    {
+      "toolName": "inspect",
+      "input": {
+        "request": {
+          "expectedText": [
+            "Expense form",
+            "Reviewed"
+          ],
+          "type": "verify"
+        },
+        "target": "form-reviewed.pdf"
+      },
+      "intent": {
+        "category": "read",
+        "resource": {
+          "spreadsheet": {
+            "target": "form-reviewed.pdf",
+            "model_backed": false
+          }
+        },
+        "paths": [
+          {
+            "path": "form-reviewed.pdf",
+            "operation": "read"
+          }
+        ]
+      },
+      "result": {
+        "success": true,
+        "output": "{\n  \"expectedText\": [\n    {\n      \"found\": true,\n      \"text\": \"Expense form\"\n    },\n    {\n      \"found\": true,\n      \"text\": \"Reviewed\"\n    }\n  ],\n  \"extractedCharCount\": 21,\n  \"extraction\": {\n    \"ok\": true\n  },\n  \"fileSize\": 222543,\n  \"format\": \"pdf\",\n  \"numberFormats\": {\n    \"ok\": true,\n    \"required\": false\n  },\n  \"ok\": true,\n  \"package\": {\n    \"ok\": true,\n    \"pageCount\": 1,\n    \"parser\": \"pdfium\"\n  },\n  \"path\": \"/workspace/form-reviewed.pdf\",\n  \"render\": {\n    \"requested\": false\n  },\n  \"revision\": {\n    \"byte_size\": 222543,\n    \"content_hash\": \"written-revision-1\"\n  },\n  \"revisionCheck\": {\n    \"currentRevision\": {\n      \"byte_size\": 222543,\n      \"content_hash\": \"written-revision-1\"\n    },\n    \"ok\": true\n  },\n  \"selectableTextAvailable\": true,\n  \"structure\": {\n    \"pageCount\": 1,\n    \"readerAvailable\": true\n  },\n  \"verificationScope\": {\n    \"hiddenContentRemoval\": \"not_checked\",\n    \"render\": \"selected_page_if_requested\",\n    \"text\": \"selectable_text_all_pages\",\n    \"visualCorrectness\": \"not_checked\"\n  }\n}",
+        "error": null,
+        "progress": "evidence"
+      }
+    },
+    {
+      "toolName": "artifact_outputs",
+      "input": {
+        "paths": [
+          "/workspace/form-reviewed.pdf"
+        ]
+      },
+      "intent": {
+        "category": "read",
+        "resource": "none",
+        "paths": [
+          {
+            "path": "/workspace/form-reviewed.pdf",
+            "operation": "read"
+          }
+        ]
+      },
+      "result": {
+        "success": true,
+        "output": "{\"paths\":[\"/workspace/form-reviewed.pdf\"],\"selected\":1}",
+        "error": null,
+        "progress": "evidence"
+      }
+    }
+  ]
+}

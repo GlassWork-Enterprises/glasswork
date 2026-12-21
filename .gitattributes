@@ -1,0 +1,20 @@
+# Hand-rolled PDFs (fixtures/pdf/generated/, evals/doc-tasks/*/seed/) contain
+# no NUL bytes, so git's heuristic classifies them as TEXT. A checkout with
+# core.autocrlf=true then rewrites every LF as CRLF, which shifts the byte
+# offsets the `xref` table hard-codes and corrupts the file. Windows CI and
+# Windows contributors both hit this. Mark the binary document formats so no
+# eol conversion is ever applied.
+*.pdf binary
+*.docx binary
+*.docm binary
+*.dotx binary
+*.xlsx binary
+*.xlsm binary
+*.xltx binary
+*.pptx binary
+*.potx binary
+*.pptm binary
+
+# generate.py writes this CSV's exact bytes (CRLF rows) and CI compares them;
+# keep checkouts from converting its line endings.
+apps/desktop/src-tauri/evals/code-tasks/pyinvoice/seed/data/transactions.csv -text

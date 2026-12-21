@@ -1,0 +1,16 @@
+GlassDocx
+Copyright (c) 2026 GlassWork Enterprises Inc. and GlassWork contributors
+
+GlassDocx, its CLI, agent adapters, shared OPC/table-transfer crates and npm
+packages are licensed under the Apache License, Version 2.0. See LICENSE.
+
+The retained DOCX engine originated in GlassWork. Its independent packages
+retain the same attribution. No Microsoft code, fonts, or proprietary Word
+runtime is bundled. Native Word is an optional external test oracle.
+
+Linked Rust dependencies use permissive licenses. Schemars 0.8.22 is MIT;
+serde, serde_json, quick-xml and sha2 are MIT/Apache-2.0; zip 9 is MIT.
+The npm viewer depends on docx-preview 0.4.0, which is Apache-2.0. The
+GlassDocx source repository records the full resolved Rust inventory (its
+Cargo.lock and scripts/dependency-audit.py); these files do not ship in the
+npm packages.

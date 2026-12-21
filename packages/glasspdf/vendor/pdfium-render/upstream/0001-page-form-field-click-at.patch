@@ -1,0 +1,49 @@
+diff --git a/src/pdf/document/page.rs b/src/pdf/document/page.rs
+index da49dfb..141a886 100644
+--- a/src/pdf/document/page.rs
++++ b/src/pdf/document/page.rs
+@@ -1006,6 +1006,44 @@ impl<'a> PdfPage<'a> {
+     }
+ }
+ 
++impl<'a> PdfPage<'a> {
++    /// Delivers a left mouse click to the form-fill environment at the given
++    /// page-space point, exactly as an interactive viewer would.
++    ///
++    /// This is the only public-API route that toggles a checkbox or radio
++    /// button *correctly*. Pdfium's own widget code writes `/V` and `/AS` as
++    /// PDF names and regenerates the appearance stream. The field setters in
++    /// this crate go through `FPDFAnnot_SetStringValue`, which can only write
++    /// PDF strings, and a string `/AS` matches no appearance state: the value
++    /// is stored malformed and the box renders empty.
++    ///
++    /// Returns `Ok(false)` when the document has no form-fill environment or no
++    /// form field lies under the point, and `Ok(true)` when a field received
++    /// the click. The form-fill page view is opened for the click and closed
++    /// again before returning, so no environment state outlives the call.
++    pub fn form_field_click_at(&mut self, x: PdfPoints, y: PdfPoints) -> Result<bool, PdfiumError> {
++        let Some(form_handle) = self.form_handle else {
++            return Ok(false);
++        };
++        let bindings = self.bindings();
++        let (x, y) = (x.value as f64, y.value as f64);
++        unsafe {
++            bindings.FORM_OnAfterLoadPage(self.page_handle, form_handle);
++            let field_type =
++                bindings.FPDFPage_HasFormFieldAtPoint(form_handle, self.page_handle, x, y);
++            if field_type < 0 {
++                bindings.FORM_OnBeforeClosePage(self.page_handle, form_handle);
++                return Ok(false);
++            }
++            bindings.FORM_OnLButtonDown(form_handle, self.page_handle, 0, x, y);
++            bindings.FORM_OnLButtonUp(form_handle, self.page_handle, 0, x, y);
++            bindings.FORM_OnBeforeClosePage(self.page_handle, form_handle);
++        }
++        self.is_content_regeneration_required = false;
++        Ok(true)
++    }
++}
++
+ impl<'a> Drop for PdfPage<'a> {
+     /// Closes this [PdfPage], releasing held memory.
+     #[inline]

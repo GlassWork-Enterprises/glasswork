@@ -1,0 +1,136 @@
+# Gitleaks rules customised for GlassWork. We pull in the default rule set
+# and add patterns for the integrations we use so accidental commits of
+# Twilio / Slack / Discord / OpenRouter / provider keys get caught.
+#
+# Docs: https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml
+
+[extend]
+useDefault = true
+
+# ── Custom rules for our integrations ────────────────────────────────
+
+[[rules]]
+id = "twilio-account-sid"
+description = "Twilio Account SID"
+regex = '''AC[a-f0-9]{32}'''
+tags = ["key", "twilio"]
+
+[[rules]]
+id = "twilio-auth-token"
+description = "Twilio Auth Token (32-char hex appearing next to an Account SID context)"
+# Paired context so we don't flag every 32-char hex string. The rule fires
+# when a TwiML-context Bearer or AUTH_TOKEN variable is near it.
+regex = '''(?i)(twilio[_-]?auth[_-]?token|TWILIO_AUTH_TOKEN)\s*[:=]\s*['"]?[a-f0-9]{32}['"]?'''
+tags = ["key", "twilio"]
+
+[[rules]]
+id = "slack-bot-token"
+description = "Slack Bot Token"
+regex = '''xoxb-[0-9]{11,13}-[0-9]{11,13}-[a-zA-Z0-9]{24,34}'''
+tags = ["key", "slack"]
+
+[[rules]]
+id = "slack-app-token"
+description = "Slack App-Level Token"
+regex = '''xapp-[0-9]-[A-Z0-9]+-[0-9]+-[a-f0-9]+'''
+tags = ["key", "slack"]
+
+[[rules]]
+id = "discord-bot-token"
+description = "Discord Bot Token"
+# Discord tokens are base64-ish, 59-72 chars, three dot-separated segments.
+regex = '''[MN][A-Za-z\d]{23}\.[\w-]{6}\.[\w-]{27,38}'''
+tags = ["key", "discord"]
+
+[[rules]]
+id = "telegram-bot-token"
+description = "Telegram Bot Token"
+regex = '''[0-9]{8,10}:[A-Za-z0-9_-]{35}'''
+tags = ["key", "telegram"]
+
+[[rules]]
+id = "openrouter-api-key"
+description = "OpenRouter API Key"
+regex = '''sk-or-[vV][0-9]-[a-f0-9]{64}'''
+tags = ["key", "openrouter"]
+
+[[rules]]
+id = "openai-api-key"
+description = "OpenAI API Key"
+regex = '''sk-[a-zA-Z0-9]{20}T3BlbkFJ[a-zA-Z0-9]{20}'''
+tags = ["key", "openai"]
+
+[[rules]]
+id = "anthropic-api-key"
+description = "Anthropic API Key"
+regex = '''sk-ant-api03-[A-Za-z0-9_-]{93}A[Aa]'''
+tags = ["key", "anthropic"]
+
+[[rules]]
+id = "google-ai-api-key"
+description = "Google AI Studio API Key"
+regex = '''AIza[A-Za-z0-9_-]{35}'''
+tags = ["key", "google"]
+
+[[rules]]
+id = "stripe-live-key"
+description = "Stripe Live Secret Key"
+regex = '''sk_live_[A-Za-z0-9]{24,}'''
+tags = ["key", "stripe"]
+
+[[rules]]
+id = "clerk-secret-key"
+description = "Clerk Secret Key"
+regex = '''sk_live_[A-Za-z0-9_-]{40,}'''
+tags = ["key", "clerk"]
+
+# ── Allowlist ────────────────────────────────────────────────────────
+# Known-safe strings that would otherwise trip false positives.
+
+[allowlist]
+description = "Global allowlist"
+# Placeholder token prefixes in test fixtures and example copy.
+regexes = [
+    '''sk-test''',
+    '''sk_test_''',
+    '''sk_test_placeholder''',
+    '''xoxb-TEST''',
+    '''AC[0]{32}''',                  # placeholder Account SID
+    '''ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx''',   # placeholder in UI form
+    '''gw_test_[A-Za-z0-9_-]+''',     # test-mode GlassWork tokens
+    '''placeholder''',
+    '''whsec_test''',
+]
+paths = [
+    '''(^|/)\.git/''',
+    # Documentation: explicit examples of key shapes are intentional.
+    '''.*\.md$''',
+    '''.*\.mdx$''',
+    # Test fixtures across the monorepo.
+    '''(^|/)tests?/''',
+    '''.*\.test\.(ts|tsx|js|rs)$''',
+    '''.*\.spec\.(ts|tsx|js|rs)$''',
+    '''src-tauri/src/agent/tests\.rs''',
+    # Pattern/placeholder-heavy source files.
+    '''src-tauri/src/slack/events\.rs''',  # UBOT placeholder IDs
+    '''src-tauri/src/discord/events\.rs''',  # BOT placeholder IDs
+    # SL6 outbound-redaction module: its regexes and test fixtures ARE
+    # secret shapes by design — the scanner flagging the anti-leak code
+    # is the expected false positive.
+    '''src-tauri/src/llm/redact\.rs''',
+    '''src/components/comms/ChannelConfig\.tsx''',  # ACxxxx…x UI placeholder
+    # Lockfiles contain high-entropy integrity hashes.
+    '''pnpm-lock\.yaml$''',
+    '''package-lock\.json$''',
+    '''yarn\.lock$''',
+    '''Cargo\.lock$''',
+    # Our own config can't match itself.
+    '''\.gitleaks\.toml$''',
+    # Ignore generated assets and build artefacts.
+    '''(^|/)dist/''',
+    '''(^|/)target/''',
+    '''(^|/)node_modules/''',
+    '''(^|/)\.next/''',  # Next.js build cache mints preview-mode keys
+    # Word docs include binary blobs that trip entropy scanners.
+    '''.*\.docx$''',
+]

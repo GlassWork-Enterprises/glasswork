@@ -1,0 +1,67 @@
+{
+  "excerpt": "Excerpt of a GlassWork run record, kept beside the GlassPDF docs that quote it: the keys below, verbatim, without `gate.command`. The record's other keys stay with the full record, outside the repository.",
+  "slice": "pdf-05-hostile-input-robustness",
+  "date": "2026-09-28",
+  "machine": "macOS 15 (Darwin 24.6.0), Apple silicon, debug test profile; other build lanes compiled and tested on the same machine during these runs",
+  "corpus": {
+    "seed": "0x6a09e667f3bcc908 (7640891576956012808); GLASSPDF_HOSTILE_SEED=<decimal> in the parent's environment explores another",
+    "cases": 240,
+    "probes": [
+      "linked-annotated.pdf",
+      "filled-form.pdf",
+      "scan.pdf",
+      "overlapping-text.pdf",
+      "font-type3.pdf",
+      "long.pdf (first 64 KiB = the whole 34,932-byte file)"
+    ],
+    "mutators": [
+      "flip_bytes (1-16 bytes, nonzero xor)",
+      "truncate (keep 1-99%)",
+      "startxref_digits (1-12 random digits)",
+      "perturb_length (one /Length by 1-64)",
+      "delete_obj_keyword (one obj or endobj)",
+      "splice (probe head + any probe tail)"
+    ],
+    "generator": "xorshift64 seeded per (seed, case id); cases cycle through all 36 (probe, mutator) pairs, 6 or 7 each",
+    "child_work_per_case": "PdfDocument::open; page count against PDFium's own count; pages, capabilities, permissions, fonts, plain_text, render_page(1,160), page_content(1), search('a'), resolve_anchor(page 1, 'a'), table_candidates, form_fields, annotations, text_census; then apply of [fill_form of the first fillable field when there is one, annotate(sticky_note), overlay(text + rect), rotate(90)], each step saved with FPDF_SaveAsCopy and reopened",
+    "child_runner": "the test re-runs itself (GLASSPDF_TEST_CHILD=1, pdf-04's run_child) in batches of 40 cases; no #[ignore] test, so CI's '0 ignored' check is untouched",
+    "deadline": "20 s without a case line. run_child restarts its deadline only at a new output line carrying the caller's progress marker ('HOSTILE CASE' here); the child prints one as each case starts and ends, so the deadline bounds one case, not a batch, and other output (a library warning logged on every turn of a loop) cannot keep a hung child alive. A caller with no marker (the truncated-file guard, the stall self-test) gets a deadline on the whole run. The first version restarted on any output growth; review_fixes records the change",
+    "finding_kinds": "crash (signal, or nonzero exit; 101 is a Rust panic), hang (killed at the deadline), violation (the case ran but the handle's page count differed from PDFium's, or apply changed the page count, or the receipt named other bytes); attributed to the last started case; the next child resumes after it; bytes written to $TMPDIR/glasspdf-hostile/<seed>-<case>.pdf",
+    "determinism": "the child prints each case's sha256 before running it and the parent asserts it equals its own; case list sha256 7ebbd5887f4ae8f371ae482d3afd65f5499f8d6a81892f3ce9153622a71ac564 in every run of the fixed seed"
+  },
+  "gate": {
+    "result": "exit 0; 'test result: ok. 4 passed; 0 failed; 0 ignored'; 0 lines match the case-sensitive grep, 0 match CI's case-insensitive -Eiq form",
+    "hostile_inputs_never_crash_or_hang": "240 of 240 cases executed in 16.27 s, 0 findings; 147 opened, 93 refused at open; writes 145 verified, 1 saved with failed checks (case 181, fields_not_visible), 1 refused (case 210: 'the saved file has 2 annotations but the source had 0 and 1 were added')",
+    "opened_per_mutator": {
+      "flip_bytes": "17 of 42",
+      "truncate": "2 of 42",
+      "startxref_digits": "42 of 42",
+      "perturb_length": "42 of 42",
+      "delete_obj_keyword": "24 of 36",
+      "splice": "20 of 36"
+    },
+    "refused_at_open": "74 'Could not open PDF bytes: PdfiumLibraryInternalError(FormatError)', 18 'Could not load PDF page N' (5 of them page 1), 1 'PDF contains no pages.'",
+    "child_peak_rss_per_batch_mib": [
+      152,
+      176,
+      211,
+      223,
+      157,
+      160
+    ],
+    "batch_wall_times_s": [
+      3.44,
+      2.61,
+      2.63,
+      2.82,
+      2.5,
+      2.19
+    ],
+    "budget": "240 cases in 16.3 s against the design's 90 s and the acceptance's 120 s; not asserted (no wall-clock gate)"
+  },
+  "seed_exploration": {
+    "before_fix": "GLASSPDF_HOSTILE_SEED=1..20, 4,800 cases: 0 crash or hang findings; 157-176 opened per seed; the page-count check did not exist yet",
+    "after_fix": "GLASSPDF_HOSTILE_SEED=1..20, 4,800 cases: 0 findings of any kind; 142-163 opened, 142-162 outputs saved per seed; child peak RSS 149-262 MiB",
+    "floors": "the test asserts at least 120 opened and 80 saved, so a corpus PDFium refuses whole fails instead of passing vacuously"
+  }
+}

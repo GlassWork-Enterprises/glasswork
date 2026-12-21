@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/vite-env.d.ts",
+    "e2e/source-dialog-browser.spec.ts",
+    "e2e/source-dialog-harness/**/*"
+  ],
+  "references": []
+}

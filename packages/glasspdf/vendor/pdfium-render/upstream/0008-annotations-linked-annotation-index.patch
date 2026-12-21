@@ -1,0 +1,47 @@
+diff --git a/src/pdf/document/page/annotations.rs b/src/pdf/document/page/annotations.rs
+index 12afe67..f661bbb 100644
+--- a/src/pdf/document/page/annotations.rs
++++ b/src/pdf/document/page/annotations.rs
+@@ -114,6 +114,42 @@ impl<'a> PdfPageAnnotations<'a> {
+         }
+     }
+ 
++    /// Returns the index in this collection of the annotation that the annotation at
++    /// `index` links to under `key` — `"Popup"` for a markup annotation's pop-up
++    /// window, `"Parent"` for a pop-up's markup annotation, `"IRT"` for the
++    /// annotation a reply answers. `None` when it links none under `key`, or links
++    /// one that is not in this page's `/Annots`.
++    ///
++    /// `FPDFAnnot_GetLinkedAnnot` finds only a linked dictionary whose `/Type` is
++    /// `/Annot`, so a link to one without `/Type` also reads as `None`. Both native
++    /// handles are closed before this returns.
++    pub fn linked_annotation_index(
++        &self,
++        index: PdfPageAnnotationIndex,
++        key: &str,
++    ) -> Result<Option<PdfPageAnnotationIndex>, PdfiumError> {
++        if index >= self.len() {
++            return Err(PdfiumError::PageAnnotationIndexOutOfBounds);
++        }
++        let bindings = self.bindings();
++        let handle = unsafe { bindings.FPDFPage_GetAnnot(self.page_handle, index as c_int) };
++        if handle.is_null() {
++            return Err(PdfiumError::PdfiumLibraryInternalError(
++                PdfiumInternalError::Unknown,
++            ));
++        }
++        let linked = unsafe { bindings.FPDFAnnot_GetLinkedAnnot(handle, key) };
++        let found = if linked.is_null() {
++            None
++        } else {
++            let at = unsafe { bindings.FPDFPage_GetAnnotIndex(self.page_handle, linked) };
++            unsafe { bindings.FPDFPage_CloseAnnot(linked) };
++            (at >= 0).then_some(at as PdfPageAnnotationIndex)
++        };
++        unsafe { bindings.FPDFPage_CloseAnnot(handle) };
++        Ok(found)
++    }
++
+     /// Returns the first [PdfPageAnnotation] in this [PdfPageAnnotations] collection.
+     #[inline]
+     pub fn first(&self) -> Result<PdfPageAnnotation<'a>, PdfiumError> {

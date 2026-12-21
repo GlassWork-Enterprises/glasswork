@@ -1,0 +1,10 @@
+{
+  "what": "headers and gridlines switched off — the bare data area, proving neither band leaks into the canvas",
+  "rowStart": 2, "rowEnd": 3, "colStart": 2, "colEnd": 3,
+  "headers": false,
+  "gridlines": false,
+  "cells": [
+    {"r": 2, "c": 2, "v": "no chrome", "t": "s"},
+    {"r": 3, "c": 3, "v": "42", "t": "n"}
+  ]
+}

@@ -1,0 +1,25 @@
+[package]
+name = "glassslides-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Canonical revision-bound GlassSlides tools with explicit host capabilities"
+# An internal adapter: hosts (GlassWork, the CLI's MCP server) drive it, and
+# native PowerPoint rendering is unverified. Publication is a release
+# decision this crate does not make.
+publish = false
+
+[dependencies]
+glassslides-core = { version = "0.1.0", path = "../glassslides-core", features = ["schema"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+base64.workspace = true
+schemars = "0.8.22"
+
+[dev-dependencies]
+# Rewrites a fixture's [Content_Types].xml to build PPTM and slideshow decks.
+zip.workspace = true

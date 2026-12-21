@@ -1,0 +1,348 @@
+[
+  {
+    "name": "vlookup_exact",
+    "cells": {
+      "A1": "key1",
+      "B1": "10",
+      "A2": "key2",
+      "B2": "20",
+      "C1": "=VLOOKUP(\"key2\",A1:B2,2,FALSE)"
+    },
+    "expect": {
+      "cell": "C1",
+      "value": {
+        "kind": "number",
+        "value": 20.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "vlookup_approximate",
+    "cells": {
+      "A1": "1",
+      "B1": "10",
+      "A2": "5",
+      "B2": "50",
+      "A3": "9",
+      "B3": "90",
+      "C1": "=VLOOKUP(6,A1:B3,2,TRUE)"
+    },
+    "expect": {
+      "cell": "C1",
+      "value": {
+        "kind": "number",
+        "value": 50.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "vlookup_missing_is_na",
+    "cells": {
+      "A1": "key1",
+      "B1": "10",
+      "A2": "key2",
+      "B2": "20",
+      "C1": "=VLOOKUP(\"zzz\",A1:B2,2,FALSE)"
+    },
+    "expect": {
+      "cell": "C1",
+      "error": "#N/A"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "xlookup_basic",
+    "cells": {
+      "A1": "a",
+      "A2": "b",
+      "A3": "c",
+      "B1": "1",
+      "B2": "2",
+      "B3": "3",
+      "C1": "=XLOOKUP(\"b\",A1:A3,B1:B3)"
+    },
+    "expect": {
+      "cell": "C1",
+      "value": {
+        "kind": "number",
+        "value": 2.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "xlookup_default_if_missing",
+    "cells": {
+      "A1": "a",
+      "A2": "b",
+      "A3": "c",
+      "B1": "1",
+      "B2": "2",
+      "B3": "3",
+      "C1": "=XLOOKUP(\"z\",A1:A3,B1:B3,\"missing\")"
+    },
+    "expect": {
+      "cell": "C1",
+      "value": {
+        "kind": "text",
+        "value": "missing"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "xlookup_missing_is_na",
+    "cells": {
+      "A1": "a",
+      "A2": "b",
+      "A3": "c",
+      "B1": "1",
+      "B2": "2",
+      "B3": "3",
+      "C1": "=XLOOKUP(\"z\",A1:A3,B1:B3)"
+    },
+    "expect": {
+      "cell": "C1",
+      "error": "#N/A"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "index_match_combo",
+    "cells": {
+      "A1": "x",
+      "A2": "y",
+      "A3": "z",
+      "B1": "10",
+      "B2": "20",
+      "B3": "30",
+      "C1": "=INDEX(B1:B3,MATCH(\"y\",A1:A3,0))"
+    },
+    "expect": {
+      "cell": "C1",
+      "value": {
+        "kind": "number",
+        "value": 20.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "match_exact",
+    "cells": {
+      "A1": "10",
+      "A2": "20",
+      "A3": "30",
+      "B1": "=MATCH(30,A1:A3,0)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 3.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "match_approximate_largest_below",
+    "cells": {
+      "A1": "10",
+      "A2": "20",
+      "A3": "30",
+      "B1": "=MATCH(25,A1:A3,1)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 2.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "xmatch_exact",
+    "cells": {
+      "A1": "a",
+      "A2": "b",
+      "A3": "c",
+      "B1": "=XMATCH(\"b\",A1:A3)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 2.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "offset_scalar",
+    "cells": {
+      "A1": "10",
+      "A2": "20",
+      "A3": "30",
+      "B1": "=OFFSET(A1,2,0)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 30.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "offset_range_sum",
+    "cells": {
+      "A1": "10",
+      "A2": "20",
+      "A3": "30",
+      "B1": "=SUM(OFFSET(A1,0,0,2,1))"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 30.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "offset_out_of_range_is_ref_error",
+    "cells": {
+      "A1": "10",
+      "B1": "=OFFSET(A1,-1,0)"
+    },
+    "expect": {
+      "cell": "B1",
+      "error": "#REF!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "indirect_reads_cell",
+    "cells": {
+      "A5": "99",
+      "B1": "=INDIRECT(\"A5\")"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 99.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "indirect_bad_ref",
+    "cells": {
+      "B1": "=INDIRECT(\"notaref\")"
+    },
+    "expect": {
+      "cell": "B1",
+      "error": "#REF!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "choose_second",
+    "cells": {
+      "A1": "=CHOOSE(2,\"a\",\"b\",\"c\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "b"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "index_out_of_range_is_ref_error",
+    "cells": {
+      "A1": "10",
+      "A2": "20",
+      "A3": "30",
+      "B1": "=INDEX(A1:A3,5)"
+    },
+    "expect": {
+      "cell": "B1",
+      "error": "#REF!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "column_current_cell",
+    "cells": {
+      "C3": "=COLUMN()"
+    },
+    "expect": {
+      "cell": "C3",
+      "value": {
+        "kind": "number",
+        "value": 3.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "column_reference",
+    "cells": {
+      "A1": "=COLUMN(D5)"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "number",
+        "value": 4.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "index_zero_returns_column_reference",
+    "cells": {
+      "A1": "1",
+      "A2": "4",
+      "B1": "2",
+      "B2": "5",
+      "C1": "3",
+      "C2": "6",
+      "D1": "=SUM(INDEX(A1:C2,0,2))"
+    },
+    "expect": {
+      "cell": "D1",
+      "value": {
+        "kind": "number",
+        "value": 7.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "column_over_index_zero_returns_array",
+    "cells": {
+      "A1": "1",
+      "B1": "2",
+      "C1": "3",
+      "D1": "=SUMPRODUCT(COLUMN(INDEX(A1:C1,1,0)))"
+    },
+    "expect": {
+      "cell": "D1",
+      "value": {
+        "kind": "number",
+        "value": 6.0
+      }
+    },
+    "known_fail": true
+  }
+]

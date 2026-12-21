@@ -1,0 +1,32 @@
+{
+  "what": "A pie, the one kind that colours by POINT rather than by series, with explicit point_colors overriding two slices and a null keeping the palette slot. Locks the palette-vs-override precedence.",
+  "widthPx": 400,
+  "heightPx": 320,
+  "builder": "vegaLiteSpecFromChart",
+  "args": [
+    {
+      "kind": "pie",
+      "title": "Revenue mix",
+      "categories": "Model!$A$2:$A$5",
+      "series": [
+        {
+          "name": "Mix",
+          "values": "Model!$B$2:$B$5",
+          "point_colors": ["#C00000", null, "#70AD47", null]
+        }
+      ]
+    },
+    {
+      "Model!$A$2:$A$5": [
+        { "v": "Americas" }, { "v": "EMEA" }, { "v": "APAC" }, { "v": "Other" }
+      ],
+      "Model!$B$2:$B$5": [
+        { "v": "44", "t": "n" },
+        { "v": "31", "t": "n" },
+        { "v": "19", "t": "n" },
+        { "v": "6", "t": "n" }
+      ]
+    }
+  ],
+  "plottedValues": [44, 31, 19, 6]
+}

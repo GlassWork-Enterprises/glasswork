@@ -1,0 +1,777 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, matching apps/desktop/src-tauri/tauri.conf.json and apps/desktop/package.json'
+        required: true
+        type: string
+      unsigned_test_build:
+        description: 'Internal test build: skip Apple signing and notarization. Its draft is named UNSIGNED and must never be published.'
+        required: false
+        default: false
+        type: boolean
+
+# One group per release tag (RELEASE_TAG below), and runs in it queue: a
+# cancel during tauri-action's upload leaves a partial draft. Each unsigned
+# test build has a tag of its own, so it gets a group of its own and never
+# cancels or holds up a signed build.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && inputs.unsigned_test_build && format('unsigned-{0}', github.run_id) || github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
+  cancel-in-progress: false
+
+# Preflight runs third-party code (pnpm install scripts, cargo build
+# scripts, Playwright) and needs only to read. Jobs that see drafts, upload
+# or publish ask for write themselves.
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22.11.0'
+  # Every tag build is signed and notarized. Only a manual run that sets
+  # unsigned_test_build may skip that.
+  UNSIGNED_TEST_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.unsigned_test_build }}
+  # The pushed tag; on a manual run v<version>, or
+  # v<version>-unsigned.<run number> for an unsigned test build. That one
+  # gets its own tag because tauri-action reuses any draft with the same tag
+  # and replaces same-named assets: a shared tag could swap unsigned files
+  # into a signed draft.
+  RELEASE_TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.unsigned_test_build && format('v{0}-unsigned.{1}', inputs.version, github.run_number) || format('v{0}', inputs.version) }}
+
+jobs:
+  # Fails in seconds, before any build or upload, when a credential the
+  # release needs is missing or the tag belongs to another commit's release.
+  # docs/release/signing-setup.md says what each secret is and how to get it.
+  release-secrets:
+    runs-on: ubuntu-latest
+    # Write only so `gh release view` sees drafts; this job runs no
+    # third-party code.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # The updater key has a password (signing-setup.md), which the
+      # bundler needs as well.
+      - name: Require signing, notarization and updater secrets
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          required=(TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
+          if [ "$UNSIGNED_TEST_BUILD" = true ]; then
+            echo "::warning::UNSIGNED TEST BUILD: macOS signing and notarization are skipped. Gatekeeper blocks this build; never publish its draft."
+          else
+            required+=(APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID)
+          fi
+          missing=()
+          for var in "${required[@]}"; do
+            [ -n "$(printenv "$var" || true)" ] || missing+=("$var")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing release secrets: ${missing[*]}. See docs/release/signing-setup.md."
+            exit 1
+          fi
+
+      # Only a draft this commit created may be reused; the script says why.
+      - name: Refuse a stale release for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-draft-guard.sh
+
+  # Preflight mirrors CI's proven three-runner partition. Stacking the web
+  # toolchain, Playwright, clippy artifacts, and the DuckDB-heavy test build
+  # on one runner overflows its disk (run 31958410224 died at the last step).
+  preflight-web:
+    needs: release-secrets
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Verify native runtime packaging contract
+        run: bash scripts/vendor-llama.sh --check-contract
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Test Mac preview release scope
+        run: node --test .github/scripts/verify-mac-preview.test.mjs
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      # This and THIRD_PARTY_LICENSES.md below repeat ci.yml's npm-licenses
+      # and third-party-licenses jobs (contract_locks.rs checks them).
+      - name: Check npm dependency licenses
+        run: node scripts/check-npm-licenses.mjs
+
+      - name: Verify desktop release version contract
+        env:
+          RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = 'workflow_dispatch' ]; then
+            expected_version="$RELEASE_VERSION"
+          else
+            expected_version="${RELEASE_VERSION#v}"
+          fi
+          node scripts/check-desktop-version.mjs --expected "$expected_version"
+
+      - name: Desktop typecheck
+        run: pnpm --dir apps/desktop typecheck
+
+      - name: Desktop lint
+        run: pnpm --dir apps/desktop lint
+
+      - name: Desktop tests
+        run: pnpm --dir apps/desktop test
+
+      - name: Desktop build
+        run: pnpm --dir apps/desktop build
+
+      # Same real-core setup as CI's e2e job (contract_locks.rs checks the
+      # two match): without it pdf-reader-real-core.spec.ts skips, and the
+      # DOCX and Slides bridges compile their CLIs cold inside a test.
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            packages/glasspdf -> target
+            packages/glassdocx -> target
+            packages/glassslides -> target
+
+      # Every installer bundles THIRD_PARTY_LICENSES.md (tauri.release.conf.json),
+      # and the build does not regenerate it. Needs cargo for `cargo metadata`.
+      - name: Check THIRD_PARTY_LICENSES.md is current
+        run: node scripts/third-party-licenses.mjs --check
+
+      - name: Fetch Linux PDFium for the real-core PDF specs
+        run: |
+          set -euo pipefail
+          bash scripts/vendor-pdfium.sh linux-x64 "$RUNNER_TEMP/pdfium/lib"
+          test -f "$RUNNER_TEMP/pdfium/lib/libpdfium.so"
+
+      - name: Build the real-core CLIs
+        run: |
+          set -euo pipefail
+          cargo build --locked --manifest-path packages/glasspdf/Cargo.toml -p glasspdf-cli
+          cargo build --locked --manifest-path packages/glassdocx/Cargo.toml -p glassdocx-cli
+          cargo build --locked --manifest-path packages/glassslides/Cargo.toml -p glassslides-cli
+
+      - name: Install Playwright browser
+        run: pnpm --dir apps/desktop exec playwright install --with-deps chromium
+
+      - name: Run Playwright suite
+        env:
+          GLASSPDF_CLI: ${{ github.workspace }}/packages/glasspdf/target/debug/glasspdf
+          GLASSPDF_REQUIRE_CLI: '1'
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSDOCX_CLI: ${{ github.workspace }}/packages/glassdocx/target/debug/glassdocx
+          GLASSSLIDES_CLI: ${{ github.workspace }}/packages/glassslides/target/debug/glassslides
+        run: pnpm --dir apps/desktop e2e
+
+  preflight-rust-checks:
+    needs: release-secrets
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend assets for Tauri context
+        run: pnpm --dir apps/desktop build
+
+      - name: Install system deps (webkit2gtk for tauri-build)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            lld \
+            libasound2-dev \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libspeechd-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            speech-dispatcher \
+            patchelf
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      - name: Rust format
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --check
+
+
+      # No shipped build enables the eval runner, so without this step its
+      # code, its tests and its hook sites in production files never compile.
+      - name: Cargo check (eval runner)
+        working-directory: apps/desktop/src-tauri
+        run: cargo check --features eval-runner --all-targets
+
+      - name: Rust Clippy
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: Audit Rust dependencies
+        working-directory: apps/desktop/src-tauri
+        run: cargo audit
+
+  # CI's rust-licenses job, step for step, then rust-audit's bans step
+  # (contract_locks.rs checks both). It needs its own job: cargo-deny-action
+  # is a Docker action whose image the runner builds before the first step,
+  # so the other Rust jobs' `docker image prune --all` would delete that
+  # image before it runs.
+  preflight-rust-licenses:
+    needs: release-secrets
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      - name: Check Rust dependency licenses
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+          manifest-path: apps/desktop/src-tauri/Cargo.toml
+
+      # .cargo/audit.toml ignores the zip < 9 and quick-xml < 0.41 advisories
+      # for every version, and preflight-rust-checks runs `cargo audit` with
+      # those ignores; deny.toml's [bans] fails any parent of an old copy not
+      # reviewed there.
+      - name: Check reviewed parents of old zip and quick-xml copies
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check bans
+          manifest-path: apps/desktop/src-tauri/Cargo.toml
+
+  preflight-rust-tests:
+    needs: release-secrets
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend assets for Tauri context
+        run: pnpm --dir apps/desktop build
+
+      - name: Install system deps (webkit2gtk for tauri-build)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            lld \
+            libasound2-dev \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libspeechd-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            speech-dispatcher \
+            patchelf
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      - name: Fetch Linux PDFium for the Rust tests
+        run: |
+          set -euo pipefail
+          bash scripts/vendor-pdfium.sh linux-x64 "$RUNNER_TEMP/pdfium/lib"
+          test -f "$RUNNER_TEMP/pdfium/lib/libpdfium.so"
+
+      # The round-trip goldens read each export back through openpyxl and
+      # fail under CI when it is missing; the pin is the eval grader's.
+      - name: Install openpyxl for the round-trip goldens
+        run: python3 -m pip install --quiet --disable-pip-version-check 'openpyxl==3.1.5'
+
+      - name: Rust tests
+        working-directory: apps/desktop/src-tauri
+        # Same linker setup as CI: the integration graph links a very large
+        # test binary; use system lld and cap parallelism so ubuntu runners
+        # do not trip rust-lld crashes.
+        env:
+          CARGO_BUILD_JOBS: "2"
+          RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
+          GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: cargo test --lib --tests --no-fail-fast --jobs 2
+
+      # A tariff row past its expiry makes that model's spend unpriceable.
+      # The ordinary suite pins its clock; this run uses today's date.
+      - name: Tariffs outlive the release window
+        working-directory: apps/desktop/src-tauri
+        env:
+          CARGO_BUILD_JOBS: "2"
+          RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
+          GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: cargo test --lib llm::spending_tariff::tests::every_tariff_outlives_a_release_built_today -- --ignored --exact
+
+      # Same step as CI's (contract_locks.rs checks it); ci.yml says why the
+      # fork starts from the host Cargo.lock.
+      - name: Rust tests (vendored IronCalc fork)
+        working-directory: apps/desktop/src-tauri/vendor/ironcalc_base
+        env:
+          CARGO_BUILD_JOBS: "2"
+        run: |
+          set -euo pipefail
+          cp ../../Cargo.lock Cargo.lock
+          cargo update --workspace
+          pins() { awk -F'"' '/^name = "/ { name = $2 } /^version = "/ { print name "@" $2 }' "$1" | sort -u; }
+          unpinned="$(comm -23 <(pins Cargo.lock) <(pins ../../Cargo.lock))"
+          if [ -n "$unpinned" ]; then
+            echo "::error::The IronCalc fork resolved versions the app does not ship: ${unpinned//$'\n'/ }"
+            exit 1
+          fi
+          cargo test --locked --jobs 2
+
+      # run.py needs Python 3.11+ (tomllib); ubuntu-22.04 ships 3.10.
+      # update-environment: false keeps PKG_CONFIG_PATH and friends as the
+      # build saw them, so pkg-config build scripts do not rerun.
+      - name: Setup Python for the safety gate
+        id: python
+        if: ${{ !cancelled() }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          update-environment: false
+
+      # Release gate: unlike CI, every known gap in evals/safety/xfail.toml
+      # fails the release. Last in the job, and run even after a failed
+      # step, so neither hides the other. The env matches the Rust tests
+      # step so cargo reuses that build.
+      - name: P0 safety traps (release gate)
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_BUILD_JOBS: "2"
+          RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
+          GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSWORK_EVALS: ${{ runner.temp }}/glasswork-evals
+          P0_SAFETY_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: '"$P0_SAFETY_PYTHON" evals/safety/run.py --release'
+
+      - name: Retain P0 safety results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: p0-safety-release-results
+          path: ${{ runner.temp }}/glasswork-evals
+          if-no-files-found: ignore
+          retention-days: 30
+
+  tauri-release:
+    needs: [preflight-web, preflight-rust-checks, preflight-rust-licenses, preflight-rust-tests]
+    # The first public preview ships one universal Mac build. Broader
+    # platform CI still runs separately; it does not publish installers.
+    runs-on: macos-latest
+    # Write to create the draft and upload into it. The checkout keeps the
+    # token out of .git/config, so only the steps that name it hold it.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Again here, before any upload: "Re-run failed jobs" skips the
+      # release-secrets job that passed, and the draft may have been
+      # published since.
+      - name: Refuse a stale release for this tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-draft-guard.sh
+
+      # tauri-action never replaces a macOS entry latest.json already holds
+      # ("Don't overwrite native builds", its src/upload-version-json.ts),
+      # yet it does replace the archive that entry names. A rebuild into
+      # this draft (a re-run, or a tag push after a manual run of the same
+      # commit) would pair the old signature with the new archive, which
+      # every Mac refuses. So drop the darwin entries; this leg writes fresh
+      # ones, and publish-release verifies every entry against its file.
+      - name: Drop the draft's macOS updater entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! assets="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>&1)"; then
+            if [ "$assets" = 'release not found' ]; then exit 0; fi
+            echo "::error::Could not read the $RELEASE_TAG draft: $assets"
+            exit 1
+          fi
+          grep -qxF latest.json <<< "$assets" || exit 0
+          dir="$RUNNER_TEMP/previous-manifest"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$dir"
+          jq '.platforms |= with_entries(select(.key | startswith("darwin-") | not))' \
+            "$dir/latest.json" > "$dir/without-darwin.json"
+          mv "$dir/without-darwin.json" "$dir/latest.json"
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "$dir/latest.json"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Add Rust targets for macOS universal build
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Vendor the PDFium library per target triple so the bundled
+      # resources/pdfium/** glob ships a native PDF backend instead of
+      # falling back to system Poppler, which end users do not have. The
+      # script owns the pinned release. It also copies the archive's license
+      # texts (PDFium's BSD-3-Clause and its statically linked third-party
+      # components) beside each library, and fails closed when PDFium's or a
+      # required component's text is missing. See resources/pdfium/README.md.
+      - name: Vendor PDFium
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in mac-arm64=aarch64-apple-darwin mac-x64=x86_64-apple-darwin; do
+            asset="${pair%%=*}"
+            triple="${pair##*=}"
+            bash scripts/vendor-pdfium.sh "$asset" "resources/pdfium/${triple}"
+          done
+
+      # Only the optional embedding runtime requires Apple Silicon and
+      # macOS 13.3+. The application remains universal with its existing
+      # minimum OS; its capability check keeps other systems unavailable.
+      - name: Build optional native embedding runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v cmake >/dev/null || brew install cmake
+          bash scripts/vendor-llama.sh aarch64-apple-darwin resources/llama/aarch64-apple-darwin
+          bash scripts/vendor-llama.sh --verify resources/llama/aarch64-apple-darwin
+
+      # Notarization rejects any unsigned Mach-O inside the bundle, and the
+      # Tauri bundler signs its own binaries and frameworks but not resource
+      # executables/dylibs, so sign native resources before bundling. Sign
+      # actual files once; library aliases retain the target's signature.
+      - name: Sign native resource binaries
+        if: env.UNSIGNED_TEST_BUILD != 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/native-resources-sign.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/pdfium-cert.p12"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          # The keychain holds the Developer ID key, unlocked: delete it when
+          # this step ends, pass or fail, so no later step (the packaged-app
+          # smoke runs the built app) can sign with or export that key. The
+          # bundler imports APPLE_CERTIFICATE into a keychain of its own and
+          # deletes that one itself (tauri-macos-sign keychain.rs).
+          trap 'rm -f "$CERT_PATH"; security delete-keychain "$KEYCHAIN_PATH" 2> /dev/null || true' EXIT
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          rm "$CERT_PATH"
+          for dylib in resources/pdfium/*/libpdfium.dylib resources/llama/*/*.dylib; do
+            if [ -L "$dylib" ]; then continue; fi
+            codesign --force --options runtime --timestamp \
+              --sign "$APPLE_SIGNING_IDENTITY" --keychain "$KEYCHAIN_PATH" "$dylib"
+            codesign --verify --verbose=2 "$dylib"
+          done
+          server="resources/llama/aarch64-apple-darwin/llama-server"
+          codesign --force --options runtime --timestamp \
+            --sign "$APPLE_SIGNING_IDENTITY" --keychain "$KEYCHAIN_PATH" "$server"
+          codesign --verify --verbose=2 "$server"
+
+      # The build step comes in two copies so the Apple secrets reach only
+      # the one that signs, never a later step such as the packaged-app
+      # smoke. The unsigned copy must not name them at all: the Tauri
+      # bundler treats a PRESENT-but-empty APPLE_CERTIFICATE as "signing
+      # configured" and dies importing an empty certificate. Without
+      # APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID, Tauri only warns and
+      # skips notarization; release-secrets proved every one is set.
+      #
+      # tauri-action uploads the Mac files and merges latest.json into
+      # the draft before the checks below run. So the draft is named
+      # UNVERIFIED, and only publish-release, which needs the Mac build green,
+      # publishes it and drops that word.
+      - name: Build Tauri release (Apple signed)
+        if: env.UNSIGNED_TEST_BUILD != 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Built-in Google OAuth client ("Desktop app" type) compiled into
+          # the binary via option_env!, so users connect Google services
+          # without creating a Google Cloud project. Google treats
+          # installed-app secrets as non-confidential (PKCE + loopback
+          # secure the flow). Unset secrets just disable the built-in
+          # client; the bring-your-own path still works.
+          GLASSWORK_GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GLASSWORK_GOOGLE_OAUTH_CLIENT_ID }}
+          GLASSWORK_GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GLASSWORK_GOOGLE_OAUTH_CLIENT_SECRET }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with: &tauri-build
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: GlassWork ${{ env.RELEASE_TAG }}${{ env.UNSIGNED_TEST_BUILD == 'true' && ' (UNSIGNED TEST BUILD)' || ' (UNVERIFIED)' }}
+          releaseBody: |
+            ${{ env.UNSIGNED_TEST_BUILD == 'true' && '**UNSIGNED TEST BUILD.** Internal testing only: macOS Gatekeeper blocks this build. Never publish this draft.' || 'GlassWork desktop release.' }}
+
+            - **macOS** (universal, Apple silicon and Intel): ${{ env.UNSIGNED_TEST_BUILD == 'true' && 'UNSIGNED, not notarized.' || 'signed with Developer ID and notarized by Apple.' }}
+            Windows and Linux are not part of this preview.
+
+            The Tauri updater consumes the attached `latest.json` manifest and signed updater archives.
+          releaseDraft: true
+          prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
+          projectPath: apps/desktop
+          args: '--config src-tauri/tauri.release.conf.json --target universal-apple-darwin'
+
+      - name: Build Tauri release
+        if: env.UNSIGNED_TEST_BUILD == 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GLASSWORK_GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GLASSWORK_GOOGLE_OAUTH_CLIENT_ID }}
+          GLASSWORK_GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GLASSWORK_GOOGLE_OAUTH_CLIENT_SECRET }}
+        with: *tauri-build
+
+      # ── Signature verification gates ──────────────────────────────
+      # A failed check fails the job, and publish-release then never runs.
+
+      # Tauri signs the .app, notarizes it and staples its ticket, and signs
+      # the .dmg without notarizing it (tauri-bundler macos/app.rs and
+      # dmg/mod.rs). Apple documents shipping a disk image without
+      # notarization around stapled, notarized content (signing-setup.md
+      # cites it), so check the .app and the copy users get inside the .dmg.
+      # spctl must name the notarization: with Gatekeeper off it accepts
+      # anything.
+      - name: Verify macOS signing and notarization
+        if: env.UNSIGNED_TEST_BUILD != 'true'
+        run: |
+          set -euo pipefail
+          bundle_root='apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle'
+          app="$(find "$bundle_root/macos" -maxdepth 1 -name '*.app' | head -1)"
+          dmg="$(find "$bundle_root/dmg" -maxdepth 1 -name '*.dmg' | head -1)"
+          test -n "$app" && test -n "$dmg"
+          codesign --verify --strict --verbose=2 "$dmg"
+          mount="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" > /dev/null
+          trap 'hdiutil detach "$mount" > /dev/null || true' EXIT
+          for bundle in "$app" "$mount/$(basename "$app")"; do
+            codesign --verify --deep --strict --verbose=2 "$bundle"
+            assessment="$(spctl --assess --type execute -vvv "$bundle" 2>&1)" || { echo "$assessment"; exit 1; }
+            echo "$assessment"
+            grep -q '^source=Notarized Developer ID' <<< "$assessment"
+            xcrun stapler validate "$bundle"
+          done
+          echo "::notice::Signed, notarized and stapled: $app, and its copy in $dmg"
+
+      # release-secrets made the updater key mandatory, so the universal Mac build
+      # must produce updater signatures, and each must verify with the
+      # public key the app ships: a key secret that does not match it would
+      # leave every installed copy refusing every update.
+      - name: Verify updater signatures
+        shell: bash
+        env:
+          BUNDLE_DIR: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+        run: node .github/scripts/verify-updater-signatures.mjs apps/desktop/src-tauri/tauri.conf.json "$BUNDLE_DIR"
+
+      - name: Smoke packaged macOS release
+        run: |
+          set -euo pipefail
+          dmg="$(ls apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)"
+          test -n "$dmg"
+          ./scripts/unix-package-smoke.sh "$dmg"
+
+  # Only a tag-built draft that passes the Mac checks can be published.
+  # The owner approves after testing the exact tag-built installer.
+  publish-release:
+    needs: tauri-release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      # Reads the release environment's protection rules.
+      actions: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Without a required reviewer GitHub runs this job at once, and the
+      # release would reach every user before anyone ran the clean-machine
+      # tests. GitHub offers required reviewers on the Free plan only for
+      # public repositories, so nothing publishes until the repository is
+      # public and the reviewer is set.
+      - name: Require a reviewer on the release environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! reviewers="$(gh api "repos/$GITHUB_REPOSITORY/environments/release" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length' 2>&1)" \
+            || [ "$reviewers" = 0 ]; then
+            echo "::error::The release environment has no required reviewer ($reviewers), so nothing held this job for the clean-machine tests. Add one (docs/release/signing-setup.md, Publishing), then re-run this job."
+            exit 1
+          fi
+
+      - name: Refuse a stale release for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-draft-guard.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # The updater manifest and the visible attachment list are separate:
+      # even an unreferenced installer would be public when the draft ships.
+      - name: Verify Mac-only draft and every update signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/release"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$dir"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets > "$dir/draft.json"
+          prefix="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/"
+          archive="$(node .github/scripts/verify-mac-preview.mjs "$dir/latest.json" "$dir/draft.json" "${RELEASE_TAG#v}" "$prefix")"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir "$dir/assets"
+          node .github/scripts/verify-updater-signatures.mjs --manifest \
+            apps/desktop/src-tauri/tauri.conf.json "$dir/latest.json" "$dir/assets" "$prefix"
+
+      - name: Publish the verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "GlassWork $RELEASE_TAG" --draft=false

@@ -1,0 +1,18 @@
+{
+  "what": "an all-borders block plus a medium/thick/double mix — every shared edge must paint exactly once, so interiors stay 1px instead of doubling",
+  "rowStart": 1, "rowEnd": 4, "colStart": 1, "colEnd": 3,
+  "autoColor": false,
+  "cells": [
+    {"r": 1, "c": 1, "v": "A1", "t": "s", "st": {"bd": {"t": {"s": "thin", "c": "#000000"}, "b": {"s": "thin", "c": "#000000"}, "l": {"s": "thin", "c": "#000000"}, "r": {"s": "thin", "c": "#000000"}}}},
+    {"r": 1, "c": 2, "v": "B1", "t": "s", "st": {"bd": {"t": {"s": "thin", "c": "#000000"}, "b": {"s": "thin", "c": "#000000"}, "l": {"s": "thin", "c": "#000000"}, "r": {"s": "thin", "c": "#000000"}}}},
+    {"r": 2, "c": 1, "v": "A2", "t": "s", "st": {"bd": {"t": {"s": "thin", "c": "#000000"}, "b": {"s": "thin", "c": "#000000"}, "l": {"s": "thin", "c": "#000000"}, "r": {"s": "thin", "c": "#000000"}}}},
+    {"r": 2, "c": 2, "v": "B2", "t": "s", "st": {"bd": {"t": {"s": "thin", "c": "#000000"}, "b": {"s": "thin", "c": "#000000"}, "l": {"s": "thin", "c": "#000000"}, "r": {"s": "thin", "c": "#000000"}}}},
+
+    {"r": 3, "c": 1, "v": "medium", "t": "s", "st": {"bd": {"b": {"s": "medium", "c": "#FF0000"}}}},
+    {"r": 3, "c": 2, "v": "thick", "t": "s", "st": {"bd": {"b": {"s": "thick", "c": "#1F4E79"}}}},
+    {"r": 3, "c": 3, "v": "double", "t": "s", "st": {"bd": {"b": {"s": "double", "c": "#000000"}}}},
+
+    {"r": 4, "c": 1, "v": "yields", "t": "s"},
+    {"r": 4, "c": 2, "v": "own top", "t": "s", "st": {"bd": {"t": {"s": "medium", "c": "#008000"}}}}
+  ]
+}

@@ -1,0 +1,12 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet" xmlns:x="urn:schemas-microsoft-com:office:excel">
+ <Worksheet ss:Name="Income">
+  <Table>
+   <Row><Cell><Data ss:Type="String">ACCOUNT</Data></Cell><Cell><Data ss:Type="String">AMOUNT</Data></Cell><Cell><Data ss:Type="String">RESULT</Data></Cell></Row>
+   <Row><Cell><Data ss:Type="String">00123</Data></Cell><Cell><Data ss:Type="Number">1250.5</Data></Cell><Cell ss:Formula="=RC[-1]*2"><Data ss:Type="Number">2501</Data></Cell><Cell><Data ss:Type="Boolean">1</Data></Cell><Cell><Data ss:Type="DateTime">2026-10-03T12:30:00.000</Data></Cell><Cell><Data ss:Type="Error">#N/A</Data></Cell><Cell><Data ss:Type="String">#N/A</Data></Cell><Cell ss:Formula='="2.0"'><Data ss:Type="String">2.0</Data></Cell></Row>
+   <Row ss:Index="4"><Cell ss:Index="2" ss:Formula="=SUM(R[-2]C:R[-1]C)+Lookup!R1C1"><Data ss:Type="Number">1258</Data></Cell><Cell ss:Formula="=ISERROR(R2C6)"><Data ss:Type="Boolean">1</Data></Cell><Cell ss:Formula="=ISERROR(R2C7)"><Data ss:Type="Boolean">0</Data></Cell><Cell><Data ss:Type="String"> </Data></Cell><Cell><Data ss:Type="String"></Data></Cell></Row>
+  </Table>
+ </Worksheet>
+ <Worksheet ss:Name="Lookup"><Table><Row><Cell><Data ss:Type="Number">7.5</Data></Cell></Row></Table><x:WorksheetOptions><x:Visible>SheetHidden</x:Visible></x:WorksheetOptions></Worksheet>
+</Workbook>

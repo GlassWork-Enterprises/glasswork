@@ -1,0 +1,30 @@
+{
+  "what": "plain values, a formula, and the number formats the engine has not warmed — grouped integers, currency, percent, negative-in-parens, and an Excel date serial",
+  "rowStart": 1, "rowEnd": 6, "colStart": 1, "colEnd": 4,
+  "cells": [
+    {"r": 1, "c": 1, "v": "Line", "t": "s", "st": {"b": true}},
+    {"r": 1, "c": 2, "v": "FY26A", "t": "s", "st": {"b": true}},
+    {"r": 1, "c": 3, "v": "FY27E", "t": "s", "st": {"b": true}},
+    {"r": 1, "c": 4, "v": "As of", "t": "s", "st": {"b": true}},
+
+    {"r": 2, "c": 1, "v": "Revenue", "t": "s"},
+    {"r": 2, "c": 2, "v": "66731082", "nf": "#,##0", "t": "n"},
+    {"r": 2, "c": 3, "v": "72000000", "nf": "#,##0", "t": "n"},
+    {"r": 2, "c": 4, "v": "42372", "nf": "dd-mmm-yyyy", "t": "n"},
+
+    {"r": 3, "c": 1, "v": "Price", "t": "s"},
+    {"r": 3, "c": 2, "v": "198.9", "nf": "$#,##0.00", "t": "n"},
+    {"r": 3, "c": 3, "v": "-198.9", "nf": "$#,##0.00;($#,##0.00)", "t": "n"},
+
+    {"r": 4, "c": 1, "v": "Margin", "t": "s"},
+    {"r": 4, "c": 2, "v": "0.07", "nf": "0.0%", "t": "n"},
+    {"r": 4, "c": 3, "v": "0.082", "nf": "0.0%", "f": "=C2/B2-1", "t": "n"},
+
+    {"r": 5, "c": 1, "v": "Cross-sheet", "t": "s"},
+    {"r": 5, "c": 2, "v": "1200", "f": "=Inputs!B4", "t": "n"},
+    {"r": 5, "c": 3, "v": "900", "f": "='[FY26 Model.xlsx]DCF'!B4", "t": "n"},
+
+    {"r": 6, "c": 1, "v": "Error", "t": "s"},
+    {"r": 6, "c": 2, "v": "#DIV/0!", "f": "=B2/0", "t": "e"}
+  ]
+}

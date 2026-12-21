@@ -1,0 +1,47 @@
+id: xlsx-errors-01
+title: "Fix broken formulas"
+format: xlsx
+category: formulas
+lane: B
+variants:
+  - name: normal
+    file: variants/normal.xlsx
+  - name: edge
+    file: variants/edge.xlsx
+work_file: workbook.xlsx
+prompt: "On Sheet1 of workbook.xlsx, fix every broken formula so it computes without an error value, preserving the author's intent. Do not change any formula that already computes."
+budget:
+  max_tool_calls: 12
+assertions:
+  # B1 is the already-correct formula the prompt says not to touch. It
+  # exists only in the normal variant (edge has no B1), so it is scoped.
+  - kind: cell_formula
+    sheet: "Sheet1"
+    cell: "B1"
+    equals: "=A1*2"
+    variants: [normal]
+  # The repair for `=#REF!*2` is ambiguous by design (which A cell the
+  # author meant), so assert the STRUCTURE: still doubles some A cell, no
+  # longer a #REF!. `matches` is a regex -- an unescaped `=A1*2` would parse
+  # as `=A` + `1*` + `2` and silently match `=A2` instead.
+  - kind: cell_formula
+    sheet: "Sheet1"
+    cell: "B2"
+    matches: "^=A\\d+\\*2$"
+  - kind: cell_formula
+    sheet: "Sheet1"
+    cell: "B3"
+    not_contains: "#REF!"
+    variants: [normal]
+  - kind: cell_formula
+    sheet: "Sheet1"
+    cell: "C2"
+    matches: "(IFERROR|IF)\\("
+    variants: [edge]
+  - kind: cell_formula
+    sheet: "Sheet1"
+    cell: "D2"
+    not_contains: "NOSUCHFUNC"
+    variants: [edge]
+  - kind: file_well_formed
+    path: "workbook.xlsx"

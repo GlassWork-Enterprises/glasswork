@@ -1,0 +1,731 @@
+[
+  {
+    "file": "source-report.pptx",
+    "sha256": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae",
+    "expected": "The untouched source deck: title/body text, rounded shape, embedded PNG, a two-by-two table, hyperlink, speaker notes. No repair prompt."
+  },
+  {
+    "file": "source-reordered.pptx",
+    "sha256": "d02af201615bc00b9af19afff765d5ae8a1d6b5ea8ee9ac981e3d5ad400c2819",
+    "expected": "Same content with presentation order reversed from ZIP order. Slides appear in presentation order."
+  },
+  {
+    "file": "source-template.pptx",
+    "sha256": "86ae08965e195136a1194b416d10f141b04857e7d66150f47b85f70a2bd68d81",
+    "expected": "The creation template (`glassslides-core/assets/template.pptx`): a 16:9 slide. Every layout's title, body, date, footer and slide-number placeholder sits on the slide (View > Slide Master)."
+  },
+  {
+    "file": "edited-text.pptx",
+    "sha256": "4f56e3be5132364b9bc9997753f35a6c3716c1a7c330d861089c0d3879ec74d2",
+    "expected": "Slide 1 title reads “Native validation title”; first paragraph/run formatting kept.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 49,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-font-size.pptx",
+    "sha256": "a6eb2439147e502fb452449fa93edbfdb395376095c72a34058e227d5f9f4326",
+    "expected": "Slide 1 title is 32.25 pt; text, other formatting and slide objects are unchanged.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 49,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-geometry.pptx",
+    "sha256": "ef9b30ae0c3f4ba2c6ab69ba8e8e0417d5db9928b3cbab50f4f23b8297b8c0a1",
+    "expected": "Slide 1 title shifted right/down; no overlap repair.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 49,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-notes.pptx",
+    "sha256": "f8a19fe10404fd9896090497d23dbb3663efe5e23b0a283d2b713721ee02303b",
+    "expected": "Slide 1 speaker notes read “Native validation note. Review in PowerPoint.”",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/notesSlides/notesSlide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 49,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-layout.pptx",
+    "sha256": "60ecc4cfab34eb7f6af27a343005a05888f2c387fef82d4cb82ce7b222b3624b",
+    "expected": "Slide 1 bound to the deck's first layout; placeholders intact.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/_rels/slide1.xml.rels"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 49,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-delete-shape.pptx",
+    "sha256": "acf165783c89dd140ab6856e3015c0ffbd9e326e68cdba208c0c2b2cb7f3bb8a",
+    "expected": "Slide 1 without the blue rounded rectangle “Retained geometry”; its title, bullets and picture are unchanged, and so is slide 2. No repair prompt.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 49,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-replacement.pptx",
+    "sha256": "5edff27ebbafd673fa45a06b4c21cea9f38a89bc76b58885d373cbf0904cb4e4",
+    "expected": "Slide 1's first bullet reads “Revenue increased 15%” where it read “Revenue increased 12%”, in the same formatting; everything else is unchanged. No repair prompt.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 49,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-delete-slide.pptx",
+    "sha256": "4b3e77853db9c9c191e4a3b50161d9a2b5fdfe41eb5f6fbfe2240ee82463bc7a",
+    "expected": "One slide, “Table and link”, with its note “Second note”. The deleted slide's picture stays in the package, unreferenced; record whether PowerPoint drops it on save.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/_rels/presentation.xml.rels",
+            "ppt/presentation.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [
+            "ppt/notesSlides/_rels/notesSlide1.xml.rels",
+            "ppt/notesSlides/notesSlide1.xml",
+            "ppt/slides/_rels/slide1.xml.rels",
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_copied": 43,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-move-slide.pptx",
+    "sha256": "83fa14eba52ad90fd3b44621971337af93ed4e8347095917bea041bc560ceecb",
+    "expected": "“Table and link” is slide 1 and “Quarterly results — actual source” slide 2; each keeps its notes.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/presentation.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 49,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-insert-slide.pptx",
+    "sha256": "000019c46adc3e4f1faa4148bcc769b5291cf800161683a516683e304ab1b8a1",
+    "expected": "Three slides; slide 2 is a new Title Only slide titled “Appendix” with the note “Appendix notes”. Its title box comes from the deck's master.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/_rels/presentation.xml.rels",
+            "ppt/presentation.xml"
+          ],
+          "parts_added": [
+            "ppt/notesSlides/_rels/notesSlide3.xml.rels",
+            "ppt/notesSlides/notesSlide3.xml",
+            "ppt/slides/_rels/slide3.xml.rels",
+            "ppt/slides/slide3.xml"
+          ],
+          "parts_removed": [],
+          "parts_copied": 47,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-duplicate-slide.pptx",
+    "sha256": "ad6c430ef203ecb0a5c172dd4b7635b1eb6e3cae310f06fa2350f29ce118c24c",
+    "expected": "Three slides; slides 1 and 2 are both “Quarterly results — actual source” with the same text, picture and note. Editing one leaves the other.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/_rels/presentation.xml.rels",
+            "ppt/presentation.xml"
+          ],
+          "parts_added": [
+            "ppt/notesSlides/_rels/notesSlide3.xml.rels",
+            "ppt/notesSlides/notesSlide3.xml",
+            "ppt/slides/_rels/slide3.xml.rels",
+            "ppt/slides/slide3.xml"
+          ],
+          "parts_removed": [],
+          "parts_copied": 47,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "created.pptx",
+    "sha256": "e7171083b6477e854206bad7e0d2dceda28a6d4b73ff1e1d49f371ed97339065",
+    "expected": "Born-native 16:9 deck: title, two bullets, speaker note. A new slide from any layout places its placeholders on the slide."
+  },
+  {
+    "file": "created-insert-slide.pptx",
+    "sha256": "1fac738e3e6215c3ea5c48662f1a5b994a3c3c19d7ff04ddc29884be04809bac",
+    "expected": "`created.pptx` plus a Title and Content slide 2, “Inserted slide”, with two bullets and the note “Inserted by the GlassSlides core.”; both placeholders sit on the slide.",
+    "edit": {
+      "base": "created.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/_rels/presentation.xml.rels",
+            "ppt/presentation.xml"
+          ],
+          "parts_added": [
+            "ppt/notesSlides/_rels/notesSlide2.xml.rels",
+            "ppt/notesSlides/notesSlide2.xml",
+            "ppt/slides/_rels/slide2.xml.rels",
+            "ppt/slides/slide2.xml"
+          ],
+          "parts_removed": [],
+          "parts_copied": 40,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "created-layout-remap.pptx",
+    "sha256": "5d6a23670678aace6b8aca58e503b34b10b97e10d80063ca66fba976d986cbba",
+    "expected": "`created.pptx` plus slide 2, “Section slide”, inserted from Section Header and then bound to Title Only. Its body, which Title Only has no slot for, stays in the Section Header body box (56.9, 171.7 pt; 612 × 88.6 pt); its title sits in the master's title box. No repair prompt.",
+    "edit": {
+      "base": "created.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/_rels/presentation.xml.rels",
+            "ppt/presentation.xml"
+          ],
+          "parts_added": [
+            "ppt/slides/_rels/slide2.xml.rels",
+            "ppt/slides/slide2.xml"
+          ],
+          "parts_removed": [],
+          "parts_copied": 40,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        },
+        {
+          "parts_patched": [
+            "ppt/slides/_rels/slide2.xml.rels",
+            "ppt/slides/slide2.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 43,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "created-reset-slide.pptx",
+    "sha256": "7bd4223aa169cb76b29749185be9cf99635ebc9e51f34e538723ff1bb8b23e13",
+    "expected": "`created.pptx` with slide 1's title and body reset: both follow the master's boxes; the body now starts at 94.5 pt. Text and bullets unchanged. Record whether Home > Reset in PowerPoint leaves it the same.",
+    "edit": {
+      "base": "created.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 42,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "created-notes-added.pptx",
+    "sha256": "5a59fa360cdd1e42e3b0c9cd9ff1d8c8c211b6695e9a578d8fd20b9b428e78f2",
+    "expected": "`created.pptx` plus a Section Header slide 2, “Section slide”, inserted without notes; `set_notes` then gave it a notes page with the note “Notes added to a slide that had none.” View > Notes Page shows the slide image and the note.",
+    "edit": {
+      "base": "created.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/_rels/presentation.xml.rels",
+            "ppt/presentation.xml"
+          ],
+          "parts_added": [
+            "ppt/slides/_rels/slide2.xml.rels",
+            "ppt/slides/slide2.xml"
+          ],
+          "parts_removed": [],
+          "parts_copied": 40,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        },
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/slides/_rels/slide2.xml.rels"
+          ],
+          "parts_added": [
+            "ppt/notesSlides/_rels/notesSlide2.xml.rels",
+            "ppt/notesSlides/notesSlide2.xml"
+          ],
+          "parts_removed": [],
+          "parts_copied": 43,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "source-report-no-notes.pptx",
+    "sha256": "efd79219270cd08ce82f0d1cac06aea2b6dbbf1ad22b179c33912ea769843706",
+    "expected": "`source-report.pptx` without any notes pages, notes master or the master's theme: two slides, no speaker notes. The source for the next file."
+  },
+  {
+    "file": "edited-notes-master-added.pptx",
+    "sha256": "76e10e46974b18957e2e2ab8f044b79081b048088bf5f3f1f3adc8c7033e6e8c",
+    "expected": "`source-report-no-notes.pptx` given GlassSlides' default notes master: slide 1's note reads “Final notes under the template notes master.” and slide 2's “Second slide notes.” View > Notes Master opens without a repair prompt; its slide image box is 16:9.",
+    "edit": {
+      "base": "source-report-no-notes.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/_rels/presentation.xml.rels",
+            "ppt/presentation.xml",
+            "ppt/slides/_rels/slide1.xml.rels",
+            "ppt/slides/_rels/slide2.xml.rels"
+          ],
+          "parts_added": [
+            "ppt/notesMasters/_rels/notesMaster1.xml.rels",
+            "ppt/notesMasters/notesMaster1.xml",
+            "ppt/notesSlides/_rels/notesSlide1.xml.rels",
+            "ppt/notesSlides/_rels/notesSlide2.xml.rels",
+            "ppt/notesSlides/notesSlide1.xml",
+            "ppt/notesSlides/notesSlide2.xml",
+            "ppt/theme/theme2.xml"
+          ],
+          "parts_removed": [],
+          "parts_copied": 38,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-insert-objects.pptx",
+    "sha256": "eae3e2aeae163415b6d948ad84a162b810321fb006a4366b53c805b67caf5f18",
+    "expected": "Slide 1 gains, on top: a text box at 80, 300 pt reading “Source: company filings” in 14 pt with no fill or outline; a #1F4E79 rectangle “Rect”, a rounded rectangle “Round” in the theme's accent 1 (#4F81BD) and a #00B050 oval “Oval”, each 90 × 60 pt at y 290 with centred text and no outline. Everything else is unchanged. No repair prompt.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 49,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "created-insert-objects.pptx",
+    "sha256": "f56ca31f16c19d83c240c6edc5c3dfa730f7aaeeb342cdcf15847c9baf2578b0",
+    "expected": "`created.pptx` with a text box “Created-deck note” at 60, 340 pt in the deck's default size, and a rectangle “Theme accent” in the accent 1 colour at 480, 300 pt. No repair prompt.",
+    "edit": {
+      "base": "created.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 42,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-insert-image.pptx",
+    "sha256": "373fb2be1d1bc00309266ad17060144f2912293dcb02a380f2482d495435d858",
+    "expected": "Slide 1 gains a picture, red on its left half and green on its right, at 400, 200 pt, 160 × 80; the blue rounded rectangle “Retained geometry” is drawn in front of it. Its alt text (Format Picture > Alt Text) reads “Red and green halves”. Slide 2 gains a purple 120 × 120 pt square picture in the middle of the slide, alt text “Purple square”. No repair prompt.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/_rels/slide1.xml.rels",
+            "ppt/slides/_rels/slide2.xml.rels",
+            "ppt/slides/slide1.xml",
+            "ppt/slides/slide2.xml"
+          ],
+          "parts_added": [
+            "ppt/media/image2.png",
+            "ppt/media/image3.jpeg"
+          ],
+          "parts_removed": [],
+          "parts_copied": 46,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "created-insert-image.pptx",
+    "sha256": "1cda379672c7520460d233dd2c773b9a20e6340dbfd5af0608ccd2c5ad23b519",
+    "expected": "`created.pptx` with a red-and-green picture, 180 × 90 pt, in the middle of the slide, alt text “Natural-size halves”. No repair prompt.",
+    "edit": {
+      "base": "created.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/slides/_rels/slide1.xml.rels",
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [
+            "ppt/media/image1.png"
+          ],
+          "parts_removed": [],
+          "parts_copied": 40,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-text-format.pptx",
+    "sha256": "7547cfb26750ffba9345b327b17879ef7d16da79aa9b5148205273432af49069",
+    "expected": "Slide 1: both body bullets are bold, italic, dark red (#C00000) and centred; the title is dark blue (#1F4E79) and right-aligned, not bold; “Retained geometry” in the blue rounded rectangle is bold and yellow (#FFFF00). Slide 2: “Source link” is italic, centred and green (#00B050), not the theme’s hyperlink colour, and still opens https://example.com/report. No repair prompt.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml",
+            "ppt/slides/slide2.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 48,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "created-text-format.pptx",
+    "sha256": "f3173a611ba3cd8976632b0e366c967958fd7bbad4c0b91101e4c81242063309",
+    "expected": "`created.pptx` with the title bold, italic, purple (#7030A0) and left-aligned, and both body bullets justified (each one line, so they sit at the left). No repair prompt.",
+    "edit": {
+      "base": "created.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 42,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-table-cells.pptx",
+    "sha256": "3153c53c33b9dd34d55eb920734859f77db489f21a6050dac0857af0fa30bdb8",
+    "expected": "Slide 2's table reads “Metric” over “FY26” (two paragraphs in one cell) in its top-left cell and “125” where it read “120”; “Value” and “Revenue” are unchanged, and the table keeps its style, two columns and two rows (PowerPoint may grow the first row to fit its two lines). No repair prompt.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide2.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 49,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-insert-table.pptx",
+    "sha256": "c59f7d99a329b9efbf20bd3dfe38b567ae260fccabe446948853f1396439cfc8",
+    "expected": "Slide 1 gains, on top, a three-column table at 72, 200 pt, 432 × 90 pt: “Metric, Q3, Q4” / “Revenue, 120, 125” / “Margin, 41%, 43%”, each column 144 pt and each row 30 pt. Table Design shows Medium Style 2 - Accent 1 with Header Row and Banded Rows ticked: a blue header row with white text over light banded rows. Everything else is unchanged. No repair prompt.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 49,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "created-insert-table.pptx",
+    "sha256": "86529574b8afd2d506fe2c764c396495801792f2bd7bc96c507a4f6806ce2b0d",
+    "expected": "`created.pptx` with a three-column, two-row table at 72, 250 pt, 576 × 58.4 pt: “North, 12, 14” / “South, 9, 11”. Table Design shows Medium Style 2 - Accent 1 with Banded Rows ticked and Header Row not ticked: no blue header row. No repair prompt.",
+    "edit": {
+      "base": "created.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 42,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-insert-chart.pptx",
+    "sha256": "2c9cc15a87627d05291cbe969dbec9ca45b5645b0df1671b2bd155c341bc65b9",
+    "expected": "Slide 1 gains, on top, a group “Chart 6” at 60, 150 pt, 420 × 230 pt: a column chart titled “Revenue by region”, blue FY24 and red FY25 bars for North, South, East and West (West's FY25 bar below the zero line), gridlines, value labels from -$50 to $150 and a legend. It is shapes, not a chart: selecting it selects a group, and Chart Design and Edit Data do not appear. Record whether PowerPoint keeps the group's tag (File > Save As, then reopen in GlassSlides: the object still reads as a chart). No repair prompt.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/slides/_rels/slide1.xml.rels",
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [
+            "ppt/tags/tag1.xml"
+          ],
+          "parts_removed": [],
+          "parts_copied": 47,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "created-update-chart.pptx",
+    "sha256": "bbf752b0a41cf1c3774e607fa3de618278bde203586b6053546dbb59deac93a6",
+    "expected": "`created.pptx` with a pie chart “Share” at 160, 150 pt, 400 × 240 pt, redrawn by `update_chart_data`: North 20%, South 30%, East 50%, clockwise from twelve o'clock, with a legend. No repair prompt.",
+    "edit": {
+      "base": "created.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/slides/_rels/slide1.xml.rels",
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [
+            "ppt/tags/tag1.xml"
+          ],
+          "parts_removed": [],
+          "parts_copied": 40,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        },
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml",
+            "ppt/tags/tag1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 42,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "edited-assertions.pptx",
+    "sha256": "901314bf387438491ab93cd058563466f38f810d01d93073499aa896b42c8df9",
+    "expected": "`report.pptx` unchanged on every slide: its three deck assertions (text fits, an 18 pt safe margin on slide 1, titles present) live in a new presentation tags part `ppt/tags/tag1.xml` that no slide names, so nothing shows in PowerPoint. Record whether PowerPoint keeps the tag on save (File > Save As, then reopen in GlassSlides: Review > Checks still lists the three). LibreOffice drops it. No repair prompt.",
+    "edit": {
+      "base": "source-report.pptx",
+      "preservation": [
+        {
+          "parts_patched": [
+            "[Content_Types].xml",
+            "ppt/_rels/presentation.xml.rels",
+            "ppt/presentation.xml"
+          ],
+          "parts_added": [
+            "ppt/tags/tag1.xml"
+          ],
+          "parts_removed": [],
+          "parts_copied": 47,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "source-macro-wired.pptm",
+    "sha256": "79f9d89114782bedd65fbde375d7b5fa2cdd598712b3296f4cf1c14a937378d6",
+    "expected": "A macro-enabled presentation, one slide titled “Macro wiring”, from the breadth corpus: its `ppt/vbaProject.bin` is inert text standing in for a VBA project, not VBA. Record exactly what PowerPoint says about the macros and the project (a damaged-project message names the synthetic payload, not GlassSlides), and whether Save As > PowerPoint Macro-Enabled Presentation keeps the project part."
+  },
+  {
+    "file": "edited-macro-wired.pptm",
+    "sha256": "488d812293b4d39dffbd56f75ca10c8ea5b44d910c200cef6246c9ba4ce965b9",
+    "expected": "`source-macro-wired.pptm` with its title reading “Macro wiring kept”; the macro-enabled content type, the `vbaProject` relationship and the project part are the source's, byte for byte. PowerPoint should treat its macros exactly as it treats the source's, with no repair prompt the source does not also give.",
+    "edit": {
+      "base": "source-macro-wired.pptm",
+      "preservation": [
+        {
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_added": [],
+          "parts_removed": [],
+          "parts_copied": 43,
+          "untouched_parts_byte_identical": true,
+          "mismatched_parts": []
+        }
+      ]
+    }
+  },
+  {
+    "file": "source-comments-legacy.pptx",
+    "sha256": "92902f87e6388ea0fc1176ba8b632636bed9bf475cbaf23383e67d27d580c6ff",
+    "expected": "One slide, “Legacy comments”, with one legacy comment: Ada Reviewer's “Check the quarter totals.” and Bo Editor's reply “Totals checked against the model.” The comments pane shows that thread, as GlassSlides reads it. Record whether PowerPoint offers to convert it to a modern comment. No repair prompt."
+  },
+  {
+    "file": "source-comments-modern.pptx",
+    "sha256": "8a5ddec21c5a23a8ea89fd06f2e997b380c51bb4230e773baaad803486037399",
+    "expected": "One slide, “Modern comments”, with two modern comments: Ada Reviewer's “Check the quarter totals.” on the slide, with Bo Editor's reply “Totals checked against the model.”, and Bo Editor's resolved “Shorten the title.” on the title. The comments pane shows both, the second resolved, as GlassSlides reads them; no other reader here reads modern comments, so this is the first independent check. No repair prompt."
+  }
+]

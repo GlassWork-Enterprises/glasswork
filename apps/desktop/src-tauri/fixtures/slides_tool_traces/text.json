@@ -1,0 +1,916 @@
+{
+  "assets": {
+    "pixel.png": [
+      137,
+      80,
+      78,
+      71,
+      13,
+      10,
+      26,
+      10,
+      0,
+      0,
+      0,
+      13,
+      73,
+      72,
+      68,
+      82,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      1,
+      8,
+      2,
+      0,
+      0,
+      0,
+      144,
+      119,
+      83,
+      222,
+      0,
+      0,
+      0,
+      12,
+      73,
+      68,
+      65,
+      84,
+      120,
+      156,
+      99,
+      248,
+      207,
+      192,
+      0,
+      0,
+      3,
+      1,
+      1,
+      0,
+      201,
+      254,
+      146,
+      239,
+      0,
+      0,
+      0,
+      0,
+      73,
+      69,
+      78,
+      68,
+      174,
+      66,
+      96,
+      130
+    ]
+  },
+  "description": "Text runs: set_text, set_font_size and set_text_format; deck, paged slides, shapes and find inspections; a verify with no edit; a stale apply refused.",
+  "family": "text",
+  "session_id": "glassslides-trace-text",
+  "sources": [
+    "report.pptx"
+  ],
+  "traces": [
+    {
+      "contract_version": 1,
+      "request": {
+        "source": "report.pptx"
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "deck": {
+          "capabilities": {
+            "charts": true,
+            "comments": true,
+            "creation": true,
+            "deck_assertions": true,
+            "edit_session_history": true,
+            "font_size_edits": true,
+            "geometry_edits": true,
+            "group_rendering": true,
+            "layout_binding": true,
+            "master_artwork_rendering": true,
+            "measured_text_fit": true,
+            "native_powerpoint_rendering": false,
+            "png_render": true,
+            "resolved_typography": true,
+            "retained_package": true,
+            "search": true,
+            "semantic_inspection": true,
+            "shape_authoring": true,
+            "shape_deletion": true,
+            "slide_insertion": true,
+            "slide_structure_edits": true,
+            "speaker_notes": true,
+            "speaker_notes_creation": true,
+            "stable_anchors": true,
+            "table_editing": true,
+            "text_edits": true,
+            "text_formatting": true,
+            "text_wrapping": true,
+            "versioned_saving": false
+          },
+          "format": "pptx",
+          "has_macros": false,
+          "height": 405.0,
+          "layout_count": 11,
+          "limits": {
+            "font_size_decimals": 2,
+            "image_preview_budget_bytes": 16777216,
+            "image_preview_budget_pixels": 32000000,
+            "max_assertion_data_bytes": 524288,
+            "max_assertion_name_chars": 64,
+            "max_assertion_scope_items": 50,
+            "max_assertion_subjects": 50,
+            "max_assertion_values": 32,
+            "max_assertions": 50,
+            "max_autonumber": 32767,
+            "max_chart_data_bytes": 524288,
+            "max_chart_decimals": 6,
+            "max_chart_label_chars": 100,
+            "max_chart_points": 200,
+            "max_chart_series": 12,
+            "max_chart_value": 1000000000000000.0,
+            "max_comment_chars": 4000,
+            "max_coordinate_emu": 1270000000,
+            "max_created_slides": 32,
+            "max_deck_comments": 2000,
+            "max_deck_shapes": 100000,
+            "max_expanded_bytes": 536870912,
+            "max_font_size": 400.0,
+            "max_geometry_value": 10000.0,
+            "max_gradient_stops": 64,
+            "max_image_preview_bytes": 8388608,
+            "max_image_preview_edge_pixels": 8192,
+            "max_image_preview_pixels": 16000000,
+            "max_mark_chars": 16,
+            "max_number_format_chars": 32,
+            "max_number_format_literal_chars": 8,
+            "max_part_bytes": 33554432,
+            "max_parts": 20000,
+            "max_path_commands": 1024,
+            "max_render_height": 4096,
+            "max_render_width": 1920,
+            "max_retained_text_chars": 20000,
+            "max_search_excerpt_chars": 500,
+            "max_search_hits": 200,
+            "max_shapes_per_slide": 10000,
+            "max_slide_edge_points": 10000.0,
+            "max_slides": 2000,
+            "max_source_bytes": 134217728,
+            "max_table_cells": 10000,
+            "max_text_bytes": 100000,
+            "max_transaction_operations": 100,
+            "max_xml_depth": 128,
+            "max_xml_elements": 250000,
+            "min_chart_height": 108.0,
+            "min_chart_width": 144.0,
+            "min_font_size": 1.0,
+            "min_render_width": 320
+          },
+          "macros": {
+            "macro_enabled_content_type": false,
+            "unresolved_vba_target": null,
+            "vba_parts": [
+              "ppt/vbaProject.bin"
+            ],
+            "vba_relationship": null
+          },
+          "part_count": 50,
+          "slide_count": 2,
+          "warnings": [
+            "GlassSlides renders supported objects, including layout and master artwork, with bundled faces: metric-compatible ones for Calibri, Cambria, Arial, Times New Roman and Courier New, and Inter, whose widths differ, for every other typeface. PowerPoint's own text layout, effects, animations, and unsupported objects require the original application; preserved package parts remain intact.",
+            "ppt/vbaProject.bin looks like a VBA project, but the presentation does not reference it, so it does not count as macros; the part is retained unchanged"
+          ],
+          "width": 720.0
+        },
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "revision": {
+          "byte_size": 60751,
+          "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+        },
+        "warnings": [
+          "Native PowerPoint rendering is unverified; GlassSlides checks its own retained package and preview."
+        ]
+      },
+      "tool": "open_pptx"
+    },
+    {
+      "contract_version": 1,
+      "request": {
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "revision": {
+          "byte_size": 60751,
+          "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "receipt": null,
+        "rendered_verified": false,
+        "revision": {
+          "byte_size": 60751,
+          "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+        },
+        "semantic_verified": true,
+        "warnings": [
+          "No renderer compared the slides: nothing here opens the deck in PowerPoint. inspect_pptx's render kind shows GlassSlides' own preview and text fit."
+        ]
+      },
+      "tool": "verify_pptx_edits"
+    },
+    {
+      "contract_version": 1,
+      "request": {
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "query": {
+          "kind": "deck"
+        },
+        "revision": {
+          "byte_size": 60751,
+          "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "items": [
+          {
+            "capabilities": {
+              "charts": true,
+              "comments": true,
+              "creation": true,
+              "deck_assertions": true,
+              "edit_session_history": true,
+              "font_size_edits": true,
+              "geometry_edits": true,
+              "group_rendering": true,
+              "layout_binding": true,
+              "master_artwork_rendering": true,
+              "measured_text_fit": true,
+              "native_powerpoint_rendering": false,
+              "png_render": true,
+              "resolved_typography": true,
+              "retained_package": true,
+              "search": true,
+              "semantic_inspection": true,
+              "shape_authoring": true,
+              "shape_deletion": true,
+              "slide_insertion": true,
+              "slide_structure_edits": true,
+              "speaker_notes": true,
+              "speaker_notes_creation": true,
+              "stable_anchors": true,
+              "table_editing": true,
+              "text_edits": true,
+              "text_formatting": true,
+              "text_wrapping": true,
+              "versioned_saving": false
+            },
+            "format": "pptx",
+            "has_macros": false,
+            "height": 405.0,
+            "layout_count": 11,
+            "limits": {
+              "font_size_decimals": 2,
+              "image_preview_budget_bytes": 16777216,
+              "image_preview_budget_pixels": 32000000,
+              "max_assertion_data_bytes": 524288,
+              "max_assertion_name_chars": 64,
+              "max_assertion_scope_items": 50,
+              "max_assertion_subjects": 50,
+              "max_assertion_values": 32,
+              "max_assertions": 50,
+              "max_autonumber": 32767,
+              "max_chart_data_bytes": 524288,
+              "max_chart_decimals": 6,
+              "max_chart_label_chars": 100,
+              "max_chart_points": 200,
+              "max_chart_series": 12,
+              "max_chart_value": 1000000000000000.0,
+              "max_comment_chars": 4000,
+              "max_coordinate_emu": 1270000000,
+              "max_created_slides": 32,
+              "max_deck_comments": 2000,
+              "max_deck_shapes": 100000,
+              "max_expanded_bytes": 536870912,
+              "max_font_size": 400.0,
+              "max_geometry_value": 10000.0,
+              "max_gradient_stops": 64,
+              "max_image_preview_bytes": 8388608,
+              "max_image_preview_edge_pixels": 8192,
+              "max_image_preview_pixels": 16000000,
+              "max_mark_chars": 16,
+              "max_number_format_chars": 32,
+              "max_number_format_literal_chars": 8,
+              "max_part_bytes": 33554432,
+              "max_parts": 20000,
+              "max_path_commands": 1024,
+              "max_render_height": 4096,
+              "max_render_width": 1920,
+              "max_retained_text_chars": 20000,
+              "max_search_excerpt_chars": 500,
+              "max_search_hits": 200,
+              "max_shapes_per_slide": 10000,
+              "max_slide_edge_points": 10000.0,
+              "max_slides": 2000,
+              "max_source_bytes": 134217728,
+              "max_table_cells": 10000,
+              "max_text_bytes": 100000,
+              "max_transaction_operations": 100,
+              "max_xml_depth": 128,
+              "max_xml_elements": 250000,
+              "min_chart_height": 108.0,
+              "min_chart_width": 144.0,
+              "min_font_size": 1.0,
+              "min_render_width": 320
+            },
+            "macros": {
+              "macro_enabled_content_type": false,
+              "unresolved_vba_target": null,
+              "vba_parts": [
+                "ppt/vbaProject.bin"
+              ],
+              "vba_relationship": null
+            },
+            "part_count": 50,
+            "slide_count": 2,
+            "warnings": [
+              "GlassSlides renders supported objects, including layout and master artwork, with bundled faces: metric-compatible ones for Calibri, Cambria, Arial, Times New Roman and Courier New, and Inter, whose widths differ, for every other typeface. PowerPoint's own text layout, effects, animations, and unsupported objects require the original application; preserved package parts remain intact.",
+              "ppt/vbaProject.bin looks like a VBA project, but the presentation does not reference it, so it does not count as macros; the part is retained unchanged"
+            ],
+            "width": 720.0
+          }
+        ],
+        "next_cursor": null,
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "revision": {
+          "byte_size": 60751,
+          "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+        },
+        "total": 1,
+        "warnings": []
+      },
+      "tool": "inspect_pptx"
+    },
+    {
+      "contract_version": 1,
+      "request": {
+        "limit": 1,
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "query": {
+          "kind": "slides"
+        },
+        "revision": {
+          "byte_size": 60751,
+          "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+        }
+      },
+      "result": {
+        "complete": false,
+        "contract_version": 1,
+        "items": [
+          {
+            "comment_count": 0,
+            "layout_part": "ppt/slideLayouts/slideLayout2.xml",
+            "notes_part": "ppt/notesSlides/notesSlide1.xml",
+            "part": "ppt/slides/slide1.xml",
+            "shape_count": 4,
+            "slide_index": 0,
+            "title": "Quarterly results — actual source",
+            "warnings": []
+          }
+        ],
+        "next_cursor": "v1:1:3a3fbf5e24c189801fa8a5942cf28c4c47fc35630ea0aa3a98fda4ec44bed92c",
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "revision": {
+          "byte_size": 60751,
+          "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+        },
+        "total": 2,
+        "warnings": []
+      },
+      "tool": "inspect_pptx"
+    },
+    {
+      "contract_version": 1,
+      "request": {
+        "cursor": "v1:1:3a3fbf5e24c189801fa8a5942cf28c4c47fc35630ea0aa3a98fda4ec44bed92c",
+        "limit": 1,
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "query": {
+          "kind": "slides"
+        },
+        "revision": {
+          "byte_size": 60751,
+          "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "items": [
+          {
+            "comment_count": 0,
+            "layout_part": "ppt/slideLayouts/slideLayout6.xml",
+            "notes_part": "ppt/notesSlides/notesSlide2.xml",
+            "part": "ppt/slides/slide2.xml",
+            "shape_count": 3,
+            "slide_index": 1,
+            "title": "Table and link",
+            "warnings": []
+          }
+        ],
+        "next_cursor": null,
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "revision": {
+          "byte_size": 60751,
+          "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+        },
+        "total": 2,
+        "warnings": []
+      },
+      "tool": "inspect_pptx"
+    },
+    {
+      "contract_version": 1,
+      "request": {
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "query": {
+          "kind": "shapes",
+          "slide_part": "ppt/slides/slide1.xml"
+        },
+        "revision": {
+          "byte_size": 60751,
+          "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "items": [
+          {
+            "anchor": {
+              "part": "ppt/slides/slide1.xml",
+              "shape_id": "2"
+            },
+            "chart": null,
+            "editable_text": true,
+            "fill": null,
+            "flip_h": false,
+            "flip_v": false,
+            "geometry": "rect",
+            "geometry_editable": true,
+            "geometry_source": "explicit",
+            "kind": "text",
+            "media_part": null,
+            "member_count": 0,
+            "name": "Title 1",
+            "opaque_kind": null,
+            "paragraph_count": 1,
+            "placeholder": "title:0",
+            "rect": {
+              "height": 50.4,
+              "rotation": 0.0,
+              "width": 648.0,
+              "x": 36.0,
+              "y": 21.6
+            },
+            "retained_text": "",
+            "table": null,
+            "text": "Quarterly results — actual source",
+            "text_body": {
+              "anchor": "middle",
+              "autofit": "shrink_text",
+              "bottom_inset": 3.6,
+              "font_scale": 100.0,
+              "horizontal_single_column": true,
+              "left_inset": 7.2,
+              "line_spacing_reduction": 0.0,
+              "right_inset": 7.2,
+              "top_inset": 3.6,
+              "wrap": true
+            },
+            "warnings": []
+          },
+          {
+            "anchor": {
+              "part": "ppt/slides/slide1.xml",
+              "shape_id": "3"
+            },
+            "chart": null,
+            "editable_text": true,
+            "fill": null,
+            "flip_h": false,
+            "flip_v": false,
+            "geometry": "rect",
+            "geometry_editable": true,
+            "geometry_source": "explicit",
+            "kind": "text",
+            "media_part": null,
+            "member_count": 0,
+            "name": "Content Placeholder 2",
+            "opaque_kind": null,
+            "paragraph_count": 2,
+            "placeholder": "obj:1",
+            "rect": {
+              "height": 273.6,
+              "rotation": 0.0,
+              "width": 648.0,
+              "x": 36.0,
+              "y": 86.4
+            },
+            "retained_text": "",
+            "table": null,
+            "text": "Revenue increased 12%\nCash generation improved",
+            "text_body": {
+              "anchor": "top",
+              "autofit": "shrink_text",
+              "bottom_inset": 3.6,
+              "font_scale": 100.0,
+              "horizontal_single_column": true,
+              "left_inset": 7.2,
+              "line_spacing_reduction": 0.0,
+              "right_inset": 7.2,
+              "top_inset": 3.6,
+              "wrap": true
+            },
+            "warnings": []
+          },
+          {
+            "anchor": {
+              "part": "ppt/slides/slide1.xml",
+              "shape_id": "4"
+            },
+            "chart": null,
+            "editable_text": true,
+            "fill": "#1E5A96",
+            "flip_h": false,
+            "flip_v": false,
+            "geometry": "roundRect",
+            "geometry_editable": true,
+            "geometry_source": "explicit",
+            "kind": "text",
+            "media_part": null,
+            "member_count": 0,
+            "name": "Rounded Rectangle 3",
+            "opaque_kind": null,
+            "paragraph_count": 1,
+            "placeholder": null,
+            "rect": {
+              "height": 57.6,
+              "rotation": 0.0,
+              "width": 144.0,
+              "x": 432.0,
+              "y": 216.0
+            },
+            "retained_text": "",
+            "table": null,
+            "text": "Retained geometry",
+            "text_body": {
+              "anchor": "middle",
+              "autofit": "none",
+              "bottom_inset": 3.6,
+              "font_scale": 100.0,
+              "horizontal_single_column": true,
+              "left_inset": 7.2,
+              "line_spacing_reduction": 0.0,
+              "right_inset": 7.2,
+              "top_inset": 3.6,
+              "wrap": true
+            },
+            "warnings": []
+          },
+          {
+            "anchor": {
+              "part": "ppt/slides/slide1.xml",
+              "shape_id": "5"
+            },
+            "chart": null,
+            "editable_text": false,
+            "fill": null,
+            "flip_h": false,
+            "flip_v": false,
+            "geometry": "rect",
+            "geometry_editable": true,
+            "geometry_source": "explicit",
+            "kind": "image",
+            "media_part": "ppt/media/image1.png",
+            "member_count": 0,
+            "name": "Picture 4",
+            "opaque_kind": null,
+            "paragraph_count": 0,
+            "placeholder": null,
+            "rect": {
+              "height": 28.8,
+              "rotation": 0.0,
+              "width": 28.8,
+              "x": 36.0,
+              "y": 338.4
+            },
+            "retained_text": "",
+            "table": null,
+            "text": "",
+            "text_body": null,
+            "warnings": []
+          }
+        ],
+        "next_cursor": null,
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "revision": {
+          "byte_size": 60751,
+          "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+        },
+        "total": 4,
+        "warnings": []
+      },
+      "tool": "inspect_pptx"
+    },
+    {
+      "contract_version": 1,
+      "request": {
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "transaction": {
+          "base_revision": {
+            "byte_size": 60751,
+            "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+          },
+          "edits": [
+            {
+              "anchor": {
+                "part": "ppt/slides/slide1.xml",
+                "shape_id": "2"
+              },
+              "op": "set_text",
+              "text": "Quarterly results, replayed"
+            },
+            {
+              "anchor": {
+                "part": "ppt/slides/slide1.xml",
+                "shape_id": "3"
+              },
+              "font_size": 24.5,
+              "op": "set_font_size"
+            },
+            {
+              "alignment": "center",
+              "anchor": {
+                "part": "ppt/slides/slide1.xml",
+                "shape_id": "3"
+              },
+              "bold": true,
+              "color": "#1F4E79",
+              "op": "set_text_format"
+            }
+          ]
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion_state": "edited_not_saved",
+        "contract_version": 1,
+        "edit_assets": [],
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "receipt": {
+          "actor": "GlassWork",
+          "assertions": [],
+          "base_revision": {
+            "byte_size": 60751,
+            "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+          },
+          "changed_slides": [
+            "ppt/slides/slide1.xml"
+          ],
+          "created_shapes": [],
+          "created_slides": [],
+          "layout_remap": [],
+          "output_revision": {
+            "byte_size": 59324,
+            "content_hash": "0e64990d7ec1889077c01d56d96126844cfc5c6637143cdc834afc0e3b6b8270"
+          },
+          "preservation": {
+            "mismatched_parts": [],
+            "parts_added": [],
+            "parts_copied": 49,
+            "parts_patched": [
+              "ppt/slides/slide1.xml"
+            ],
+            "parts_removed": [],
+            "untouched_parts_byte_identical": true
+          },
+          "removed_slides": [],
+          "retained_unreferenced_parts": [],
+          "slide_order": null,
+          "verification": {
+            "checks": [
+              "Operation 1: reopened post-state matched",
+              "Operation 2: reopened post-state matched",
+              "Operation 3: reopened post-state matched",
+              "All untouched compressed package parts are byte-identical"
+            ],
+            "passed": true,
+            "visual_fidelity": "unverified_in_powerpoint"
+          }
+        },
+        "recovery_available": false,
+        "revision": {
+          "byte_size": 59324,
+          "content_hash": "0e64990d7ec1889077c01d56d96126844cfc5c6637143cdc834afc0e3b6b8270"
+        },
+        "warnings": [
+          "Native PowerPoint rendering is unverified; GlassSlides checks its own retained package and preview."
+        ]
+      },
+      "tool": "apply_pptx_edits"
+    },
+    {
+      "contract_version": 1,
+      "request": {
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "transaction": {
+          "base_revision": {
+            "byte_size": 60751,
+            "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+          },
+          "edits": [
+            {
+              "anchor": {
+                "part": "ppt/slides/slide1.xml",
+                "shape_id": "2"
+              },
+              "op": "set_text",
+              "text": "Stale"
+            }
+          ]
+        }
+      },
+      "result": {
+        "error": {
+          "code": "stale_revision",
+          "message": "The revision changed; this call made no changes. Copy the revision from the latest successful apply_pptx_edits result for this same pptx_id (or its open result if unedited), then call inspect_pptx and re-read anchors before composing another edit. Do not reuse the stale revision or reopen the source, which would omit unsaved edits."
+        }
+      },
+      "tool": "apply_pptx_edits"
+    },
+    {
+      "contract_version": 1,
+      "request": {
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "query": {
+          "kind": "find",
+          "text": "replayed"
+        },
+        "revision": {
+          "byte_size": 59324,
+          "content_hash": "0e64990d7ec1889077c01d56d96126844cfc5c6637143cdc834afc0e3b6b8270"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "items": [
+          {
+            "anchor": {
+              "part": "ppt/slides/slide1.xml",
+              "shape_id": "2"
+            },
+            "cell": null,
+            "editable": true,
+            "slide_index": 0,
+            "source": "shape_text",
+            "text": "Quarterly results, replayed"
+          }
+        ],
+        "next_cursor": null,
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "revision": {
+          "byte_size": 59324,
+          "content_hash": "0e64990d7ec1889077c01d56d96126844cfc5c6637143cdc834afc0e3b6b8270"
+        },
+        "total": 1,
+        "warnings": []
+      },
+      "tool": "inspect_pptx"
+    },
+    {
+      "contract_version": 1,
+      "request": {
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "revision": {
+          "byte_size": 59324,
+          "content_hash": "0e64990d7ec1889077c01d56d96126844cfc5c6637143cdc834afc0e3b6b8270"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "receipt": {
+          "actor": "GlassWork",
+          "assertions": [],
+          "base_revision": {
+            "byte_size": 60751,
+            "content_hash": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae"
+          },
+          "changed_slides": [
+            "ppt/slides/slide1.xml"
+          ],
+          "created_shapes": [],
+          "created_slides": [],
+          "layout_remap": [],
+          "output_revision": {
+            "byte_size": 59324,
+            "content_hash": "0e64990d7ec1889077c01d56d96126844cfc5c6637143cdc834afc0e3b6b8270"
+          },
+          "preservation": {
+            "mismatched_parts": [],
+            "parts_added": [],
+            "parts_copied": 49,
+            "parts_patched": [
+              "ppt/slides/slide1.xml"
+            ],
+            "parts_removed": [],
+            "untouched_parts_byte_identical": true
+          },
+          "removed_slides": [],
+          "retained_unreferenced_parts": [],
+          "slide_order": null,
+          "verification": {
+            "checks": [
+              "Operation 1: reopened post-state matched",
+              "Operation 2: reopened post-state matched",
+              "Operation 3: reopened post-state matched",
+              "All untouched compressed package parts are byte-identical"
+            ],
+            "passed": true,
+            "visual_fidelity": "unverified_in_powerpoint"
+          }
+        },
+        "rendered_verified": false,
+        "revision": {
+          "byte_size": 59324,
+          "content_hash": "0e64990d7ec1889077c01d56d96126844cfc5c6637143cdc834afc0e3b6b8270"
+        },
+        "semantic_verified": true,
+        "warnings": [
+          "No renderer compared the slides: nothing here opens the deck in PowerPoint. inspect_pptx's render kind shows GlassSlides' own preview and text fit."
+        ]
+      },
+      "tool": "verify_pptx_edits"
+    },
+    {
+      "contract_version": 1,
+      "request": {
+        "destination": "text.pptx",
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "revision": {
+          "byte_size": 59324,
+          "content_hash": "0e64990d7ec1889077c01d56d96126844cfc5c6637143cdc834afc0e3b6b8270"
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion_state": "saved",
+        "contract_version": 1,
+        "format": "pptx",
+        "output": {
+          "reference": "text.pptx",
+          "revision": {
+            "byte_size": 59324,
+            "content_hash": "0e64990d7ec1889077c01d56d96126844cfc5c6637143cdc834afc0e3b6b8270"
+          }
+        },
+        "pptx_id": "pptx-f2759c8662c8a1edeb36ffd5-1",
+        "preservation": {
+          "mismatched_parts": [],
+          "parts_added": [],
+          "parts_copied": 49,
+          "parts_patched": [
+            "ppt/slides/slide1.xml"
+          ],
+          "parts_removed": [],
+          "untouched_parts_byte_identical": true
+        },
+        "revision": {
+          "byte_size": 59324,
+          "content_hash": "0e64990d7ec1889077c01d56d96126844cfc5c6637143cdc834afc0e3b6b8270"
+        },
+        "warnings": [
+          "Native PowerPoint rendering is unverified; GlassSlides checks its own retained package and preview."
+        ]
+      },
+      "tool": "save_pptx"
+    }
+  ]
+}

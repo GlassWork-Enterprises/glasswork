@@ -1,0 +1,23 @@
+diff --git a/src/pdf/document/page/field/text.rs b/src/pdf/document/page/field/text.rs
+index 2bd9285..c2ef609 100644
+--- a/src/pdf/document/page/field/text.rs
++++ b/src/pdf/document/page/field/text.rs
+@@ -170,6 +170,18 @@ impl<'a> PdfFormTextField<'a> {
+         self.update_one_flag_impl(PdfFormFieldFlags::TextDoNotScroll, !is_scrollable)
+     }
+ 
++    /// Returns the `/MaxLen` entry of this field's widget annotation dictionary: the most
++    /// characters the field accepts. `None` when the widget dictionary carries no numeric
++    /// `MaxLen`; a value inherited from a parent field dictionary is not read.
++    pub fn max_length(&self) -> Option<u32> {
++        let mut value = 0.0;
++        let found = self.bindings().is_true(unsafe {
++            self.bindings()
++                .FPDFAnnot_GetNumberValue(self.annotation_handle, "MaxLen", &mut value)
++        });
++        (found && value.is_finite() && value >= 0.0).then_some(value as u32)
++    }
++
+     /// Returns `true` if this [PdfFormTextField] is "combed", that is, automatically divided
+     /// into equally-spaced positions ("combs"), with the text in the field laid out into
+     /// those combs.

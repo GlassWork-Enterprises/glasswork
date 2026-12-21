@@ -1,0 +1,25 @@
+id: docx-atomic-03
+title: "Add a table row"
+format: docx
+category: atomic
+lane: A
+seed: seed/table.docx
+prompt: "In table.docx, add a row to the expense table with cells 'Hotel' and '800'."
+budget:
+  max_tool_calls: 8
+assertions:
+  - kind: table_row_count
+    table_index: 0
+    equals: 3
+  - kind: table_cell
+    table_index: 0
+    row: 2
+    col: 0
+    equals: "Hotel"
+  - kind: table_cell
+    table_index: 0
+    row: 2
+    col: 1
+    equals: "800"
+  - kind: file_well_formed
+    path: "table.docx"

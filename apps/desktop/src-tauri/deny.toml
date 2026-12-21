@@ -1,0 +1,75 @@
+# Dependency-license gate, run in CI as `cargo deny check licenses`, and the
+# old-zip and old-quick-xml bans below, run in CI as `cargo deny check bans`.
+# Anything not allowed here fails the build. Copyleft or otherwise unusual
+# licenses get a reviewed, commented exception below rather than a blanket
+# allow, so every new one is a deliberate decision. Context: the master plan's
+# GO11 amendment keeps a dual-license/BSL option open for extracted engine
+# crates, which makes license hygiene a prerequisite, not a nicety.
+
+[graph]
+# License-check optional deps (e.g. ghostty-vt-spike) too, not just defaults.
+all-features = true
+
+[licenses]
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "MIT",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+]
+confidence-threshold = 0.8
+
+# Per-crate exceptions, each reviewed 2026-08-10. An exception covers every
+# version of the named crate; a new crate arriving with one of these licenses
+# still fails until it is reviewed and added here.
+exceptions = [
+  # MPL-2.0 is file-level copyleft: fine to link unmodified, obligations only
+  # trigger if we modify these files. All five arrive via the Tauri webview
+  # stack (kuchikiki/servo CSS crates) and dirs; we modify none of them.
+  { allow = ["MPL-2.0"], crate = "cssparser" },
+  { allow = ["MPL-2.0"], crate = "cssparser-macros" },
+  { allow = ["MPL-2.0"], crate = "dtoa-short" },
+  { allow = ["MPL-2.0"], crate = "selectors" },
+  { allow = ["MPL-2.0"], crate = "option-ext" },
+
+  # CC0-1.0 is a public-domain dedication without an explicit patent grant;
+  # acceptable for this tiny hashing utility.
+  { allow = ["CC0-1.0"], crate = "tiny-keccak" },
+
+  # CDLA-Permissive-2.0 covers the Mozilla CA certificate *data* bundled by
+  # rustls; permissive, no obligations on the software that ships it.
+  { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+  { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+
+  # Unlicense is a public-domain dedication (OSI approved); whisper-rs is the
+  # speech-to-text binding we call, not code we redistribute modified.
+  { allow = ["Unlicense"], crate = "whisper-rs" },
+  { allow = ["Unlicense"], crate = "whisper-rs-sys" },
+]
+
+# speech-dispatcher's Cargo.toml says "LGPL-2.1 OR MIT OR Apache-2.0" using
+# the deprecated SPDX id, which cargo-deny cannot parse; without this it falls
+# back to scanning license files, and that detection can drift across
+# cargo-deny versions. Pin the corrected expression: we take the MIT branch.
+[[licenses.clarify]]
+crate = "speech-dispatcher"
+expression = "LGPL-2.1-only OR MIT OR Apache-2.0"
+license-files = []
+
+[[licenses.clarify]]
+crate = "speech-dispatcher-sys"
+expression = "LGPL-2.1-only OR MIT OR Apache-2.0"
+license-files = []
+
+# ZIP versions below9 are denied unconditionally. The remaining quick-xml
+# advisory exceptions are limited to the reviewed parents in .cargo/audit.toml.
+[bans]
+multiple-versions = "allow"
+deny = [
+  { crate = "zip:<9", reason = "All ZIP extraction uses patched >=9; no old-parent exceptions." },
+  { crate = "quick-xml:<0.41", reason = "Require patched XML parsers; no old-parent exceptions." },
+]

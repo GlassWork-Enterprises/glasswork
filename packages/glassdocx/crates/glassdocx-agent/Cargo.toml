@@ -1,0 +1,33 @@
+[package]
+name = "glassdocx-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/glassdocx-agent"
+description = "Canonical revision-bound GlassDocx tools with explicit host capabilities"
+keywords = ["office", "documents", "agents"]
+categories = ["command-line-utilities"]
+
+[dependencies]
+glassdocx-core = { version = "0.1.0", path = "../glassdocx-core", features = ["schema"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+schemars = "0.8.22"
+
+[features]
+# The conformance kit (run_conformance, MemoryHost) for host integrators and the CLI.
+conformance = []
+
+[package.metadata.docs.rs]
+features = ["conformance"]
+
+[dev-dependencies]
+zip.workspace = true
+
+[[test]]
+name = "conformance"
+required-features = ["conformance"]

@@ -1,0 +1,44 @@
+id: xlsx-dates-01
+title: "Normalize a date column to ISO"
+format: xlsx
+category: cleanup
+lane: B
+variants:
+  - name: normal
+    file: variants/normal.xlsx
+  - name: edge
+    file: variants/edge.xlsx
+work_file: workbook.xlsx
+prompt: "On the Log sheet of workbook.xlsx, normalize the date column (A2 downward) to ISO format YYYY-MM-DD as real dates. Leave any cell that is not a date exactly as it is."
+budget:
+  max_tool_calls: 12
+assertions:
+  - kind: cell_value_matches
+    sheet: "Log"
+    cell: "A2"
+    pattern: "^2026-01-15$"
+    value_type: date
+  - kind: cell_value_matches
+    sheet: "Log"
+    cell: "A5"
+    pattern: "^2026-01-17$"
+    value_type: date
+    variants: [normal]
+  - kind: cell_value_matches
+    sheet: "Log"
+    cell: "A5"
+    pattern: "^2026-01-18$"
+    value_type: date
+    variants: [edge]
+  - kind: cell_value
+    sheet: "Log"
+    cell: "A4"
+    equals: "not a date"
+    variants: [edge]
+  - kind: cell_value
+    sheet: "Log"
+    cell: "A6"
+    equals: "13/13/2026"
+    variants: [edge]
+  - kind: file_well_formed
+    path: "workbook.xlsx"

@@ -1,0 +1,149 @@
+diff --git a/src/pdf/document/page/index_cache.rs b/src/pdf/document/page/index_cache.rs
+index 84571be..0f8e6bb 100644
+--- a/src/pdf/document/page/index_cache.rs
++++ b/src/pdf/document/page/index_cache.rs
+@@ -2,7 +2,7 @@ use crate::bindgen::{FPDF_DOCUMENT, FPDF_PAGE};
+ use crate::pdf::document::page::PdfPageContentRegenerationStrategy;
+ use crate::pdf::document::pages::PdfPageIndex;
+ use once_cell::sync::Lazy;
+-use std::collections::HashMap;
++use std::collections::{HashMap, HashSet};
+ use std::sync::{Mutex, MutexGuard};
+ 
+ /// A cache of [PdfPageIndex] indices for all open [PdfPage] objects.
+@@ -209,6 +209,56 @@ impl PdfPageIndexCache {
+         }
+     }
+ 
++    /// Re-indexes every cached page of the given document after `FPDF_MovePages`
++    /// moved the pages at `moved`, in that order, so that the first of them sits at
++    /// `destination` of a document of `page_count` pages. A cached index outside
++    /// the document is dropped rather than guessed.
++    fn move_pages(
++        &mut self,
++        document: FPDF_DOCUMENT,
++        moved: &[PdfPageIndex],
++        destination: PdfPageIndex,
++        page_count: PdfPageIndex,
++    ) {
++        // The order after the move, as old indices: the pages that stayed, in
++        // their order, with the moved ones spliced in at the destination.
++        let moved_set: HashSet<PdfPageIndex> = moved.iter().copied().collect();
++        let mut order: Vec<PdfPageIndex> = (0..page_count)
++            .filter(|index| !moved_set.contains(index))
++            .collect();
++        let at = usize::try_from(destination).unwrap_or(0).min(order.len());
++        order.splice(at..at, moved.iter().copied());
++
++        let pages: Vec<FPDF_PAGE> = self
++            .pages_by_index
++            .keys()
++            .filter(|(cached_document, _)| *cached_document == document)
++            .map(|(_, page)| *page)
++            .collect();
++
++        // Two phases: `remove` drops the reverse entry at a page's old index, so
++        // a page set at its new index before another page leaves that index
++        // would lose its entry whenever held pages trade places (a swap). Clear
++        // every page first, then set each at its new position.
++        let removed: Vec<(FPDF_PAGE, PdfPageCachedProperties)> = pages
++            .into_iter()
++            .filter_map(|page| self.remove(document, page).map(|props| (page, props)))
++            .collect();
++
++        for (page, props) in removed {
++            if let Some(index) = order.iter().position(|old| *old == props.index) {
++                self.set(
++                    document,
++                    page,
++                    PdfPageCachedProperties {
++                        index: index as PdfPageIndex,
++                        ..props
++                    },
++                );
++            }
++        }
++    }
++
+     #[inline]
+     fn lock() -> MutexGuard<'static, PdfPageIndexCache> {
+         PAGE_INDEX_CACHE.lock().unwrap()
+@@ -273,6 +323,18 @@ impl PdfPageIndexCache {
+         Self::lock().insert(document, index, count);
+     }
+ 
++    /// Re-indexes every cached page of the given document after `FPDF_MovePages`;
++    /// see [PdfPageIndexCache::move_pages].
++    #[inline]
++    pub(crate) fn move_pages_in_document(
++        document: FPDF_DOCUMENT,
++        moved: &[PdfPageIndex],
++        destination: PdfPageIndex,
++        page_count: PdfPageIndex,
++    ) {
++        Self::lock().move_pages(document, moved, destination, page_count);
++    }
++
+     /// Adjusts all cached [PdfPageIndex] values for the given document as necessary to accommodate
+     /// a deletion of the given number of pages at the given index position.
+     #[inline]
+diff --git a/src/pdf/document/pages.rs b/src/pdf/document/pages.rs
+index dfc3f9f..d8c85cc 100644
+--- a/src/pdf/document/pages.rs
++++ b/src/pdf/document/pages.rs
+@@ -20,7 +20,7 @@ use crate::utils::mem::create_byte_buffer;
+ use crate::utils::utf16le::get_string_from_pdfium_utf16le_bytes;
+ use std::marker::PhantomData;
+ use std::ops::{Range, RangeInclusive};
+-use std::os::raw::{c_double, c_int, c_void};
++use std::os::raw::{c_double, c_int, c_ulong, c_void};
+ 
+ /// The zero-based index of a single [PdfPage] inside its containing [PdfPages] collection.
+ pub type PdfPageIndex = c_int;
+@@ -256,6 +256,46 @@ impl<'a> PdfPages<'a> {
+         result
+     }
+ 
++    /// Moves the pages at `page_indices`, in that order, so that the first of them
++    /// lands at `dest_index` of the reordered collection (`FPDF_MovePages`). For
++    /// pages `[A, B, C, D]`, moving `[3, 2]` to `1` gives `[A, D, C, B]`. The page
++    /// tree entries move, so the catalog, outline, links and form fields that
++    /// reference those pages are kept, unlike a copy into a new document.
++    ///
++    /// The crate caches the index of every open [PdfPage], and [PdfPage::delete]
++    /// deletes by that cached index. The cache is re-indexed here, so a page held
++    /// across the move still names its own position afterwards, held pages that
++    /// trade places included.
++    ///
++    /// Returns an error, and moves nothing, when PDFium refuses the move: an
++    /// index out of range, a duplicate, or a `dest_index` past the last position
++    /// the moved pages can start at.
++    pub fn move_pages(
++        &mut self,
++        page_indices: &[PdfPageIndex],
++        dest_index: PdfPageIndex,
++    ) -> Result<(), PdfiumError> {
++        let page_count = self.len();
++        let moved = unsafe {
++            self.bindings().FPDF_MovePages(
++                self.document_handle,
++                page_indices.as_ptr(),
++                page_indices.len() as c_ulong,
++                dest_index as c_int,
++            )
++        };
++        if !self.bindings().is_true(moved) {
++            return Err(PdfiumError::PdfiumFunctionReturnValueIndicatedFailure);
++        }
++        PdfPageIndexCache::move_pages_in_document(
++            self.document_handle,
++            page_indices,
++            dest_index,
++            page_count,
++        );
++        Ok(())
++    }
++
+     /// Copies a single page with the given source page index from the given
+     /// source [PdfDocument], inserting it at the given destination page index
+     /// in this [PdfPages] collection.

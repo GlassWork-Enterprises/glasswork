@@ -1,0 +1,116 @@
+diff --git a/src/pdf/document/page.rs b/src/pdf/document/page.rs
+index da49dfb..e0ce9ab 100644
+--- a/src/pdf/document/page.rs
++++ b/src/pdf/document/page.rs
+@@ -25,6 +25,9 @@ use crate::bindgen::{
+     FLATTEN_FAIL, FLATTEN_NOTHINGTODO, FLATTEN_SUCCESS, FLAT_PRINT, FPDF_DOCUMENT, FPDF_FORMHANDLE,
+     FPDF_PAGE,
+ };
++use crate::bindgen::{
++    FPDF_ANNOT_APPEARANCEMODE, FPDF_ANNOT_APPEARANCEMODE_NORMAL, FPDF_FORMFIELD_TEXTFIELD, FPDF_WCHAR, FS_POINTF,
++};
+ use crate::bindings::PdfiumLibraryBindings;
+ use crate::create_transform_setters;
+ use crate::error::{PdfiumError, PdfiumInternalError};
+@@ -43,6 +46,8 @@ use crate::pdf::matrix::{PdfMatrix, PdfMatrixValue};
+ use crate::pdf::points::PdfPoints;
+ use crate::pdf::rect::PdfRect;
+ use crate::pdfium::PdfiumLibraryBindingsAccessor;
++use crate::utils::mem::create_byte_buffer;
++use crate::utils::utf16le::get_string_from_pdfium_utf16le_bytes;
+ use std::collections::{hash_map::Entry, HashMap};
+ use std::f32::consts::{FRAC_PI_2, PI};
+ use std::marker::PhantomData;
+@@ -1006,6 +1011,92 @@ impl<'a> PdfPage<'a> {
+     }
+ }
+ 
++impl<'a> PdfPage<'a> {
++    /// Regenerates the normal appearance of the form field widget named `name`
++    /// at the given page-space point from its current value. Missing text
++    /// appearances are created; existing appearances are replaced.
++    ///
++    /// Setting a text field's value through the field API writes `/V` only, so
++    /// a widget that already has an appearance stream keeps drawing the old
++    /// value. This drops the widget's `/AP` and opens and closes the form-fill
++    /// page view, whose widget load regenerates a missing appearance from `/V`.
++    ///
++    /// The widget at the point is the topmost one whose rectangle contains it,
++    /// whatever its name, so another widget may cover the field's point. The
++    /// widget's fully qualified field name must equal `name`, or nothing is
++    /// changed: another widget's appearance is never dropped.
++    ///
++    /// Returns `Ok(false)`, changing nothing, when the document has no
++    /// form-fill environment, no form field lies under the point, the field
++    /// there is not named `name`, or an appearance-less widget is not a text field. Text widgets without
++    /// `/AP` also cycle the form page view, persisting an appearance from `/V`
++    /// so readers need not synthesize one. Returns `Ok(true)` when the appearance was dropped and the page
++    /// view cycled.
++    pub fn form_field_regenerate_appearance_at(
++        &mut self,
++        x: PdfPoints,
++        y: PdfPoints,
++        name: &str,
++    ) -> Result<bool, PdfiumError> {
++        let Some(form_handle) = self.form_handle else {
++            return Ok(false);
++        };
++        let bindings = self.bindings();
++        let point = FS_POINTF {
++            x: x.value,
++            y: y.value,
++        };
++        unsafe {
++            let annotation =
++                bindings.FPDFAnnot_GetFormFieldAtPoint(form_handle, self.page_handle, &point);
++            if annotation.is_null() {
++                return Ok(false);
++            }
++            // The field name is UTF-16LE; a first call with no buffer returns its length.
++            let length = bindings.FPDFAnnot_GetFormFieldName(
++                form_handle,
++                annotation,
++                std::ptr::null_mut(),
++                0,
++            );
++            let mut buffer = create_byte_buffer(length as usize);
++            let named = length > 0
++                && bindings.FPDFAnnot_GetFormFieldName(
++                    form_handle,
++                    annotation,
++                    buffer.as_mut_ptr() as *mut FPDF_WCHAR,
++                    length,
++                ) == length
++                && get_string_from_pdfium_utf16le_bytes(buffer).as_deref() == Some(name);
++            if !named {
++                bindings.FPDFPage_CloseAnnot(annotation);
++                return Ok(false);
++            }
++            let had_appearance = bindings.is_true(bindings.FPDFAnnot_HasKey(annotation, "AP"));
++            // A null value removes the entry; the normal mode removes all of `/AP`.
++            let text_field = bindings.FPDFAnnot_GetFormFieldType(form_handle, annotation)
++                == FPDF_FORMFIELD_TEXTFIELD as c_int;
++            let removed = had_appearance
++                && bindings.is_true(bindings.FPDFAnnot_SetAP(
++                    annotation,
++                    FPDF_ANNOT_APPEARANCEMODE_NORMAL as FPDF_ANNOT_APPEARANCEMODE,
++                    std::ptr::null(),
++                ));
++            bindings.FPDFPage_CloseAnnot(annotation);
++            if !had_appearance && !text_field {
++                return Ok(false);
++            }
++            if had_appearance && !removed {
++                return Err(PdfiumError::PdfiumFunctionReturnValueIndicatedFailure);
++            }
++            bindings.FORM_OnAfterLoadPage(self.page_handle, form_handle);
++            bindings.FORM_OnBeforeClosePage(self.page_handle, form_handle);
++        }
++        self.is_content_regeneration_required = false;
++        Ok(true)
++    }
++}
++
+ impl<'a> Drop for PdfPage<'a> {
+     /// Closes this [PdfPage], releasing held memory.
+     #[inline]

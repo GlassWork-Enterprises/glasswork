@@ -1,0 +1,27 @@
+[package]
+name = "glassdocx-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/glassdocx-core"
+description = "Owned retained DOCX/DOCM structure, typed edits, review and verified surgical saving"
+keywords = ["office", "documents", "word"]
+categories = ["parsing", "data-structures"]
+
+[features]
+default = []
+schema = ["dep:schemars", "glass-opc/schema"]
+
+[dependencies]
+glass-opc = { version = "0.1.0", path = "../glass-opc" }
+glass-tabular = { version = "0.1.0", path = "../glass-tabular" }
+serde.workspace = true
+serde_json.workspace = true
+quick-xml.workspace = true
+sha2.workspace = true
+zip.workspace = true
+schemars = { version = "0.8.22", optional = true }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }

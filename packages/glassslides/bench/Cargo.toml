@@ -1,0 +1,25 @@
+# What GlassSlides' core costs to open a deck and draw its slides
+# (docs/performance.md). Its own workspace, like examples/consumer: it reaches
+# the core through its public API only and never joins the SDK's builds,
+# tests or published crates.
+[package]
+name = "glassslides-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+glassslides-core = { version = "0.1.0", path = "../crates/glassslides-core" }
+serde_json = "1"
+# Encodes the generated photo deck's pictures. The core's own version and
+# features.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+
+# GlassWork's release profile (apps/desktop/src-tauri/Cargo.toml), so a
+# number printed here is the cost the desktop app pays.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"

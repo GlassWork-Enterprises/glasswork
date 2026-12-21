@@ -1,0 +1,26 @@
+[package]
+name = "glassslides-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Internal GlassSlides filesystem CLI: inspect, create, apply, verify, render and search PPTX/PPTM/POTX decks, and serve the agent tools over MCP stdio"
+# An internal adapter for scripts, CI and conformance runs. Publication is a
+# release decision this crate does not make.
+publish = false
+
+[[bin]]
+name = "glassslides"
+path = "src/main.rs"
+
+[dependencies]
+glassslides-core = { version = "0.1.0", path = "../glassslides-core" }
+glassslides-agent = { version = "0.1.0", path = "../glassslides-agent" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# Rewrites a fixture's [Content_Types].xml to build a macro-enabled deck.
+zip.workspace = true

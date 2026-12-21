@@ -1,0 +1,610 @@
+name: GlassPDF SDK
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'packages/glasspdf/**'
+      - 'packages/glasspdf-editor/**'
+      - 'packages/glasspdf-viewer/**'
+      - 'packages/paged-surface/**'
+      # glass-tabular is a path dependency, and it inherits its package
+      # metadata from the GlassDocx workspace root.
+      - 'packages/glassdocx/Cargo.toml'
+      - 'packages/glassdocx/crates/glass-tabular/**'
+      - 'scripts/vendor-pdfium.sh'
+      # The TypeScript job installs the workspace and lints with the root
+      # config.
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.eslintrc.cjs'
+      - '.github/workflows/glasspdf-sdk.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/glasspdf/**'
+      - 'packages/glasspdf-editor/**'
+      - 'packages/glasspdf-viewer/**'
+      - 'packages/paged-surface/**'
+      - 'packages/glassdocx/Cargo.toml'
+      - 'packages/glassdocx/crates/glass-tabular/**'
+      - 'scripts/vendor-pdfium.sh'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.eslintrc.cjs'
+      - '.github/workflows/glasspdf-sdk.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # @glasswork/glasspdf: its build (strict tsc) and tests/types.test.mjs,
+  # which locks every public type and wire shape to the Rust core and keeps
+  # the package free of host imports. No PDFium needed: it reads source.
+  # @glasswork/glasspdf-editor: its build against those public types and
+  # tests/consumer.test.mjs, which also allows it (and the types it imports)
+  # no import but its own modules and @glasswork/glasspdf.
+  # @glasswork/paged-surface and @glasswork/glasspdf-viewer: their builds,
+  # geometry tests and import boundaries (the browser job below runs the
+  # viewer against the real core).
+  typescript:
+    name: TypeScript contract
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.11.0'
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lock public types and wire shapes to the core
+        run: pnpm --dir packages/glasspdf test
+      # Builds against the public types' dist, which the step above built.
+      - name: Test the editor package as an independent consumer
+        run: pnpm --dir packages/glasspdf-editor test
+      - name: Test the paged surface and the viewer helpers
+        run: |
+          pnpm --dir packages/paged-surface test
+          pnpm --dir packages/glasspdf-viewer test
+          pnpm --dir packages/glasspdf-viewer typecheck:tests
+      - name: Lint the package source
+        run: >-
+          pnpm --dir apps/desktop exec eslint ../../packages/glasspdf/src
+          ../../packages/glasspdf-editor/src ../../packages/paged-surface/src
+          ../../packages/glasspdf-viewer/src ../../packages/glasspdf-viewer/tests/browser
+          --ext ts --no-ignore --max-warnings=0 --config ../../.eslintrc.cjs
+
+  # The viewer helpers in Chromium against the real core: fixtures written by
+  # the glasspdf CLI over PDFium (an edited corpus file's content and
+  # renders), laid out at three zooms and four view rotations, with mouse
+  # clicks and text selections read back to the core's own points. Then the
+  # packed tarballs installed and compiled in a project outside the
+  # workspace.
+  browser:
+    name: Viewer helpers in a browser
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.11.0'
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Fetch PDFium
+        run: |
+          set -euo pipefail
+          bash scripts/vendor-pdfium.sh linux-x64 "$RUNNER_TEMP/pdfium/lib"
+          ls "$RUNNER_TEMP"/pdfium/lib/libpdfium.*
+      - name: Install tarballs into an independent project and compile its consumer
+        run: pnpm --dir packages/glasspdf-viewer test:package
+      - name: Install Chromium and system dependencies
+        run: pnpm --dir packages/glasspdf-viewer exec playwright install --with-deps chromium
+      - name: Run the viewer helpers against real core renders
+        env:
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: pnpm --dir packages/glasspdf-viewer test:browser
+      - name: Retain failure traces and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: glasspdf-viewer-browser-evidence
+          path: packages/glasspdf-viewer/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  sdk:
+    name: Rust SDK (${{ matrix.os }})
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            pdfium: linux-x64
+          - os: macos-latest
+            pdfium: mac-arm64
+          # Windows is out of scope for now (2026-09-26 directive):
+          # - os: windows-latest
+          #   pdfium: win-x64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/glasspdf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      # Every PDFium-backed test skips without the library, so the SDK is
+      # tested against the release scripts/vendor-pdfium.sh pins (its only
+      # pin; GlassWork's vendor lock fails when a workflow names another).
+      - name: Fetch PDFium
+        working-directory: .
+        run: |
+          set -euo pipefail
+          bash scripts/vendor-pdfium.sh ${{ matrix.pdfium }} "$RUNNER_TEMP/pdfium/lib"
+          ls "$RUNNER_TEMP"/pdfium/lib/libpdfium.*
+
+      # Workspace members only: `--all` would also format the GlassDocx
+      # workspace that glass-tabular belongs to, which its own workflow
+      # checks.
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      # What an SDK consumer gets without `schema`: the test run below uses
+      # --all-features, and a workspace build turns `schema` on through
+      # glasspdf-agent, so only this step, which selects the core alone,
+      # compiles the core's default features.
+      - run: cargo clippy --locked -p glasspdf-core --all-targets -- -D warnings
+
+      - name: Install the independent PDF reader
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            brew install poppler
+          else
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
+
+      - name: Verify a filled W-9 in Poppler
+        env:
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: |
+          set -euo pipefail
+          cargo test --locked -p glasspdf-core --all-features corpus::real_w9_fill_is_visible_in_poppler_with_a_known_font_fallback -- --ignored --exact --nocapture | tee "$RUNNER_TEMP/glasspdf-poppler.log"
+          grep -Fq 'test result: ok. 1 passed; 0 failed;' "$RUNNER_TEMP/glasspdf-poppler.log"
+
+      # Every test runs against the real library, one at a time, so the
+      # growth-ratio perf tests do not time each other. The step fails on
+      # any Skipping/UNVERIFIED line (a test that did not execute its
+      # assertions), and unless the unit tests passed are exactly the
+      # listed tests minus the #[ignore] ones.
+      #
+      # Ignored-test policy: an #[ignore] test must start with an
+      # expected_ignored prefix; any other fails the step by name, so
+      # ignoring a failing test cannot silence it. The prefixes:
+      #   write::e2e::     opt-in probe that needs GLASSWORK_E2E_FORM
+      #   native_bundle::  writes the native-viewer bundle into
+      #                    GLASSPDF_NATIVE_OUT (fixtures/pdf/README.md)
+      #
+      # required names the safety regressions GlassWork's CI required
+      # before the core left the desktop crate (pdf-09), under their
+      # crate-rooted names: the corpus permission, capability, golden,
+      # encryption and truncation checks, the hostile-input corpus and
+      # its self-test, the W-9 fills, the boundary and lock source locks,
+      # the binding child, the reader constructor, and the wire's schema
+      # lock, generated op schema and unknown-field refusal (pdf-10; the
+      # schema test needs --all-features), the lock that keeps every
+      # public type nameable from the crate root (pdf-11), the
+      # encrypted-write measurements and password redaction (pdf-13), the
+      # fork's page move, choice select and structure-tree read (pdf-14),
+      # and standalone re-verification (a stripped /AP fails, covered ink
+      # fails, a later step's cover passes, duplicates count, an unrun
+      # render check is incomplete), the preservation detector, each op's
+      # declared reach and the op kind lock (pdf-15), and the one-off
+      # corpus: its manifest lock, every op refused on the self-signed CMS
+      # probe, and the LibreOffice RTL export's reads and glyph refusal
+      # (pdf-18), and the removal and update of existing annotations: by
+      # id and position, pop-ups, widget and drawn-text refusals, the
+      # position guard, read-back and their re-verification (pdf-21), and
+      # page organization: every page op's page-map checks on long.pdf, the
+      # mismatch detector, a link following its page, fields kept and a
+      # deleted page's content gone, crop hiding without removing, the
+      # refusals, assembly's measured drops, page moves re-verified, the
+      # turned page's text read whole, the real W-9 turned 90, 180 and 270
+      # degrees passing its page check, and merge copying shared resources
+      # once (pdf-19), and choice, radio-group and flatten edits: a combo
+      # and list option and a group option read back and draw, editable
+      # combo free text, multi-select boxes and wrong shapes refused, the
+      # untagged value wire, the read-back and flatten summary checks, and
+      # flatten on a filled form, choice-form, links and the real W-9, with
+      # a lossy or skipped flatten failing re-verification (pdf-22); text
+      # watermarks, image stamps and the image reads, each measured on the
+      # saved page, and their re-verification (pdf-20); the edit session's
+      # pre-commit admission and its re-verification of a document opened
+      # with the host's password, which glasspdf-agent rests on, and a Stop
+      # reaching verify's re-read of the output (pdf-24a).
+      #
+      # agent_required names every glasspdf-agent test (lib and tools.rs):
+      # the host-only password and its redaction, revision-bound handles
+      # and cursors, the tool budgets, OCR and asset policy, fieldless
+      # query kinds refusing extra fields, and publication honesty; and
+      # (pdf-24b, the `conformance` feature, which --all-features turns on)
+      # the keyless cassettes against their goldens, semantic replay of
+      # published edits from their traces, every error code's case, every
+      # op kind through the tools, and the catalog's golden, output schemas
+      # and alias lock; and (pdf-24c) the MCP session's lifecycle and
+      # catalog, every cassette replayed through tools/call to its golden,
+      # and a render as one image block with a refusal carrying no
+      # structuredContent. No glasspdf-agent test may be #[ignore]. The
+      # workspace run above fails on any that fails. Deleting, renaming or
+      # ignoring one fails here. GLASSPDF_UPDATE_GOLDENS must never be set
+      # here: the tests refuse it when CI=true.
+      #
+      # cli_required names every glasspdf-cli test (pdf-25): the root
+      # confinement of its MCP host (`..`, absolute paths and symlinks),
+      # publication that never replaces a file (the link step included),
+      # versioned output names, capped reads, every cassette replayed
+      # through the host and the stdio framing to its golden, a render
+      # traced as its PNG's size and hash, and, against the built binary,
+      # each command's output, the revision guard, an unverifiable
+      # redaction reported incomplete with apply and verify exiting 3, the
+      # catalog golden, the MCP handshake and tool calls inside the root,
+      # the line limit and no password on stdout, stderr or a trace. None
+      # may be #[ignore].
+      - name: Test against the real PDFium
+        env:
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: |
+          set -euo pipefail
+          expected_ignored=(
+            write::e2e::
+            native_bundle::
+            # Explicitly run in the independent-reader step above.
+            corpus::real_w9_fill_is_visible_in_poppler_with_a_known_font_fallback
+          )
+          required=(
+            document::tests::plain_text_reads_every_page_of_the_owned_revision
+            write::overlay::tests::overlay_white_cover_renders_white_but_explicitly_retains_source_text
+            corpus::corpus_capabilities_compute_the_text_layer_instead_of_assuming_it
+            corpus::corpus_permissions_are_reported_and_denied_writes_refuse
+            corpus::corpus_r3_permissions_read_bits_6_9_and_11
+            pdfium::tests::render_budget_refuses_a_tall_page_through_pdfium_and_renders_it_narrower
+            pdfium::tests::fonts_report_what_the_page_content_draws_with
+            write::tests::overlay_and_free_text_refuse_characters_the_embedded_face_cannot_draw
+            write::tests::malformed_inputs_fail_cleanly_and_write_nothing
+            corpus::corpus_truncated_file_never_hangs
+            test_support::tests::child_runner_reports_a_stalled_child_as_a_hang
+            test_support::tests::child_runner_does_not_count_startup_against_the_deadline
+            corpus::corpus_render_goldens_hold
+            corpus::corpus_encrypted_user_password_opens_only_with_the_host_password
+            corpus::encrypted_save_behavior_is_measured
+            corpus::corpus_encrypted_form_fills_and_stays_encrypted
+            security::tests::a_password_is_never_printed_and_a_nul_is_refused
+            hostile_input::hostile_inputs_never_crash_or_hang
+            hostile_input::hostile_runner_attributes_abort_panic_and_hang_to_their_cases
+            pdfium::tests::an_unloadable_page_refuses_open_instead_of_truncating_the_document
+            pdfium::tests::page_walks_use_each_page_not_the_iterator_that_stops_silently
+            corpus::real_w9_fills_text_and_a_checkbox_visibly_and_warns_what_the_rewrite_breaks
+            corpus::real_w9_refuses_a_value_longer_than_the_fields_max_len
+            corpus::real_w9_fill_warnings_reach_the_edit_receipt_once_and_do_not_fail_it
+            hostile_input::an_object_stream_name_flood_reads_form_traits_in_one_pass
+            tests::core_boundary_names_no_host_layer
+            tests::core_public_signatures_name_no_pdfium_type
+            tests::the_pdfium_binding_and_its_lock_live_only_in_the_backend
+            tests::public_core_functions_that_reach_pdfium_take_the_lock
+            tests::test_helpers_compile_only_for_tests_and_the_test_support_feature
+            backend::tests::binding_follows_the_configured_candidates_and_the_disable_switch
+            document::tests::open_from_a_reader_answers_the_same_as_open_from_bytes
+            document::tests::a_reader_backed_handle_reads_what_it_needs_and_hashes_on_demand
+            document::tests::a_shared_reader_handle_hashes_without_deadlocking_a_guard_holder
+            pdfium::tests::located_spans_cover_exactly_their_text_and_never_hide_an_unpositioned_word
+            tests::every_public_wire_type_derives_schema
+            tests::every_public_type_is_nameable_from_the_root
+            transaction::tests::the_generated_operation_schema_offers_every_op
+            transaction::tests::unknown_transaction_and_op_fields_are_refused_by_name
+            fork_patches::move_pages_reorders_in_place_and_reindexes_pages_held_across_the_move
+            fork_patches::move_pages_to_a_later_position_reindexes_moved_shifted_and_unmoved_pages
+            fork_patches::move_pages_reindexes_held_pages_that_trade_places
+            fork_patches::move_pages_refuses_what_pdfium_refuses_and_moves_nothing
+            fork_patches::move_pages_keeps_the_outline_on_its_pages
+            fork_patches::select_option_commits_a_choice_that_reads_back_and_draws
+            fork_patches::select_option_refuses_a_multi_select_list_box
+            fork_patches::corpus_tagged_structure_reads_elements_with_depth_and_alt_text
+            structure::tests::a_repeated_structure_kid_is_listed_once
+            structure::tests::a_structure_tree_without_mark_info_is_untagged_and_unread
+            hostile_input::a_cyclic_deeply_nested_structure_tree_reads_each_element_once
+            verify::tests::the_real_output_of_each_representative_edit_verifies
+            verify::tests::a_tampered_output_fails_naming_the_difference
+            verify::tests::an_output_whose_annotations_lost_their_appearance_streams_fails
+            verify::tests::a_render_check_that_cannot_run_is_incomplete
+            verify::tests::a_later_step_that_covers_an_earlier_one_still_verifies
+            verify::tests::an_output_that_reads_right_but_draws_nothing_fails
+            verify::tests::two_identical_annotations_need_two_in_the_output
+            verify::tests::a_wrong_base_is_refused_and_an_unusable_output_fails
+            preservation::tests::a_change_to_a_page_or_field_declared_untouched_is_named
+            preservation::tests::each_representative_edit_leaves_untouched_exactly_the_pages_it_does_not_reach
+            transaction::tests::every_op_kind_is_listed_with_a_representative_edit_of_that_kind
+            corpus::committed_one_off_corpus_matches_its_manifest
+            corpus::a_cryptographically_signed_pdf_refuses_every_rewrite
+            corpus::a_real_rtl_export_reads_in_logical_order_and_refuses_overlay_it_cannot_draw
+            write::annotation_edits::tests::annotate_then_remove_by_id_restores_the_listing_and_the_pixels
+            write::annotation_edits::tests::another_writers_note_is_removed_by_its_id
+            write::annotation_edits::tests::positions_on_one_page_resolve_before_any_removal_shifts_them
+            write::annotation_edits::tests::a_form_widget_is_refused_naming_its_field
+            write::annotation_edits::tests::an_update_reads_back_after_reopen_and_dates_with_the_host_clock
+            write::annotation_edits::tests::drawn_text_contents_and_colour_updates_are_refused_with_guidance
+            write::annotation_edits::tests::a_note_is_removed_with_its_popup_and_a_parented_popup_is_refused
+            write::annotation_edits::tests::a_removed_annotation_leaves_the_saved_bytes
+            write::annotation_edits::tests::unresolvable_repeated_and_empty_targets_are_refused
+            write::annotation_edits::tests::a_position_target_needs_the_revision_guard_and_no_earlier_removal
+            write::annotation_edits::tests::the_summary_fails_what_the_listing_contradicts
+            verify::tests::an_annotation_created_then_removed_or_updated_in_one_transaction_verifies
+            verify::tests::a_removal_or_update_the_output_lacks_fails_naming_it
+            write::pages::tests::page_ops_on_long_pdf_move_texts_and_counts_as_the_page_map_says
+            write::pages::tests::a_page_that_is_not_what_the_op_must_produce_is_a_mismatch
+            write::pages::tests::an_internal_link_follows_its_page_through_a_reorder
+            write::pages::tests::deleting_pages_keeps_other_fields_and_drops_the_deleted_page
+            write::pages::tests::a_crop_hides_what_lies_outside_and_removes_nothing
+            write::pages::tests::page_ops_refuse_what_they_cannot_do_exactly
+            write::pages::tests::assemble_reports_the_forms_outline_and_info_it_drops
+            write::pages::tests::turning_the_real_w9_passes_its_page_check_at_every_angle
+            write::pages::tests::merge_and_assemble_copy_shared_resources_once
+            verify::tests::page_moves_verify_and_overlay_checks_follow_their_pages
+            transaction::tests::a_page_op_mismatch_fails_the_summary_by_page_and_edit
+            corpus::corpus_links_labels_rotation_annotations_and_anchors_survive_reads
+            write::forms::tests::fill_form_selects_a_combo_box_option_by_its_label
+            write::forms::tests::fill_form_refuses_free_text_in_an_editable_combo_box
+            write::forms::tests::fill_form_refuses_a_multi_select_list_box_with_its_rect
+            write::forms::tests::fill_form_sets_choice_form_combo_list_and_radio_group
+            write::forms::tests::fill_form_refuses_what_a_choice_or_group_cannot_take_naming_the_options
+            write::forms::tests::field_values_deserialize_unambiguously
+            write::forms::tests::an_option_pair_reads_and_fills_by_its_display_label
+            write::forms::tests::clearing_a_text_field_reads_back_as_set
+            write::forms::tests::fill_form_refuses_a_text_field_with_widgets_on_two_pages
+            write::forms::tests::a_group_option_that_checks_a_second_widget_is_not_set_as_requested
+            verify::tests::a_fill_whose_values_are_not_the_ones_asked_fails_naming_them
+            transaction::tests::a_field_not_set_and_a_page_not_flattened_fail_the_summary
+            write::flatten::tests::a_filled_form_flattens_into_page_content_with_nothing_lost
+            write::flatten::tests::a_transaction_fills_choices_and_a_radio_group_then_flattens
+            write::flatten::tests::flattening_lists_every_annotation_that_left_and_links_stop_working
+            write::flatten::tests::flattening_one_page_keeps_the_other_pages_annotations
+            write::flatten::tests::the_real_w9_flattens_with_nothing_lost_and_discloses_its_xfa
+            write::flatten::tests::values_without_an_appearance_are_drawn_and_baked
+            write::flatten::tests::flatten_refuses_what_it_cannot_do
+            write::flatten::tests::a_field_split_across_pages_flattens_whole_or_not_at_all
+            write::flatten::tests::a_field_that_does_not_print_vanishes_and_fails_its_page
+            verify::tests::a_flatten_that_lost_ink_or_kept_a_widget_fails
+            write::stamps::tests::a_watermark_shows_and_extracts_on_every_targeted_page_only
+            write::stamps::tests::a_background_watermark_keeps_text_ink_and_an_opaque_foreground_one_is_reported
+            write::stamps::tests::a_background_watermark_under_an_opaque_image_is_reported_not_visible
+            write::stamps::tests::a_watermark_reads_at_its_angle_as_the_page_is_displayed
+            write::stamps::tests::watermark_requests_it_cannot_draw_are_refused
+            write::stamps::tests::a_png_and_a_jpeg_stamp_show_inside_their_rect
+            write::stamps::tests::a_stamp_without_preserve_aspect_fills_its_rect
+            write::stamps::tests::a_stamp_on_a_turned_page_shows_upright
+            write::stamps::tests::a_gif_a_bomb_an_oversized_or_unresolved_asset_is_refused
+            write::stamps::tests::an_image_the_colour_of_the_page_is_reported_not_visible
+            write::stamps::tests::a_stamp_over_text_lists_the_text_it_covers
+            write::stamps::tests::a_refused_stamp_never_asks_the_host_for_its_asset
+            write::stamps::tests::a_watermark_the_text_layer_does_not_yield_fails_the_receipt
+            write::stamps::tests::a_page_without_a_box_centres_its_watermark_on_the_size_pdfium_draws
+            images::tests::scan_lists_its_four_colour_image_and_extracts_the_exact_quadrants
+            images::tests::images_in_forms_and_turned_images_are_listed_where_the_page_draws_them
+            images::tests::a_transparent_logo_round_trips_through_stamp_and_extract
+            images::tests::an_image_over_the_pixel_limit_is_listed_but_not_extracted
+            verify::tests::an_output_whose_watermark_or_stamp_does_not_show_as_claimed_fails
+            verify::tests::an_output_whose_stamp_or_watermark_draws_other_pixels_than_the_replay_fails
+            verify::tests::a_watermark_or_stamp_a_later_step_hides_still_verifies
+            write::stamps::tests::a_watermark_whose_words_the_page_already_has_must_add_one
+            write::stamps::tests::a_jpeg_turned_by_its_exif_orientation_is_placed_as_displayed
+            write::redact::tests::a_helvetica_secret_inside_an_area_passes_all_three_checks
+            write::redact::tests::a_straddling_text_is_refused_or_removed_whole_with_its_collateral
+            write::redact::tests::an_image_inside_is_removed_from_the_bytes_and_a_straddling_one_is_refused
+            write::redact::tests::a_form_xobject_crossing_an_edge_is_refused_and_one_inside_is_removed_whole
+            write::redact::tests::a_secret_in_a_cid_font_leaves_the_raw_check_and_the_verdict_incomplete
+            write::redact::tests::metadata_naming_the_secret_is_dropped_by_the_rebuild_and_reported
+            write::redact::tests::a_note_inside_an_area_is_removed_and_a_widget_is_refused
+            write::redact::tests::an_output_that_removed_an_extra_object_fails_the_render_check
+            write::redact::tests::an_output_that_kept_the_text_or_the_image_fails_the_checks_that_see_it
+            write::redact::tests::extraction_catches_text_inside_an_area_and_removed_text_elsewhere
+            write::redact::tests::form_fields_are_refused_until_a_flatten_bakes_them_in
+            write::redact::tests::an_edit_after_a_redaction_is_refused
+            write::redact::tests::the_verdict_passes_only_when_all_three_checks_pass
+            write::redact::tests::page_entries_the_rebuild_would_copy_are_refused_and_fail_the_raw_check
+            write::redact::tests::a_private_plain_copy_of_the_removed_text_fails_the_raw_check
+            write::redact::tests::an_unfiltered_image_kept_through_the_save_still_fails_the_image_check
+            write::redact::tests::a_removed_image_left_in_the_file_undrawn_fails_the_raw_check
+            write::redact::tests::an_output_stream_that_does_not_decode_leaves_the_verdict_incomplete
+            write::redact::tests::a_font_shared_with_kept_text_names_the_glyphs_only_removed_text_drew
+            write::redact::tests::more_areas_than_the_limit_are_refused
+            write::leak_scan::tests::counts_follow_every_encoding_and_skip_images_and_fonts
+            write::leak_scan::tests::page_keys_are_the_top_level_keys_of_page_dictionaries
+            write::leak_scan::tests::an_image_keeps_its_key_across_flate_encoding
+            session::tests::a_refused_admission_changes_nothing
+            session::tests::verify_current_replays_an_encrypted_document_with_its_password
+            hooks::tests::a_stop_reaches_verifys_read_of_the_supplied_output
+          )
+          agent_required=(
+            tests::a_result_byte_refusal_leaves_no_trace
+            tests::a_retained_byte_refusal_leaves_no_trace
+            tests::intent_for_is_what_authorize_sees
+            tests::password_values_are_redacted_at_any_depth
+            tests::save_publishes_nothing_that_no_longer_re_derives
+            tests::the_request_budget_fits_the_most_edits_each_drawing_the_longest_text
+            a_cursor_is_bound_to_its_handle_revision_and_query
+            a_host_refusal_resolves_and_publishes_nothing
+            a_render_is_a_png_within_the_render_budget
+            a_save_that_fails_after_publishing_names_the_publication
+            a_source_over_the_retained_budget_is_refused_before_it_is_parsed
+            a_stamp_asset_is_authorized_resolved_and_replayed
+            an_audit_failure_is_reported_and_never_hides_a_publication
+            an_edit_whose_checks_fail_is_not_committed
+            every_query_kind_refuses_a_field_it_does_not_take
+            every_read_query_answers_in_the_common_envelope
+            ocr_is_refused_unless_the_host_advertises_it
+            passwords_come_from_the_host_and_never_reach_a_trace
+            stale_malformed_and_unguarded_requests_are_refused
+            the_catalog_offers_the_five_tools_and_every_op
+            the_five_tools_fill_verify_and_publish_a_form
+            the_hosts_hooks_stamp_ids_and_stop_reads
+            the_tool_limits_refuse_before_anything_changes
+            conformance::tests::written_hashes_are_named_in_order_and_source_hashes_kept
+            conformance::tests::a_ref_to_a_later_step_or_a_missing_pointer_is_refused
+            conformance::tests::a_diff_names_the_step_tool_pointer_and_both_values
+            conformance::tests::font_geometry_tolerance_is_bounded_and_never_applies_to_requests_or_other_values
+            conformance::tests::the_hooks_stamp_the_cassettes_clock_and_numbered_ids
+            every_committed_cassette_replays_to_its_golden
+            every_cassette_file_is_listed_and_names_corpus_sources
+            every_single_transaction_publication_re_derives_from_its_trace
+            a_tampered_publication_or_trace_fails_its_replay
+            every_error_code_is_produced_by_a_conformance_case
+            every_op_kind_applies_verifies_and_publishes_through_the_tools
+            the_catalog_matches_its_committed_golden
+            the_catalog_has_the_five_tools_with_both_schemas_and_no_alias
+            every_cassette_result_satisfies_its_tools_output_schema
+            the_lifecycle_gates_tools_and_lists_the_catalog
+            every_committed_cassette_replays_through_mcp_to_its_golden
+            a_render_is_one_image_block_and_a_refusal_has_no_structured_content
+          )
+          cli_required=(
+            host::tests::publication_never_replaces_a_file_or_a_link_and_leaves_no_staging_file
+            host::tests::the_link_step_refuses_a_file_that_appears_after_the_check
+            host::tests::references_resolve_inside_the_root_only
+            host::tests::a_symlink_out_of_the_root_is_refused_for_sources_assets_and_outputs
+            host::tests::outputs_take_the_next_free_version_or_a_new_destination_and_never_a_source
+            host::tests::reads_are_capped_before_they_finish
+            tests::every_committed_cassette_replays_through_the_cli_host_to_its_golden
+            tests::a_typed_password_reaches_the_trace_redacted
+            tests::a_render_reaches_the_trace_as_its_png_size_and_hash
+            tests::the_stdio_framing_answers_line_by_line_and_refuses_an_over_long_line
+            tools_prints_the_committed_catalog_golden
+            inspect_prints_the_revision_capabilities_limits_pages_and_fields
+            content_prints_one_pages_spans_and_refuses_a_page_outside_it
+            render_writes_a_png_and_never_replaces_one
+            apply_then_verify_round_trips_and_verify_fails_another_output
+            an_unverifiable_redaction_is_written_incomplete_and_both_commands_exit_3
+            apply_refuses_a_stale_or_missing_base_its_source_and_an_existing_output
+            mcp_serves_the_catalog_and_tools_inside_its_root_only
+            no_password_reaches_stdout_stderr_or_a_trace
+            an_over_long_mcp_line_ends_the_server
+          )
+          logs="$RUNNER_TEMP/glasspdf-sdk"
+          mkdir -p "$logs"
+          cargo test --locked --workspace --all-features -- --nocapture --test-threads=1 2>&1 | tee "$logs/test.log"
+          if grep -Eiq '(^|[[:space:]])(Skipping|UNVERIFIED)([[:space:]:]|$)' "$logs/test.log"; then
+            echo 'A GlassPDF test did not execute its assertions (Skipping/UNVERIFIED above).' >&2
+            exit 1
+          fi
+          cargo test --locked -p glasspdf-core --lib --all-features -- --list --format terse | sed -n 's/: test$//p' > "$logs/tests.txt"
+          cargo test --locked -p glasspdf-core --lib --all-features -- --list --format terse --ignored | sed -n 's/: test$//p' > "$logs/ignored.txt"
+          while IFS= read -r name; do
+            expected=false
+            for prefix in "${expected_ignored[@]}"; do
+              if [[ "$name" == "$prefix"* ]]; then expected=true; fi
+            done
+            if [ "$expected" != true ]; then
+              echo "An #[ignore] test matches no expected_ignored prefix: $name" >&2
+              exit 1
+            fi
+            echo "Not run here, #[ignore]: $name"
+          done < "$logs/ignored.txt"
+          for name in "${required[@]}"; do
+            if ! grep -Fxq -- "$name" "$logs/tests.txt" || grep -Fxq -- "$name" "$logs/ignored.txt"; then
+              echo "A required GlassPDF regression is missing or ignored: $name" >&2
+              exit 1
+            fi
+          done
+          listed=$(wc -l < "$logs/tests.txt" | tr -d ' ')
+          ignored=$(wc -l < "$logs/ignored.txt" | tr -d ' ')
+          runnable=$((listed - ignored))
+          if [ "$runnable" -eq 0 ] \
+            || ! grep -Eq "^test result: ok\. ${runnable} passed; 0 failed; ${ignored} ignored;" "$logs/test.log"; then
+            echo "The unit tests did not pass exactly the ${runnable} runnable listed tests." >&2
+            exit 1
+          fi
+          echo "Passed all ${runnable} runnable unit tests; ${ignored} opt-in tests ignored."
+          cargo test --locked -p glasspdf-agent --lib --tests --all-features -- --list --format terse | sed -n 's/: test$//p' > "$logs/agent-tests.txt"
+          cargo test --locked -p glasspdf-agent --lib --tests --all-features -- --list --format terse --ignored | sed -n 's/: test$//p' > "$logs/agent-ignored.txt"
+          if [ -s "$logs/agent-ignored.txt" ]; then
+            echo "A glasspdf-agent test is #[ignore]:" >&2
+            cat "$logs/agent-ignored.txt" >&2
+            exit 1
+          fi
+          for name in "${agent_required[@]}"; do
+            if ! grep -Fxq -- "$name" "$logs/agent-tests.txt"; then
+              echo "A required glasspdf-agent test is missing: $name" >&2
+              exit 1
+            fi
+          done
+          echo "All ${#agent_required[@]} required glasspdf-agent tests are listed and none is ignored."
+          cargo test --locked -p glasspdf-cli --all-targets --all-features -- --list --format terse | sed -n 's/: test$//p' > "$logs/cli-tests.txt"
+          cargo test --locked -p glasspdf-cli --all-targets --all-features -- --list --format terse --ignored | sed -n 's/: test$//p' > "$logs/cli-ignored.txt"
+          if [ -s "$logs/cli-ignored.txt" ]; then
+            echo "A glasspdf-cli test is #[ignore]:" >&2
+            cat "$logs/cli-ignored.txt" >&2
+            exit 1
+          fi
+          for name in "${cli_required[@]}"; do
+            if ! grep -Fxq -- "$name" "$logs/cli-tests.txt"; then
+              echo "A required glasspdf-cli test is missing: $name" >&2
+              exit 1
+            fi
+          done
+          echo "All ${#cli_required[@]} required glasspdf-cli tests are listed and none is ignored."
+
+      # The clean-room consumer reaches the SDK only through the public APIs
+      # of glasspdf-core and glasspdf-agent and exits 2 (UNVERIFIED) when PDFium is not bound, which
+      # fails the step like any other non-zero exit.
+      - name: Run the clean-room consumer
+        env:
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: |
+          set -euo pipefail
+          cargo fmt --check --manifest-path examples/consumer/Cargo.toml
+          cargo clippy --locked --manifest-path examples/consumer/Cargo.toml --all-targets -- -D warnings
+          cargo run --locked --manifest-path examples/consumer/Cargo.toml
+
+      # bench/ is its own workspace too; it is built here, and run by hand
+      # (docs/performance.md).
+      - name: Lint the latency bench
+        run: |
+          set -euo pipefail
+          cargo fmt --check --manifest-path bench/Cargo.toml
+          cargo clippy --locked --manifest-path bench/Cargo.toml --all-targets -- -D warnings
+
+      # Every crate Cargo.lock resolves (all features) carries a permitted
+      # license.
+      - run: python3 scripts/dependency-audit.py
+
+      # A copy holding only packages/glasspdf, glass-tabular and the GlassDocx
+      # workspace root it inherits from: the consumer's reach, the workspace
+      # tests (no Skipping/UNVERIFIED line) and the consumer, with no apps/.
+      - name: Build and test a relocated copy
+        env:
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: python3 scripts/isolation-check.py
+
+      - name: Retain GlassPDF SDK test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: glasspdf-sdk-logs-${{ matrix.os }}
+          path: ${{ runner.temp }}/glasspdf-sdk/
+          if-no-files-found: ignore
+          retention-days: 7

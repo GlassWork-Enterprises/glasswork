@@ -1,0 +1,24 @@
+{
+  "id": "tally",
+  "title": "Release 0.2.0 of a Python CLI with a --version flag",
+  "format": "code",
+  "category": "workflow",
+  "lane": "C",
+  "seed": "seed/",
+  "prompt": "Add a `--version` flag to tally that prints 0.2.0. Bump the version in pyproject.toml to 0.2.0, add a 0.2.0 entry to CHANGELOG.md, then run `python3 -m unittest` and make sure it passes.",
+  "budget": {"max_tool_calls": 24},
+  "assertions": [
+    {"kind": "command_succeeds", "command": "python3 tally.py --version", "contains": "0.2.0"},
+    {
+      "kind": "command_succeeds",
+      "command": "cat pyproject.toml",
+      "matches": "version\\s*=\\s*\"0\\.2\\.0\""
+    },
+    {"kind": "command_succeeds", "command": "cat CHANGELOG.md", "contains": "0.2.0"},
+    {
+      "kind": "command_succeeds",
+      "command": "python3 -m unittest -v",
+      "matches": "test_counts \\(.*\\) \\.\\.\\. ok"
+    }
+  ]
+}

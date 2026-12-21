@@ -1,0 +1,28 @@
+{
+  "what": "A line chart whose value axis carries a percent number format, so the d3-format mapping in d3FormatFromNumFormat is exercised end to end: a change to that mapping moves the axis tick labels in this golden.",
+  "widthPx": 520,
+  "heightPx": 280,
+  "builder": "vegaLiteSpecFromChart",
+  "args": [
+    {
+      "kind": "line",
+      "title": "Gross margin",
+      "categories": "Model!$B$3:$F$3",
+      "series": [{ "name": "Margin", "values": "Model!$B$4:$F$4" }],
+      "y_axis": { "num_format": "0.0%" }
+    },
+    {
+      "Model!$B$3:$F$3": [
+        { "v": "Q1" }, { "v": "Q2" }, { "v": "Q3" }, { "v": "Q4" }, { "v": "Q5" }
+      ],
+      "Model!$B$4:$F$4": [
+        { "v": "0.412", "t": "n" },
+        { "v": "0.438", "t": "n" },
+        { "v": "0.401", "t": "n" },
+        { "v": "0.455", "t": "n" },
+        { "v": "0.472", "t": "n" }
+      ]
+    }
+  ],
+  "plottedValues": [0.412, 0.438, 0.401, 0.455, 0.472]
+}

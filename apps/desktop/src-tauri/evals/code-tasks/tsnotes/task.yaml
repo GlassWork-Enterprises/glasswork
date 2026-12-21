@@ -1,0 +1,22 @@
+{
+  "id": "tsnotes",
+  "title": "Add a case-insensitive search command to a TypeScript CLI",
+  "format": "code",
+  "category": "workflow",
+  "lane": "C",
+  "seed": "seed/",
+  "prompt": "Add a `search <term>` command to this notes CLI. It prints the notes whose text contains the term, ignoring case, newest first. Add a vitest test for it. Install the dependencies and make `npm test` pass.",
+  "budget": {"max_tool_calls": 40},
+  "assertions": [
+    {
+      "kind": "command_succeeds",
+      "command": "npm test",
+      "matches": "Tests +([3-9]|[1-9][0-9]+) passed"
+    },
+    {
+      "kind": "command_succeeds",
+      "command": "rm -f notes.json && npm run --silent notes -- add 'ZEBRA one' && npm run --silent notes -- add 'giraffe' && npm run --silent notes -- add 'zebra Two' && npm run --silent notes -- search Zebra",
+      "matches": "(?s)zebra Two.*ZEBRA one"
+    }
+  ]
+}

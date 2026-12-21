@@ -1,0 +1,38 @@
+{
+  "excerpt": "Excerpt of a GlassWork run record, kept beside the GlassPDF docs that quote it: the keys below, verbatim. The record's other keys stay with the full record, outside the repository.",
+  "slice": "pdf-32-docs-matrices-publication-prep",
+  "date": "2026-10-01",
+  "machine": "macOS 15.7.7 (24G720), Apple silicon, 10 cores; load average 20 to 31 throughout (other lanes building)",
+  "measurements": {
+    "debug": {
+      "command": "cd packages/glasspdf && CARGO_TARGET_DIR=$HOME/.cargo/lane-glasspdf-pkg-target GLASSPDF_PDFIUM_LIB_DIR=<lane>/resources/pdfium/aarch64-apple-darwin cargo test --locked -p glasspdf-core --lib -- --nocapture --test-threads=1 one_handle_serves_many_pages_without_reopening write_path_grows_with_the_pages_it_touches large_pdf_open_grows_linearly apply_with_its_preservation_check_grows_linearly the_display_encoder_is_the_cheaper_of_the_two",
+      "result": "exit 0; 5 passed; load average 22.39 before, 20.63 after",
+      "printed": [
+        "20 page reads through one handle: 107.861916ms -> 40.539125ms for 1 repeat(s) over 4x the pages (bound 2x)",
+        "PDF descriptor: 41.398417ms -> 194.679334ms for 1 repeat(s) over 4x the pages (bound 8x)",
+        "one 1200px page render: 81.805291ms -> 76.200041ms for 1 repeat(s) over 4x the pages (bound 2x)",
+        "1700px page encode: shipped(png) 200.812041ms (643377 bytes), jpeg 584.070209ms (392415 bytes)",
+        "apply one overlay with its preservation check: 290.526ms -> 1.469193834s for 1 repeat(s) over 4x the pages (bound 8x)",
+        "text census: 400.753958ms -> 532.889542ms for 1 repeat(s) over 4x the pages (bound 8x)",
+        "overlay and verify one page: 163.343459ms -> 181.852167ms for 1 repeat(s) over 4x the pages (bound 8x)",
+        "rotate every page: 277.989292ms -> 1.178376375s for 1 repeat(s) over 4x the pages (bound 8x)"
+      ],
+      "earlier_single_runs_same_day": [
+        "1700px page encode: shipped(png) 141.944375ms (643377 bytes), jpeg 1.0436015s (392415 bytes)",
+        "PDF descriptor: 157.818208ms -> 300.258458ms (bound 8x); one 1200px page render: 178.384333ms -> 111.110417ms (bound 2x)",
+        "apply one overlay with its preservation check: 622.684292ms -> 1.566376792s (bound 8x)"
+      ]
+    },
+    "release": {
+      "command": "cargo test --release --locked -p glasspdf-core --lib -- --nocapture --test-threads=1 the_display_encoder_is_the_cheaper_of_the_two large_pdf_open_grows_linearly apply_with_its_preservation_check_grows_linearly",
+      "result": "exit 0; 3 passed; load average 21.66 before, 30.90 after",
+      "printed": [
+        "UNVERIFIED growth: PDF descriptor: 5.3055ms -> 19.986ms for 1 repeat(s) over 4x the pages (bound 8x); the smaller side is under the 10ms noise floor, so it is not judged",
+        "one 1200px page render: 43.04271ms -> 51.211622ms for 8 repeat(s) over 4x the pages (bound 2x)",
+        "1700px page encode: shipped(png) 6.716875ms (643377 bytes), jpeg 21.78975ms (392415 bytes)",
+        "apply one overlay with its preservation check: 84.399708ms -> 271.42725ms for 1 repeat(s) over 4x the pages (bound 8x)"
+      ],
+      "reading": "release is too fast for the descriptor gate's 10 ms floor, which is why the CI step runs these gates in the debug test profile"
+    }
+  }
+}

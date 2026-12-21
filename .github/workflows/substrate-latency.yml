@@ -1,0 +1,131 @@
+name: Substrate latency gates
+# The growth-ratio gates of docs/latency.md: the real readers in the
+# production bundle, in Chromium and in WebKit. They live outside the default
+# e2e run (apps/desktop/e2e-latency), so this job is the only thing that
+# runs them; apps/desktop/src-tauri/tests/contract_locks.rs holds it to that
+# (LATENCY LOCKS).
+#
+# Every gate compares two timings taken in the same run, so a slow runner
+# cannot fail one: the same work at two sizes, or, on a pull request, this
+# bundle against the base's. None is a wall-clock budget: the absolute
+# numbers are recorded on the reference machine with the commands in
+# docs/latency.md.
+#
+# WebKit runs on macOS, where GlassWork ships WKWebView. Playwright's WebKit
+# is that engine's family, not its revision.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/desktop/src/**'
+      - 'apps/desktop/e2e-latency/**'
+      - 'apps/desktop/e2e/support/**'
+      - 'apps/desktop/playwright.latency.config.ts'
+      - 'apps/desktop/package.json'
+      - 'apps/desktop/vite.config.ts'
+      - 'packages/glassdocx/**'
+      - 'packages/glassdocx-editor/**'
+      - 'packages/glassdocx-viewer/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/substrate-latency.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/src/**'
+      - 'apps/desktop/e2e-latency/**'
+      - 'apps/desktop/e2e/support/**'
+      - 'apps/desktop/playwright.latency.config.ts'
+      - 'apps/desktop/package.json'
+      - 'apps/desktop/vite.config.ts'
+      - 'packages/glassdocx/**'
+      - 'packages/glassdocx-editor/**'
+      - 'packages/glassdocx-viewer/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/substrate-latency.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: Latency gates (${{ matrix.browser }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            os: ubuntu-22.04
+            install: --with-deps chromium
+          - browser: webkit
+            os: macos-latest
+            install: webkit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22.11.0'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install ${{ matrix.browser }}
+        run: pnpm --dir apps/desktop exec playwright install ${{ matrix.install }}
+
+      # The gates' global setup builds the GlassDocx bench, which writes the
+      # documents, and a release `glassdocx` CLI, which answers for the core.
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            packages/glassdocx -> target
+            packages/glassdocx/bench -> target
+
+      # The paired gates time this bundle against the base's in one run: a
+      # growth ratio cannot see a change that slows every size alike.
+      - name: Checkout the base
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - name: Build the base bundle
+        if: github.event_name == 'pull_request'
+        working-directory: base
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir apps/desktop build
+
+      # The config builds the production bundle and serves it itself. Without
+      # a base, on a push, the paired gates skip.
+      - name: Run the latency gates
+        env:
+          GLASSWORK_LATENCY_BASE_DIST: ${{ github.event_name == 'pull_request' && format('{0}/base/apps/desktop/dist', github.workspace) || '' }}
+        run: pnpm --dir apps/desktop latency:gates --project=${{ matrix.browser }}
+
+      - name: Retain the gates' raw samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: substrate-latency-${{ matrix.browser }}
+          path: apps/desktop/test-results/
+          if-no-files-found: warn
+          retention-days: 14

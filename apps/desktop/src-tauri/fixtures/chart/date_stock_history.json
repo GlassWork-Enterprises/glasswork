@@ -1,0 +1,74 @@
+{
+  "what": "An imported Excel stock-history chart with a yearly date axis, bold blue axis labels, dollar ticks, and selected endpoint labels. It catches lost date cadence, axis formatting, label omission, and edge clipping together.",
+  "widthPx": 900,
+  "heightPx": 500,
+  "builder": "vegaLiteSpecFromChart",
+  "args": [
+    {
+      "kind": "line",
+      "title": "META's Shares, Down 75% From Their Peak, Are Now at 2015 Levels",
+      "categories": "Data!$A$2:$A$12",
+      "series": [
+        {
+          "name": "Price",
+          "values": "Data!$B$2:$B$12",
+          "data_labels": {
+            "show": false,
+            "points": [0, 3, 9, 10],
+            "num_format": "[$$-409]0.00"
+          }
+        }
+      ],
+      "x_axis": {
+        "date_axis": true,
+        "num_format": "[$-en-US]m/d/yyyy",
+        "major_unit": 1,
+        "major_time_unit": "years",
+        "font_color": "#0066B3",
+        "font_bold": true
+      },
+      "y_axis": {
+        "min": 0,
+        "max": 450,
+        "num_format": "[$$-409]#,##0",
+        "font_color": "#0066B3",
+        "font_bold": true
+      },
+      "style": {
+        "gridlines": false,
+        "title_color": "#0066B3",
+        "title_align": "center",
+        "line_markers": false
+      }
+    },
+    {
+      "Data!$A$2:$A$12": [
+        { "v": "5/18/2012", "t": "s" },
+        { "v": "5/18/2013", "t": "s" },
+        { "v": "5/18/2014", "t": "s" },
+        { "v": "5/18/2015", "t": "s" },
+        { "v": "5/18/2016", "t": "s" },
+        { "v": "5/18/2017", "t": "s" },
+        { "v": "5/18/2018", "t": "s" },
+        { "v": "5/18/2019", "t": "s" },
+        { "v": "5/18/2020", "t": "s" },
+        { "v": "5/18/2021", "t": "s" },
+        { "v": "5/18/2022", "t": "s" }
+      ],
+      "Data!$B$2:$B$12": [
+        { "v": "38.23", "t": "n" },
+        { "v": "61.50", "t": "n" },
+        { "v": "78.25", "t": "n" },
+        { "v": "97.91", "t": "n" },
+        { "v": "119.80", "t": "n" },
+        { "v": "175.40", "t": "n" },
+        { "v": "190.20", "t": "n" },
+        { "v": "185.30", "t": "n" },
+        { "v": "237.55", "t": "n" },
+        { "v": "382.18", "t": "n" },
+        { "v": "93.16", "t": "n" }
+      ]
+    }
+  ],
+  "plottedValues": [38.23, 97.91, 382.18, 93.16]
+}

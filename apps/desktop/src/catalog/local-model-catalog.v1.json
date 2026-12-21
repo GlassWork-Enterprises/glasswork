@@ -1,0 +1,312 @@
+{
+  "defaultModelId": "gemma4-e4b",
+  "embeddingModels": [
+    {
+      "aliases": [
+        "local:nomic-embed-text",
+        "nomic-embed-text"
+      ],
+      "choiceValue": "ollama:nomic-embed-text",
+      "contextTokens": 2048,
+      "dimensions": 768,
+      "displayName": "Nomic Embed Text",
+      "id": "nomic-embed-text",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "ollamaTag": "nomic-embed-text",
+      "storedModelId": "ollama:nomic-embed-text",
+      "sizeNote": "~274 MB pull",
+      "source": "https://ollama.com/library/nomic-embed-text",
+      "verified": "2026-09-20"
+    },
+    {
+      "aliases": [
+        "local:embeddinggemma-300m-qat-q4",
+        "local:embeddinggemma",
+        "embeddinggemma",
+        "embeddinggemma:300m"
+      ],
+      "choiceValue": "ollama:embeddinggemma:300m",
+      "contextTokens": 2048,
+      "dimensions": 768,
+      "displayName": "EmbeddingGemma 300M",
+      "id": "embeddinggemma",
+      "licenseName": "Gemma Terms of Use",
+      "licenseUrl": "https://ai.google.dev/gemma/terms",
+      "ollamaTag": "embeddinggemma:300m",
+      "storedModelId": "ollama:embeddinggemma:300m",
+      "sizeNote": "~622 MB pull",
+      "source": "https://ollama.com/library/embeddinggemma",
+      "verified": "2026-09-20"
+    },
+    {
+      "aliases": [
+        "local:qwen3-embedding",
+        "qwen3-embedding",
+        "qwen3-embedding:0.6b"
+      ],
+      "choiceValue": "ollama:qwen3-embedding:0.6b",
+      "contextTokens": 32768,
+      "dimensions": 1024,
+      "displayName": "Qwen3 Embedding 0.6B",
+      "id": "qwen3-embedding",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "ollamaTag": "qwen3-embedding:0.6b",
+      "storedModelId": "ollama:qwen3-embedding:0.6b",
+      "sizeNote": "~639 MB pull",
+      "source": "https://ollama.com/library/qwen3-embedding",
+      "verified": "2026-09-20"
+    },
+    {
+      "id": "embeddinggemma-2",
+      "displayName": "EmbeddingGemma 2",
+      "runtime": "native",
+      "storedModelId": "native:embeddinggemma-2:b11475:q8_0:768:v1",
+      "runtimeContract": "llama.cpp-b11475-mean-l2-v1",
+      "inputFormatVersion": "gr-title-location-v1",
+      "weights": {
+        "url": "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/bfcd298762cc34d0357ece5ebdd31791a3a374d8/embeddinggemma-2-Q8_0.gguf",
+        "revision": "bfcd298762cc34d0357ece5ebdd31791a3a374d8",
+        "bytes": 309855456,
+        "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
+      },
+      "dimensions": 768,
+      "storedDimensions": 768,
+      "contextTokens": 8192,
+      "queryPrefix": "task: search result | query: ",
+      "documentPrefix": "title: none | text: ",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/google/embeddinggemma-2",
+      "sizeNote": "~310 MB",
+      "aliases": [
+        "local:embeddinggemma-2",
+        "embeddinggemma-2"
+      ],
+      "choiceValue": "local:embeddinggemma-2",
+      "supportedPlatforms": [
+        "macos-arm64"
+      ],
+      "minimumMacosVersion": "13.3",
+      "source": "https://huggingface.co/google/embeddinggemma-2",
+      "verified": "2026-10-08"
+    }
+  ],
+  "models": [
+    {
+      "contextWindowTokens": 128000,
+      "displayName": "Phi-4-mini",
+      "id": "phi4-mini",
+      "licenseName": "MIT",
+      "licenseUrl": "https://opensource.org/licenses/MIT",
+      "model": "phi4-mini:3.8b",
+      "providerType": "ollama",
+      "recommendedFor": [
+        "small",
+        "balanced",
+        "high"
+      ],
+      "requiredMemoryGb": 6,
+      "role": "instant",
+      "runtimeId": "ollama",
+      "sizeNote": "~2.5 GB pull",
+      "source": "https://ollama.com/library/phi4-mini",
+      "supportsTools": true,
+      "supportsVision": false,
+      "verified": "2026-09-20"
+    },
+    {
+      "contextWindowTokens": 128000,
+      "displayName": "Gemma 4 E2B",
+      "id": "gemma4-e2b",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "model": "gemma4:e2b",
+      "providerType": "ollama",
+      "recommendedFor": [
+        "small",
+        "balanced",
+        "high"
+      ],
+      "requiredMemoryGb": 10,
+      "role": "instant",
+      "runtimeId": "ollama",
+      "sizeNote": "~7.2 GB pull",
+      "source": "https://ollama.com/library/gemma4",
+      "supportsTools": true,
+      "supportsVision": true,
+      "verified": "2026-09-20"
+    },
+    {
+      "contextWindowTokens": 128000,
+      "displayName": "Gemma 4 E4B",
+      "id": "gemma4-e4b",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "model": "gemma4:e4b",
+      "providerType": "ollama",
+      "recommendedFor": [
+        "balanced",
+        "high"
+      ],
+      "requiredMemoryGb": 12,
+      "role": "default",
+      "runtimeId": "ollama",
+      "sizeNote": "~9.6 GB pull",
+      "source": "https://ollama.com/library/gemma4",
+      "supportsTools": true,
+      "supportsVision": true,
+      "verified": "2026-09-20"
+    },
+    {
+      "contextWindowTokens": 40000,
+      "displayName": "Qwen3 14B",
+      "id": "qwen3-14b",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "model": "qwen3:14b",
+      "providerType": "ollama",
+      "recommendedFor": [
+        "balanced",
+        "high"
+      ],
+      "requiredMemoryGb": 12,
+      "role": "default",
+      "runtimeId": "ollama",
+      "sizeNote": "~9.3 GB pull",
+      "source": "https://ollama.com/library/qwen3",
+      "supportsTools": true,
+      "supportsVision": false,
+      "verified": "2026-09-20"
+    },
+    {
+      "contextWindowTokens": 128000,
+      "displayName": "gpt-oss 20B",
+      "id": "gpt-oss-20b",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "model": "gpt-oss:20b",
+      "providerType": "ollama",
+      "recommendedFor": [
+        "balanced",
+        "high"
+      ],
+      "requiredMemoryGb": 18,
+      "role": "default",
+      "runtimeId": "ollama",
+      "sizeNote": "~14 GB pull (native MXFP4)",
+      "source": "https://ollama.com/library/gpt-oss",
+      "supportsTools": true,
+      "supportsVision": false,
+      "verified": "2026-09-20"
+    },
+    {
+      "contextWindowTokens": 256000,
+      "displayName": "Gemma 4 12B",
+      "id": "gemma4-12b",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "model": "gemma4:12b",
+      "providerType": "ollama",
+      "recommendedFor": [
+        "balanced",
+        "high"
+      ],
+      "requiredMemoryGb": 16,
+      "role": "multimodal",
+      "runtimeId": "ollama",
+      "sizeNote": "~7.6 GB pull",
+      "source": "https://ollama.com/library/gemma4",
+      "supportsTools": true,
+      "supportsVision": true,
+      "verified": "2026-09-20"
+    },
+    {
+      "contextWindowTokens": 128000,
+      "displayName": "Devstral 24B",
+      "id": "devstral-24b",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "model": "devstral:24b",
+      "providerType": "ollama",
+      "recommendedFor": [
+        "high"
+      ],
+      "requiredMemoryGb": 20,
+      "role": "coding",
+      "runtimeId": "ollama",
+      "sizeNote": "~14 GB pull",
+      "source": "https://ollama.com/library/devstral",
+      "supportsTools": true,
+      "supportsVision": false,
+      "verified": "2026-09-20"
+    },
+    {
+      "contextWindowTokens": 40000,
+      "displayName": "Qwen3 32B",
+      "id": "qwen3-32b",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "model": "qwen3:32b",
+      "providerType": "ollama",
+      "recommendedFor": [
+        "high"
+      ],
+      "requiredMemoryGb": 24,
+      "role": "depth",
+      "runtimeId": "ollama",
+      "sizeNote": "~20 GB pull",
+      "source": "https://ollama.com/library/qwen3",
+      "supportsTools": true,
+      "supportsVision": false,
+      "verified": "2026-09-20"
+    },
+    {
+      "contextWindowTokens": 256000,
+      "displayName": "Gemma 4 26B",
+      "id": "gemma4-26b",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "model": "gemma4:26b",
+      "providerType": "ollama",
+      "recommendedFor": [
+        "high"
+      ],
+      "requiredMemoryGb": 32,
+      "role": "depth",
+      "runtimeId": "ollama",
+      "sizeNote": "~19 GB pull (MoE)",
+      "source": "https://ollama.com/library/gemma4",
+      "supportsTools": true,
+      "supportsVision": true,
+      "verified": "2026-09-20"
+    },
+    {
+      "contextWindowTokens": 256000,
+      "displayName": "Gemma 4 31B",
+      "id": "gemma4-31b",
+      "licenseName": "Apache-2.0",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "model": "gemma4:31b",
+      "providerType": "ollama",
+      "recommendedFor": [
+        "high"
+      ],
+      "requiredMemoryGb": 48,
+      "role": "depth",
+      "runtimeId": "ollama",
+      "sizeNote": "~20 GB pull",
+      "source": "https://ollama.com/library/gemma4",
+      "supportsTools": true,
+      "supportsVision": true,
+      "verified": "2026-09-20"
+    }
+  ],
+  "object": "glasswork.localModelCatalogData",
+  "recommendedByHardware": {
+    "balanced": "qwen3-14b",
+    "high": "qwen3-32b",
+    "small": "phi4-mini"
+  },
+  "schemaVersion": 1
+}

@@ -1,0 +1,30 @@
+diff --git a/src/pdf/document/page/annotation.rs b/src/pdf/document/page/annotation.rs
+index 7c14a55..ad4df37 100644
+--- a/src/pdf/document/page/annotation.rs
++++ b/src/pdf/document/page/annotation.rs
+@@ -858,6 +858,13 @@ pub trait PdfPageAnnotationCommon {
+     /// this annotation among all the annotations attached to the containing page.
+     fn name(&self) -> Option<String>;
+ 
++    /// Sets the name (`/NM`) of this [PdfPageAnnotation]: a text string uniquely
++    /// identifying it among all the annotations attached to the containing page.
++    /// The crate reads `/NM` through [PdfPageAnnotationCommon::name()] but offers
++    /// no setter, and an annotation without a stable id can only be found again
++    /// by its `/Annots` index, which shifts when annotations are deleted.
++    fn set_name(&mut self, name: &str) -> Result<(), PdfiumError>;
++
+     /// Returns `true` if this [PdfPageAnnotation] supports applying text markup to the page
+     /// by setting the annotation contents using the [PdfPageAnnotationCommon::set_contents()]
+     /// function.
+@@ -1110,6 +1117,11 @@ where
+         self.name_impl()
+     }
+ 
++    #[inline]
++    fn set_name(&mut self, name: &str) -> Result<(), PdfiumError> {
++        self.set_string_value("NM", name)
++    }
++
+     #[inline]
+     fn is_markup_annotation(&self) -> bool {
+         self.is_markup_annotation_impl()

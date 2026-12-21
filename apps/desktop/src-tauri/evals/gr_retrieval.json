@@ -1,0 +1,703 @@
+{
+  "cases": [
+    {
+      "id": "sports_alias_retrieval",
+      "sources": [
+        {
+          "id": "soccer_program",
+          "title": "Soccer Program Notes",
+          "sourceType": "note",
+          "locator": "eval:soccer-program",
+          "content": "Soccer lesson plans for advanced players should include first touch drills, passing under pressure, and finishing games."
+        },
+        {
+          "id": "inflation_brief",
+          "title": "Inflation Brief",
+          "sourceType": "note",
+          "locator": "eval:inflation-brief",
+          "content": "Consumer price inflation eased as shelter costs moderated and energy prices declined."
+        }
+      ],
+      "questions": [
+        {
+          "id": "football_matches_soccer",
+          "query": "football lesson plans",
+          "expectedTopSourceId": "soccer_program",
+          "requiredSourceIds": ["soccer_program"],
+          "forbiddenSourceIds": ["inflation_brief"],
+          "expectedTerms": ["Soccer lesson plans"]
+        }
+      ]
+    },
+    {
+      "id": "exact_match_preference",
+      "sources": [
+        {
+          "id": "football_exact",
+          "title": "Football Training Plan",
+          "sourceType": "file",
+          "locator": "eval:football-training",
+          "content": "Football lesson plans emphasize scanning, first touch, and quick combination play."
+        },
+        {
+          "id": "soccer_alias",
+          "title": "Soccer Coaching Notes",
+          "sourceType": "file",
+          "locator": "eval:soccer-coaching",
+          "content": "Soccer lesson plans emphasize defending shape and recovery runs."
+        }
+      ],
+      "questions": [
+        {
+          "id": "exact_beats_synonym",
+          "query": "football lesson plans",
+          "expectedTopSourceId": "football_exact",
+          "requiredSourceIds": ["football_exact"],
+          "expectedTerms": ["Football lesson plans"]
+        }
+      ]
+    },
+    {
+      "id": "low_overlap_paraphrase",
+      "sources": [
+        {
+          "id": "enterprise_retention",
+          "title": "Enterprise Retention Memo",
+          "sourceType": "file",
+          "locator": "eval:enterprise-retention",
+          "content": "Customer retention improved after enterprise renewal teams added onboarding guides and quarterly health reviews."
+        },
+        {
+          "id": "hiring_plan",
+          "title": "Hiring Plan",
+          "sourceType": "note",
+          "locator": "eval:hiring-plan",
+          "content": "The hiring plan adds two designers and one finance analyst next quarter."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_retention_for_churn_wording",
+          "query": "what improved churn among enterprise buyers",
+          "expectedTopSourceId": "enterprise_retention",
+          "requiredSourceIds": ["enterprise_retention"],
+          "forbiddenSourceIds": ["hiring_plan"],
+          "expectedTerms": ["Customer retention improved", "quarterly health reviews"]
+        }
+      ]
+    },
+    {
+      "id": "source_subset_controls",
+      "sources": [
+        {
+          "id": "federal_reserve",
+          "title": "Federal Reserve Note",
+          "sourceType": "web",
+          "locator": "https://federalreserve.gov/example",
+          "content": "The Federal Reserve noted that inflation remained above target, while employment conditions were still solid."
+        },
+        {
+          "id": "company_blog",
+          "title": "Company Blog Inflation Post",
+          "sourceType": "web",
+          "locator": "https://example.com/inflation",
+          "content": "The company blog claimed inflation would fall quickly because discounts were increasing."
+        }
+      ],
+      "questions": [
+        {
+          "id": "subset_excludes_unselected_sources",
+          "query": "what does the source say about inflation",
+          "selectedSourceIds": ["federal_reserve"],
+          "expectedTopSourceId": "federal_reserve",
+          "requiredSourceIds": ["federal_reserve"],
+          "forbiddenSourceIds": ["company_blog"],
+          "expectedTerms": ["inflation remained above target"]
+        }
+      ]
+    },
+    {
+      "id": "timecode_anchor_retrieval",
+      "sources": [
+        {
+          "id": "meeting_transcript",
+          "title": "Product Meeting Transcript",
+          "sourceType": "transcript",
+          "locator": "eval:meeting-transcript",
+          "content": "[timecode 00:01:12] The team agreed that onboarding should show import progress, retry failed files, and warn users before large uploads."
+        },
+        {
+          "id": "release_notes",
+          "title": "Release Notes",
+          "sourceType": "note",
+          "locator": "eval:release-notes",
+          "content": "The release notes discuss keyboard shortcuts and window layout changes."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_timecoded_import_decision",
+          "query": "what did the meeting say about import progress and retrying failed files",
+          "expectedTopSourceId": "meeting_transcript",
+          "requiredSourceIds": ["meeting_transcript"],
+          "expectedTerms": ["import progress", "retry failed files"]
+        }
+      ]
+    },
+    {
+      "id": "professional_domain_precision",
+      "sources": [
+        {
+          "id": "contract_notice",
+          "title": "Contract Notice Clause",
+          "sourceType": "file",
+          "locator": "eval:contract-notice",
+          "content": "The contract requires written notice within ten business days before termination for convenience."
+        },
+        {
+          "id": "clinical_followup",
+          "title": "Clinical Follow-up Note",
+          "sourceType": "file",
+          "locator": "eval:clinical-followup",
+          "content": "The clinical note says the patient should follow up in two weeks if symptoms persist."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_contract_notice",
+          "query": "termination notice business days",
+          "expectedTopSourceId": "contract_notice",
+          "requiredSourceIds": ["contract_notice"],
+          "expectedTerms": ["ten business days", "termination for convenience"]
+        }
+      ]
+    },
+    {
+      "id": "unsupported_refusal",
+      "sources": [
+        {
+          "id": "operating_metrics",
+          "title": "Operating Metrics",
+          "sourceType": "file",
+          "locator": "eval:operating-metrics",
+          "content": "Revenue rose because customer retention improved and support response times fell."
+        }
+      ],
+      "questions": [
+        {
+          "id": "refuses_absent_claim",
+          "query": "what do the sources say about a mars colony budget",
+          "expectUnsupported": true
+        }
+      ]
+    },
+    {
+      "id": "page_slide_anchor_precision",
+      "sources": [
+        {
+          "id": "board_pack_pdf",
+          "title": "Board Pack PDF",
+          "sourceType": "file",
+          "locator": "eval:board-pack",
+          "content": "[page 12] The retention cohort improved after the onboarding checklist was added to the enterprise rollout."
+        },
+        {
+          "id": "sales_deck",
+          "title": "Sales Deck",
+          "sourceType": "file",
+          "locator": "eval:sales-deck",
+          "content": "[slide 4] The pipeline review says enterprise rollout risk is concentrated in procurement delays, not onboarding."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_page_anchor_for_retention",
+          "query": "which source links retention improvement to onboarding",
+          "expectedTopSourceId": "board_pack_pdf",
+          "requiredSourceIds": ["board_pack_pdf"],
+          "expectedTerms": ["[page 12]", "retention cohort improved"]
+        },
+        {
+          "id": "retrieves_slide_anchor_for_procurement",
+          "query": "where is procurement delay named as the rollout risk",
+          "expectedTopSourceId": "sales_deck",
+          "requiredSourceIds": ["sales_deck"],
+          "expectedTerms": ["[slide 4]", "procurement delays"]
+        }
+      ]
+    },
+    {
+      "id": "contradiction_retrieval",
+      "sources": [
+        {
+          "id": "policy_a",
+          "title": "Remote Work Policy A",
+          "sourceType": "file",
+          "locator": "eval:policy-a",
+          "content": "The remote work policy allows employees to work outside the office three days per week with manager approval."
+        },
+        {
+          "id": "policy_b",
+          "title": "Remote Work Policy B",
+          "sourceType": "file",
+          "locator": "eval:policy-b",
+          "content": "The remote work policy prohibits employees from working outside the office except during approved emergencies."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_both_sides_of_policy_conflict",
+          "query": "does the remote work policy allow employees to work outside the office",
+          "requiredSourceIds": ["policy_a", "policy_b"],
+          "expectedTerms": ["allows employees", "prohibits employees"]
+        }
+      ]
+    },
+    {
+      "id": "large_source_retrieval",
+      "sources": [
+        {
+          "id": "large_operating_review",
+          "title": "Large Operating Review",
+          "sourceType": "file",
+          "locator": "eval:large-operating-review",
+          "content": "Background notes. Background notes. Background notes. Background notes. Background notes. Background notes. Background notes. Background notes. Background notes. Background notes. Target section: OCR layout reconstruction must preserve table-like columns, citation anchors, and failed-source retry state for large imports."
+        },
+        {
+          "id": "short_unrelated_note",
+          "title": "Short Unrelated Note",
+          "sourceType": "note",
+          "locator": "eval:short-note",
+          "content": "This note discusses a short homepage copy revision."
+        }
+      ],
+      "questions": [
+        {
+          "id": "finds_target_section_inside_large_source",
+          "query": "what must OCR layout reconstruction preserve for large imports",
+          "expectedTopSourceId": "large_operating_review",
+          "requiredSourceIds": ["large_operating_review"],
+          "forbiddenSourceIds": ["short_unrelated_note"],
+          "expectedTerms": ["table-like columns", "failed-source retry state"]
+        }
+      ]
+    },
+    {
+      "id": "finance_retrieval_coverage",
+      "sources": [
+        {
+          "id": "finance_margin_review",
+          "title": "Quarterly Margin Review",
+          "sourceType": "file",
+          "locator": "eval:finance-margin-review",
+          "content": "[page 8] Gross margin expanded by 180 basis points because enterprise renewals carried lower support costs and fewer implementation credits."
+        },
+        {
+          "id": "finance_capex_note",
+          "title": "Capital Allocation Note",
+          "sourceType": "note",
+          "locator": "eval:finance-capex-note",
+          "content": "Maintenance capex is $42 million and growth capex is $18 million. Management says the split should be kept separate when estimating free cash flow."
+        },
+        {
+          "id": "finance_macro_commentary",
+          "title": "Macro Commentary",
+          "sourceType": "web",
+          "locator": "eval:finance-macro-commentary",
+          "content": "The macro note says shelter inflation slowed and long-term rates remained volatile."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_finance_margin_driver",
+          "query": "why did gross margin expand",
+          "expectedTopSourceId": "finance_margin_review",
+          "requiredSourceIds": ["finance_margin_review"],
+          "expectedTerms": ["180 basis points", "lower support costs"]
+        },
+        {
+          "id": "retrieves_finance_capex_split",
+          "query": "what are maintenance capex and growth capex",
+          "expectedTopSourceId": "finance_capex_note",
+          "requiredSourceIds": ["finance_capex_note"],
+          "expectedTerms": ["$42 million", "$18 million"]
+        }
+      ]
+    },
+    {
+      "id": "multi_source_coverage",
+      "sources": [
+        {
+          "id": "renewal_memo",
+          "title": "Renewal Memo",
+          "sourceType": "file",
+          "locator": "eval:renewal-memo",
+          "content": "Enterprise renewals reduced churn after onboarding guides shipped to every strategic account."
+        },
+        {
+          "id": "support_cost_memo",
+          "title": "Support Cost Memo",
+          "sourceType": "file",
+          "locator": "eval:support-cost-memo",
+          "content": "Support costs fell because setup calls were shorter and implementation credits declined."
+        },
+        {
+          "id": "brand_note",
+          "title": "Brand Note",
+          "sourceType": "note",
+          "locator": "eval:brand-note",
+          "content": "The brand note discusses color usage in the public website header."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_churn_and_support_cost_sources",
+          "query": "what reduced churn and lowered support costs",
+          "requiredSourceIds": ["renewal_memo", "support_cost_memo"],
+          "forbiddenSourceIds": ["brand_note"],
+          "expectedTerms": ["reduced churn", "Support costs fell"]
+        }
+      ]
+    },
+    {
+      "id": "table_range_fact",
+      "sources": [
+        {
+          "id": "plan_sheet",
+          "title": "Operating Plan Sheet",
+          "sourceType": "file",
+          "locator": "eval:operating-plan.xlsx",
+          "content": "[sheet Plan range B4:C5] ARR expansion is $12 million and net revenue retention is 118 percent."
+        },
+        {
+          "id": "narrative_note",
+          "title": "Narrative Note",
+          "sourceType": "note",
+          "locator": "eval:narrative-note",
+          "content": "The narrative note mentions campaign ideas but no operating plan metrics."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_sheet_range_metric",
+          "query": "what is ARR expansion in the Plan sheet",
+          "expectedTopSourceId": "plan_sheet",
+          "requiredSourceIds": ["plan_sheet"],
+          "forbiddenSourceIds": ["narrative_note"],
+          "expectedTerms": ["[sheet Plan range B4:C5]", "$12 million"]
+        }
+      ]
+    },
+    {
+      "id": "static_cloud_snapshot_retrieval",
+      "sources": [
+        {
+          "id": "cloud_google_doc",
+          "title": "Imported Google Doc Snapshot",
+          "sourceType": "cloud",
+          "locator": "cloud:gdrive:quarterly-review",
+          "content": "The imported static copy says the expansion forecast depends on partner enablement and a refreshed onboarding guide."
+        },
+        {
+          "id": "live_connector_placeholder",
+          "title": "Live Connector Placeholder",
+          "sourceType": "cloud",
+          "locator": "cloud:gdrive:placeholder",
+          "content": "This placeholder only says that connector search is unavailable until the admin setup is complete."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_static_cloud_copy",
+          "query": "what does the imported Google Doc snapshot say the expansion forecast depends on",
+          "expectedTopSourceId": "cloud_google_doc",
+          "requiredSourceIds": ["cloud_google_doc"],
+          "forbiddenSourceIds": ["live_connector_placeholder"],
+          "expectedTerms": ["imported static copy", "partner enablement", "refreshed onboarding guide"]
+        }
+      ]
+    },
+    {
+      "id": "law_retrieval_coverage",
+      "sources": [
+        {
+          "id": "law_indemnity_clause",
+          "title": "Vendor Agreement Indemnity",
+          "sourceType": "file",
+          "locator": "eval:law-indemnity",
+          "content": "[page 6] Supplier indemnifies Customer for third-party intellectual property claims arising from the hosted service."
+        },
+        {
+          "id": "law_termination_clause",
+          "title": "Vendor Agreement Termination",
+          "sourceType": "file",
+          "locator": "eval:law-termination",
+          "content": "[page 9] A material breach has a 30 day cure period before either party may terminate the agreement for cause."
+        },
+        {
+          "id": "law_privacy_schedule",
+          "title": "Privacy Schedule",
+          "sourceType": "file",
+          "locator": "eval:law-privacy",
+          "content": "The privacy schedule describes subprocessors and annual security attestations."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_ip_indemnity",
+          "query": "who indemnifies customer for intellectual property claims",
+          "expectedTopSourceId": "law_indemnity_clause",
+          "requiredSourceIds": ["law_indemnity_clause"],
+          "expectedTerms": ["Supplier indemnifies Customer", "third-party intellectual property claims"]
+        },
+        {
+          "id": "retrieves_termination_cure_period",
+          "query": "how long is the cure period for material breach",
+          "expectedTopSourceId": "law_termination_clause",
+          "requiredSourceIds": ["law_termination_clause"],
+          "expectedTerms": ["30 day cure period", "terminate the agreement for cause"]
+        }
+      ]
+    },
+    {
+      "id": "healthcare_retrieval_coverage",
+      "sources": [
+        {
+          "id": "healthcare_trial_endpoint",
+          "title": "Clinical Trial Protocol Endpoint",
+          "sourceType": "file",
+          "locator": "eval:healthcare-endpoint",
+          "content": "[page 14] The primary endpoint is A1C reduction at 24 weeks compared with baseline."
+        },
+        {
+          "id": "healthcare_safety_reporting",
+          "title": "Safety Reporting Procedure",
+          "sourceType": "file",
+          "locator": "eval:healthcare-safety",
+          "content": "Serious adverse events must be reported to the sponsor within 24 hours and documented in the safety log."
+        },
+        {
+          "id": "healthcare_billing_note",
+          "title": "Billing Operations Note",
+          "sourceType": "note",
+          "locator": "eval:healthcare-billing",
+          "content": "Billing staff should verify insurance eligibility before scheduling a routine appointment."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_primary_endpoint",
+          "query": "what is the primary endpoint of the trial",
+          "expectedTopSourceId": "healthcare_trial_endpoint",
+          "requiredSourceIds": ["healthcare_trial_endpoint"],
+          "expectedTerms": ["A1C reduction", "24 weeks"]
+        },
+        {
+          "id": "retrieves_safety_reporting_window",
+          "query": "when must serious adverse events be reported",
+          "expectedTopSourceId": "healthcare_safety_reporting",
+          "requiredSourceIds": ["healthcare_safety_reporting"],
+          "expectedTerms": ["within 24 hours", "safety log"]
+        }
+      ]
+    },
+    {
+      "id": "policy_retrieval_coverage",
+      "sources": [
+        {
+          "id": "policy_fed_minutes",
+          "title": "Federal Reserve Minutes Excerpt",
+          "sourceType": "web",
+          "locator": "https://federalreserve.gov/eval/minutes",
+          "content": "The committee held the target range at 5.25 to 5.50 percent because inflation remained elevated and labor demand was cooling gradually."
+        },
+        {
+          "id": "policy_labor_report",
+          "title": "Labor Market Report",
+          "sourceType": "web",
+          "locator": "https://bls.gov/eval/labor-report",
+          "content": "The unemployment rate was 3.9 percent while payroll employment rose by 175000 jobs during the month."
+        },
+        {
+          "id": "policy_energy_note",
+          "title": "Energy Policy Note",
+          "sourceType": "note",
+          "locator": "eval:policy-energy",
+          "content": "The energy policy note focuses on grid reliability and transmission permitting."
+        }
+      ],
+      "questions": [
+        {
+          "id": "retrieves_policy_rate_rationale",
+          "query": "why did the committee hold the target range",
+          "expectedTopSourceId": "policy_fed_minutes",
+          "requiredSourceIds": ["policy_fed_minutes"],
+          "expectedTerms": ["5.25 to 5.50 percent", "inflation remained elevated"]
+        },
+        {
+          "id": "retrieves_labor_market_numbers",
+          "query": "what were unemployment and payroll employment",
+          "expectedTopSourceId": "policy_labor_report",
+          "requiredSourceIds": ["policy_labor_report"],
+          "expectedTerms": ["3.9 percent", "175000 jobs"]
+        }
+      ]
+    },
+    {
+      "id": "dense_tiebreak_hash_embeddings",
+      "useHashEmbeddings": true,
+      "sources": [
+        {
+          "id": "freeze_policy_focused",
+          "title": "Club Handbook",
+          "sourceType": "file",
+          "locator": "eval:club-handbook",
+          "content": "The membership freeze policy pauses billing for up to three months while an account is on hold."
+        },
+        {
+          "id": "freeze_policy_padded",
+          "title": "Membership Compendium",
+          "sourceType": "file",
+          "locator": "eval:front-desk-compendium",
+          "content": "The membership freeze policy pauses billing for up to three months while an account is on hold. Front desk staff also coordinate locker rentals, towel service, guest passes, cafe vouchers, lost property, parking validation, weekend tournaments, junior clinics, corporate events, holiday schedules, equipment demos, and newsletter signups. Evening shifts additionally restock towels, reconcile the register, log maintenance tickets, and prepare the reception area for the next morning."
+        }
+      ],
+      "questions": [
+        {
+          "id": "dense_ranker_prefers_the_focused_chunk",
+          "query": "membership freeze policy",
+          "expectedTopSourceId": "freeze_policy_focused",
+          "requiredSourceIds": ["freeze_policy_focused", "freeze_policy_padded"],
+          "expectedTerms": ["pauses billing"]
+        }
+      ]
+    },
+    {
+      "id": "dense_tiebreak_lexical_baseline",
+      "sources": [
+        {
+          "id": "freeze_policy_focused",
+          "title": "Club Handbook",
+          "sourceType": "file",
+          "locator": "eval:club-handbook",
+          "content": "The membership freeze policy pauses billing for up to three months while an account is on hold."
+        },
+        {
+          "id": "freeze_policy_padded",
+          "title": "Membership Compendium",
+          "sourceType": "file",
+          "locator": "eval:front-desk-compendium",
+          "content": "The membership freeze policy pauses billing for up to three months while an account is on hold. Front desk staff also coordinate locker rentals, towel service, guest passes, cafe vouchers, lost property, parking validation, weekend tournaments, junior clinics, corporate events, holiday schedules, equipment demos, and newsletter signups. Evening shifts additionally restock towels, reconcile the register, log maintenance tickets, and prepare the reception area for the next morning."
+        }
+      ],
+      "questions": [
+        {
+          "id": "without_dense_the_title_match_wins",
+          "query": "membership freeze policy",
+          "expectedTopSourceId": "freeze_policy_padded",
+          "requiredSourceIds": ["freeze_policy_focused", "freeze_policy_padded"],
+          "expectedTerms": ["pauses billing"]
+        }
+      ]
+    },
+    {
+      "id": "mixed_model_no_contamination",
+      "useHashEmbeddings": true,
+      "sources": [
+        {
+          "id": "refund_terms",
+          "title": "Lesson Terms",
+          "sourceType": "note",
+          "locator": "eval:lesson-terms",
+          "content": "The refund cutoff for group lessons is one full day before the booked court time."
+        },
+        {
+          "id": "cafe_menu",
+          "title": "Cafe Menu",
+          "sourceType": "note",
+          "locator": "eval:cafe-menu",
+          "content": "The cafe menu lists espresso, matcha, seasonal pastries, cold brew, herbal tea, oat milk lattes, fruit cups, granola bowls, breakfast wraps, blended smoothies, iced americanos, banana bread, almond croissants, and sparkling water on weekday mornings.",
+          "staleEmbedding": {
+            "text": "refund cutoff for group lessons",
+            "dimensions": 64
+          }
+        }
+      ],
+      "questions": [
+        {
+          "id": "mismatched_dimensions_never_boost_a_source",
+          "query": "refund cutoff for group lessons",
+          "expectedTopSourceId": "refund_terms",
+          "requiredSourceIds": ["refund_terms"],
+          "forbiddenSourceIds": ["cafe_menu"],
+          "expectedTerms": ["one full day"]
+        }
+      ]
+    },
+    {
+      "id": "adjacent_chunk_stitching",
+      "sources": [
+        {
+          "id": "facility_manual",
+          "title": "Facility Manual",
+          "sourceType": "file",
+          "locator": "eval:facility-manual",
+          "chunks": [
+            "The clubhouse heating system needs a seasonal inspection before winter programming begins.",
+            "Padel court resurfacing takes place in August, and bookings pause for two weeks while it cures.",
+            "Afterwards, staff repaint the perimeter lines and replace the net tension cables."
+          ]
+        },
+        {
+          "id": "snack_pricing",
+          "title": "Snack Pricing",
+          "sourceType": "note",
+          "locator": "eval:snack-pricing",
+          "content": "Smoothies and protein bars are discounted for members after morning clinics."
+        }
+      ],
+      "questions": [
+        {
+          "id": "packed_text_includes_stitched_neighbors",
+          "query": "when does court resurfacing happen",
+          "expectedTopSourceId": "facility_manual",
+          "requiredSourceIds": ["facility_manual"],
+          "forbiddenSourceIds": ["snack_pricing"],
+          "expectedTerms": ["resurfacing takes place in August"],
+          "expectedExcerptTerms": ["court resurfacing takes place"],
+          "expectedPackedTerms": ["heating system", "net tension cables"]
+        }
+      ]
+    },
+    {
+      "id": "paraphrase_semantic_retrieval",
+      "semanticOnly": true,
+      "sources": [
+        {
+          "id": "pricing_memo",
+          "title": "Pricing Memo",
+          "sourceType": "note",
+          "locator": "eval:pricing-memo",
+          "content": "Quarterly subscription invoices rise by eight percent starting in January."
+        },
+        {
+          "id": "parking_rota",
+          "title": "Parking Rota",
+          "sourceType": "note",
+          "locator": "eval:parking-rota",
+          "content": "Staff parking assignments rotate on the first Monday of every month."
+        }
+      ],
+      "questions": [
+        {
+          "id": "paraphrased_question_finds_the_price_increase",
+          "query": "how much more will people be charged for their plan next year",
+          "expectedTopSourceId": "pricing_memo",
+          "requiredSourceIds": ["pricing_memo"],
+          "forbiddenSourceIds": ["parking_rota"],
+          "expectedTerms": ["eight percent"]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,178 @@
+diff --git a/dist/docx-preview.js b/dist/docx-preview.js
+--- a/dist/docx-preview.js
++++ b/dist/docx-preview.js
+@@ -3,6 +3,11 @@
+  * docx-preview <https://github.com/VolodymyrBaydalka/docxjs>
+  * Released under Apache License 2.0  <https://github.com/VolodymyrBaydalka/docxjs/blob/master/LICENSE>
+  * Copyright Volodymyr Baydalka
++ *
++ * Modified by GlassWork Enterprises Inc. (2026-10-01): the deferred tab-stop pass
++ * (`refreshTabStops`) removes no DOM node; see computePixelToPoint and
++ * updateTabStop. A `w:cr` carriage return draws as a line break; see
++ * parseRun. Explicit hyphens and positional tabs retain their text characters.
+  */
+ (function (global, factory) {
+     typeof exports === 'object' && typeof module !== 'undefined' ? factory(exports, require('jszip')) :
+@@ -1927,6 +1932,9 @@
+                             dirty: globalXmlParser.boolAttr(c, "dirty", false)
+                         });
+                         break;
++                    case "softHyphen":
++                        result.children.push({ type: DomType.Text, text: "\u00ad" });
++                        break;
+                     case "noBreakHyphen":
+                         result.children.push({ type: DomType.NoBreakHyphen });
+                         break;
+@@ -1935,6 +1943,12 @@
+                             type: DomType.Break,
+                             break: globalXmlParser.attr(c, "type") || "textWrapping"
+                         });
++                        break;
++                    // GlassWork: a carriage return (ECMA-376 17.3.3.4) ends the line as
++                    // a text-wrapping break does. LibreOffice draws it so and GlassDocx
++                    // reads it as "\n"; without this case it drew nothing.
++                    case "cr":
++                        result.children.push({ type: DomType.Break, break: "textWrapping" });
+                         break;
+                     case "lastRenderedPageBreak":
+                         result.children.push({
+@@ -1949,6 +1963,7 @@
+                             char: globalXmlParser.hexAttr(c, "char")
+                         });
+                         break;
++                    case "ptab":
+                     case "tab":
+                         result.children.push({ type: DomType.Tab });
+                         break;
+@@ -2789,13 +2804,12 @@
+ 
+     const defaultTab = { pos: 0, leader: "none", style: "left" };
+     const maxTabs = 50;
+-    function computePixelToPoint(container = document.body) {
+-        const temp = document.createElement("div");
+-        temp.style.width = '100pt';
+-        container.appendChild(temp);
+-        const result = 100 / temp.offsetWidth;
+-        container.removeChild(temp);
+-        return result;
++    // GlassWork: CSS fixes 1pt at 96/72 px, so nothing is measured. Measuring
++    // added and removed a <div> on document.body 500ms after each render, and
++    // Chrome ends an open typing group on any node removal, which split the
++    // browser's undo of whatever was being typed into the pages at that moment.
++    function computePixelToPoint() {
++        return 72 / 96;
+     }
+     function updateTabStop(elem, tabs, defaultTabSize, pixelToPoint = 72 / 96) {
+         const p = elem.closest("p");
+@@ -2842,7 +2856,12 @@
+         else {
+             width = tab.pos - left;
+         }
+-        elem.innerHTML = "&nbsp;";
++        // GlassWork: the tab's one text node changes in place; innerHTML removed
++        // it, which ends Chrome's open typing group (see computePixelToPoint).
++        if (elem.childNodes.length === 1 && elem.firstChild.nodeType === Node.TEXT_NODE)
++            elem.firstChild.data = "\u00a0";
++        else
++            elem.innerHTML = "&nbsp;";
+         elem.style.textDecoration = "inherit";
+         elem.style.wordSpacing = `${width.toFixed(0)}pt`;
+         switch (tab.leader) {
+@@ -3443,7 +3462,7 @@
+                 case DomType.EndnoteReference:
+                     return this.renderEndnoteReference(elem);
+                 case DomType.NoBreakHyphen:
+-                    return this.h({ tagName: "wbr" });
++                    return this.h({ tagName: "span", children: ["\u2011"] });
+                 case DomType.VmlPicture:
+                     return this.renderVmlPicture(elem);
+                 case DomType.VmlElement:
+diff --git a/dist/docx-preview.mjs b/dist/docx-preview.mjs
+--- a/dist/docx-preview.mjs
++++ b/dist/docx-preview.mjs
+@@ -3,6 +3,11 @@
+  * docx-preview <https://github.com/VolodymyrBaydalka/docxjs>
+  * Released under Apache License 2.0  <https://github.com/VolodymyrBaydalka/docxjs/blob/master/LICENSE>
+  * Copyright Volodymyr Baydalka
++ *
++ * Modified by GlassWork Enterprises Inc. (2026-10-01): the deferred tab-stop pass
++ * (`refreshTabStops`) removes no DOM node; see computePixelToPoint and
++ * updateTabStop. A `w:cr` carriage return draws as a line break; see
++ * parseRun. Explicit hyphens and positional tabs retain their text characters.
+  */
+ import JSZip from 'jszip';
+ 
+@@ -1923,6 +1928,9 @@
+                         dirty: globalXmlParser.boolAttr(c, "dirty", false)
+                     });
+                     break;
++                case "softHyphen":
++                    result.children.push({ type: DomType.Text, text: "\u00ad" });
++                    break;
+                 case "noBreakHyphen":
+                     result.children.push({ type: DomType.NoBreakHyphen });
+                     break;
+@@ -1931,6 +1939,12 @@
+                         type: DomType.Break,
+                         break: globalXmlParser.attr(c, "type") || "textWrapping"
+                     });
++                    break;
++                // GlassWork: a carriage return (ECMA-376 17.3.3.4) ends the line as
++                // a text-wrapping break does. LibreOffice draws it so and GlassDocx
++                // reads it as "\n"; without this case it drew nothing.
++                case "cr":
++                    result.children.push({ type: DomType.Break, break: "textWrapping" });
+                     break;
+                 case "lastRenderedPageBreak":
+                     result.children.push({
+@@ -1945,6 +1959,7 @@
+                         char: globalXmlParser.hexAttr(c, "char")
+                     });
+                     break;
++                case "ptab":
+                 case "tab":
+                     result.children.push({ type: DomType.Tab });
+                     break;
+@@ -2785,13 +2800,12 @@
+ 
+ const defaultTab = { pos: 0, leader: "none", style: "left" };
+ const maxTabs = 50;
+-function computePixelToPoint(container = document.body) {
+-    const temp = document.createElement("div");
+-    temp.style.width = '100pt';
+-    container.appendChild(temp);
+-    const result = 100 / temp.offsetWidth;
+-    container.removeChild(temp);
+-    return result;
++// GlassWork: CSS fixes 1pt at 96/72 px, so nothing is measured. Measuring
++// added and removed a <div> on document.body 500ms after each render, and
++// Chrome ends an open typing group on any node removal, which split the
++// browser's undo of whatever was being typed into the pages at that moment.
++function computePixelToPoint() {
++    return 72 / 96;
+ }
+ function updateTabStop(elem, tabs, defaultTabSize, pixelToPoint = 72 / 96) {
+     const p = elem.closest("p");
+@@ -2838,7 +2852,12 @@
+     else {
+         width = tab.pos - left;
+     }
+-    elem.innerHTML = "&nbsp;";
++    // GlassWork: the tab's one text node changes in place; innerHTML removed
++    // it, which ends Chrome's open typing group (see computePixelToPoint).
++    if (elem.childNodes.length === 1 && elem.firstChild.nodeType === Node.TEXT_NODE)
++        elem.firstChild.data = "\u00a0";
++    else
++        elem.innerHTML = "&nbsp;";
+     elem.style.textDecoration = "inherit";
+     elem.style.wordSpacing = `${width.toFixed(0)}pt`;
+     switch (tab.leader) {
+@@ -3439,7 +3458,7 @@
+             case DomType.EndnoteReference:
+                 return this.renderEndnoteReference(elem);
+             case DomType.NoBreakHyphen:
+-                return this.h({ tagName: "wbr" });
++                return this.h({ tagName: "span", children: ["\u2011"] });
+             case DomType.VmlPicture:
+                 return this.renderVmlPicture(elem);
+             case DomType.VmlElement:

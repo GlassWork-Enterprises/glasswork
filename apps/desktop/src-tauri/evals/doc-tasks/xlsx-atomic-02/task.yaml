@@ -1,0 +1,24 @@
+id: xlsx-atomic-02
+title: "Write a formula"
+format: xlsx
+category: atomic
+lane: A
+seed: seed/calc.xlsx
+prompt: "In Sheet1 of calc.xlsx, write the formula =A2*B2 in cell C2."
+budget:
+  max_tool_calls: 6
+assertions:
+  - kind: cell_formula
+    sheet: "Sheet1"
+    cell: "C2"
+    equals: "=A2*B2"
+  - kind: cell_value
+    sheet: "Sheet1"
+    cell: "A2"
+    equals: 10
+  - kind: cell_value
+    sheet: "Sheet1"
+    cell: "B2"
+    equals: 5
+  - kind: file_well_formed
+    path: "calc.xlsx"

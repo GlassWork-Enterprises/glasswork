@@ -1,0 +1,86 @@
+[
+  {
+    "name": "if_true_branch",
+    "cells": { "A1": "=IF(1>0,\"yes\",\"no\")" },
+    "expect": { "cell": "A1", "value": { "kind": "text", "value": "yes" } },
+    "known_fail": false
+  },
+  {
+    "name": "if_false_branch",
+    "cells": { "A1": "=IF(FALSE,1,2)" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 2.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "ifs_second_condition",
+    "cells": { "A1": "=IFS(FALSE,1,TRUE,2)" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 2.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "ifs_no_match_is_na",
+    "cells": { "A1": "=IFS(FALSE,1)" },
+    "expect": { "cell": "A1", "error": "#N/A" },
+    "known_fail": false
+  },
+  {
+    "name": "and_all_true",
+    "cells": { "A1": "=AND(TRUE,1=1)" },
+    "expect": { "cell": "A1", "value": { "kind": "bool", "value": true } },
+    "known_fail": false
+  },
+  {
+    "name": "and_one_false",
+    "cells": { "A1": "=AND(TRUE,FALSE)" },
+    "expect": { "cell": "A1", "value": { "kind": "bool", "value": false } },
+    "known_fail": false
+  },
+  {
+    "name": "or_true_from_comparison",
+    "cells": { "A1": "=OR(FALSE,2>1)" },
+    "expect": { "cell": "A1", "value": { "kind": "bool", "value": true } },
+    "known_fail": false
+  },
+  {
+    "name": "not_inverts",
+    "cells": { "A1": "=NOT(TRUE)" },
+    "expect": { "cell": "A1", "value": { "kind": "bool", "value": false } },
+    "known_fail": false
+  },
+  {
+    "name": "iferror_catches_div0",
+    "cells": { "A1": "=IFERROR(1/0,\"caught\")" },
+    "expect": { "cell": "A1", "value": { "kind": "text", "value": "caught" } },
+    "known_fail": false
+  },
+  {
+    "name": "iferror_passes_through_value",
+    "cells": { "A1": "=IFERROR(42,\"caught\")" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 42.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "ifna_catches_na",
+    "cells": { "A1": "=IFNA(NA(),\"fallback\")" },
+    "expect": { "cell": "A1", "value": { "kind": "text", "value": "fallback" } },
+    "known_fail": false
+  },
+  {
+    "name": "ifna_passes_other_errors",
+    "cells": { "A1": "=IFNA(1/0,\"fallback\")" },
+    "expect": { "cell": "A1", "error": "#DIV/0!" },
+    "known_fail": false
+  },
+  {
+    "name": "switch_matches_second",
+    "cells": { "A1": "=SWITCH(2,1,\"one\",2,\"two\",\"other\")" },
+    "expect": { "cell": "A1", "value": { "kind": "text", "value": "two" } },
+    "known_fail": false
+  },
+  {
+    "name": "switch_falls_to_default",
+    "cells": { "A1": "=SWITCH(9,1,\"one\",\"other\")" },
+    "expect": { "cell": "A1", "value": { "kind": "text", "value": "other" } },
+    "known_fail": false
+  }
+]

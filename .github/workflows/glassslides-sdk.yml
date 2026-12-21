@@ -1,0 +1,80 @@
+name: GlassSlides SDK
+# packages/glassslides is its own Cargo workspace: ci.yml compiles
+# glassslides-core only as a desktop dependency and never runs its tests or
+# lints. This job does. It is automated CI only; no result here is a native
+# PowerPoint compatibility claim (see packages/glassslides/docs/native-powerpoint.md).
+#
+# glass-opc is a path dependency of glassslides-core and inherits its
+# dependency versions from the GlassDocx workspace manifest, so changes to
+# either must run this job too. apps/desktop/src-tauri/tests/slides_contract_locks.rs
+# derives that list from the core manifest and locks this file to the
+# standalone mirror at packages/glassslides/.github/workflows/ci.yml.
+on:
+  workflow_dispatch:
+  # Like ci.yml, only PRs into main run: a PR stacked on another PR's
+  # branch gets no run until it targets main.
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/glassslides/**'
+      - 'packages/glassdocx/crates/glass-opc/**'
+      - 'packages/glassdocx/Cargo.toml'
+      - '.github/workflows/glassslides-sdk.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/glassslides/**'
+      - 'packages/glassdocx/crates/glass-opc/**'
+      - 'packages/glassdocx/Cargo.toml'
+      - '.github/workflows/glassslides-sdk.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sdk:
+    name: Rust SDK (${{ matrix.os }})
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: packages/glassslides
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      # No --all: it would also check every workspace reached through a path
+      # dependency (all of packages/glassdocx via glass-opc), which
+      # glassdocx-sdk.yml owns.
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # examples/consumer is its own workspace, so the two lines above miss it.
+      - run: cargo fmt --check --manifest-path examples/consumer/Cargo.toml
+      - run: cargo clippy --locked --manifest-path examples/consumer/Cargo.toml -- -D warnings
+      # So is bench/.
+      - run: cargo fmt --check --manifest-path bench/Cargo.toml
+      - run: cargo clippy --locked --manifest-path bench/Cargo.toml --all-targets -- -D warnings
+      # --all-features builds the optional `schema` feature. cargo test also
+      # runs tests/bundle_fresh.rs, which rebuilds the native PowerPoint
+      # bundle in memory and fails when the committed one is stale.
+      - run: cargo test --locked --workspace --all-features
+      # Release-readiness checks (packages/glassslides/scripts): an
+      # independent public-API consumer, dependency and font licences, a
+      # relocated build with only glass-opc beside it, and what a published
+      # core would ship. None publishes anything.
+      - run: cargo run --locked --manifest-path examples/consumer/Cargo.toml
+      - run: python scripts/dependency-audit.py
+      - run: python scripts/isolation-check.py
+      - run: python scripts/package-check.py
+      # interop-check.py needs LibreOffice and pdfium, so it runs by hand
+      # (docs/compatibility.md); its tests replace both with stand-ins.
+      - run: python scripts/test_interop_check.py

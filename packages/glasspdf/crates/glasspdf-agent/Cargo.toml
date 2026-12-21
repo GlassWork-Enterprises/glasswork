@@ -1,0 +1,57 @@
+[package]
+name = "glasspdf-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+documentation = "https://docs.rs/glasspdf-agent"
+description = "Canonical revision-bound GlassPDF tools with explicit host capabilities"
+keywords = ["pdf", "documents", "agents"]
+categories = ["command-line-utilities"]
+
+[features]
+default = []
+# The keyless conformance cassettes (`glasspdf_agent::conformance`): the
+# committed scripted calls and their golden results, and the runner any
+# adapter (GlassWork, the CLI, an MCP session) drives them through. Test
+# tooling, off by default. Goldens hold PDFium's floats to the last digit,
+# which serde_json's default parser can round differently when it reads a
+# golden back (101.29199981689453 read as ...452), so the kit parses exactly.
+conformance = ["serde_json/float_roundtrip"]
+
+[dependencies]
+glasspdf-core = { version = "0.1.0", path = "../glasspdf-core", features = ["schema"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+# The version glasspdf-core's `schema` feature resolves.
+schemars = "0.8.22"
+# Page renders travel as base64 PNG, the form MCP image content takes.
+base64 = "0.22"
+
+[dev-dependencies]
+# Hand-built PDFs and one representative edit of every op kind.
+glasspdf-core = { version = "0.1.0", path = "../glasspdf-core", features = ["schema", "test-support"] }
+# Encodes a white stamp image for the failed-edit test.
+image.workspace = true
+
+# The cassette, replay and conformance suites run the committed cassettes.
+[[test]]
+name = "cassettes"
+required-features = ["conformance"]
+
+[[test]]
+name = "replay"
+required-features = ["conformance"]
+
+[[test]]
+name = "conformance"
+required-features = ["conformance"]
+
+# The MCP session replays the committed cassettes through tools/call.
+[[test]]
+name = "mcp"
+required-features = ["conformance"]

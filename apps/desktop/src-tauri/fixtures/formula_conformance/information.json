@@ -1,0 +1,68 @@
+[
+  {
+    "name": "isblank_empty_cell",
+    "cells": { "B1": "=ISBLANK(A1)" },
+    "expect": { "cell": "B1", "value": { "kind": "bool", "value": true } },
+    "known_fail": false
+  },
+  {
+    "name": "isblank_filled_cell",
+    "cells": { "A1": "1", "B1": "=ISBLANK(A1)" },
+    "expect": { "cell": "B1", "value": { "kind": "bool", "value": false } },
+    "known_fail": false
+  },
+  {
+    "name": "isnumber_number_cell",
+    "cells": { "A1": "42", "B1": "=ISNUMBER(A1)" },
+    "expect": { "cell": "B1", "value": { "kind": "bool", "value": true } },
+    "known_fail": false
+  },
+  {
+    "name": "isnumber_text_digits_false",
+    "cells": { "A1": "=ISNUMBER(\"42\")" },
+    "expect": { "cell": "A1", "value": { "kind": "bool", "value": false } },
+    "known_fail": false
+  },
+  {
+    "name": "iserror_div0",
+    "cells": { "A1": "=ISERROR(1/0)" },
+    "expect": { "cell": "A1", "value": { "kind": "bool", "value": true } },
+    "known_fail": false
+  },
+  {
+    "name": "iserror_plain_number_false",
+    "cells": { "A1": "=ISERROR(1)" },
+    "expect": { "cell": "A1", "value": { "kind": "bool", "value": false } },
+    "known_fail": false
+  },
+  {
+    "name": "isna_na",
+    "cells": { "A1": "=ISNA(NA())" },
+    "expect": { "cell": "A1", "value": { "kind": "bool", "value": true } },
+    "known_fail": false
+  },
+  {
+    "name": "isna_div0_false",
+    "cells": { "A1": "=ISNA(1/0)" },
+    "expect": { "cell": "A1", "value": { "kind": "bool", "value": false } },
+    "known_fail": false
+  },
+  {
+    "name": "na_returns_na_error",
+    "cells": { "A1": "=NA()" },
+    "expect": { "cell": "A1", "error": "#N/A" },
+    "known_fail": false
+  },
+  {
+    "name": "formulatext_of_formula",
+    "cells": { "A1": "=1+1", "B1": "=FORMULATEXT(A1)" },
+    "expect": { "cell": "B1", "value": { "kind": "text", "value": "=1+1" } },
+    "known_fail": false
+  },
+  {
+    "name": "formulatext_of_plain_value_is_na",
+    "cells": { "A1": "42", "B1": "=FORMULATEXT(A1)" },
+    "expect": { "cell": "B1", "error": "#N/A" },
+    "known_fail": false
+  }
+]

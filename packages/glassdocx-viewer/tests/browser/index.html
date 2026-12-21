@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GlassDocx independent viewer</title></head>
+<body>
+  <main aria-label="Document reader">
+    <nav aria-label="Page navigation">
+      <button id="previous" type="button">Previous page</button>
+      <button id="next" type="button">Next page</button>
+      <button id="single" type="button" aria-pressed="false">Single page</button>
+      <button id="continuous" type="button" aria-pressed="true">Continuous</button>
+      <button id="zoom-out" type="button">Zoom out</button>
+      <button id="zoom-in" type="button">Zoom in</button>
+      <button id="dispose" type="button">Close document</button>
+      <output id="page-status" aria-live="polite"></output>
+    </nav>
+    <p id="status" role="status">Loading document</p>
+    <div id="viewport"><div id="document" class="glass-docx-render-root" role="document" aria-label="Imported document"></div></div>
+  </main>
+  <script type="module" src="/tests/browser/main.ts"></script>
+</body>
+</html>

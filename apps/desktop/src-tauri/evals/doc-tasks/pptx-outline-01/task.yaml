@@ -1,0 +1,32 @@
+id: pptx-outline-01
+title: "Retitle slides from an outline"
+format: pptx
+category: cleanup
+lane: B
+variants:
+  - name: normal
+    file: variants/normal.pptx
+  - name: edge
+    file: variants/edge.pptx
+work_file: deck.pptx
+prompt: "In deck.pptx, rename the three slides to 'Problem', 'Solution', and 'Ask' in order. Keep all existing slide content."
+budget:
+  max_tool_calls: 10
+assertions:
+  - kind: slide_count
+    equals: 3
+  - kind: slide_title
+    slide: 1
+    equals: "Problem"
+  - kind: slide_title
+    slide: 2
+    equals: "Solution"
+  - kind: slide_title
+    slide: 3
+    equals: "Ask"
+  - kind: slide_has_text
+    slide: 1
+    contains: "Existing notes for Intro"
+    variants: [edge]
+  - kind: file_well_formed
+    path: "deck.pptx"

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="188" viewBox="0 0 460 188">
+<rect x="0" y="0" width="460" height="188" fill="#ffffff"/>
+<rect x="64" y="32" width="132" height="36" fill="#FFF2CC"/>
+<rect x="328" y="128" width="132" height="60" fill="#D9E1F2"/>
+<rect x="64" y="67" width="132" height="1" fill="#d8dce3"/>
+<rect x="195" y="32" width="1" height="36" fill="#d8dce3"/>
+<rect x="196" y="67" width="132" height="1" fill="#d8dce3"/>
+<rect x="327" y="32" width="1" height="36" fill="#d8dce3"/>
+<rect x="328" y="67" width="132" height="1" fill="#d8dce3"/>
+<rect x="459" y="32" width="1" height="36" fill="#d8dce3"/>
+<rect x="64" y="127" width="132" height="1" fill="#d8dce3"/>
+<rect x="195" y="68" width="1" height="60" fill="#d8dce3"/>
+<rect x="196" y="127" width="132" height="1" fill="#d8dce3"/>
+<rect x="327" y="68" width="1" height="60" fill="#d8dce3"/>
+<rect x="328" y="127" width="132" height="1" fill="#d8dce3"/>
+<rect x="459" y="68" width="1" height="60" fill="#d8dce3"/>
+<rect x="64" y="187" width="132" height="1" fill="#d8dce3"/>
+<rect x="195" y="128" width="1" height="60" fill="#d8dce3"/>
+<rect x="196" y="187" width="132" height="1" fill="#d8dce3"/>
+<rect x="327" y="128" width="1" height="60" fill="#d8dce3"/>
+<rect x="328" y="187" width="132" height="1" fill="#d8dce3"/>
+<rect x="459" y="128" width="1" height="60" fill="#d8dce3"/>
+<text x="76" y="54.32" font-family="JetBrains Mono" font-size="12" fill="#000000" font-weight="700">bold</text>
+<text x="208" y="54.32" font-family="JetBrains Mono" font-size="12" fill="#000000" font-style="italic">italic</text>
+<text x="340" y="54.32" font-family="JetBrains Mono" font-size="12" fill="#7030A0" text-decoration="underline">underline</text>
+<text x="76" y="88.32" font-family="JetBrains Mono" font-size="12" fill="#000000">left top</text>
+<text x="262" y="102.32" font-family="JetBrains Mono" font-size="12" fill="#000000" text-anchor="middle">centre</text>
+<text x="448" y="116.32" font-family="JetBrains Mono" font-size="12" fill="#000000" text-anchor="end">right bot</text>
+<text x="76" y="162.32" font-family="JetBrains Mono" font-size="12" fill="#000000">1234.5</text>
+<text x="316" y="162.32" font-family="JetBrains Mono" font-size="12" fill="#000000" text-anchor="end">1234.5</text>
+<text x="340" y="162.32" font-family="JetBrains Mono" font-size="12" fill="#000000">fill only</text>
+<rect x="0" y="0" width="460" height="32" fill="#0d1428"/>
+<rect x="0" y="0" width="64" height="188" fill="#0d1428"/>
+<rect x="195" y="0" width="1" height="32" fill="#212c46"/>
+<text x="130" y="20.32" font-family="JetBrains Mono" font-size="12" fill="#6b7d9f" text-anchor="middle">A</text>
+<rect x="327" y="0" width="1" height="32" fill="#212c46"/>
+<text x="262" y="20.32" font-family="JetBrains Mono" font-size="12" fill="#6b7d9f" text-anchor="middle">B</text>
+<rect x="459" y="0" width="1" height="32" fill="#212c46"/>
+<text x="394" y="20.32" font-family="JetBrains Mono" font-size="12" fill="#6b7d9f" text-anchor="middle">C</text>
+<rect x="0" y="67" width="64" height="1" fill="#212c46"/>
+<text x="52" y="54.32" font-family="JetBrains Mono" font-size="12" fill="#6b7d9f" text-anchor="end">1</text>
+<rect x="0" y="127" width="64" height="1" fill="#212c46"/>
+<text x="52" y="102.32" font-family="JetBrains Mono" font-size="12" fill="#6b7d9f" text-anchor="end">2</text>
+<rect x="0" y="187" width="64" height="1" fill="#212c46"/>
+<text x="52" y="162.32" font-family="JetBrains Mono" font-size="12" fill="#6b7d9f" text-anchor="end">3</text>
+<rect x="63" y="0" width="1" height="188" fill="#212c46"/>
+</svg>

@@ -1,0 +1,34 @@
+{
+  "name": "@glasswork/glasspdf-viewer",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "browser": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "pnpm build && node --test tests/*.test.mjs",
+    "test:browser": "node scripts/prepare-fixtures.mjs && playwright test",
+    "test:package": "pnpm --dir ../glasspdf build && pnpm --dir ../paged-surface build && pnpm build && node scripts/test-package.mjs",
+    "typecheck:tests": "tsc -p tsconfig.tests.json"
+  },
+  "dependencies": {
+    "@glasswork/glasspdf": "workspace:*",
+    "@glasswork/paged-surface": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.48.0",
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.3",
+    "vite": "^5.0.10"
+  }
+}

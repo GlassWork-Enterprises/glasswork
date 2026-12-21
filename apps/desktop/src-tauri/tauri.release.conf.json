@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "resources": [
+      "../../../resources/pdfium/**/*",
+      "../../../THIRD_PARTY_LICENSES.md"
+    ]
+  }
+}

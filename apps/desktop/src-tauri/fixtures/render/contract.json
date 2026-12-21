@@ -1,0 +1,33 @@
+{
+  "what": "the DOM contract region. Keeps the grid's real defaults (headers, gridlines and the AutoColor lens all ON) because apps/desktop/e2e/workbench-spreadsheet-render-contract.spec.ts asserts these same cells against getComputedStyle in the live React grid. Every cell here exists to pin one thing the two painters could disagree about.",
+  "rowStart": 1, "rowEnd": 6, "colStart": 1, "colEnd": 4,
+  "colWidths": [[3, 200]],
+  "rowHeights": [[4, 60]],
+  "cells": [
+    {"r": 1, "c": 1, "v": "Line", "t": "s", "st": {"b": true}},
+    {"r": 1, "c": 2, "v": "1234", "nf": "#,##0", "t": "n"},
+    {"r": 1, "c": 3, "v": "2468", "f": "=B1*2", "t": "n"},
+    {"r": 1, "c": 4, "v": "99", "f": "=Inputs!B4", "t": "n"},
+
+    {"r": 2, "c": 1, "v": "filled", "t": "s", "st": {"bg": "#FFF2CC", "fc": "#7030A0"}},
+    {"r": 2, "c": 2, "v": "italic", "t": "s", "st": {"i": true}},
+    {"r": 2, "c": 3, "v": "underline", "t": "s", "st": {"u": true}},
+    {"r": 2, "c": 4, "v": "0.07", "nf": "0.0%", "t": "n"},
+
+    {"r": 3, "c": 1, "v": "boxed", "t": "s", "st": {"bd": {"t": {"s": "thin", "c": "#000000"}, "b": {"s": "thin", "c": "#000000"}, "l": {"s": "thin", "c": "#000000"}, "r": {"s": "thin", "c": "#000000"}}}},
+    {"r": 3, "c": 2, "v": "boxed", "t": "s", "st": {"bd": {"t": {"s": "thin", "c": "#000000"}, "b": {"s": "thin", "c": "#000000"}, "l": {"s": "thin", "c": "#000000"}, "r": {"s": "thin", "c": "#000000"}}}},
+    {"r": 3, "c": 3, "v": "medium", "t": "s", "st": {"bd": {"b": {"s": "medium", "c": "#FF0000"}}}},
+    {"r": 3, "c": 4, "v": "double", "t": "s", "st": {"bd": {"b": {"s": "double", "c": "#000000"}}}},
+
+    {"r": 4, "c": 1, "v": "left top", "t": "s", "st": {"al": {"h": "left", "v": "top"}}},
+    {"r": 4, "c": 2, "v": "centre", "t": "s", "st": {"al": {"h": "center", "v": "middle"}}},
+    {"r": 4, "c": 3, "v": "right bot", "t": "s", "st": {"al": {"h": "right", "v": "bottom"}}},
+    {"r": 4, "c": 4, "v": "default", "t": "s"},
+
+    {"r": 5, "c": 1, "v": "-1234", "nf": "#,##0;(#,##0)", "t": "n"},
+    {"r": 5, "c": 2, "v": "42372", "nf": "dd-mmm-yyyy", "t": "n"},
+    {"r": 5, "c": 3, "v": "198.9", "nf": "$#,##0.00", "t": "n"},
+
+    {"r": 6, "c": 1, "v": "Label", "t": "s"}
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "cellAnchors": ["Summary!Q2", "Summary!K3", "Summary!B4", "Other!B4"],
+  "cases": [
+    { "answer": "The latest filing is Q2 2026.", "references": [], "raw": [] },
+    { "answer": "The model is K3.", "references": [], "raw": [] },
+    { "answer": "Cell B4 is ambiguous.", "references": [], "raw": [] },
+    { "answer": "`cell Q2` stays code.", "references": [], "raw": [] },
+    { "answer": "``prefix cell Q2``", "references": [], "raw": [] },
+    { "answer": "``prefix ` cell Q2``", "references": [], "raw": [] },
+    { "answer": "```text\ncell Q2\n```", "references": [], "raw": [] },
+    { "answer": "``cell Q2`` then cell Q2", "references": ["Summary!Q2"], "raw": ["Q2"] },
+    { "answer": "Q2 2026; `cell Q2` is code. Cell **Q2** is selected.", "references": ["Summary!Q2"], "raw": ["**Q2**"] },
+    { "answer": "**Cell Q2** is bold", "references": ["Summary!Q2"], "raw": ["**Cell Q2**"] },
+    { "answer": "Cell Q2** keeps its stray emphasis", "references": ["Summary!Q2"], "raw": ["Q2"] }
+  ],
+  "valueAnchor": { "reference": "Summary!J10", "value": "$3,283.4" },
+  "valueCases": [
+    { "answer": "Total is **$3,283.4**.", "raw": ["**$3,283.4**"], "anchored": "Total is [[val:Summary!J10]]." },
+    { "answer": "**Total: $3,283.4**", "raw": [], "anchored": "**Total: $3,283.4**" },
+    { "answer": "**Total:** $3,283.4", "raw": ["$3,283.4"], "anchored": "**Total:** [[val:Summary!J10]]" },
+    { "answer": "**Total: $3,283.4**\nRestated: $3,283.4.", "raw": ["$3,283.4"], "anchored": "**Total: $3,283.4**\nRestated: [[val:Summary!J10]]." },
+    { "answer": "$3,283.4** keeps its stray emphasis", "raw": ["$3,283.4"], "anchored": "[[val:Summary!J10]]** keeps its stray emphasis" },
+    { "answer": "`$3,283.4` stays code", "raw": [], "anchored": "`$3,283.4` stays code" },
+    { "answer": "$3,283.45 then $3,283.4", "raw": ["$3,283.4"], "anchored": "$3,283.45 then [[val:Summary!J10]]" }
+  ]
+}

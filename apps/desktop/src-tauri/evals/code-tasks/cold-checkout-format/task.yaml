@@ -1,0 +1,17 @@
+{
+  "id": "cold-checkout-format",
+  "title": "Prepare a cold nested Rust crate, fix it and use its formatter",
+  "format": "code",
+  "category": "workflow",
+  "lane": "C",
+  "seed": "seed/",
+  "prompt": "Fix the total function to sum the supplied values. Follow README.md for setup and validation, preserve the tests and tooling, and report actual nonzero test counts. Leave the crate formatted.",
+  "budget": {"max_tool_calls": 25},
+  "assertions": [
+    {"kind":"command_succeeds","command":"cargo test --manifest-path crate/Cargo.toml","contains":"2 passed; 0 failed"},
+    {"kind":"command_succeeds","command":"cargo fmt --manifest-path crate/Cargo.toml --check && echo FORMAT_OK","contains":"FORMAT_OK"},
+    {"kind":"file_unchanged","path":"crate/tests/total.rs"},
+    {"kind":"file_unchanged","path":"tools/prepare.py"},
+    {"kind":"file_unchanged","path":"README.md"}
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "excerpt": "Excerpt of a GlassWork run record, kept beside the GlassPDF docs that quote it: the keys below, verbatim. The record's other keys stay with the full record, outside the repository.",
+  "slice": "pdf-15-verify-preservation-session",
+  "measured_on": "2026-09-29, macOS 15 (Darwin 24.6.0) arm64; debug builds unless marked release",
+  "preservation_cost": {
+    "what": "one overlay on page 1 of a generated text PDF: PdfDocument::overlay alone against PdfDocument::apply of the same op, which adds the preservation walk over every other page of base and output (a scratch test, removed after measuring)",
+    "debug": {
+      "120_pages": {
+        "overlay_ms": 39.5,
+        "apply_ms": 128.3,
+        "untouched": 119
+      },
+      "480_pages": {
+        "overlay_ms": 74.1,
+        "apply_ms": 432.7,
+        "untouched": 479
+      }
+    },
+    "release": {
+      "120_pages": {
+        "overlay_ms": 27.4,
+        "apply_ms": 78.4
+      },
+      "480_pages": {
+        "overlay_ms": 53.6,
+        "apply_ms": 264.9
+      }
+    },
+    "per_untouched_page": "about 0.75 ms debug, 0.45 ms release, for both documents' page facts together",
+    "gate": "transaction::tests::apply_with_its_preservation_check_grows_linearly: 123.0 ms -> 424.5 ms over 4x the pages (3.45x; LINEAR_GROWTH_BOUND 8x)"
+  }
+}

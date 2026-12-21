@@ -1,0 +1,35 @@
+{
+  "what": "The common banker chart: a two-series clustered column with a title, a category axis from cells, and a currency number format on the value axis. Built through the frontend's own vegaLiteSpecFromChart, so this golden moves the moment the spec builder does.",
+  "widthPx": 480,
+  "heightPx": 300,
+  "builder": "vegaLiteSpecFromChart",
+  "args": [
+    {
+      "kind": "column",
+      "title": "Revenue by segment",
+      "categories": "Model!$B$4:$E$4",
+      "series": [
+        { "name": "Model!$A$5", "values": "Model!$B$5:$E$5", "num_format": "$#,##0" },
+        { "name": "Model!$A$6", "values": "Model!$B$6:$E$6", "num_format": "$#,##0" }
+      ]
+    },
+    {
+      "Model!$B$4:$E$4": [{ "v": "FY24" }, { "v": "FY25" }, { "v": "FY26" }, { "v": "FY27E" }],
+      "Model!$A$5": [{ "v": "Institutional", "t": "s" }],
+      "Model!$A$6": [{ "v": "Retail", "t": "s" }],
+      "Model!$B$5:$E$5": [
+        { "v": "88679.8", "t": "n" },
+        { "v": "58703.8", "t": "n" },
+        { "v": "45001.1", "t": "n" },
+        { "v": "50243.3", "t": "n" }
+      ],
+      "Model!$B$6:$E$6": [
+        { "v": "12400", "t": "n" },
+        { "v": "18250", "t": "n" },
+        { "v": "21075", "t": "n" },
+        { "v": "26310", "t": "n" }
+      ]
+    }
+  ],
+  "plottedValues": [88679.8, 58703.8, 45001.1, 50243.3, 12400, 18250, 21075, 26310]
+}

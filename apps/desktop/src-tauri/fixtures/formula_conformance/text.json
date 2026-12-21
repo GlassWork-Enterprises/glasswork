@@ -1,0 +1,250 @@
+[
+  {
+    "name": "text_thousands_format",
+    "cells": {
+      "A1": "=TEXT(1234.5,\"#,##0.00\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "1,234.50"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "text_percent_format",
+    "cells": {
+      "A1": "=TEXT(0.125,\"0.0%\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "12.5%"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "concat_literals",
+    "cells": {
+      "A1": "=CONCAT(\"foo\",\"bar\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "foobar"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "concat_range",
+    "cells": {
+      "A1": "a",
+      "A2": "b",
+      "B1": "=CONCAT(A1:A2)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "text",
+        "value": "ab"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "textjoin_ignores_empty",
+    "cells": {
+      "A1": "=TEXTJOIN(\"-\",TRUE,\"a\",\"\",\"b\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "a-b"
+      }
+    },
+    "known_fail": true
+  },
+  {
+    "name": "textjoin_keeps_empty",
+    "cells": {
+      "A1": "=TEXTJOIN(\"-\",FALSE,\"a\",\"\",\"b\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "a--b"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "left_two",
+    "cells": {
+      "A1": "=LEFT(\"hello\",2)"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "he"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "right_two",
+    "cells": {
+      "A1": "=RIGHT(\"hello\",2)"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "lo"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "mid_inner",
+    "cells": {
+      "A1": "=MID(\"hello\",2,3)"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "ell"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "len_basic",
+    "cells": {
+      "A1": "=LEN(\"hello\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "number",
+        "value": 5.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "find_is_case_sensitive",
+    "cells": {
+      "A1": "=FIND(\"L\",\"heLlo\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "number",
+        "value": 3.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "find_missing_is_value_error",
+    "cells": {
+      "A1": "=FIND(\"z\",\"abc\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "error": "#VALUE!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "substitute_all_occurrences",
+    "cells": {
+      "A1": "=SUBSTITUTE(\"a-b-c\",\"-\",\"+\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "a+b+c"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "substitute_second_instance_only",
+    "cells": {
+      "A1": "=SUBSTITUTE(\"a-b-c\",\"-\",\"+\",2)"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "a-b+c"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "trim_collapses_interior_spaces",
+    "cells": {
+      "A1": "=TRIM(\"  a  b  \")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "a b"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "upper_basic",
+    "cells": {
+      "A1": "=UPPER(\"abc\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "text",
+        "value": "ABC"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "value_parses_number",
+    "cells": {
+      "A1": "=VALUE(\"12.5\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "number",
+        "value": 12.5
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "value_invalid_is_value_error",
+    "cells": {
+      "A1": "=VALUE(\"abc\")"
+    },
+    "expect": {
+      "cell": "A1",
+      "error": "#VALUE!"
+    },
+    "known_fail": false
+  }
+]

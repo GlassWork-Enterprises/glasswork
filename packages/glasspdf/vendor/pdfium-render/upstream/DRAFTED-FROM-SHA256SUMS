@@ -1,0 +1,18 @@
+# SHA-256 of each fork Rust source that differs from pdfium-render 0.9.1, as
+# it stood when the drafts in this directory were cut (2026-10-01; 0012 on
+# 2026-10-09, re-cut 2026-10-10). The drafts copy those changes, so
+# crates/glasspdf-core/tests/vendor_lock.rs fails when a patched source
+# changes or another one starts to differ, until the drafts
+# are re-cut and this file regenerated (UPSTREAMING.md, "Regenerating the
+# drafts"). Check by hand from the fork root:
+#   shasum -a 256 -c upstream/DRAFTED-FROM-SHA256SUMS
+91a6c55504935ef0a62c8a5c36d61ad9d2915aa349931bd340c7b8b8a32b2bec  src/lib.rs
+b4c7f9e7f2d8b853bd43514e34a183e1b47db0c9f3dcb266ed30680dcc8da699  src/pdf/document/metadata.rs
+089578ad7f81e984fb7f1de30f6d8ad3ebc82ec14e6d69c3e9d86a01d7d242db  src/pdf/document/page.rs
+83e9fbc6fe53f8df220aed2d4d37d8acd8f3c5e16661a416132b88713c9ae088  src/pdf/document/page/annotation.rs
+75f33bc26af086e6d37be8bfdd08bccdc28f7147ebecd5b5659c7181644750ef  src/pdf/document/page/annotations.rs
+366010527eb916d2cd3972e07db08c731ae32e2e0492284fbe024e6ba5e83aca  src/pdf/document/page/field/checkbox.rs
+388e887b1bc702ec5d964c32b4d9bc3f80f360a6afe026cf12f468076b4ead28  src/pdf/document/page/field/radio.rs
+c1a09b87e1ff26d8ebbd815ae5208204b51c6ee6b9d31857d47a1b0df119eec1  src/pdf/document/page/field/text.rs
+abedff2621b1fbf52b231dd20c38387619eec6637a2cd4bd774f61af940aaf71  src/pdf/document/page/index_cache.rs
+1fbf22ca17e5085312afdbd078e580560e9d276af5851ec55b1857b20cf67b4a  src/pdf/document/pages.rs

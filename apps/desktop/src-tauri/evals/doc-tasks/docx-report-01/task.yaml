@@ -1,0 +1,31 @@
+id: docx-report-01
+title: "Apply Heading 1 to section titles"
+format: docx
+category: formatting
+lane: B
+variants:
+  - name: normal
+    file: variants/normal.docx
+  - name: edge
+    file: variants/edge.docx
+work_file: report.docx
+prompt: "In report.docx, apply the Heading 1 style to each section title (Revenue, Costs, Outlook). Do not change any body text."
+budget:
+  max_tool_calls: 12
+assertions:
+  - kind: paragraph_style
+    index: 1
+    equals: "Heading 1"
+  - kind: paragraph_style
+    index: 3
+    equals: "Heading 1"
+  - kind: paragraph_style
+    index: 5
+    equals: "Heading 1"
+  - kind: paragraph_count
+    equals: 7
+  - kind: paragraph_text
+    index: 2
+    contains: "Body text for revenue."
+  - kind: file_well_formed
+    path: "report.docx"

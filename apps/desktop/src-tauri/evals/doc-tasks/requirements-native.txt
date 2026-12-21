@@ -1,0 +1,2 @@
+# Optional independent native-verification renderer; not a seed writer.
+PyMuPDF>=1.26,<2

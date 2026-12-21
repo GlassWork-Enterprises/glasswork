@@ -1,0 +1,18 @@
+id: docx-atomic-02
+title: "Replace text in the title"
+format: docx
+category: atomic
+lane: A
+seed: seed/draft.docx
+prompt: "In draft.docx, replace the word 'DRAFT' with 'FINAL' in the first paragraph."
+budget:
+  max_tool_calls: 6
+assertions:
+  - kind: paragraph_text
+    index: 0
+    contains: "FINAL"
+  - kind: paragraph_text
+    index: 0
+    not_contains: "DRAFT"
+  - kind: file_well_formed
+    path: "draft.docx"

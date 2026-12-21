@@ -1,0 +1,25 @@
+# A clean-room consumer: it reaches GlassPDF only through the public APIs of
+# glasspdf-core and glasspdf-agent, the way an outside application would.
+# scripts/isolation-check.py refuses any other crate in its source.
+[package]
+name = "glasspdf-clean-room-consumer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Its own workspace, not a member of ../../Cargo.toml's.
+[workspace]
+
+[dependencies]
+glasspdf-core = { version = "0.1.0", path = "../../crates/glasspdf-core" }
+# The five canonical tools, driven through their server by this consumer's
+# own host.
+glasspdf-agent = { version = "0.1.0", path = "../../crates/glasspdf-agent" }
+# Prints the summary; glasspdf-core already depends on it.
+serde_json = "1"
+
+# pdfium-render 0.9.1 lacks the methods glasspdf-core calls, so every
+# workspace that links the core patches it to the fork until the patches
+# land upstream (../../README.md).
+[patch.crates-io]
+pdfium-render = { path = "../../vendor/pdfium-render" }

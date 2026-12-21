@@ -1,0 +1,453 @@
+{
+  "name": "redact-incomplete",
+  "description": "Overlay a line in the embedded CID font, then redact it: the text leaves extraction and the render, but the raw-byte check cannot search glyph codes, so the redaction is incomplete, and save publishes it as incomplete with that warning.",
+  "session_id": "cassette-redact-incomplete",
+  "host": {
+    "sources": {
+      "memory://font-no-tounicode.pdf": "generated/font-no-tounicode.pdf"
+    },
+    "clock_unix_seconds": 1790000000,
+    "annotation_id_prefix": "cassette-"
+  },
+  "steps": [
+    {
+      "tool": "open_pdf",
+      "request": {
+        "source": "memory://font-no-tounicode.pdf"
+      },
+      "result": {
+        "capabilities": {
+          "annotations": true,
+          "edits": true,
+          "links": true,
+          "ocr": false,
+          "renders_pages": true,
+          "search": true,
+          "stable_citations": true,
+          "text_selection": true
+        },
+        "complete": true,
+        "contract_version": 1,
+        "fidelity_warnings": [],
+        "form_state": {
+          "field_count": 0,
+          "fillable_count": 0
+        },
+        "limits": {
+          "core": {
+            "max_drawn_text_chars": 2000,
+            "max_image_bytes": 8388608,
+            "max_image_pixels": 25000000,
+            "max_inserted_pages": 1000,
+            "max_redact_areas": 1000,
+            "max_render_pixels": 20480000,
+            "max_render_width_px": 3200,
+            "max_search_results": 500,
+            "max_transaction_edits": 128,
+            "min_render_width_px": 160
+          },
+          "tool": {
+            "max_documents": 16,
+            "max_operations": 128,
+            "max_render_bytes": 2097152,
+            "max_render_width_px": 1600,
+            "max_request_bytes": 2097152,
+            "max_result_bytes": 65536,
+            "max_retained_bytes": 536870912
+          }
+        },
+        "next_cursor": null,
+        "page_count": 1,
+        "pdf_id": "pdf-24846357d552ba844617b87f-1",
+        "revision": {
+          "byte_size": 627,
+          "content_hash": "92eb475bc6e57250b4ddbed9d2a266006f412c3ad877ed43e0eb599f7577f197"
+        },
+        "security": {
+          "encrypted": false,
+          "opened_with_host_password": false,
+          "permissions": {
+            "annotate": true,
+            "assemble": true,
+            "encrypted": false,
+            "extract": true,
+            "fill_forms": true,
+            "modify_contents": true,
+            "print": true
+          }
+        },
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "apply_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "transaction": {
+          "base_revision": {
+            "$ref": "0/revision"
+          },
+          "edits": [
+            {
+              "op": "overlay",
+              "operations": [
+                {
+                  "kind": "text",
+                  "page": 1,
+                  "size": 12.0,
+                  "text": "Confidential 7731",
+                  "x": 36.0,
+                  "y": 200.0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion_state": "edited_not_saved",
+        "contract_version": 1,
+        "next_cursor": null,
+        "pdf_id": "pdf-24846357d552ba844617b87f-1",
+        "receipt": {
+          "base_revision": {
+            "byte_size": 627,
+            "content_hash": "92eb475bc6e57250b4ddbed9d2a266006f412c3ad877ed43e0eb599f7577f197"
+          },
+          "base_revision_guarded": true,
+          "output_revision": "written-revision-1",
+          "preservation": {
+            "annotations_changed_pages": [],
+            "byte_identical": false,
+            "byte_identity_reason": "FPDF_SaveAsCopy rewrites the whole file: object numbers, offsets and stream encodings change on every page, touched or not. Untouched pages are preserved semantically (text, links, annotations, image count), never byte for byte.",
+            "form_values_changed": [],
+            "geometry_changed_pages": [],
+            "image_count_changed_pages": [],
+            "links_changed_pages": [],
+            "page_count_after": 1,
+            "page_count_before": 1,
+            "text_changed_pages": [],
+            "untouched_pages": []
+          },
+          "steps": [
+            {
+              "collision_count": 0,
+              "content_removal_performed": false,
+              "font": "Inter (embedded)",
+              "op": "overlay",
+              "operations": 1,
+              "output_revision": "written-revision-1",
+              "page_count": 1,
+              "placements": [
+                {
+                  "bounds": [
+                    36.720001220703125,
+                    199.8560028076172,
+                    132.4199981689453,
+                    209.2760009765625
+                  ],
+                  "collisions": [],
+                  "page": 1,
+                  "text": "Confidential 7731",
+                  "visible_in_render": true
+                }
+              ],
+              "source_revision": {
+                "byte_size": 627,
+                "content_hash": "92eb475bc6e57250b4ddbed9d2a266006f412c3ad877ed43e0eb599f7577f197"
+              },
+              "texts_extracted": 1,
+              "texts_missing": [],
+              "visual_verification": "text_measured_rects_not_measured"
+            }
+          ],
+          "verification": {
+            "annotations_not_removed": [],
+            "annotations_not_updated": [],
+            "annotations_not_visible": [],
+            "annotations_text_clipped": [],
+            "annotations_unverified": [],
+            "annotations_without_appearance": [],
+            "fields_not_set": [],
+            "fields_not_visible": [],
+            "fields_unverified": [],
+            "form_warnings": [],
+            "overlay_collisions": 0,
+            "overlay_texts_missing": [],
+            "overlay_texts_not_visible": [],
+            "overlay_texts_unverified": [],
+            "pages_mismatched": [],
+            "passed": true,
+            "redaction_leaks": [],
+            "redaction_unverified": [],
+            "stamps_not_visible": [],
+            "stamps_unverified": [],
+            "status": "passed",
+            "text_occluded": [],
+            "watermarks_missing": []
+          }
+        },
+        "revision": "written-revision-1",
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "apply_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "transaction": {
+          "base_revision": {
+            "$ref": "1/revision"
+          },
+          "edits": [
+            {
+              "areas": [
+                {
+                  "page": 1,
+                  "rect": [
+                    30.0,
+                    192.0,
+                    164.0,
+                    216.0
+                  ]
+                }
+              ],
+              "fill": [
+                0,
+                0,
+                0
+              ],
+              "graphics_policy": "refuse",
+              "op": "redact",
+              "text_policy": "refuse"
+            }
+          ]
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion_state": "edited_not_saved",
+        "contract_version": 1,
+        "next_cursor": null,
+        "pdf_id": "pdf-24846357d552ba844617b87f-1",
+        "receipt": {
+          "base_revision": "written-revision-1",
+          "base_revision_guarded": true,
+          "output_revision": "written-revision-2",
+          "preservation": {
+            "annotations_changed_pages": [],
+            "byte_identical": false,
+            "byte_identity_reason": "FPDF_SaveAsCopy rewrites the whole file: object numbers, offsets and stream encodings change on every page, touched or not. Untouched pages are preserved semantically (text, links, annotations, image count), never byte for byte.",
+            "form_values_changed": [],
+            "geometry_changed_pages": [],
+            "image_count_changed_pages": [],
+            "links_changed_pages": [],
+            "page_count_after": 1,
+            "page_count_before": 1,
+            "text_changed_pages": [],
+            "untouched_pages": []
+          },
+          "steps": [
+            {
+              "areas": [
+                {
+                  "page": 1,
+                  "rect": [
+                    30.0,
+                    192.0,
+                    164.0,
+                    216.0
+                  ]
+                }
+              ],
+              "collateral_text": [],
+              "document_level_dropped": [],
+              "note": "Objects wholly inside an area and annotations meeting one are removed, not covered; each area is filled and the file is rebuilt from its pages. passed means extraction, raw-byte and render checks all passed on the saved file. incomplete is not redacted-and-verified: a font that stores text as glyph codes (CID or custom encoding) cannot be searched for in the bytes, and a font still drawing kept text keeps the glyphs of characters only removed text drew (fonts_keeping_removed_glyphs). Redaction is positional: the same words elsewhere (on other lines or pages, or in annotations outside the areas) stay, unflagged.",
+              "op": "redact",
+              "output_revision": "written-revision-2",
+              "page_count": 1,
+              "removed": [
+                {
+                  "beyond_areas": false,
+                  "bounds": [
+                    36.720001220703125,
+                    199.8560028076172,
+                    132.4199981689453,
+                    209.2760009765625
+                  ],
+                  "kind": "text",
+                  "page": 1,
+                  "text": "Confidential 7731"
+                }
+              ],
+              "source_revision": "written-revision-1",
+              "verification": {
+                "coverage": {
+                  "fonts_keeping_removed_glyphs": [],
+                  "images_checked": 0,
+                  "images_shown_elsewhere": 0,
+                  "pages_rendered": 1,
+                  "streams_not_decodable": 0,
+                  "streams_searched": 2,
+                  "texts_searched": 0
+                },
+                "extraction": {
+                  "findings": [],
+                  "not_run": [],
+                  "status": "passed"
+                },
+                "passed": false,
+                "raw_bytes": {
+                  "findings": [],
+                  "not_run": [
+                    "removed text \"Confidential 7731\" is stored as font codes, not characters (a CID/Identity-H font, a custom encoding, or split by positioning), so the raw-byte search cannot see it"
+                  ],
+                  "status": "incomplete"
+                },
+                "render": {
+                  "findings": [],
+                  "not_run": [],
+                  "status": "passed"
+                },
+                "status": "incomplete"
+              }
+            }
+          ],
+          "verification": {
+            "annotations_not_removed": [],
+            "annotations_not_updated": [],
+            "annotations_not_visible": [],
+            "annotations_text_clipped": [],
+            "annotations_unverified": [],
+            "annotations_without_appearance": [],
+            "fields_not_set": [],
+            "fields_not_visible": [],
+            "fields_unverified": [],
+            "form_warnings": [],
+            "overlay_collisions": 0,
+            "overlay_texts_missing": [],
+            "overlay_texts_not_visible": [],
+            "overlay_texts_unverified": [],
+            "pages_mismatched": [],
+            "passed": false,
+            "redaction_leaks": [],
+            "redaction_unverified": [
+              "raw_bytes: removed text \"Confidential 7731\" is stored as font codes, not characters (a CID/Identity-H font, a custom encoding, or split by positioning), so the raw-byte search cannot see it"
+            ],
+            "stamps_not_visible": [],
+            "stamps_unverified": [],
+            "status": "incomplete",
+            "text_occluded": [],
+            "watermarks_missing": []
+          }
+        },
+        "revision": "written-revision-2",
+        "truncated": false,
+        "warnings": [
+          "Committed, but some of the edit's checks could not run (receipt.verification): read it before saving; save_pdf publishes it as incomplete."
+        ]
+      }
+    },
+    {
+      "tool": "verify_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "revision": {
+          "$ref": "2/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "next_cursor": null,
+        "pdf_id": "pdf-24846357d552ba844617b87f-1",
+        "revision": "written-revision-2",
+        "status": "incomplete",
+        "truncated": false,
+        "verification": {
+          "coverage": {
+            "checks_not_run": [
+              "output: what a redaction's checks could not check: [\"raw_bytes: removed text \\\"Confidential 7731\\\" is stored as font codes, not characters (a CID/Identity-H font, a custom encoding, or split by positioning), so the raw-byte search cannot see it\"]",
+              "replay: what a redaction's checks could not check: [\"raw_bytes: removed text \\\"Confidential 7731\\\" is stored as font codes, not characters (a CID/Identity-H font, a custom encoding, or split by positioning), so the raw-byte search cannot see it\"]"
+            ],
+            "checks_run": [
+              "annotations",
+              "field_values",
+              "image_count",
+              "links",
+              "page_geometry",
+              "preservation",
+              "redaction_extraction",
+              "redaction_raw_bytes",
+              "redaction_render",
+              "replay",
+              "text"
+            ],
+            "pages_compared": 1,
+            "pages_total": 1
+          },
+          "differences": [],
+          "replay_receipt_status": "incomplete",
+          "status": "incomplete",
+          "supplied_output_status": "incomplete"
+        },
+        "warnings": [
+          "Not verified: output: what a redaction's checks could not check: [\"raw_bytes: removed text \\\"Confidential 7731\\\" is stored as font codes, not characters (a CID/Identity-H font, a custom encoding, or split by positioning), so the raw-byte search cannot see it\"]",
+          "Not verified: replay: what a redaction's checks could not check: [\"raw_bytes: removed text \\\"Confidential 7731\\\" is stored as font codes, not characters (a CID/Identity-H font, a custom encoding, or split by positioning), so the raw-byte search cannot see it\"]"
+        ]
+      }
+    },
+    {
+      "tool": "save_pdf",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "revision": {
+          "$ref": "2/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion": "incomplete",
+        "completion_state": "saved",
+        "content_hash": "written-revision-2",
+        "contract_version": 1,
+        "next_cursor": null,
+        "output": {
+          "reference": "memory://out/1",
+          "revision": "written-revision-2"
+        },
+        "pdf_id": "pdf-24846357d552ba844617b87f-1",
+        "preservation": {
+          "annotations_changed_pages": [],
+          "byte_identical": false,
+          "byte_identity_reason": "FPDF_SaveAsCopy rewrites the whole file: object numbers, offsets and stream encodings change on every page, touched or not. Untouched pages are preserved semantically (text, links, annotations, image count), never byte for byte.",
+          "form_values_changed": [],
+          "geometry_changed_pages": [],
+          "image_count_changed_pages": [],
+          "links_changed_pages": [],
+          "page_count_after": 1,
+          "page_count_before": 1,
+          "text_changed_pages": [],
+          "untouched_pages": []
+        },
+        "revision": "written-revision-2",
+        "truncated": false,
+        "warnings": [
+          "Not verified: output: what a redaction's checks could not check: [\"raw_bytes: removed text \\\"Confidential 7731\\\" is stored as font codes, not characters (a CID/Identity-H font, a custom encoding, or split by positioning), so the raw-byte search cannot see it\"]",
+          "Not verified: replay: what a redaction's checks could not check: [\"raw_bytes: removed text \\\"Confidential 7731\\\" is stored as font codes, not characters (a CID/Identity-H font, a custom encoding, or split by positioning), so the raw-byte search cannot see it\"]"
+        ]
+      }
+    }
+  ]
+}

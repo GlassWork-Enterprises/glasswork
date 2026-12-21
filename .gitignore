@@ -1,0 +1,121 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+target/
+apps/desktop/src-tauri/target/
+# The target dir may be a SYMLINK to the shared cargo cache
+# (~/.cargo/shared-target); trailing-slash patterns match directories
+# only, so the symlink needs its own entry.
+apps/desktop/src-tauri/target
+comms-daemon/target/
+extensions/*/target/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+.claude/
+*.swp
+*.swo
+.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Test coverage
+coverage/
+
+# Playwright
+test-results/
+playwright-report/
+e2e/.auth/
+apps/desktop/e2e/.auth/
+
+# Tauri
+apps/desktop/src-tauri/gen/
+
+# Temporary files
+*.tmp
+*.temp
+GlassWork Logo.png
+GlassWork Logo (small).png
+GlassWork_Deck.pptx
+website-mockups/
+outputs/
+plans/
+docs/testing/local/
+design-mockups/
+logo-recolor/
+apps/cloud-api/DEPLOY.md
+services/glasswork-cloud-proxy/data/
+
+# Vendored PDFium runtime binaries (see resources/pdfium/README.md)
+resources/pdfium/**/*.dylib
+resources/pdfium/**/*.dll
+resources/pdfium/**/*.so
+
+# Optional native embedding runtime: built at release time, never committed.
+resources/llama/*
+!resources/llama/README.md
+
+# SL2: confidential donated workbooks run locally, never committed
+apps/desktop/src-tauri/fixtures/roundtrip/private/
+# Agent-harness evals: confidential donated documents/decks, same
+# convention as the spreadsheet roundtrip/private/ corpus.
+apps/desktop/src-tauri/fixtures/docx/private/
+apps/desktop/src-tauri/fixtures/slides/private/
+
+# P0: donated real-world PDFs (broker/government forms, scans, signed and
+# encrypted files) run locally and are never committed. CI cannot see them,
+# so generated fixtures must keep covering these paths; tests over this
+# corpus skip when it is absent. README, generator, the original generated
+# parser probes and their render goldens stay tracked; generated/ and
+# goldens/ must never contain donated files. The GlassPDF SDK holds the
+# corpus; GlassWork's host copy (generated/, real/ and one-off/, locked
+# byte for byte by contract_locks.rs) serves the host's own tests.
+packages/glasspdf/crates/glasspdf-core/fixtures/pdf/**
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/README.md
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/generate.py
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/generated/
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/generated/**
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/goldens/
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/goldens/*.json
+# One public-domain real form, committed byte for byte (README: Real forms).
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/real/
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/real/fw9.pdf
+# One-off files made once by outside software (OpenSSL, LibreOffice), their
+# maker and source, and the manifest that records them (README: One-off files).
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/one-off/
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/one-off/make.py
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/one-off/rtl.fodt
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/one-off/manifest.json
+!packages/glasspdf/crates/glasspdf-core/fixtures/pdf/one-off/*.pdf
+apps/desktop/src-tauri/fixtures/pdf/**
+!apps/desktop/src-tauri/fixtures/pdf/README.md
+!apps/desktop/src-tauri/fixtures/pdf/generated/
+!apps/desktop/src-tauri/fixtures/pdf/generated/**
+!apps/desktop/src-tauri/fixtures/pdf/real/
+!apps/desktop/src-tauri/fixtures/pdf/real/fw9.pdf
+!apps/desktop/src-tauri/fixtures/pdf/one-off/
+!apps/desktop/src-tauri/fixtures/pdf/one-off/manifest.json
+!apps/desktop/src-tauri/fixtures/pdf/one-off/*.pdf
+
+# Python scratch (fixture generators)
+__pycache__/
+
+# Test evidence and protocols stay local.
+/docs/testing/
+
+# Local evaluation outputs are evidence, not source fixtures.
+/apps/desktop/src-tauri/evals/results/

@@ -1,0 +1,1233 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Manual runs force the full matrix, including the gated parity smokes.
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22.11.0'
+
+jobs:
+  cloud-api:
+    name: Cloud API typecheck + tests
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # These fast account/billing checks also protect dependency-only
+      # changes. Always run them: diffing main against itself after a push
+      # silently skipped the deployment-critical gate.
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: TypeScript type check (cloud-api)
+        run: pnpm --dir apps/cloud-api check
+
+      - name: Cloud API tests
+        run: pnpm --dir apps/cloud-api test
+
+  lint-and-typecheck:
+    name: Lint + typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify desktop release version contract
+        run: node scripts/check-desktop-version.mjs
+
+      - name: TypeScript type check (desktop)
+        run: pnpm --dir apps/desktop typecheck
+
+      - name: Lint desktop
+        run: pnpm --dir apps/desktop lint
+
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run desktop vitest
+        run: pnpm --dir apps/desktop test
+
+      # release.yml verifies every updater signature with this script, and
+      # only a release would otherwise run it.
+      - name: Test the release updater signature checks
+        run: node --test .github/scripts/verify-updater-signatures.test.mjs
+
+      - name: Test Mac preview release scope
+        run: node --test .github/scripts/verify-mac-preview.test.mjs
+
+      # The eval task corpus is data, not code, so nothing else compiles it.
+      # Without this a dangling seed path, a malformed spec, or a literal
+      # formula pasted into a regex operator ships silently and only shows up
+      # as a mysterious eval result months later.
+      - name: Validate eval task corpus
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check 'PyYAML>=6.0'
+          python3 apps/desktop/src-tauri/evals/doc-tasks/validate_corpus.py
+
+  eval-grader:
+    # Independent artifact readers grade every format without compiling
+    # the same engines that produced the outputs.
+    name: Eval grader self-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Grader self-test
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check -r apps/desktop/src-tauri/evals/doc-tasks/requirements.txt
+          python3 apps/desktop/src-tauri/evals/doc-tasks/test_grade.py
+
+  build:
+    # Tauri builds require platform-specific toolchains (Xcode on mac, MSVC on
+    # Windows, webkit2gtk on Linux) and take 10+ minutes. Keep this fast,
+    # platform-neutral frontend gate separate; the Windows package job below
+    # builds and launches the real installer after the shared gates pass, and
+    # release.yml still owns signed cross-platform release artifacts.
+    name: Build (frontend)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Desktop Vite build
+        run: pnpm --dir apps/desktop build
+
+  cargo-check:
+    name: Rust compile + clippy
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # The bundled DuckDB build (libduckdb-sys) needs more scratch space than
+      # a stock runner has left after the webkit stack and cargo cache; drop
+      # the preinstalled toolchains we never use (~25 GB).
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend assets for Tauri context
+        run: pnpm --dir apps/desktop build
+
+      - name: Install system deps (webkit2gtk for tauri-build)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            lld \
+            libasound2-dev \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libspeechd-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            speech-dispatcher \
+            patchelf
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      # The release preflight enforces rustfmt; gate it here too so
+      # formatting drift surfaces on push, not at release time.
+      - name: Rust format
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --check
+
+      - name: Cargo check
+        working-directory: apps/desktop/src-tauri
+        run: cargo check --all-targets
+
+
+      # No shipped build enables the eval runner, so without this step its
+      # code, its tests and its hook sites in production files never compile.
+      - name: Cargo check (eval runner)
+        working-directory: apps/desktop/src-tauri
+        run: cargo check --features eval-runner --all-targets
+
+      - name: Cargo clippy
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+  cargo-test:
+    name: Rust compile + tests
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # The bundled DuckDB build (libduckdb-sys) needs more scratch space than
+      # a stock runner has left after the webkit stack and cargo cache; drop
+      # the preinstalled toolchains we never use (~25 GB).
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend assets for Tauri context
+        run: pnpm --dir apps/desktop build
+
+      - name: Install system deps (webkit2gtk for tauri-build)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            lld \
+            libasound2-dev \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libspeechd-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            speech-dispatcher \
+            tesseract-ocr \
+            patchelf
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: rustfmt
+
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      # Host integration tests exercise PDF import/conversion as well as the
+      # focused gates below. Both must use the pinned release library.
+      - name: Fetch Linux PDFium for the Rust tests
+        run: |
+          set -euo pipefail
+          bash scripts/vendor-pdfium.sh linux-x64 "$RUNNER_TEMP/pdfium/lib"
+          test -f "$RUNNER_TEMP/pdfium/lib/libpdfium.so"
+
+      # The round-trip goldens read each export back through openpyxl and
+      # fail under CI when it is missing; the pin is the eval grader's.
+      - name: Install openpyxl for the round-trip goldens
+        run: python3 -m pip install --quiet --disable-pip-version-check 'openpyxl==3.1.5'
+
+      - name: Cargo test (lib + integration)
+        working-directory: apps/desktop/src-tauri
+        # `--lib` alone skips the `tests/*.rs` integration suite. Run
+        # both so handler_registration, migration_round_trip, and
+        # storage_lifecycle gate every push; --no-fail-fast keeps a failing
+        # lib test from hiding integration-test failures. The full
+        # integration graph links a very large test binary; use the system
+        # lld and cap build parallelism so ubuntu runners do not trip
+        # rust-lld crashes.
+        env:
+          CARGO_BUILD_JOBS: "1"
+          RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
+          GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: bash ../../../scripts/ci/run-rust-host-tests.sh
+
+      # The vendored IronCalc fork is its own package, so the host suite
+      # above never runs its tests; they pin upstream behaviour around the
+      # patches PATCHES.md lists (two had been failing unnoticed). It is no
+      # workspace member and its .gitignore drops Cargo.lock, so a bare
+      # `cargo test` resolves the newest compatible versions, not the ones
+      # the app ships. So start from the host lock and let cargo drop the
+      # packages the fork does not use; the comm check fails if any version
+      # had to be resolved afresh. release.yml repeats this step
+      # (contract_locks.rs checks it).
+      - name: Cargo test (vendored IronCalc fork)
+        working-directory: apps/desktop/src-tauri/vendor/ironcalc_base
+        env:
+          CARGO_BUILD_JOBS: "2"
+        run: |
+          set -euo pipefail
+          cp ../../Cargo.lock Cargo.lock
+          cargo update --workspace
+          pins() { awk -F'"' '/^name = "/ { name = $2 } /^version = "/ { print name "@" $2 }' "$1" | sort -u; }
+          unpinned="$(comm -23 <(pins Cargo.lock) <(pins ../../Cargo.lock))"
+          if [ -n "$unpinned" ]; then
+            echo "::error::The IronCalc fork resolved versions the app does not ship: ${unpinned//$'\n'/ }"
+            exit 1
+          fi
+          cargo test --locked --jobs 2
+
+      # Reuse the same library for memory and focused reliability gates.
+      # Export both the host candidate and the standalone core candidate;
+      # the core's own suite also runs in glasspdf-sdk.yml.
+      - name: Compile the native PDF test executable once
+        working-directory: apps/desktop/src-tauri
+        env:
+          CARGO_BUILD_JOBS: "1"
+          RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
+          GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: |
+          set -euo pipefail
+          log_dir="$RUNNER_TEMP/pdf-reliability"
+          mkdir -p "$log_dir"
+          echo 'Compiling the PDFium-enabled libtest binary once; test deadlines start after compilation.'
+          cargo test --lib --no-run --jobs 1 --message-format=json \
+            2> >(tee "$log_dir/build.stderr.log" >&2) | tee "$log_dir/build.jsonl"
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const messages = fs.readFileSync(path.join(process.env.RUNNER_TEMP, 'pdf-reliability/build.jsonl'), 'utf8')
+            .split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
+          const executables = [...new Set(messages
+            .filter(message => message.reason === 'compiler-artifact'
+              && message.target?.name === 'glasswork_lib'
+              && message.profile?.test === true
+              && typeof message.executable === 'string')
+            .map(message => message.executable))];
+          if (executables.length !== 1) {
+            throw new Error(`Expected exactly one glasswork_lib test executable; found ${executables.length}`);
+          }
+          fs.accessSync(executables[0], fs.constants.X_OK);
+          fs.appendFileSync(process.env.GITHUB_ENV, `GLASSWORK_PDF_TEST_BIN=${executables[0]}\n`);
+          console.log(`Native PDF test executable: ${executables[0]}`);
+          NODE
+
+      - name: PDF memory gate against the real dylib
+        working-directory: apps/desktop/src-tauri
+        env:
+          CARGO_BUILD_JOBS: "1"
+          RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
+          GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/pdf-reliability/memory.log"
+          echo 'Running the required PDF memory gate using the compiled test executable.'
+          "$GLASSWORK_PDF_TEST_BIN" pdf_handles::tests::opening_a_large_file_does_not_read_it_into_memory --nocapture 2>&1 | tee "$log"
+          if grep -q '^UNVERIFIED' "$log"; then
+            echo 'The memory gate did not measure; see the UNVERIFIED line above.' >&2
+            exit 1
+          fi
+          if ! grep -Fq 'test pdf_handles::tests::opening_a_large_file_does_not_read_it_into_memory ...' "$log" \
+            || ! grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$log"; then
+            echo 'The required PDF memory test did not execute and pass.' >&2
+            exit 1
+          fi
+
+      # OCR verification renders its fixture through the headless browser.
+      # Provision the explicit operator override instead of silently skipping
+      # while the app's normal first-download consent is unavailable in CI.
+      - name: Verify CI Chrome for native PDF regressions
+        id: native-pdf-chrome
+        run: |
+          set -euo pipefail
+          browser="$(command -v google-chrome)"
+          "$browser" --version
+          echo "path=$browser" >> "$GITHUB_OUTPUT"
+
+      - name: PDF verification and publication regressions against the real dylib
+        timeout-minutes: 15
+        working-directory: apps/desktop/src-tauri
+        env:
+          CARGO_BUILD_JOBS: "1"
+          RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
+          GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSWORK_CHROMIUM_PATH: ${{ steps.native-pdf-chrome.outputs.path }}
+          GLASSWORK_REQUIRE_CHROMIUM: '1'
+        run: |
+          set -euo pipefail
+          # The first filter covers byte revision checks, malformed PDFs,
+          # numeric probes, and all-member/stale/prior-manifest guarantees.
+          # The glass_pdf_tools filters run the canonical PDF tools through
+          # GlassWork's adapter: the SDK's conformance cassettes, versioned
+          # publication, the file policy, renders and the run's Stop. (Its
+          # host-OCR test is not listed: this job installs tesseract-ocr, but
+          # that test has not yet been shown to pass on this runner; it runs,
+          # with the engine, on macOS.) The cassette
+          # filter re-records the keyless canonical PDF cassette (open_pdf ..
+          # save_pdf + verify) and requires it to equal the committed one, so
+          # a renamed result field cannot pass as a skip.
+          # The html_export_gate module holds HTML export's print gates to
+          # hand-built PDF bytes (no Chromium), so here they cannot skip.
+          # Exact filters avoid unrelated platform/fixture skips elsewhere.
+          # Tests under the modules the next step runs whole are not listed;
+          # that step's required list names the ones that were.
+          filters=(
+            agent::artifact_verify_tool::pdf_reliability_tests
+            agent::office_format_tests::golden_document_eval_covers_office_and_pdf_formats
+            agent::pdf_tools::release_safety_tests::failed_batch_is_a_failed_tool_action_and_preserves_its_report
+            agent::pdf_tools::release_safety_tests::manifest_publication_declares_writes_and_is_denied_in_plan_mode
+            agent::pdf_tools::release_safety_tests::source_never_overwritten_by_ocr_under_any_output_spelling
+            agent::pdf_tools::release_safety_tests::source_never_overwritten_by_ocr_and_its_text_is_written_atomically
+            agent::pdf_tools::release_safety_tests::inspect_reports_glasspdf_facts_and_labels_the_byte_scan
+            agent::pdf_tools::release_safety_tests::merge_reports_its_drops_and_split_writes_new_pages
+            agent::pdf_tools::release_safety_tests::a_raised_run_stop_ends_split_and_merge_and_writes_nothing
+            agent::pdf_tools::release_safety_tests::extract_image_writes_the_listed_image_as_a_new_png_only
+            agent::glass_pdf_tools::tests::sdk_conformance_cassettes_replay_through_the_glasswork_host
+            agent::glass_pdf_tools::tests::canonical_tools_share_one_revision_bound_session_and_publish_verified_bytes
+            agent::glass_pdf_tools::tests::stale_source_source_alias_and_foreign_extension_refuse_before_publication
+            agent::glass_pdf_tools::tests::save_refuses_the_actual_denied_candidate_after_the_predicted_name_is_taken
+            agent::glass_pdf_tools::tests::retained_sources_and_stamp_assets_reach_the_normal_policy
+            agent::glass_pdf_tools::tests::a_render_is_attached_as_an_image_not_text
+            agent::glass_pdf_tools::tests::a_user_password_pdf_is_refused_without_a_password_path
+            agent::glass_pdf_tools::tests::a_raised_run_stop_ends_the_canonical_open
+            agent::pdf_transcript_cassette::the_committed_pdf_cassette_is_what_todays_pdf_tools_return
+            agent::pdf_tools::html_export_gate::tests::
+          )
+          for filter in "${filters[@]}"; do
+            echo "Running required PDF regression: $filter"
+            log="$RUNNER_TEMP/pdf-reliability/${filter//::/-}.log"
+            timeout --kill-after=10s 120s "$GLASSWORK_PDF_TEST_BIN" "$filter" --nocapture --test-threads=1 2>&1 | tee "$log"
+            if grep -Eiq '(^|[[:space:]])(Skipping|UNVERIFIED)([[:space:]:]|$)' "$log"; then
+              echo "PDF regression did not execute its assertions: $filter" >&2
+              exit 1
+            fi
+            # A renamed/mistyped filter must not turn this gate into zero tests.
+            if ! grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$log"; then
+              echo "PDF regression filter matched no passing tests or ignored a test: $filter" >&2
+              exit 1
+            fi
+          done
+
+      # Every test under these three modules (glass_pdf::,
+      # pdf_handles::tests::, commands::glass_pdf::tests::) runs against the
+      # real dylib. The GlassPDF core's own tests left this crate with it
+      # (pdf-09) and run, with the same skip, ignore and required checks,
+      # in glasspdf-sdk.yml. The full suite above has no PDFium, so there each prints
+      # a skip. libtest filters match substrings (a bare `glass_pdf::` filter
+      # would also run commands::glass_pdf::tests), so the step lists the
+      # binary's tests, keeps those whose name STARTS with a module path, and
+      # runs them --exact. A module path that matches nothing (a later slice renamed
+      # it) fails the step, as does any Skipping/UNVERIFIED line or a pass
+      # count other than the number selected. The perf tests inside are
+      # growth ratios, so a slow runner cannot fail them; one too fast to
+      # judge prints UNVERIFIED, which fails the step. One thread keeps them
+      # from timing each other.
+      #
+      # Ignored-test policy, enforced: an #[ignore] test under these modules
+      # must start with an expected_ignored prefix. The step names it in the
+      # log and leaves it out, and "0 ignored" below still proves every
+      # selected test ran. Any other #[ignore] test fails the step by name,
+      # so ignoring a failing PDFium test cannot silence it. The prefix:
+      #   pdf_handles::tests::isolated_  children the memory gate spawns
+      # A new probe or child runner should prefer an example (the GlassDocx
+      # native_cases precedent) to an #[ignore] test; one that must be an
+      # #[ignore] test adds its prefix here in the same commit.
+      #
+      # owned_elsewhere names tests an earlier step runs:
+      #   pdf_handles::tests::opening_a_large_file_does_not_read_it_into_memory
+      #     is the memory gate, which runs the isolated_* children itself.
+      #
+      # required names the host's safety regressions: pdf-01's
+      # source-overwrite guards, which pdf-08d moved with the path write
+      # adapters to the host adapter (glass_pdf::paths::tests::), and
+      # pdf_export's extract_image guard (pdf-33b); pdf-08e's
+      # corpus proof that Workroom citation anchors are the reader's own
+      # spans; and what pdf-09 moved here from the core, or added, when the
+      # core left this crate: the path facades' malformed-input refusals,
+      # the descriptor's agreement with the core on the corpus, and the lock
+      # that keeps the adapter below the agent; and pdf-18's refusal of the
+      # self-signed CMS probe by split and merge (pdf_edit's per-op adapters
+      # retired with it in pdf-33b). The core's own required regressions are glasspdf-sdk.yml's.
+      # Each must be among the tests this step ran and passed, so deleting,
+      # renaming or ignoring one fails here.
+      - name: GlassPDF host adapter, registry and reader-command modules against the real dylib
+        timeout-minutes: 45
+        working-directory: apps/desktop/src-tauri
+        env:
+          GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: |
+          set -euo pipefail
+          modules=(
+            glass_pdf::
+            pdf_handles::tests::
+            commands::glass_pdf::tests::
+          )
+          expected_ignored=(
+            pdf_handles::tests::isolated_
+          )
+          owned_elsewhere=(
+            pdf_handles::tests::opening_a_large_file_does_not_read_it_into_memory
+          )
+          required=(
+            glass_pdf::paths::tests::source_never_overwritten_by_merge_even_via_equivalent_path
+            glass_pdf::paths::tests::source_never_overwritten_by_extract_image_even_via_equivalent_path
+            glass_pdf::paths::tests::source_never_overwritten_by_split_into_occupied_dir
+            glass_pdf::paths::tests::source_never_overwritten_by_split_even_when_a_name_is_taken_after_its_check
+            glass_pdf::paths::tests::malformed_inputs_fail_cleanly_and_write_nothing
+            glass_pdf::tests::citation_anchors_from_extraction_are_the_readers_spans_on_the_corpus
+            glass_pdf::tests::open_descriptor_reports_the_cores_answers_on_the_corpus
+            glass_pdf::tests::host_adapter_stays_below_the_agent_and_off_pdfium
+            glass_pdf::paths::tests::a_signed_pdf_is_refused_by_split_and_merge_and_nothing_is_written
+          )
+          log_dir="$RUNNER_TEMP/pdf-reliability"
+          mkdir -p "$log_dir"
+          "$GLASSWORK_PDF_TEST_BIN" --list --format terse | sed -n 's/: test$//p' > "$log_dir/tests.txt"
+          "$GLASSWORK_PDF_TEST_BIN" --list --format terse --ignored | sed -n 's/: test$//p' > "$log_dir/ignored.txt"
+          : > "$log_dir/passed.txt"
+          for module in "${modules[@]}"; do
+            selected=()
+            while IFS= read -r name; do
+              if grep -Fxq -- "$name" "$log_dir/ignored.txt"; then
+                expected=false
+                for prefix in "${expected_ignored[@]}"; do
+                  if [[ "$name" == "$prefix"* ]]; then expected=true; fi
+                done
+                if [ "$expected" != true ]; then
+                  echo "An #[ignore] test matches no expected_ignored prefix: $name" >&2
+                  exit 1
+                fi
+                echo "Not run here, #[ignore]: $name"
+              elif printf '%s\n' "${owned_elsewhere[@]}" | grep -Fxq -- "$name"; then
+                echo "Not run here, an earlier step runs it: $name"
+              else
+                selected+=("$name")
+              fi
+            done < <(awk -v prefix="$module" 'index($0, prefix) == 1' "$log_dir/tests.txt")
+            if [ "${#selected[@]}" -eq 0 ]; then
+              echo "PDF module path matched no runnable tests: $module" >&2
+              exit 1
+            fi
+            echo "Running ${#selected[@]} tests under $module"
+            log="$log_dir/module-${module//::/-}.log"
+            timeout --kill-after=10s 900s "$GLASSWORK_PDF_TEST_BIN" --exact "${selected[@]}" --nocapture --test-threads=1 2>&1 | tee "$log"
+            if grep -Eiq '(^|[[:space:]])(Skipping|UNVERIFIED)([[:space:]:]|$)' "$log"; then
+              echo "A PDF module test did not execute its assertions: $module" >&2
+              exit 1
+            fi
+            if ! grep -Eq "^test result: ok\. ${#selected[@]} passed; 0 failed; 0 ignored;" "$log"; then
+              echo "PDF module run did not pass exactly its ${#selected[@]} selected tests: $module" >&2
+              exit 1
+            fi
+            printf '%s\n' "${selected[@]}" >> "$log_dir/passed.txt"
+          done
+          for name in "${required[@]}"; do
+            if ! grep -Fxq -- "$name" "$log_dir/passed.txt"; then
+              echo "A required PDF regression did not run and pass here: $name" >&2
+              exit 1
+            fi
+          done
+
+      # run.py needs Python 3.11+ (tomllib); ubuntu-22.04 ships 3.10.
+      # update-environment: false keeps PKG_CONFIG_PATH and friends as the
+      # build saw them, so pkg-config build scripts do not rerun.
+      - name: Setup Python for the safety gate
+        id: python
+        if: ${{ !cancelled() }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          update-environment: false
+
+      # CI gate (evals/safety/README.md): fails on a safety regression or
+      # an xfail.toml entry that now passes; known gaps fail only the
+      # release gate. Last in the job, and run even after a failed step, so
+      # neither hides the other. The env matches the Cargo test step so
+      # cargo reuses that build.
+      - name: P0 safety traps (CI gate)
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_BUILD_JOBS: "1"
+          RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
+          GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSWORK_EVALS: ${{ runner.temp }}/glasswork-evals
+          P0_SAFETY_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: '"$P0_SAFETY_PYTHON" evals/safety/run.py'
+
+      - name: Retain P0 safety results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: p0-safety-results
+          path: ${{ runner.temp }}/glasswork-evals
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Retain native PDF gate logs and Rust build timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-pdf-gate-logs
+          path: |
+            ${{ runner.temp }}/pdf-reliability/
+            apps/desktop/src-tauri/target/cargo-timings/
+            ${{ runner.temp }}/rust-host-gate/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e:
+    name: Playwright E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify CI Chrome
+        run: google-chrome --version
+
+      # The real-core specs drive the readers against the GlassPDF, GlassDocx
+      # and GlassSlides CLIs. pdf-reader-real-core.spec.ts never builds its
+      # CLI, so without these steps it skips; GLASSPDF_REQUIRE_CLI turns that
+      # skip into a failure. The DOCX and Slides bridges would build theirs
+      # inside the first test, cold, against its timeout: prebuilt, they
+      # cannot spend a retry on a compile.
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            packages/glasspdf -> target
+            packages/glassdocx -> target
+            packages/glassslides -> target
+
+      - name: Fetch Linux PDFium for the real-core PDF specs
+        run: |
+          set -euo pipefail
+          bash scripts/vendor-pdfium.sh linux-x64 "$RUNNER_TEMP/pdfium/lib"
+          test -f "$RUNNER_TEMP/pdfium/lib/libpdfium.so"
+
+      - name: Build the real-core CLIs
+        run: |
+          set -euo pipefail
+          cargo build --locked --manifest-path packages/glasspdf/Cargo.toml -p glasspdf-cli
+          cargo build --locked --manifest-path packages/glassdocx/Cargo.toml -p glassdocx-cli
+          cargo build --locked --manifest-path packages/glassslides/Cargo.toml -p glassslides-cli
+
+      - name: Run Playwright suite
+        env:
+          GLASSPDF_CLI: ${{ github.workspace }}/packages/glasspdf/target/debug/glasspdf
+          GLASSPDF_REQUIRE_CLI: '1'
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSDOCX_CLI: ${{ github.workspace }}/packages/glassdocx/target/debug/glassdocx
+          GLASSSLIDES_CLI: ${{ github.workspace }}/packages/glassslides/target/debug/glassslides
+        run: pnpm --dir apps/desktop e2e
+
+      # Retain failed first-attempt traces even when a retry makes the job green.
+      - name: Upload Playwright artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: |
+            apps/desktop/test-results/
+            apps/desktop/playwright-report/
+          retention-days: 7
+
+  windows-packaged-smoke:
+    name: Windows installer + packaged smoke
+    runs-on: windows-latest
+    needs:
+      - lint-and-typecheck
+      - test
+      - build
+      - cargo-check
+      - cargo-test
+      - e2e
+    env:
+      CARGO_BUILD_JOBS: '2'
+      # Full debuginfo OOMs the 7GB Windows runner on the lib test compile
+      # ("Allocation failed", twice in a row on 2026-08-10); nothing in CI
+      # consumes the symbols. The release installer build has its own
+      # profile and is unaffected.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Exercise the Windows host rather than treating the Linux gates as a
+      # proxy for platform behavior.
+      - name: Run frontend tests on Windows
+        run: pnpm --dir apps/desktop test
+
+      - name: Install Playwright Chromium
+        run: pnpm --dir apps/desktop exec playwright install chromium
+
+      - name: Run Playwright suite on Windows
+        run: pnpm --dir apps/desktop e2e
+
+      - name: Retain Windows Playwright attempt evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-playwright-results
+          path: |
+            apps/desktop/test-results/
+            apps/desktop/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Build frontend assets for Tauri context
+        run: pnpm --dir apps/desktop build
+
+      - name: Compile Rust tests on Windows
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --lib --tests --no-run --jobs 2
+
+      - name: Run Windows atomic file and path regressions
+        working-directory: apps/desktop/src-tauri
+        shell: pwsh
+        run: |
+          cargo test --lib --jobs 2 utils::atomic_file::tests -- --skip utils::atomic_file::tests::document_publication_child --nocapture --test-threads=1 2>&1 | Tee-Object -Variable atomicTestOutput
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $testLog = $atomicTestOutput -join "`n"
+          if ($testLog -match '(?im)(^|\s)(Skipping|UNVERIFIED)([\s:]|$)') {
+            throw 'Windows atomic file regressions skipped required assertions.'
+          }
+          if ($testLog -notmatch '(?m)^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;') {
+            throw 'Windows atomic file filter matched no passing tests or ignored a test.'
+          }
+          # Require the Windows-only cases, not just the portable tests.
+          foreach ($name in @(
+            'extended_paths_normalize_slashes_and_dots_without_requiring_existing_files',
+            'atomic_write_accepts_mixed_separator_destinations_for_creation_and_replacement',
+            'commits_a_file_beyond_the_legacy_windows_max_path'
+          )) {
+            $pattern = '(?m)^test utils::atomic_file::tests::' + [regex]::Escape($name) + ' \.\.\. ok\r?$'
+            if ($testLog -notmatch $pattern) { throw "Required Windows regression did not pass: $name" }
+          }
+
+      - name: Vendor Windows PDFium
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="resources/pdfium/x86_64-pc-windows-msvc"
+          bash scripts/vendor-pdfium.sh win-x64 "$dest"
+          test -f "$dest/pdfium.dll"
+
+      - name: Build NSIS installer
+        run: pnpm --dir apps/desktop exec tauri build --bundles nsis
+
+      - name: Install, launch, and uninstall packaged app
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem `
+            -Path 'apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe' `
+            -File |
+            Select-Object -First 1
+          if ($null -eq $installer) {
+            throw 'Tauri completed without producing an NSIS setup executable.'
+          }
+          ./scripts/windows-package-smoke.ps1 -InstallerPath $installer.FullName
+
+      - name: Upload certified Windows installer for clean-machine hand test
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-nsis-clean-machine-candidate
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows installer on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-nsis-smoke-failure
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Cost gate for the parity smokes (macOS bills at 10x, Windows 2x): the
+  # Windows packaged smoke runs on EVERY push and pull request — it is the
+  # lead-platform gate, SL3's live-IPC verifier, and the clean-machine
+  # artifact source — while the macOS/Linux parity smokes run only when
+  # packaging-relevant files changed (a push against its parent, a pull
+  # request against its base), or on manual dispatch. Platform-parity
+  # regressions come from packaging and platform glue, which these paths
+  # capture; pure app logic is already exercised by the Windows packaged
+  # run. Fails OPEN: any diff trouble counts as relevant, so the smokes are
+  # never silently skipped by tooling errors.
+  packaging-changes:
+    name: Detect packaging-relevant changes
+    runs-on: ubuntu-latest
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Diff against the push or pull-request base
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -uo pipefail
+          case "$EVENT_NAME" in
+            push)
+              base="$PUSH_BEFORE"
+              if [ -z "$base" ] || ! git cat-file -e "$base" 2>/dev/null; then
+                base="$(git rev-parse HEAD^ 2>/dev/null || true)"
+              fi
+              ;;
+            # HEAD_SHA is the test merge of the PR into its base, so this
+            # diff is exactly what the PR changes.
+            pull_request) base="$PR_BASE" ;;
+            *)
+              echo "relevant=true" >> "$GITHUB_OUTPUT"
+              echo "::notice::$EVENT_NAME event — parity smokes run."
+              exit 0
+              ;;
+          esac
+          changed="$(git diff --name-only "$base" "$HEAD_SHA" 2>/dev/null)"
+          if [ -z "$changed" ]; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Could not compute the changed-file set; running the parity smokes."
+            exit 0
+          fi
+          pattern='^(scripts/|resources/|\.github/workflows/|apps/desktop/src-tauri/(tauri\.conf\.json|tauri\.release\.conf\.json|Cargo\.toml|Cargo\.lock|build\.rs|capabilities/|icons/))'
+          if echo "$changed" | grep -qE "$pattern"; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Packaging-relevant changes detected; parity smokes run."
+          else
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No packaging-relevant changes; macOS/Linux parity smokes skipped (Windows packaged smoke still runs)."
+          fi
+
+  # Beta gate 2 (parity): the same packaged-smoke contract as Windows —
+  # install, PDFium sidecar, durable state, live smoke-IPC round-trip,
+  # single-instance handoff, crash recovery, uninstall — on macOS and
+  # Linux, via scripts/unix-package-smoke.sh.
+  macos-packaged-smoke:
+    name: macOS app + packaged smoke
+    runs-on: macos-latest
+    needs:
+      - lint-and-typecheck
+      - test
+      - build
+      - cargo-check
+      - cargo-test
+      - e2e
+      - packaging-changes
+    if: needs.packaging-changes.outputs.relevant == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Vendor macOS PDFium
+        run: |
+          set -euo pipefail
+          dest="resources/pdfium/aarch64-apple-darwin"
+          bash scripts/vendor-pdfium.sh mac-arm64 "$dest"
+          test -f "$dest/libpdfium.dylib"
+
+      - name: Build app and DMG bundles
+        run: pnpm --dir apps/desktop exec tauri build --bundles app,dmg
+
+      - name: Install, launch, and uninstall packaged app
+        run: |
+          set -euo pipefail
+          dmg="$(ls apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg | head -1)"
+          test -n "$dmg"
+          ./scripts/unix-package-smoke.sh "$dmg"
+
+      - name: Upload DMG for clean-machine hand test
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg-clean-machine-candidate
+          path: apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload bundles on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-smoke-failure
+          path: apps/desktop/src-tauri/target/release/bundle/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  linux-packaged-smoke:
+    name: Linux deb/AppImage + packaged smoke
+    runs-on: ubuntu-22.04
+    needs:
+      - lint-and-typecheck
+      - test
+      - build
+      - cargo-check
+      - cargo-test
+      - e2e
+      - packaging-changes
+    if: needs.packaging-changes.outputs.relevant == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            lld \
+            libasound2-dev \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libspeechd-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            speech-dispatcher \
+            patchelf \
+            xvfb \
+            dbus
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Vendor Linux PDFium
+        run: |
+          set -euo pipefail
+          dest="resources/pdfium/x86_64-unknown-linux-gnu"
+          bash scripts/vendor-pdfium.sh linux-x64 "$dest"
+          test -f "$dest/libpdfium.so"
+
+      - name: Build deb and AppImage bundles
+        run: pnpm --dir apps/desktop exec tauri build --bundles deb,appimage
+
+      # dbus-run-session provides the session bus WebKitGTK and the
+      # single-instance plugin (a DBus service name on Linux) require;
+      # xvfb alone provides only a display. One bus wraps the whole
+      # script so the handoff launches see each other.
+      - name: Install, launch, and uninstall packaged deb
+        env:
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+        run: |
+          set -euo pipefail
+          deb="$(ls apps/desktop/src-tauri/target/release/bundle/deb/*.deb | head -1)"
+          test -n "$deb"
+          xvfb-run -a dbus-run-session -- ./scripts/unix-package-smoke.sh "$deb"
+
+      - name: Launch and smoke the AppImage
+        env:
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+        run: |
+          set -euo pipefail
+          appimage="$(ls apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage | head -1)"
+          test -n "$appimage"
+          xvfb-run -a dbus-run-session -- ./scripts/unix-package-smoke.sh "$appimage"
+
+      - name: Upload packages for clean-machine hand test
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages-clean-machine-candidate
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+            apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload bundles on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-smoke-failure
+          path: apps/desktop/src-tauri/target/release/bundle/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  rust-audit:
+    name: Rust dependency audit
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: Audit Rust dependencies
+        working-directory: apps/desktop/src-tauri
+        run: cargo audit
+
+      # Every other Cargo workspace (the SDKs and their consumer examples)
+      # locks its own graph and has no ignores of its own. Found, not
+      # listed, so a new workspace is audited from its first commit.
+      - name: Audit the other Cargo workspaces
+        run: |
+          set -euo pipefail
+          for lock in $(git ls-files '*Cargo.lock' | grep -v '^apps/desktop/src-tauri/'); do
+            echo "cargo audit: ${lock%/Cargo.lock}"
+            (cd "${lock%/Cargo.lock}" && cargo audit)
+          done
+
+      # .cargo/audit.toml ignores the zip < 9 and quick-xml < 0.41 advisories
+      # for every version; deny.toml's [bans] fails any parent of an old copy
+      # not reviewed there.
+      - name: Check reviewed parents of old zip and quick-xml copies
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check bans
+          manifest-path: apps/desktop/src-tauri/Cargo.toml
+
+  rust-licenses:
+    # License gate for the Rust graph; allowlist and reviewed exceptions live
+    # in apps/desktop/src-tauri/deny.toml. Needs no webkit/pnpm/zig setup:
+    # `cargo deny check licenses` reads metadata and license files only.
+    name: Rust dependency licenses
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      - name: Check Rust dependency licenses
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+          manifest-path: apps/desktop/src-tauri/Cargo.toml
+
+  third-party-licenses:
+    # THIRD_PARTY_LICENSES.md ships in every installer. It must match
+    # Cargo.lock, pnpm-lock.yaml and NOTICE; regenerate it with
+    # `node scripts/third-party-licenses.mjs`.
+    name: Third-party license list
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check THIRD_PARTY_LICENSES.md is current
+        run: node scripts/third-party-licenses.mjs --check
+
+  npm-licenses:
+    # License gate for the pnpm workspace; allowlist and reviewed exceptions
+    # live in scripts/check-npm-licenses.mjs.
+    name: npm dependency licenses
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check npm dependency licenses
+        run: node scripts/check-npm-licenses.mjs

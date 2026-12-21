@@ -1,0 +1,12 @@
+[package]
+name = "glassslides-clean-room-consumer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Its own workspace: this consumer sees glassslides-core only through its
+# public API, as a downstream crate would.
+[workspace]
+
+[dependencies]
+glassslides-core = { version = "0.1.0", path = "../../crates/glassslides-core" }

@@ -1,0 +1,2401 @@
+[
+  {
+    "description": "Open a host-resolved PDF. Returns a revision-bound handle: copy its pdf_id and revision into later calls. Reports capabilities (ocr among them), the tool and core limits, security, form state and fidelity warnings. Never send a password: the host supplies one for an encrypted file.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "A host-resolved reference, never a path this crate interprets. An encrypted document's password comes from the host, never from here.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "OpenPdfRequest",
+      "type": "object"
+    },
+    "name": "open_pdf",
+    "outputSchema": {
+      "properties": {
+        "audit_error": {
+          "type": "string"
+        },
+        "capabilities": {
+          "properties": {
+            "ocr": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ocr"
+          ],
+          "type": "object"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "completion_state": {
+          "enum": [
+            "audit_failed"
+          ],
+          "type": "string"
+        },
+        "contract_version": {
+          "enum": [
+            1
+          ],
+          "type": "integer"
+        },
+        "fidelity_warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "form_state": {
+          "properties": {
+            "field_count": {
+              "type": "integer"
+            },
+            "fillable_count": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "field_count",
+            "fillable_count"
+          ],
+          "type": "object"
+        },
+        "limits": {
+          "required": [
+            "tool",
+            "core"
+          ],
+          "type": "object"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page_count": {
+          "type": "integer"
+        },
+        "pdf_id": {
+          "type": "string"
+        },
+        "revision": {
+          "properties": {
+            "byte_size": {
+              "type": "integer"
+            },
+            "content_hash": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "byte_size",
+            "content_hash"
+          ],
+          "type": "object"
+        },
+        "security": {
+          "properties": {
+            "encrypted": {
+              "type": "boolean"
+            },
+            "opened_with_host_password": {
+              "type": "boolean"
+            },
+            "permissions": {
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "encrypted",
+            "permissions",
+            "opened_with_host_password"
+          ],
+          "type": "object"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "contract_version",
+        "pdf_id",
+        "revision",
+        "complete",
+        "truncated",
+        "next_cursor",
+        "warnings",
+        "page_count",
+        "capabilities",
+        "limits",
+        "security",
+        "form_state",
+        "fidelity_warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Read one exact revision: describe, text, search, render, content, links, forms, annotations, structure, outline, metadata, security, fonts, tables, images or ocr. Follow next_cursor until complete; truncated means a core cap stopped the read. render returns a base64 PNG at most 1600 px wide; ocr needs capabilities.ocr.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "definitions": {
+        "PdfQuery": {
+          "description": "What `inspect_pdf` reads. Pages are 1-based. A kind without fields is an empty struct, not a unit variant: serde ignores `deny_unknown_fields` on an internally tagged unit variant, so `{\"kind\": \"forms\", \"page\": 2}` would read every page's fields instead of being refused.",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "Every page's number, label, size in points and intrinsic rotation.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "describe"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "The text layer, one record per page: `page` alone, or every page. Never OCR: an image-only page has empty text.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "text"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "default": null,
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Text-layer matches with their boxes, at most the core's `max_search_results`.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "search"
+                  ],
+                  "type": "string"
+                },
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "query"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "One page as a PNG, `width_px` clamped to the tool's render width.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "render"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "width_px": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "page",
+                "width_px"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "One page's selectable text spans with their boxes (PDF points, bottom-left origin).",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "content"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "page"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "One page's link boxes and targets.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "links"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "page"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Every form field: name, kind, page, rect, value and what it accepts.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "forms"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Every annotation (widgets and links included), or one page's.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "annotations"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "default": null,
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "One page's tagged structure elements, pre-order.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "structure"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "page"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "The outline (bookmarks), depth first.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "outline"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "The `/Info` dictionary's standard entries.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "metadata"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Encryption, `/P` permissions and the form's signature traits.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "security"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "The fonts every page draws text with, and whether each is embedded.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "fonts"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Detected table candidates (glass-tabular's own camelCase records).",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "tables"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "One page's image objects: box, pixel size and filters.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "images"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "page"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Text the host's OCR engine recognizes on `pages`; refused unless the host advertises OCR (`capabilities.ocr` in `open_pdf`).",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "ocr"
+                  ],
+                  "type": "string"
+                },
+                "pages": {
+                  "items": {
+                    "format": "uint32",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "pages"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "PdfRevision": {
+          "description": "Content-addressed identity of one set of PDF bytes. Two handles opened from equal bytes carry equal revisions; every write produces a new one.",
+          "properties": {
+            "byte_size": {
+              "description": "`byteSize` and `contentHash` are the legacy spellings, still read: published manifests on disk carry them.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "content_hash": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "byte_size",
+            "content_hash"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "cursor": {
+          "default": null,
+          "description": "Omit for the first page; otherwise pass next_cursor verbatim. The token is bound to this handle, revision and complete query, not to the page size.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "default": 50,
+          "description": "At most 100 records; the result byte budget can end a page earlier.",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "pdf_id": {
+          "type": "string"
+        },
+        "query": {
+          "$ref": "#/definitions/PdfQuery"
+        },
+        "revision": {
+          "$ref": "#/definitions/PdfRevision"
+        }
+      },
+      "required": [
+        "pdf_id",
+        "query",
+        "revision"
+      ],
+      "title": "InspectPdfRequest",
+      "type": "object"
+    },
+    "name": "inspect_pdf",
+    "outputSchema": {
+      "anyOf": [
+        {
+          "required": [
+            "items",
+            "total"
+          ]
+        },
+        {
+          "required": [
+            "page",
+            "image"
+          ]
+        }
+      ],
+      "properties": {
+        "audit_error": {
+          "type": "string"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "completion_state": {
+          "enum": [
+            "audit_failed"
+          ],
+          "type": "string"
+        },
+        "contract_version": {
+          "enum": [
+            1
+          ],
+          "type": "integer"
+        },
+        "image": {
+          "properties": {
+            "data_base64": {
+              "type": "string"
+            },
+            "height_px": {
+              "type": "integer"
+            },
+            "media_type": {
+              "enum": [
+                "image/png"
+              ],
+              "type": "string"
+            },
+            "width_px": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "media_type",
+            "width_px",
+            "height_px",
+            "data_base64"
+          ],
+          "type": "object"
+        },
+        "items": {
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page": {
+          "type": "integer"
+        },
+        "pdf_id": {
+          "type": "string"
+        },
+        "revision": {
+          "properties": {
+            "byte_size": {
+              "type": "integer"
+            },
+            "content_hash": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "byte_size",
+            "content_hash"
+          ],
+          "type": "object"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "contract_version",
+        "pdf_id",
+        "revision",
+        "complete",
+        "truncated",
+        "next_cursor",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Apply one typed transaction guarded by transaction.base_revision (required), at most 128 edits. Each edit is verified on the saved output; an edit whose checks fail is not committed. stamp_image names a host image reference (PNG or JPEG, at most 8 MiB), never bytes. Does not publish a file: read the receipt, then save.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "definitions": {
+        "AnnotationOp": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "A `/Text` annotation: a comment icon a viewer opens into a popup.",
+              "properties": {
+                "at": {
+                  "description": "`[x, y]` of the icon's bottom-left corner; the icon is 20×20pt.",
+                  "items": {
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "author": {
+                  "default": "GlassWork",
+                  "type": "string"
+                },
+                "color": {
+                  "default": [
+                    255,
+                    220,
+                    60
+                  ],
+                  "items": {
+                    "format": "uint8",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "contents": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "sticky_note"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "description": "1-based page number.",
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "at",
+                "contents",
+                "kind",
+                "page"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Text drawn inside a box. Stored as a `/Stamp` carrying a real text object — the one route where pdfium builds an appearance with font resources — not as an editable `/FreeText`, whose default-appearance string the C API cannot set. The text is not in the page's selectable text layer.",
+              "properties": {
+                "author": {
+                  "default": "GlassWork",
+                  "type": "string"
+                },
+                "color": {
+                  "default": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "items": {
+                    "format": "uint8",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "contents": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "free_text"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "description": "1-based page number.",
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "rect": {
+                  "items": {
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                "size": {
+                  "default": 10.0,
+                  "format": "float",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "contents",
+                "kind",
+                "page",
+                "rect"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A highlight, underline or strikeout over text. Target either `text` (found on the page; `occurrence` disambiguates, 1-based) or explicit `rects` — one, never both.",
+              "properties": {
+                "author": {
+                  "default": "GlassWork",
+                  "type": "string"
+                },
+                "color": {
+                  "default": null,
+                  "description": "Defaults per kind: highlight yellow, underline and strikeout red.",
+                  "items": {
+                    "format": "uint8",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "contents": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "enum": [
+                    "highlight"
+                  ],
+                  "type": "string"
+                },
+                "occurrence": {
+                  "default": null,
+                  "format": "uint",
+                  "minimum": 1.0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "opacity": {
+                  "default": 1.0,
+                  "format": "float",
+                  "type": "number"
+                },
+                "page": {
+                  "description": "1-based page number.",
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "rects": {
+                  "default": null,
+                  "items": {
+                    "items": {
+                      "format": "float",
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "text": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "page"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A highlight, underline or strikeout over text. Target either `text` (found on the page; `occurrence` disambiguates, 1-based) or explicit `rects` — one, never both.",
+              "properties": {
+                "author": {
+                  "default": "GlassWork",
+                  "type": "string"
+                },
+                "color": {
+                  "default": null,
+                  "description": "Defaults per kind: highlight yellow, underline and strikeout red.",
+                  "items": {
+                    "format": "uint8",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "contents": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "enum": [
+                    "underline"
+                  ],
+                  "type": "string"
+                },
+                "occurrence": {
+                  "default": null,
+                  "format": "uint",
+                  "minimum": 1.0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "opacity": {
+                  "default": 1.0,
+                  "format": "float",
+                  "type": "number"
+                },
+                "page": {
+                  "description": "1-based page number.",
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "rects": {
+                  "default": null,
+                  "items": {
+                    "items": {
+                      "format": "float",
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "text": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "page"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A highlight, underline or strikeout over text. Target either `text` (found on the page; `occurrence` disambiguates, 1-based) or explicit `rects` — one, never both.",
+              "properties": {
+                "author": {
+                  "default": "GlassWork",
+                  "type": "string"
+                },
+                "color": {
+                  "default": null,
+                  "description": "Defaults per kind: highlight yellow, underline and strikeout red.",
+                  "items": {
+                    "format": "uint8",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "contents": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "enum": [
+                    "strikeout"
+                  ],
+                  "type": "string"
+                },
+                "occurrence": {
+                  "default": null,
+                  "format": "uint",
+                  "minimum": 1.0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "opacity": {
+                  "default": 1.0,
+                  "format": "float",
+                  "type": "number"
+                },
+                "page": {
+                  "description": "1-based page number.",
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "rects": {
+                  "default": null,
+                  "items": {
+                    "items": {
+                      "format": "float",
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "text": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "page"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A stroked (optionally filled) box annotation.",
+              "properties": {
+                "author": {
+                  "default": "GlassWork",
+                  "type": "string"
+                },
+                "color": {
+                  "default": [
+                    220,
+                    0,
+                    0
+                  ],
+                  "items": {
+                    "format": "uint8",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "contents": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "fill": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "kind": {
+                  "enum": [
+                    "square"
+                  ],
+                  "type": "string"
+                },
+                "opacity": {
+                  "default": 1.0,
+                  "format": "float",
+                  "type": "number"
+                },
+                "page": {
+                  "description": "1-based page number.",
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "rect": {
+                  "items": {
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                "stroke_width": {
+                  "default": 1.0,
+                  "description": "Only `1.0` is accepted: pdfium's C API exposes no border setter, and its generator draws the spec default of 1pt. Refused rather than silently drawn at the wrong width.",
+                  "format": "float",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "kind",
+                "page",
+                "rect"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A clickable area opening an external URL. Internal page targets are refused: pdfium's C API offers `FPDFAnnot_SetURI` only, no destination setter, and a `/Dest` needs a named destination the API cannot create.",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "link"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "description": "1-based page number.",
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "page_target": {
+                  "default": null,
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "rect": {
+                  "items": {
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                "url": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "page",
+                "rect"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "AnnotationRef": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "index": {
+                  "format": "uint",
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "page": {
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "index",
+                "page"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Which existing annotation an edit addresses: its `/NM` id, as `annotations` lists it, or its 1-based page and 0-based position in that page's `/Annots`. A position shifts when annotations are removed or pages move, so a transaction takes one only with `base_revision` and never after an edit that removes annotations or deletes, reorders or inserts pages."
+        },
+        "AnnotationUpdate": {
+          "additionalProperties": false,
+          "description": "New metadata for one existing annotation; what is absent is kept. Only `/Contents` and the author (`/T`) change, and `/M` is stamped. Colour is not offered: PDFium refuses to recolour an annotation that has an appearance stream, so remove it and annotate again.",
+          "properties": {
+            "author": {
+              "description": "The author, `/T`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "contents": {
+              "description": "The comment text. An empty string clears it. Refused for a `/FreeText` or a GlassPDF `free_text`, whose text is drawn into the appearance (remove it and create a new one), and for another writer's stamp, which may draw it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "target": {
+              "$ref": "#/definitions/AnnotationRef"
+            }
+          },
+          "required": [
+            "target"
+          ],
+          "type": "object"
+        },
+        "FieldValue": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "description": "One of a single-select combo or list box's options, by its label exactly as `options` lists it.",
+              "properties": {
+                "choice": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "choice"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "The radio widget whose `index_in_group` this is, among the widgets that share the field's name.",
+              "properties": {
+                "group_option": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "group_option"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "A value to write into a field: text for a text field, a boolean for a checkbox or a lone radio button, `{\"choice\": label}` for a combo or list box, `{\"group_option\": n}` for a radio group. Untagged: a string is always `Text` and a boolean `Checked`; an object is told by its one key."
+        },
+        "OverlayAlign": {
+          "description": "Horizontal anchoring of overlaid text relative to its `x`.",
+          "oneOf": [
+            {
+              "description": "`x` is the left edge (default).",
+              "enum": [
+                "left"
+              ],
+              "type": "string"
+            },
+            {
+              "description": "`x` is the horizontal centre — for a value centred in a box.",
+              "enum": [
+                "center"
+              ],
+              "type": "string"
+            },
+            {
+              "description": "`x` is the right edge — for a number in a numeric column.",
+              "enum": [
+                "right"
+              ],
+              "type": "string"
+            }
+          ]
+        },
+        "OverlayOp": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "Text placed at a point on a page. Coordinates are PDF points with the origin at the page's bottom-left corner — the same space `page_content` reports text spans in, so a caller can read a label's box and write to the right of it.",
+              "properties": {
+                "align": {
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/OverlayAlign"
+                    }
+                  ],
+                  "default": "left"
+                },
+                "kind": {
+                  "enum": [
+                    "text"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "description": "1-based page number.",
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "size": {
+                  "default": 10.0,
+                  "format": "float",
+                  "type": "number"
+                },
+                "text": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "x": {
+                  "format": "float",
+                  "type": "number"
+                },
+                "y": {
+                  "description": "Baseline of the text.",
+                  "format": "float",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "kind",
+                "page",
+                "text",
+                "x",
+                "y"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Visual drawing only: underlying text, images and signatures remain; this is NOT redaction. rect is [left, bottom, right, top] in PDF points, origin bottom-left. White cover example: {kind:'rect', page:1, rect:[72,100,200,120], stroke_width:0, fill:true, color:[255,255,255]}.",
+              "properties": {
+                "color": {
+                  "default": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "description": "RGB used for the stroke and, when enabled, the fill. Defaults to black; white is `[255, 255, 255]`.",
+                  "items": {
+                    "format": "uint8",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "fill": {
+                  "default": false,
+                  "description": "Fill the rectangle with `color`: a boolean, never a color string.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "enum": [
+                    "rect"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "rect": {
+                  "items": {
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                "stroke_width": {
+                  "default": 0.75,
+                  "format": "float",
+                  "minimum": 0.0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "kind",
+                "page",
+                "rect"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "PdfOperation": {
+          "description": "One edit, tagged by op. An unknown field is refused, never ignored.",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "op": {
+                  "enum": [
+                    "overlay"
+                  ],
+                  "type": "string"
+                },
+                "operations": {
+                  "items": {
+                    "$ref": "#/definitions/OverlayOp"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "op",
+                "operations"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "fields": {
+                  "additionalProperties": {
+                    "$ref": "#/definitions/FieldValue"
+                  },
+                  "type": "object"
+                },
+                "op": {
+                  "enum": [
+                    "fill_form"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fields",
+                "op"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Turn `pages` (every page when absent) clockwise by `degrees`, a multiple of 90.",
+              "properties": {
+                "degrees": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "op": {
+                  "enum": [
+                    "rotate"
+                  ],
+                  "type": "string"
+                },
+                "pages": {
+                  "default": null,
+                  "items": {
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "degrees",
+                "op"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "annotations": {
+                  "items": {
+                    "$ref": "#/definitions/AnnotationOp"
+                  },
+                  "type": "array"
+                },
+                "op": {
+                  "enum": [
+                    "annotate"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "annotations",
+                "op"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "op": {
+                  "enum": [
+                    "remove_annotations"
+                  ],
+                  "type": "string"
+                },
+                "targets": {
+                  "items": {
+                    "$ref": "#/definitions/AnnotationRef"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "op",
+                "targets"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "op": {
+                  "enum": [
+                    "update_annotations"
+                  ],
+                  "type": "string"
+                },
+                "updates": {
+                  "items": {
+                    "$ref": "#/definitions/AnnotationUpdate"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "op",
+                "updates"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Delete these pages; at least one page must remain. To extract pages, delete the rest: forms, outline and links to kept pages survive.",
+              "properties": {
+                "op": {
+                  "enum": [
+                    "delete_pages"
+                  ],
+                  "type": "string"
+                },
+                "pages": {
+                  "items": {
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "op",
+                "pages"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "`order[k]` is the page that becomes page `k + 1`: every page number exactly once. Links, outline and fields follow their pages.",
+              "properties": {
+                "op": {
+                  "enum": [
+                    "reorder_pages"
+                  ],
+                  "type": "string"
+                },
+                "order": {
+                  "items": {
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "op",
+                "order"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Insert `count` blank pages after page `after` (0: before page 1), sized like page `after` (page 1 for 0) unless a side is given.",
+              "properties": {
+                "after": {
+                  "format": "uint32",
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "count": {
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "height_points": {
+                  "default": null,
+                  "format": "float",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "op": {
+                  "enum": [
+                    "insert_blank_pages"
+                  ],
+                  "type": "string"
+                },
+                "width_points": {
+                  "default": null,
+                  "format": "float",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "after",
+                "count",
+                "op"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Set the visible area of `pages` (every page when absent) to `rect`, `[left, bottom, right, top]` in PDF points inside the MediaBox. Hides, never removes: text outside stays in the file.",
+              "properties": {
+                "op": {
+                  "enum": [
+                    "crop"
+                  ],
+                  "type": "string"
+                },
+                "pages": {
+                  "default": null,
+                  "items": {
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "rect": {
+                  "items": {
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "op",
+                "rect"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Bake the form fields and annotations of `pages` (every page when absent) into page content. Values stop being editable, links stop working, and pop-ups, hidden and non-printing annotations go undrawn.",
+              "properties": {
+                "op": {
+                  "enum": [
+                    "flatten"
+                  ],
+                  "type": "string"
+                },
+                "pages": {
+                  "default": null,
+                  "items": {
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "op"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A text watermark, centred on each page it targets (every page when pages is absent) and turned rotation_degrees counter-clockwise as the page is displayed. It is a real, selectable text object in the embedded Inter face; background puts it under the page's content. Example: {op:'watermark', text:'DRAFT', opacity:0.2}.",
+              "properties": {
+                "color": {
+                  "default": [
+                    128,
+                    128,
+                    128
+                  ],
+                  "description": "RGB, 0-255.",
+                  "items": {
+                    "format": "uint8",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "layer": {
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/WatermarkLayer"
+                    }
+                  ],
+                  "default": "foreground"
+                },
+                "op": {
+                  "enum": [
+                    "watermark"
+                  ],
+                  "type": "string"
+                },
+                "opacity": {
+                  "default": 0.20000000298023224,
+                  "description": "Fill alpha: above 0, at most 1.",
+                  "format": "float",
+                  "maximum": 1.0,
+                  "minimum": 0.01,
+                  "type": "number"
+                },
+                "pages": {
+                  "default": null,
+                  "items": {
+                    "format": "uint32",
+                    "minimum": 1.0,
+                    "type": "integer"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "rotation_degrees": {
+                  "default": 45.0,
+                  "description": "Counter-clockwise, as the page is displayed.",
+                  "format": "float",
+                  "type": "number"
+                },
+                "size": {
+                  "default": 48.0,
+                  "description": "Font size in points.",
+                  "format": "float",
+                  "maximum": 500.0,
+                  "minimum": 1.0,
+                  "type": "number"
+                },
+                "text": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op",
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "An image (a logo, a stamp, a picture of a signature) placed on a page. rect is [left, bottom, right, top] in PDF points, origin bottom-left; the image stays upright as the page is displayed. asset names a PNG or JPEG the host resolves (GlassWork: a file path the run may read). A picture of a signature is not a digital signature.",
+              "properties": {
+                "asset": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "op": {
+                  "enum": [
+                    "stamp_image"
+                  ],
+                  "type": "string"
+                },
+                "page": {
+                  "format": "uint32",
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "preserve_aspect": {
+                  "default": true,
+                  "description": "Fit inside `rect` at the image's own aspect ratio, centred (default); false stretches it to fill `rect`.",
+                  "type": "boolean"
+                },
+                "rect": {
+                  "items": {
+                    "format": "float",
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "asset",
+                "op",
+                "page",
+                "rect"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Remove what lies under areas and prove it; must be the last edit, so its checks describe the transaction's output.",
+              "properties": {
+                "areas": {
+                  "items": {
+                    "$ref": "#/definitions/RedactArea"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "fill": {
+                  "default": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "description": "RGB, 0-255.",
+                  "items": {
+                    "format": "uint8",
+                    "minimum": 0.0,
+                    "type": "integer"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "graphics_policy": {
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/StraddlePolicy"
+                    }
+                  ],
+                  "default": "refuse",
+                  "description": "For an image, vector path or shading that crosses an area's edge."
+                },
+                "op": {
+                  "enum": [
+                    "redact"
+                  ],
+                  "type": "string"
+                },
+                "text_policy": {
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/StraddlePolicy"
+                    }
+                  ],
+                  "default": "refuse",
+                  "description": "For a text object that crosses an area's edge."
+                }
+              },
+              "required": [
+                "areas",
+                "op"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "PdfRevision": {
+          "description": "Content-addressed identity of one set of PDF bytes. Two handles opened from equal bytes carry equal revisions; every write produces a new one.",
+          "properties": {
+            "byte_size": {
+              "description": "`byteSize` and `contentHash` are the legacy spellings, still read: published manifests on disk carry them.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "content_hash": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "byte_size",
+            "content_hash"
+          ],
+          "type": "object"
+        },
+        "PdfTransaction": {
+          "additionalProperties": false,
+          "description": "Unknown fields are refused: a misspelled guard would otherwise be dropped and the transaction would run unguarded.",
+          "properties": {
+            "actor": {
+              "default": null,
+              "description": "Who the edit is attributed to — an OS login name for a human edit, the agent's name for an agent run. Stamped by the host command, never trusted from the wire alone; the response carries the transaction as applied so the ledger records what ran, not what was sent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "base_revision": {
+              "$ref": "#/definitions/PdfRevision",
+              "description": "The revision the edits were composed against: copy it from the latest open, inspect or apply result. Any other revision is refused as stale."
+            },
+            "edits": {
+              "items": {
+                "$ref": "#/definitions/PdfOperation"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "base_revision",
+            "edits"
+          ],
+          "type": "object"
+        },
+        "RedactArea": {
+          "additionalProperties": false,
+          "description": "One rectangle to redact.",
+          "properties": {
+            "page": {
+              "format": "uint32",
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "rect": {
+              "description": "`[left, bottom, right, top]` in PDF points, origin bottom-left.",
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            }
+          },
+          "required": [
+            "page",
+            "rect"
+          ],
+          "type": "object"
+        },
+        "StraddlePolicy": {
+          "description": "What happens to an object that crosses an area's edge.",
+          "oneOf": [
+            {
+              "description": "Refuse the redaction, naming the object and its bounds (default).",
+              "enum": [
+                "refuse"
+              ],
+              "type": "string"
+            },
+            {
+              "description": "Remove the whole object, including what it draws outside the area; the report lists that collateral.",
+              "enum": [
+                "remove_whole_object"
+              ],
+              "type": "string"
+            }
+          ]
+        },
+        "WatermarkLayer": {
+          "description": "Where a watermark sits relative to the page's own content.",
+          "oneOf": [
+            {
+              "description": "Drawn over everything the page draws (default).",
+              "enum": [
+                "foreground"
+              ],
+              "type": "string"
+            },
+            {
+              "description": "Drawn under everything the page draws: text keeps its ink, and an opaque image or fill hides the watermark.",
+              "enum": [
+                "background"
+              ],
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "properties": {
+        "pdf_id": {
+          "type": "string"
+        },
+        "transaction": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PdfTransaction"
+            }
+          ],
+          "description": "`base_revision` is required: copy the revision from the latest open, inspect or apply result."
+        }
+      },
+      "required": [
+        "pdf_id",
+        "transaction"
+      ],
+      "title": "ApplyPdfEditsRequest",
+      "type": "object"
+    },
+    "name": "apply_pdf_edits",
+    "outputSchema": {
+      "properties": {
+        "audit_error": {
+          "type": "string"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "completion_state": {
+          "enum": [
+            "edited_not_saved",
+            "audit_failed"
+          ],
+          "type": "string"
+        },
+        "contract_version": {
+          "enum": [
+            1
+          ],
+          "type": "integer"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pdf_id": {
+          "type": "string"
+        },
+        "receipt": {
+          "required": [
+            "base_revision",
+            "output_revision",
+            "steps",
+            "verification",
+            "preservation"
+          ],
+          "type": "object"
+        },
+        "revision": {
+          "properties": {
+            "byte_size": {
+              "type": "integer"
+            },
+            "content_hash": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "byte_size",
+            "content_hash"
+          ],
+          "type": "object"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "contract_version",
+        "pdf_id",
+        "revision",
+        "complete",
+        "truncated",
+        "next_cursor",
+        "warnings",
+        "receipt",
+        "completion_state"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Replay the last transaction on the revision before it and re-check this revision's bytes: status is verified, incomplete (a check could not run), failed or unedited.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "definitions": {
+        "PdfRevision": {
+          "description": "Content-addressed identity of one set of PDF bytes. Two handles opened from equal bytes carry equal revisions; every write produces a new one.",
+          "properties": {
+            "byte_size": {
+              "description": "`byteSize` and `contentHash` are the legacy spellings, still read: published manifests on disk carry them.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "content_hash": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "byte_size",
+            "content_hash"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "pdf_id": {
+          "type": "string"
+        },
+        "revision": {
+          "$ref": "#/definitions/PdfRevision"
+        }
+      },
+      "required": [
+        "pdf_id",
+        "revision"
+      ],
+      "title": "VerifyPdfEditsRequest",
+      "type": "object"
+    },
+    "name": "verify_pdf_edits",
+    "outputSchema": {
+      "properties": {
+        "audit_error": {
+          "type": "string"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "completion_state": {
+          "enum": [
+            "audit_failed"
+          ],
+          "type": "string"
+        },
+        "contract_version": {
+          "enum": [
+            1
+          ],
+          "type": "integer"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pdf_id": {
+          "type": "string"
+        },
+        "revision": {
+          "properties": {
+            "byte_size": {
+              "type": "integer"
+            },
+            "content_hash": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "byte_size",
+            "content_hash"
+          ],
+          "type": "object"
+        },
+        "status": {
+          "enum": [
+            "verified",
+            "incomplete",
+            "failed",
+            "unedited"
+          ],
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "verification": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "contract_version",
+        "pdf_id",
+        "revision",
+        "complete",
+        "truncated",
+        "next_cursor",
+        "warnings",
+        "status",
+        "verification"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "Re-verify, then publish this revision through the host's destination policy and audit. A failed re-verification publishes nothing; an incomplete one publishes with completion incomplete.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "definitions": {
+        "PdfRevision": {
+          "description": "Content-addressed identity of one set of PDF bytes. Two handles opened from equal bytes carry equal revisions; every write produces a new one.",
+          "properties": {
+            "byte_size": {
+              "description": "`byteSize` and `contentHash` are the legacy spellings, still read: published manifests on disk carry them.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "content_hash": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "byte_size",
+            "content_hash"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "destination": {
+          "default": null,
+          "description": "Omit to let the host choose its normal versioned destination.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pdf_id": {
+          "type": "string"
+        },
+        "revision": {
+          "$ref": "#/definitions/PdfRevision"
+        }
+      },
+      "required": [
+        "pdf_id",
+        "revision"
+      ],
+      "title": "SavePdfRequest",
+      "type": "object"
+    },
+    "name": "save_pdf",
+    "outputSchema": {
+      "properties": {
+        "audit_error": {
+          "type": "string"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "completion": {
+          "enum": [
+            "verified",
+            "incomplete",
+            "unedited"
+          ],
+          "type": "string"
+        },
+        "completion_state": {
+          "enum": [
+            "saved",
+            "audit_failed"
+          ],
+          "type": "string"
+        },
+        "content_hash": {
+          "type": "string"
+        },
+        "contract_version": {
+          "enum": [
+            1
+          ],
+          "type": "integer"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output": {
+          "properties": {
+            "reference": {
+              "type": "string"
+            },
+            "revision": {
+              "required": [
+                "byte_size",
+                "content_hash"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "reference",
+            "revision"
+          ],
+          "type": "object"
+        },
+        "pdf_id": {
+          "type": "string"
+        },
+        "preservation": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "revision": {
+          "properties": {
+            "byte_size": {
+              "type": "integer"
+            },
+            "content_hash": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "byte_size",
+            "content_hash"
+          ],
+          "type": "object"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "contract_version",
+        "pdf_id",
+        "revision",
+        "complete",
+        "truncated",
+        "next_cursor",
+        "warnings",
+        "output",
+        "content_hash",
+        "completion",
+        "preservation",
+        "completion_state"
+      ],
+      "type": "object"
+    }
+  }
+]

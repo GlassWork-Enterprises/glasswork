@@ -1,0 +1,19 @@
+GlassSlides CLI
+Copyright (c) 2026 GlassWork Enterprises Inc. and GlassWork contributors
+
+The glassslides-cli crate is licensed under the Apache License, Version 2.0.
+See LICENSE. It is an internal adapter and is not published.
+
+No Microsoft code, fonts, or proprietary PowerPoint runtime is bundled.
+Native PowerPoint rendering is unverified: the CLI's renders are GlassSlides'
+own previews.
+
+The binary links glassslides-core, which embeds the fonts and depends on the
+shared code listed in crates/glassslides-core/NOTICE (Inter, Carlito,
+Liberation and Caladea, under the SIL Open Font License 1.1 or the Apache
+License 2.0). Those notices and license files apply to the binary too.
+
+Linked Rust dependencies use permissive licenses; see
+crates/glassslides-core/NOTICE and Cargo.lock for the resolved inventory.
+The CLI adds no dependency beyond the core's: serde and serde_json are MIT
+OR Apache-2.0, and zip (MIT) is a test-only dependency here.

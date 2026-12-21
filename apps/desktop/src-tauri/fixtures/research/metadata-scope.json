@@ -1,0 +1,158 @@
+[
+  {
+    "id": "report-header",
+    "text": "Northstar Annual Report 2025\nPublished 2026-03-02\nFor the year ended 31 December 2025\nRevenue increased.",
+    "publicationStatus": "declared",
+    "periodStatus": "declared",
+    "columns": [],
+    "unitStatus": "unknown",
+    "sourceHeader": {
+      "publicationStatus": "declared",
+      "publicationValue": "2026-03-02",
+      "periodStatus": "declared"
+    }
+  },
+  {
+    "id": "mixed-column-units",
+    "text": "Segment comparison\n| Metric | FY2024 (USD millions) | FY2025 (EUR thousands) |\n| --- | --- | --- |\n| Revenue | 12 | 15000 |",
+    "publicationStatus": "unknown",
+    "periodStatus": "unknown",
+    "columns": [
+      {
+        "column": 2,
+        "period": "FY2024",
+        "unit": "USD millions",
+        "unitStatus": "declared"
+      },
+      {
+        "column": 3,
+        "period": "FY2025",
+        "unit": "EUR thousands",
+        "unitStatus": "declared"
+      }
+    ],
+    "unitStatus": "unknown",
+    "sourceHeader": null
+  },
+  {
+    "id": "table-footnote-default",
+    "text": "| Metric | FY2024 | FY2025 (EUR thousands) |\n| --- | --- | --- |\n| Revenue | 12 | 15 |\nAll amounts in USD millions unless otherwise stated.",
+    "publicationStatus": "unknown",
+    "periodStatus": "unknown",
+    "columns": [
+      {
+        "column": 2,
+        "period": "FY2024",
+        "unit": "USD millions",
+        "unitStatus": "declared"
+      },
+      {
+        "column": 3,
+        "period": "FY2025",
+        "unit": "EUR thousands",
+        "unitStatus": "declared"
+      }
+    ],
+    "unitStatus": "unknown",
+    "sourceHeader": null
+  },
+  {
+    "id": "conflicting-table-footnote",
+    "text": "| Metric | FY2025 (EUR thousands) |\n| --- | --- |\n| Revenue | 12 |\nAll amounts in USD millions.",
+    "publicationStatus": "unknown",
+    "periodStatus": "unknown",
+    "columns": [
+      {
+        "column": 2,
+        "period": "FY2025",
+        "unit": "EUR thousands",
+        "unitStatus": "conflicting"
+      }
+    ],
+    "unitStatus": "unknown",
+    "sourceHeader": null
+  },
+  {
+    "id": "unrelated-dates",
+    "text": "Imported at: 2026-04-01\nModified at: 2026-03-01\nA customer joined on 2025-01-01.\nThe definition of retention is unchanged.",
+    "publicationStatus": "unknown",
+    "periodStatus": "unknown",
+    "columns": [],
+    "unitStatus": "unknown",
+    "sourceHeader": null
+  },
+  {
+    "id": "conflicting-passages",
+    "text": "Publication date: 2026-01-01\nPublication date: 2026-02-01\nReporting period: FY2024\nReporting period: FY2025",
+    "publicationStatus": "conflicting",
+    "periodStatus": "conflicting",
+    "columns": [],
+    "unitStatus": "unknown",
+    "sourceHeader": {
+      "publicationStatus": "conflicting",
+      "publicationValue": "2026-01-01",
+      "periodStatus": "conflicting"
+    }
+  },
+  {
+    "id": "ambiguous-year-and-unit",
+    "text": "| Product | 2024 | 2025 |\n| --- | --- | --- |\n| Model | 3 | 4 |",
+    "publicationStatus": "unknown",
+    "periodStatus": "unknown",
+    "columns": [
+      {
+        "column": 2,
+        "period": null,
+        "unit": null,
+        "unitStatus": "unknown"
+      },
+      {
+        "column": 3,
+        "period": null,
+        "unit": null,
+        "unitStatus": "unknown"
+      }
+    ],
+    "unitStatus": "unknown",
+    "query": "Product Model 2024 2025",
+    "sourceHeader": null
+  },
+  {
+    "id": "nonadjacent-unit-not-inherited",
+    "text": "Units: USD millions\nDiscussion concerns an unrelated example.\n| Metric | FY2025 |\n| --- | --- |\n| Headcount | 23 |",
+    "publicationStatus": "unknown",
+    "periodStatus": "unknown",
+    "columns": [
+      {
+        "column": 2,
+        "period": "FY2025",
+        "unit": null,
+        "unitStatus": "unknown"
+      }
+    ],
+    "unitStatus": "declared",
+    "sourceHeader": null
+  },
+  {
+    "id": "later-table-source-header",
+    "text": "Northstar Annual Report\nPublished 2026-03-02\nFor the year ended 31 December 2025\n\nGeneral background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. General background discussion. \n| Metric | FY2024 (EUR millions) |\n| --- | --- |\n| Revenue | 12 |",
+    "publicationStatus": "unknown",
+    "periodStatus": "unknown",
+    "unitStatus": "unknown",
+    "columns": [
+      {
+        "column": 2,
+        "period": "FY2024",
+        "unit": "EUR millions",
+        "unitStatus": "declared"
+      }
+    ],
+    "query": "Revenue FY2024",
+    "retrievalOnly": true,
+    "sourceHeader": {
+      "publicationStatus": "declared",
+      "publicationValue": "2026-03-02",
+      "periodStatus": "declared"
+    }
+  }
+]

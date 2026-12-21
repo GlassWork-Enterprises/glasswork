@@ -1,0 +1,10 @@
+[package]
+name = "glassdocx-clean-room-consumer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+glassdocx-core = { version = "0.1.0", path = "../../crates/glassdocx-core" }

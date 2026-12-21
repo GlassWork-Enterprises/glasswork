@@ -1,0 +1,26 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# eslint-config-next accepts @typescript-eslint 5-8; without this pin pnpm
+# dedupes to apps/desktop's v6, which crashes under apps/web's ESLint 9
+# (context.getScope was removed). Scoped to eslint-config-next only, so
+# apps/desktop keeps its own direct @typescript-eslint@6 + ESLint 8.
+overrides:
+  "eslint-config-next>@typescript-eslint/eslint-plugin": "^8.0.0"
+  "eslint-config-next>@typescript-eslint/parser": "^8.0.0"
+
+# docx-preview 0.4.0, patched for undo-safe tab refresh and inline characters.
+# Drop each once upstream
+# (VolodymyrBaydalka/docxjs) does the same:
+# - It has no `w:cr` case: a carriage return drew nothing while GlassDocx
+#   reads it as "\n", so the paragraph read differently from the model and
+#   stayed read-only. The patch draws it as a line break.
+# - Its deferred tab-stop pass added and removed a <div> on <body>, and
+#   Chrome ends an open typing group on ANY node removal: typing into the
+#   DOCX reader as that pass ran was undone in two pieces. The patch
+#   measures nothing and edits the tab's text node in place.
+# - Non-breaking/soft hyphens and positional tabs must retain the characters
+#   counted by the core, so displayed selections use the same scalar offsets.
+patchedDependencies:
+  docx-preview@0.4.0: patches/docx-preview@0.4.0.patch

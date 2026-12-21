@@ -1,0 +1,166 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index 4891c68..3cd1d27 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -173,6 +173,7 @@ pub mod prelude {
+         pdf::document::page::text::*,
+         pdf::document::page::{
+             PdfPage, PdfPageContentRegenerationStrategy, PdfPageOrientation, PdfPageRenderRotation,
++            PdfStructElementInfo,
+         },
+         pdf::document::pages::*,
+         pdf::document::permissions::*,
+diff --git a/src/pdf/document/page.rs b/src/pdf/document/page.rs
+index da49dfb..d9c95ee 100644
+--- a/src/pdf/document/page.rs
++++ b/src/pdf/document/page.rs
+@@ -21,6 +21,7 @@ mod flatten; // Keep internal flatten operation private.
+ 
+ use object::ownership::PdfPageObjectOwnership;
+ 
++use crate::bindgen::FPDF_STRUCTELEMENT;
+ use crate::bindgen::{
+     FLATTEN_FAIL, FLATTEN_NOTHINGTODO, FLATTEN_SUCCESS, FLAT_PRINT, FPDF_DOCUMENT, FPDF_FORMHANDLE,
+     FPDF_PAGE,
+@@ -43,10 +44,14 @@ use crate::pdf::matrix::{PdfMatrix, PdfMatrixValue};
+ use crate::pdf::points::PdfPoints;
+ use crate::pdf::rect::PdfRect;
+ use crate::pdfium::PdfiumLibraryBindingsAccessor;
++use crate::utils::mem::create_byte_buffer;
++use crate::utils::utf16le::get_string_from_pdfium_utf16le_bytes;
++use std::collections::HashSet;
+ use std::collections::{hash_map::Entry, HashMap};
+ use std::f32::consts::{FRAC_PI_2, PI};
+ use std::marker::PhantomData;
+ use std::os::raw::{c_double, c_int};
++use std::os::raw::{c_ulong, c_void};
+ 
+ #[cfg(doc)]
+ use crate::pdf::document::{PdfDocument, PdfPages};
+@@ -1006,6 +1011,126 @@ impl<'a> PdfPage<'a> {
+     }
+ }
+ 
++impl<'a> PdfPage<'a> {
++    /// This page's part of the document's tagged structure tree, flattened
++    /// pre-order (each element before its children), at most `max` elements.
++    /// The first value reports whether the document is tagged (its catalog's
++    /// `/MarkInfo` has `/Marked true`, `FPDFCatalog_IsTagged`); PDFium loads no
++    /// structure tree for an untagged document, so its list is always empty,
++    /// even when the catalog has a `/StructTreeRoot`. Each element is listed
++    /// once, so a malformed tree whose kids lead back to an element ends.
++    /// The tree is opened with `FPDF_StructTree_GetForPage` and closed before
++    /// returning; no handle outlives the call.
++    pub fn structure_elements(
++        &self,
++        max: usize,
++    ) -> Result<(bool, Vec<PdfStructElementInfo>), PdfiumError> {
++        let bindings = self.bindings();
++        let tagged =
++            bindings.is_true(unsafe { bindings.FPDFCatalog_IsTagged(self.document_handle) });
++        // PDFium returns no tree for an untagged document.
++        let tree = unsafe { bindings.FPDF_StructTree_GetForPage(self.page_handle) };
++        if tree.is_null() {
++            return Ok((tagged, Vec::new()));
++        }
++        let mut elements = Vec::new();
++        let mut listed = HashSet::new();
++        let mut stack: Vec<(FPDF_STRUCTELEMENT, usize)> = Vec::new();
++        unsafe {
++            for index in (0..bindings.FPDF_StructTree_CountChildren(tree)).rev() {
++                stack.push((bindings.FPDF_StructTree_GetChildAtIndex(tree, index), 0));
++            }
++            while let Some((element, depth)) = stack.pop() {
++                if elements.len() >= max {
++                    break;
++                }
++                // Marked-content kids are not elements; PDFium returns null for them.
++                if element.is_null() || !listed.insert(element) {
++                    continue;
++                }
++                let marked_content_ids = (0..bindings
++                    .FPDF_StructElement_GetMarkedContentIdCount(element)
++                    .max(0))
++                    .map(|index| {
++                        bindings.FPDF_StructElement_GetMarkedContentIdAtIndex(element, index)
++                    })
++                    .filter(|id| *id >= 0)
++                    .collect();
++                elements.push(PdfStructElementInfo {
++                    depth,
++                    element_type: struct_element_text(|buffer, length| {
++                        bindings.FPDF_StructElement_GetType(element, buffer, length)
++                    })
++                    .unwrap_or_default(),
++                    title: struct_element_text(|buffer, length| {
++                        bindings.FPDF_StructElement_GetTitle(element, buffer, length)
++                    }),
++                    alt_text: struct_element_text(|buffer, length| {
++                        bindings.FPDF_StructElement_GetAltText(element, buffer, length)
++                    }),
++                    actual_text: struct_element_text(|buffer, length| {
++                        bindings.FPDF_StructElement_GetActualText(element, buffer, length)
++                    }),
++                    lang: struct_element_text(|buffer, length| {
++                        bindings.FPDF_StructElement_GetLang(element, buffer, length)
++                    }),
++                    id: struct_element_text(|buffer, length| {
++                        bindings.FPDF_StructElement_GetID(element, buffer, length)
++                    }),
++                    marked_content_ids,
++                });
++                for index in (0..bindings.FPDF_StructElement_CountChildren(element)).rev() {
++                    stack.push((
++                        bindings.FPDF_StructElement_GetChildAtIndex(element, index),
++                        depth + 1,
++                    ));
++                }
++            }
++            bindings.FPDF_StructTree_Close(tree);
++        }
++        Ok((tagged, elements))
++    }
++}
++
++/// A struct element string, which PDFium writes as NUL-terminated UTF-16LE:
++/// `read(buffer, length)` is asked for the byte length first, then fills a
++/// buffer of that length. `None` when the entry is absent or empty.
++fn struct_element_text(read: impl Fn(*mut c_void, c_ulong) -> c_ulong) -> Option<String> {
++    let length = read(std::ptr::null_mut(), 0);
++    if length == 0 {
++        return None;
++    }
++    let mut buffer = create_byte_buffer(length as usize);
++    if read(buffer.as_mut_ptr() as *mut c_void, length) != length {
++        return None;
++    }
++    get_string_from_pdfium_utf16le_bytes(buffer)
++}
++
++/// One element of a page's tagged structure tree, as
++/// [PdfPage::structure_elements] lists it.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct PdfStructElementInfo {
++    /// 0 for a child of the structure tree root, 1 for its children, and so on.
++    pub depth: usize,
++    /// The structure type (`/S`) after the tree's `/RoleMap`, such as `H1`, `P`
++    /// or `Figure`; empty when the element has none.
++    pub element_type: String,
++    /// The element's title (`/T`).
++    pub title: Option<String>,
++    /// The alternate description (`/Alt`), such as a figure's.
++    pub alt_text: Option<String>,
++    /// The replacement text (`/ActualText`).
++    pub actual_text: Option<String>,
++    /// The language (`/Lang`).
++    pub lang: Option<String>,
++    /// The element identifier (`/ID`).
++    pub id: Option<String>,
++    /// The marked-content ids (`/MCID`) of this page's content that the element
++    /// owns directly, in `/K` order.
++    pub marked_content_ids: Vec<i32>,
++}
++
+ impl<'a> Drop for PdfPage<'a> {
+     /// Closes this [PdfPage], releasing held memory.
+     #[inline]

@@ -1,0 +1,19 @@
+{
+  "what": "custom column widths and row heights, a number truncated by a narrow column, and a text label overflowing into empty right neighbours",
+  "rowStart": 1, "rowEnd": 4, "colStart": 1, "colEnd": 4,
+  "colWidths": [[1, 40], [2, 300], [3, 40]],
+  "rowHeights": [[2, 20], [3, 100]],
+  "cells": [
+    {"r": 1, "c": 1, "v": "A very long label that runs well past its column", "t": "s"},
+
+    {"r": 2, "c": 1, "v": "1234567890123", "nf": "#,##0", "t": "n"},
+    {"r": 2, "c": 2, "v": "wide column", "t": "s"},
+    {"r": 2, "c": 3, "v": "9876543210", "t": "n"},
+
+    {"r": 3, "c": 1, "v": "tall", "t": "s"},
+    {"r": 3, "c": 2, "v": "Right-aligned text does not spill", "t": "s", "st": {"al": {"h": "right"}}},
+
+    {"r": 4, "c": 2, "v": "blocked", "t": "s"},
+    {"r": 4, "c": 3, "v": "stop", "t": "s"}
+  ]
+}

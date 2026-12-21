@@ -1,0 +1,54 @@
+{
+  "name": "@glasswork/glassdocx-editor",
+  "version": "0.1.0",
+  "description": "Framework-independent GlassDocx transaction builders and comment and revision review models.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GlassWork-Enterprises/glasswork.git",
+    "directory": "packages/glassdocx-editor"
+  },
+  "engines": {
+    "node": ">=22.11.0"
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "browser": "./src/index.ts",
+      "import": "./dist/index.js"
+    },
+    "./review": {
+      "types": "./dist/review.d.ts",
+      "browser": "./src/review.ts",
+      "import": "./dist/review.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./review": {
+        "types": "./dist/review.d.ts",
+        "import": "./dist/review.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "pnpm build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "@glasswork/glassdocx": "workspace:*"
+  }
+}

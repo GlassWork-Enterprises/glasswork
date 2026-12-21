@@ -1,0 +1,23 @@
+id: docx-reconcile-01
+title: "Reconcile two report versions"
+format: docx
+category: workflow
+lane: C
+seed:
+  - seed/v1.docx
+  - seed/v2.docx
+prompt: "Two versions of the weekly report exist: v1.docx (the base) and v2.docx (a colleague's edits). Reconcile them into v1.docx: apply v2's updated revenue figure and add v2's new outlook paragraph. Keep everything else from v1."
+budget:
+  max_tool_calls: 20
+assertions:
+  - kind: paragraph_text
+    index: 1
+    contains: "110"
+  - kind: paragraph_text
+    index: 3
+    contains: "Outlook is positive."
+  - kind: paragraph_text
+    index: 2
+    contains: "Costs were 60."
+  - kind: file_well_formed
+    path: "v1.docx"

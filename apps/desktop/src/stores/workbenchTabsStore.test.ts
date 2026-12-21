@@ -1,0 +1,55 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { useWorkbenchTabsStore } from './workbenchTabsStore';
+
+describe('workbenchTabsStore', () => {
+  beforeEach(() => {
+    useWorkbenchTabsStore.getState().reset();
+  });
+
+  it('opens tabs in order and reopening never duplicates or reorders', () => {
+    const { openTab } = useWorkbenchTabsStore.getState();
+    openTab('a');
+    openTab('b');
+    openTab('c');
+    openTab('a');
+    expect(useWorkbenchTabsStore.getState().tabIds).toEqual(['a', 'b', 'c']);
+  });
+
+  it('closeTab hands back the right neighbor, then the left, then null', () => {
+    const { openTab, closeTab } = useWorkbenchTabsStore.getState();
+    openTab('a');
+    openTab('b');
+    openTab('c');
+
+    expect(closeTab('b')).toBe('c');
+    expect(useWorkbenchTabsStore.getState().tabIds).toEqual(['a', 'c']);
+    expect(closeTab('c')).toBe('a');
+    expect(closeTab('a')).toBeNull();
+    expect(useWorkbenchTabsStore.getState().tabIds).toEqual([]);
+    // Closing something never opened is a no-op, not a crash.
+    expect(closeTab('ghost')).toBeNull();
+  });
+
+  it('moveTab reorders with clamping and ignores unknown ids', () => {
+    const { openTab, moveTab } = useWorkbenchTabsStore.getState();
+    openTab('a');
+    openTab('b');
+    openTab('c');
+
+    moveTab('c', 0);
+    expect(useWorkbenchTabsStore.getState().tabIds).toEqual(['c', 'a', 'b']);
+    moveTab('c', 99);
+    expect(useWorkbenchTabsStore.getState().tabIds).toEqual(['a', 'b', 'c']);
+    moveTab('ghost', 0);
+    expect(useWorkbenchTabsStore.getState().tabIds).toEqual(['a', 'b', 'c']);
+  });
+
+  it('pruneTabs drops only sessions the backend no longer lists', () => {
+    const { openTab, pruneTabs } = useWorkbenchTabsStore.getState();
+    openTab('a');
+    openTab('deleted-elsewhere');
+    openTab('b');
+    pruneTabs(['a', 'b', 'unrelated']);
+    expect(useWorkbenchTabsStore.getState().tabIds).toEqual(['a', 'b']);
+  });
+});

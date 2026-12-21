@@ -1,0 +1,175 @@
+[
+  {
+    "name": "median_odd_count",
+    "cells": {
+      "A1": "=MEDIAN(1,5,3)"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "number",
+        "value": 3.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "median_even_count_averages",
+    "cells": {
+      "A1": "=MEDIAN(1,2,3,4)"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "number",
+        "value": 2.5
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "stdev_s_sample",
+    "cells": {
+      "A1": "2",
+      "A2": "4",
+      "A3": "4",
+      "A4": "4",
+      "A5": "5",
+      "A6": "5",
+      "A7": "7",
+      "A8": "9",
+      "B1": "=STDEV.S(A1:A8)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 2.138089935299395
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "percentile_inc_quarter",
+    "cells": {
+      "A1": "1",
+      "A2": "2",
+      "A3": "3",
+      "A4": "4",
+      "B1": "=PERCENTILE.INC(A1:A4,0.25)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 1.75
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "percentile_inc_median",
+    "cells": {
+      "A1": "1",
+      "A2": "2",
+      "A3": "3",
+      "A4": "4",
+      "B1": "=PERCENTILE.INC(A1:A4,0.5)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 2.5
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "large_second",
+    "cells": {
+      "A1": "10",
+      "A2": "40",
+      "A3": "20",
+      "A4": "30",
+      "B1": "=LARGE(A1:A4,2)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 30.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "small_second",
+    "cells": {
+      "A1": "10",
+      "A2": "40",
+      "A3": "20",
+      "A4": "30",
+      "B1": "=SMALL(A1:A4,2)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 20.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "rank_eq_descending_default",
+    "cells": {
+      "A1": "10",
+      "A2": "40",
+      "A3": "20",
+      "A4": "30",
+      "B1": "=RANK.EQ(20,A1:A4)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 3.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "rank_eq_ascending",
+    "cells": {
+      "A1": "10",
+      "A2": "40",
+      "A3": "20",
+      "A4": "30",
+      "B1": "=RANK.EQ(20,A1:A4,1)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 2.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "large_out_of_range_is_num_error",
+    "cells": {
+      "A1": "10",
+      "A2": "40",
+      "A3": "20",
+      "A4": "30",
+      "B1": "=LARGE(A1:A4,5)"
+    },
+    "expect": {
+      "cell": "B1",
+      "error": "#NUM!"
+    },
+    "known_fail": false
+  }
+]

@@ -1,0 +1,52 @@
+# Getting Started With GlassWork
+
+GlassWork is a desktop app centered on Workroom for delegated work, project depth, and source-grounded research.
+
+## Install
+
+Use an Apple Silicon Mac for the first GlassWork public beta. The signed, notarized universal installer targets macOS 13 or newer; Intel and Ventura runtime support are not yet verified. Download it from [GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases) once the release is listed there. Windows and Linux installers are planned for later. For development, see [Build from source](../README.md#build-from-source).
+
+## First Run
+
+1. Until a model is connected, GlassWork opens on Connect a model: paste a provider API key (GlassWork sends one short test message and saves the key only if it answers), or pick a model from a local Ollama. A launch that already finds a stored provider key or an Ollama model skips the screen and makes that model the default. Skip for now opens Workroom, and the screen does not return.
+2. To change models later, add a provider API key under Settings > Models, or install [Ollama](https://ollama.com/download) and choose a local model from the model picker. GlassWork needs no account.
+3. Create or select a Workroom project when you want GlassWork to read or write files in a folder.
+4. Use Workroom for delegated work, terminal-backed tasks, approvals, and Plan mode.
+5. Use Workroom's Code mode for work inside a code project: it reads, edits, searches, and runs commands there, and asks before deleting files with `rm` or `Remove-Item` and before discarding uncommitted work with git.
+6. Use Workroom's Grounded Research mode for grounded answers, citations, source sets, and research artifacts.
+
+## Provider Choices
+
+- Connected provider keys for OpenAI, Anthropic, Google, Groq, xAI, Meta, DeepSeek, Mistral, NVIDIA, Z.ai, Kimi, Qwen, and OpenRouter call those providers directly from the desktop app, and the provider bills you.
+- Ollama runs models on your machine and needs no API key. Models download once and take 2.5 to 20 GB each; see [Providers](providers.md#recommended-models-by-hardware).
+
+## Folder Access
+
+GlassWork works in the folders you grant; a read or write outside them asks first unless Auto-apply is on or the project has full access (outside Code mode). Protected locations stay blocked in every mode, including credential folders such as `~/.ssh`, private keys, `.env` files and `.pem`/`.key` files: file tools are checked by path, and a shell command or Python script is refused when its text names one. That is a check on the command text, not process isolation. See [Configuration](configuration.md#file-access).
+
+## Shortcuts
+
+Open Settings with the Settings button in the title bar. [Configuration](configuration.md#shortcuts) lists the keyboard shortcuts.
+
+## Good First Tasks
+
+```text
+Summarize the files in this project and identify the risky release blockers.
+```
+
+```text
+Create a concise memo from these sources with citations for each claim.
+```
+
+```text
+Review the current git diff, explain what changed, and suggest a commit message.
+```
+
+## Troubleshooting
+
+- No provider configured: open Settings > Models and add a provider key, or start a local Ollama model.
+- API key invalid: verify it in the provider dashboard, then re-enter and save it under Settings > Models.
+- Cannot access a folder: create or select a Workroom project rooted at that folder and review the project permission.
+- Ollama not detected: start Ollama and confirm `ollama serve` is running.
+
+More detail: [Configuration](configuration.md), [Providers](providers.md), [FAQ](faq.md).

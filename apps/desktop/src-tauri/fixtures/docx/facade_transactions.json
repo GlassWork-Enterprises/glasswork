@@ -1,0 +1,299 @@
+{
+  "_comment": "Transactions the reader facade composes, byte-for-byte the shapes apply_docx_edits accepts. Read by the vitest builder test (equality) and the Rust parity test (deserialize; apply review and paragraph authoring entries to report.docx with corpus-owned anchors). Wire naming is snake_case.",
+  "reply_comment": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "reply_comment", "parent_id": "0", "text": "Confirmed against the ledger." }]
+  },
+  "set_comment_resolved": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "set_comment_resolved", "comment_id": "0", "resolved": true }]
+  },
+  "replace_text_range": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": true,
+    "author": null,
+    "edits": [{
+      "op": "replace_text_range",
+      "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." },
+      "start": 16, "end": 31, "expected_text": "remained strong", "text": "exceeded the forecast"
+    }]
+  },
+  "replace_all_text": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": true,
+    "author": null,
+    "edits": [{ "op": "replace_all_text", "find": "strong", "replace": "robust", "match_case": false, "whole_word": true, "scope": null, "max_replacements": null }]
+  },
+  "replace_in_paragraph": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "replace_all_text", "find": "Cash", "replace": "Free cash", "match_case": true, "whole_word": false, "scope": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "max_replacements": null }]
+  },
+  "resolve_change": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "resolve_change", "action": "accept", "identity": {
+      "revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+      "part": "word/document.xml",
+      "members": [{ "start": 120, "id": "7", "kind": "run_insertion" }]
+    } }]
+  },
+  "replace_paragraph": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": true,
+    "author": null,
+    "edits": [{
+      "op": "set_paragraph_text",
+      "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." },
+      "text": "Cash generation exceeded the forecast."
+    }]
+  },
+  "insert_paragraph": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": true,
+    "author": null,
+    "edits": [{
+      "op": "insert_paragraph",
+      "after": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." },
+      "text": "Updated outlook",
+      "style": "Heading1"
+    }]
+  },
+  "delete_paragraph": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": true,
+    "author": null,
+    "edits": [{
+      "op": "delete_paragraph",
+      "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }
+    }]
+  },
+  "accept_paragraph": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{
+      "op": "accept_changes",
+      "scope": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." },
+      "by_author": null
+    }]
+  },
+  "table": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{
+      "op": "insert_table",
+      "after": null,
+      "table": { "rows": [["Metric", "Value"], ["Revenue", "125"]], "header_rows": 1, "column_widths_twips": null }
+    }]
+  },
+  "comment_text_range": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{
+      "op": "add_comment_text_range",
+      "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." },
+      "start": 0, "end": 15, "expected_text": "Cash generation",
+      "text": "Check against the ledger."
+    }]
+  },
+  "comment": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [
+      {
+        "op": "add_comment",
+        "anchor": {
+          "kind": "docx",
+          "part": "word/document.xml",
+          "paragraph_id": "AAAA0003",
+          "text": "Cash generation remained strong."
+        },
+        "text": "Check against the ledger."
+      }
+    ]
+  },
+  "accept": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "accept_changes", "scope": null, "by_author": null }]
+  },
+  "delete_comment": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "delete_comment", "comment_id": "0" }]
+  },
+  "reject": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "reject_changes", "scope": null, "by_author": null }]
+  },
+  "accept_by_author": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "accept_changes", "scope": null, "by_author": "Reviewer" }]
+  },
+  "insert_text": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "insert_text", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "offset": 16, "text": "has " }]
+  },
+  "insert_text_after_objects": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "insert_text", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "offset": 16, "text": " More.", "after_objects": 1 }]
+  },
+  "insert_formatted_text": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "insert_formatted_text", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "offset": 16, "runs": [{ "text": "a", "format": { "bold": true } }, { "text": " b ", "format": {} }, { "text": "c", "format": { "italic": true } }], "after_objects": 1 }]
+  },
+  "split_paragraph": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "split_paragraph", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "offset": 16 }]
+  },
+  "join_paragraph": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": true,
+    "author": null,
+    "edits": [{ "op": "join_paragraph", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." } }]
+  },
+  "replace_text_span": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "replace_text_span", "start": { "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "offset": 16 }, "end": { "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0004", "text": "Margins held." }, "offset": 8 }, "expected_text": "remained strong.\nMargins ", "text": "improved; " }]
+  },
+  "format_text_range": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": true,
+    "author": null,
+    "edits": [{ "op": "format_text_range", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "start": 0, "end": 15, "expected_text": "Cash generation", "format": { "bold": true, "italic": false } }]
+  },
+  "format_text_range_face": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "format_text_range", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "start": 16, "end": 31, "expected_text": "remained strong", "format": { "font_family": "Georgia", "font_size_half_points": 28, "color": "FF0000", "highlight": "light_gray", "vertical_align": "superscript" } }]
+  },
+  "format_paragraph": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "format_paragraph", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "format": { "style": "Heading1", "alignment": "center", "list": "numbered" } }]
+  },
+  "format_paragraph_layout": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "format_paragraph", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "format": { "indent": { "left_twips": 720, "right_twips": 360, "first_line_twips": -360 }, "spacing": { "before_twips": 240, "after_twips": 0, "line": { "kind": "multiple", "lines_x100": 150 } }, "keep_with_next": true, "keep_lines": false, "page_break_before": false } }]
+  },
+  "format_paragraph_list_level": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "format_paragraph", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "format": { "list": "bullet", "list_level": 2 } }]
+  },
+  "insert_hyperlink": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "insert_hyperlink", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "start": 0, "end": 15, "expected_text": "Cash generation", "url": "https://example.com/cash" }]
+  },
+  "insert_note": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "insert_note", "kind": "footnote", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "offset": 32, "text": "Source: treasury report." }]
+  },
+  "set_header_footer": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "set_header_footer", "kind": "footer", "text": "Page ", "page_number": true, "alignment": "center" }]
+  },
+  "set_page_setup": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "set_page_setup", "setup": { "orientation": "landscape", "margins": { "top_twips": 720, "right_twips": 1080, "bottom_twips": 720, "left_twips": 1080 } } }]
+  },
+  "set_page_setup_section": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "set_page_setup", "setup": { "orientation": "landscape" }, "section": 1 }]
+  },
+  "insert_break": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "insert_break", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "offset": 15, "kind": "section_continuous" }]
+  },
+  "insert_field": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "insert_field", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "offset": 31, "field": { "kind": "date", "format": "MMMM d, yyyy", "result": "September 29, 2026" } }]
+  },
+  "insert_field_ref": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": true,
+    "author": null,
+    "edits": [{ "op": "insert_field", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "offset": 0, "field": { "kind": "ref", "bookmark": "terms" } }]
+  },
+  "insert_field_page_number": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "insert_field", "anchor": { "kind": "docx", "part": "word/footer1.xml", "paragraph_id": "gw-footer-page", "text": "Page " }, "offset": 5, "field": { "kind": "page_number", "page_count": true } }]
+  },
+  "set_header_footer_options": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "set_header_footer_options", "section": 0, "different_first_page": false }]
+  },
+  "edit_table_insert_rows": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": true,
+    "author": null,
+    "edits": [{ "op": "edit_table", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "action": { "kind": "insert_rows", "position": "below", "count": 1 } }]
+  },
+  "edit_table_column_widths": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "edit_table", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "action": { "kind": "set_column_widths", "widths_twips": [2880, 2160, 2160] } }]
+  },
+  "edit_table_insert_column": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "edit_table", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "action": { "kind": "insert_column", "position": "right" } }]
+  },
+  "edit_table_merge_cells": {
+    "base_revision": { "byte_size": 2309, "content_hash": "mock-docx-hash" },
+    "track_changes": false,
+    "author": null,
+    "edits": [{ "op": "edit_table", "anchor": { "kind": "docx", "part": "word/document.xml", "paragraph_id": "AAAA0003", "text": "Cash generation remained strong." }, "action": { "kind": "merge_cells", "rows": 1, "columns": 2 } }]
+  }
+}

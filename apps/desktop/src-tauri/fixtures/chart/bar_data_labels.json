@@ -1,0 +1,77 @@
+{
+  "what": "A horizontal bar with data labels and one negative bar, on a narrow card. Each label starts past its bar end on the side the bar grows (left for the negative bar): Vega's default centre alignment drew the \"$\" of \"$1,260\" over the bar. The value domain widens by the labels' room, so \"$1,260\" stays inside the card and \"-$120\" clears the category labels. The category axis carries a currency num_format the preview must ignore on text categories: its ticks read the program names, never $NaN.",
+  "widthPx": 320,
+  "heightPx": 240,
+  "builder": "vegaLiteSpecFromChart",
+  "args": [
+    {
+      "kind": "bar",
+      "title": "Revenue by program",
+      "categories": "Bookings!$A$2:$A$5",
+      "series": [
+        {
+          "name": "Bookings!$B$1",
+          "values": "Bookings!$B$2:$B$5",
+          "data_labels": {
+            "show": true,
+            "num_format": "$#,##0"
+          }
+        }
+      ],
+      "x_axis": {
+        "label": "Program",
+        "num_format": "$#,##0"
+      },
+      "y_axis": {
+        "label": "Revenue",
+        "num_format": "$#,##0"
+      }
+    },
+    {
+      "Bookings!$A$2:$A$5": [
+        {
+          "v": "Open play"
+        },
+        {
+          "v": "Leagues"
+        },
+        {
+          "v": "Refunds"
+        },
+        {
+          "v": "Lessons"
+        }
+      ],
+      "Bookings!$B$1": [
+        {
+          "v": "Revenue",
+          "t": "s"
+        }
+      ],
+      "Bookings!$B$2:$B$5": [
+        {
+          "v": "1260",
+          "t": "n"
+        },
+        {
+          "v": "845",
+          "t": "n"
+        },
+        {
+          "v": "-120",
+          "t": "n"
+        },
+        {
+          "v": "430",
+          "t": "n"
+        }
+      ]
+    }
+  ],
+  "plottedValues": [
+    1260,
+    845,
+    -120,
+    430
+  ]
+}

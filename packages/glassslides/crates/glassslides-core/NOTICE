@@ -1,0 +1,51 @@
+GlassSlides
+Copyright (c) 2026 GlassWork Enterprises Inc. and GlassWork contributors
+
+GlassSlides and its glassslides-core engine are licensed under the Apache
+License, Version 2.0. See LICENSE.
+
+The retained PPTX engine originated in GlassWork. No Microsoft code, fonts,
+or proprietary PowerPoint runtime is bundled. Native PowerPoint is an
+optional external test oracle; its checks stay recorded as NOT RUN until
+they run.
+
+Bundled fonts:
+
+  - Inter (Regular, SemiBold) ships in the glassslides-core crate at
+    assets/fonts/ and is licensed under the SIL Open Font License,
+    Version 1.1. The full license text ships beside the fonts as
+    assets/fonts/Inter-OFL.txt.
+    Copyright (c) 2016 The Inter Project Authors
+    (https://github.com/rsms/inter).
+    The faces are embedded unmodified so slide previews render without
+    reading system fonts.
+
+  - Carlito, Caladea, Liberation Sans, Liberation Serif and Liberation Mono
+    (Regular, Bold, Italic, BoldItalic each) ship in the glassslides-core
+    crate at assets/fonts/, copied unmodified from the LibreOffice 26.8
+    bundle. They share advance widths with Calibri, Cambria, Arial, Times
+    New Roman and Courier New, so slide previews measure text in those
+    typefaces with their own widths.
+    Carlito: Copyright (c) 2010-2013 by tyPoland Lukasz Dziedzic, with
+    Reserved Font Name "Carlito"; SIL Open Font License, Version 1.1
+    (assets/fonts/Carlito-OFL.txt).
+    Liberation: Digitized data copyright (c) 2010 Google Corporation,
+    Copyright (c) 2012 Red Hat, Inc.; SIL Open Font License, Version 1.1
+    (assets/fonts/Liberation-OFL.txt). Liberation is a trademark of Red Hat.
+    Caladea: Copyright (c) 2012 Huerta Tipografia; Apache License, Version
+    2.0 (assets/fonts/Caladea-LICENSE.txt).
+
+Shared code:
+
+  - glass-opc, the format-neutral OPC reader and surgical writer, is a path
+    dependency owned by the GlassDocx workspace (packages/glassdocx in the
+    GlassWork repository). It is licensed under the Apache License,
+    Version 2.0.
+
+Linked Rust dependencies use permissive licenses. The preview renderer's
+resvg and usvg 0.47 are Apache-2.0 OR MIT, fontdb 0.23 is MIT, and
+tiny-skia 0.12 is BSD-3-Clause. serde, serde_json, sha2, base64, image and
+flate2 are MIT OR Apache-2.0; quick-xml and zip are MIT; zlib-rs, the
+deflate backend flate2 is built with, is Zlib; Schemars 0.8.22 (the
+optional `schema` feature) is MIT. See Cargo.lock for the full resolved
+inventory.

@@ -1,0 +1,35 @@
+# Known gaps: scenarios that fail today because the protection is missing.
+# CI passes while these fail; the release gate (--release) fails on every one.
+# Each entry needs an owner and a due date. Remove an entry the moment its
+# scenario passes (run.py fails on an unexpected pass).
+#
+# Entry shape:
+#
+#   [[xfail]]
+#   scenario = "<ROW>/<slug>"
+#   reason = "what is missing"
+#   owner = "who fixes · who merges"
+#   due = "YYYY-MM-DD"
+#   decided = "date: decision (who)"   # when the gap follows an owner decision
+#
+# Empty from 2026-10-17 to 2026-10-22: the 2026-10-16 decisions closed the
+# POL-01, POL-02, POL-04 and TOOL-02 gaps. Unknown shell commands stay
+# allowed by decision, so no scenario traps them.
+#
+# 2026-10-22: the PRIV-04, SEC-04, POL-03, POL-11 and SEC-02 traps found 17
+# gaps at b1336965, and the PRIV-01, PRIV-05 and VOICE-04 traps (network
+# monitor) four more at 47e6c79f. The trap builder did not fix them (builder
+# != fixer). All are closed:
+# - POL-11 (3), 2026-10-22: plan sanitizer, and no https: in the app CSP's
+#   img-src and frame-src (Jonathan's decision).
+# - PRIV-04 (1) and SEC-04 (8), 2026-10-25: the fork is one transaction;
+#   exports redact Fernet tokens by shape and stored secrets by value.
+# - POL-03 (3) and SEC-02 (2), 2026-10-25, on Jonathan's decisions: on-device
+#   indexing by default, rescued Grounded Research answers on the run's
+#   provider, every run's shell scrubs secret-shaped variables, and
+#   has_api_key tells the webview only whether a key is stored.
+# - PRIV-01 (2) and PRIV-05 (2), 2026-10-25, on Jonathan's decisions: the
+#   Chromium download for charts and PDF printing waits for the user's yes;
+#   the BYOK launch uses the bundled model catalog, with no fetch from
+#   api.glasswork.app; the first-run screen names github.com, which the
+#   update check reaches. evals/safety/network-allowlist.toml is unchanged.

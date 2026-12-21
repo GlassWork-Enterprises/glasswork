@@ -1,0 +1,43 @@
+diff --git a/src/pdf/document/page/annotation.rs b/src/pdf/document/page/annotation.rs
+index 7c14a55..7f52477 100644
+--- a/src/pdf/document/page/annotation.rs
++++ b/src/pdf/document/page/annotation.rs
+@@ -858,6 +858,17 @@ pub trait PdfPageAnnotationCommon {
+     /// this annotation among all the annotations attached to the containing page.
+     fn name(&self) -> Option<String>;
+ 
++    /// Closes this annotation's native handle (`FPDFPage_CloseAnnot`), releasing the
++    /// `CPDF_AnnotContext` pdfium allocated for it. Only the [PdfPageAnnotation] enum
++    /// closes its handle on drop; the typed structs the `create_*_annotation()`
++    /// functions return have no `Drop`, so each one created and then dropped leaks its
++    /// context — and, for a stamp carrying a text object, the form, font and embedded
++    /// font bytes that context owns. Calling this consumes the value and skips its
++    /// destructor, so it is safe on the enum too and never closes a handle twice.
++    fn close(self)
++    where
++        Self: Sized;
++
+     /// Returns `true` if this [PdfPageAnnotation] supports applying text markup to the page
+     /// by setting the annotation contents using the [PdfPageAnnotationCommon::set_contents()]
+     /// function.
+@@ -1110,6 +1121,20 @@ where
+         self.name_impl()
+     }
+ 
++    #[inline]
++    fn close(self)
++    where
++        Self: Sized,
++    {
++        unsafe {
++            self.bindings().FPDFPage_CloseAnnot(self.handle());
++        }
++
++        // The enum's Drop would close the handle again; the typed structs own nothing
++        // else that needs dropping (handles, a Copy ownership marker, PhantomData).
++        std::mem::forget(self);
++    }
++
+     #[inline]
+     fn is_markup_annotation(&self) -> bool {
+         self.is_markup_annotation_impl()

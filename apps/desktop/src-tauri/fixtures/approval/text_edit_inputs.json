@@ -1,0 +1,24 @@
+{
+  "replace": {
+    "path": "notes/plan.md",
+    "replace": { "old_text": "Ship on Friday", "new_text": "Ship on Monday" }
+  },
+  "replace_all": {
+    "path": "notes/plan.md",
+    "replace": { "old_text": "Monday", "new_text": "Tuesday", "replace_all": true }
+  },
+  "content": {
+    "path": "notes/launch.md",
+    "content": "# Launch notes\n"
+  },
+  "aliases": {
+    "replacement": {
+      "path": "notes/alias.md",
+      "replacement": { "find": "Ship on Friday", "replace": "Ship on Monday" }
+    },
+    "replaceAll": {
+      "path": "notes/alias.md",
+      "replace": { "find": "Monday", "replace": "Tuesday", "replaceAll": true }
+    }
+  }
+}

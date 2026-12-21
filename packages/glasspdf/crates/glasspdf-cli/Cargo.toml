@@ -1,0 +1,32 @@
+[package]
+name = "glasspdf-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+documentation = "https://docs.rs/glasspdf-cli"
+description = "GlassPDF from a shell and as a root-confined MCP stdio server"
+keywords = ["pdf", "documents", "cli", "mcp"]
+categories = ["command-line-utilities"]
+# Internal: a filesystem adapter and conformance consumer, not published.
+publish = false
+
+[[bin]]
+name = "glasspdf"
+path = "src/main.rs"
+
+[dependencies]
+glasspdf-core = { version = "0.1.0", path = "../glasspdf-core" }
+glasspdf-agent = { version = "0.1.0", path = "../glasspdf-agent" }
+serde.workspace = true
+serde_json.workspace = true
+# A render's PNG is decoded to record its size and hash in the trace; the
+# same version glasspdf-agent encodes it with.
+base64 = "0.22"
+
+[dev-dependencies]
+# The committed cassettes, replayed through this crate's filesystem host.
+glasspdf-agent = { version = "0.1.0", path = "../glasspdf-agent", features = ["conformance"] }

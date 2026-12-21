@@ -1,0 +1,40 @@
+{
+  "rtl-arabic-hebrew.pdf": {
+    "bytes": 21903,
+    "sha256": "45cd2319cc65349569b558a7049b9bc15543f49c4e0578527089548a2509330b",
+    "provenance": {
+      "what": "LibreOffice's own PDF export of rtl.fodt: one Hebrew and one Arabic paragraph, right-to-left, in the Noto Sans Hebrew and Noto Sans Arabic faces LibreOffice bundles (SIL OFL 1.1; the export embeds subsets of them).",
+      "made_by": "one-off/make.py rtl",
+      "made_on": "2026-09-29",
+      "software": "LibreOffice 26.8.0.3 bce0998afefdbc355585ca324285661a2170ba77, headless, private -env:UserInstallation profile, --convert-to pdf",
+      "source": "one-off/rtl.fodt, sha256 5cbdc6ed78d3e3dcfd6b340a6da4d468519bae94ecbec1df2cbbc8ba3aa07018",
+      "font_files_sha256": {
+        "NotoSansArabic-Regular.ttf": "d6efa4c9fac8ecefd2de19676acc3a396ba7aee99ba7a2d513950246841b6725",
+        "NotoSansHebrew-Regular.ttf": "671951828bd5c95db818e5bb12dcea2d0c0dda00311888522be061ee6835125e"
+      }
+    }
+  },
+  "self-signed-cms-probe.pdf": {
+    "bytes": 9677,
+    "sha256": "a17824fd7a5621de5a675dea22611ec07c2d6c492f27f1fba0153fba7ad320c3",
+    "provenance": {
+      "what": "Self-signed CMS probe. A PDF hand-built by make.py, signed with the OpenSSL CLI: a cryptographically valid detached CMS signature, NOT a file from signing software. It proves GlassPDF refuses rewrites of a genuinely signed file; interoperability with signing software (README certification row 5, an Acrobat-signed PDF) is not run.",
+      "made_by": "one-off/make.py signed",
+      "made_on": "2026-09-29",
+      "openssl": "OpenSSL 3.0.15 3 Sep 2024 (Library: OpenSSL 3.0.15 3 Sep 2024)",
+      "signer": "CN=GlassPDF self-signed CMS probe; an ephemeral RSA-2048 pair made in a temporary directory outside the repository and deleted with it. No private material is committed; the certificate inside the CMS blob is public.",
+      "signature": "/SubFilter /adbe.pkcs7.detached; CMS SignedData, detached, SHA-256, no signed attributes (openssl cms -sign -binary -noattr -md sha256 -outform DER)",
+      "byte_range": [
+        0,
+        1206,
+        9400,
+        277
+      ],
+      "cms_der_bytes": 1247,
+      "contents_reserved_bytes": 4096,
+      "signed_content_sha256": "e3cf7476efff27ab0bea0263d486e855f61a24c4d88ede0a822d3987cfe90a2e",
+      "openssl_verify_at_generation": "CMS Verification successful",
+      "verify_again": "python3 make.py verify"
+    }
+  }
+}

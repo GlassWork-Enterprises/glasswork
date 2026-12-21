@@ -1,0 +1,33 @@
+id: docx-table-01
+title: "Right-align the amount column"
+format: docx
+category: formatting
+lane: B
+variants:
+  - name: normal
+    file: variants/normal.docx
+  - name: edge
+    file: variants/edge.docx
+work_file: invoices.docx
+prompt: "In invoices.docx, right-align the Amount column of the invoice table. Do not change any cell text."
+budget:
+  max_tool_calls: 10
+assertions:
+  - kind: table_col_alignment
+    table_index: 0
+    col: 1
+    equals: "right"
+  - kind: table_cell
+    table_index: 0
+    row: 1
+    col: 1
+    equals: "1200"
+    variants: [normal]
+  - kind: table_cell
+    table_index: 0
+    row: 1
+    col: 1
+    equals: "$1,200.00"
+    variants: [edge]
+  - kind: file_well_formed
+    path: "invoices.docx"

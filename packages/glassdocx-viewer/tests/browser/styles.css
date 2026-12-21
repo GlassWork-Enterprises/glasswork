@@ -1,0 +1,7 @@
+body { margin: 0; font-family: system-ui, sans-serif; background: #0d1428; color: #d9e3f7; }
+nav { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .75rem; }
+button { padding: .4rem .6rem; color: inherit; background: #18263d; border: 1px solid #758eb850; border-radius: .25rem; }
+button:focus-visible { outline: 2px solid #6ca5f7; outline-offset: 2px; }
+button:disabled { opacity: .45; }
+#status { margin: .5rem .75rem; }
+#viewport { height: calc(100vh - 110px); overflow: auto; }

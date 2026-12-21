@@ -1,0 +1,24 @@
+{
+  "what": "A finished Vega-Lite spec handed straight in, with no spreadsheet anywhere near it. This is the path a deck or a document takes tomorrow, and it fails the moment the seam grows a spreadsheet-shaped dependency.",
+  "widthPx": 360,
+  "heightPx": 240,
+  "vegaLite": {
+    "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+    "width": "container",
+    "height": "container",
+    "background": "#ffffff",
+    "config": { "view": { "stroke": null } },
+    "data": { "values": [
+      { "stage": "Sourced", "count": 120 },
+      { "stage": "Screened", "count": 74 },
+      { "stage": "Diligence", "count": 21 },
+      { "stage": "Closed", "count": 5 }
+    ] },
+    "mark": { "type": "bar", "color": "#1F4E79" },
+    "encoding": {
+      "x": { "field": "stage", "type": "nominal", "sort": null },
+      "y": { "field": "count", "type": "quantitative" }
+    }
+  },
+  "plottedValues": [120, 74, 21, 5]
+}

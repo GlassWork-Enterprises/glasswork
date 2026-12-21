@@ -1,0 +1,20 @@
+id: pptx-atomic-02
+title: "Insert a slide"
+format: pptx
+category: atomic
+lane: A
+seed: seed/deck2.pptx
+prompt: "In deck2.pptx, insert a new slide after slide 1 with the title 'Appendix'."
+budget:
+  max_tool_calls: 8
+assertions:
+  - kind: slide_count
+    equals: 3
+  - kind: slide_title
+    slide: 2
+    equals: "Appendix"
+  - kind: slide_title
+    slide: 3
+    equals: "Slide Two"
+  - kind: file_well_formed
+    path: "deck2.pptx"

@@ -1,0 +1,23 @@
+[package]
+name = "glassdocx-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/glassdocx-cli"
+description = "GlassDocx retained-document CLI and capability-scoped MCP server"
+keywords = ["office", "documents", "cli"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "glassdocx"
+path = "src/main.rs"
+
+[dependencies]
+glassdocx-core = { version = "0.1.0", path = "../glassdocx-core" }
+glassdocx-agent = { version = "0.1.0", path = "../glassdocx-agent", features = ["conformance"] }
+serde_json.workspace = true
+
+serde.workspace = true

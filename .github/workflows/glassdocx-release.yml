@@ -1,0 +1,133 @@
+name: GlassDocx release
+# Manual only: nothing here runs on push, pull request or tag.
+#
+# Every dispatch runs the full GlassDocx SDK workflow (tests, fmt, clippy,
+# isolation, dependency audit, TypeScript and browser tests) and the release
+# dry run; neither publishes. The publish job runs only when the dispatcher sets
+# `publish` to true on main, after both pass and after a required reviewer of
+# the `glassdocx-release` environment approves. Before the first publish, create
+# that environment with required reviewers and store CARGO_REGISTRY_TOKEN and
+# NPM_TOKEN in it, not as repository secrets: GitHub creates a missing
+# environment on first use with no reviewers, so the tokens are what keep an
+# unconfigured environment from publishing. npm provenance also needs this
+# repository to be public and to match each package.json `repository.url`.
+#
+# The publish job holds the tokens and the OIDC permission, so it installs no
+# npm dependencies and builds nothing: it publishes the tarballs the dry run
+# checked and packages the crates without compiling them.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish to crates.io and npm after the SDK gates and dry run pass (needs environment approval)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# The called SDK workflow evaluates its own group in this workflow's context, so
+# this group must not be `${{ github.workflow }}-${{ github.ref }}`: GitHub
+# cancels a run whose caller and called workflow share a group as a deadlock.
+concurrency:
+  group: glassdocx-release
+  cancel-in-progress: false
+
+jobs:
+  sdk:
+    name: SDK gates
+    uses: ./.github/workflows/glassdocx-sdk.yml
+
+  dry-run:
+    name: Release dry run
+    # ubuntu-24.04's python3 is 3.12; the release gates need tomllib (3.11+).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.11.0'
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Rehearse the release without publishing
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          GLASSDOCX_KEEP_TARBALLS: ${{ runner.temp }}/npm-tarballs
+        run: |
+          if [ "$PUBLISH" = true ]; then
+            bash packages/glassdocx/scripts/release-dry-run.sh --publish-gates
+          else
+            bash packages/glassdocx/scripts/release-dry-run.sh
+          fi
+      - name: Keep the checked npm tarballs for the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: glassdocx-npm-tarballs
+          path: ${{ runner.temp }}/npm-tarballs/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to crates.io and npm
+    needs: [sdk, dry-run]
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: glassdocx-release
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - name: Require the environment's publish tokens
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          test -n "$CARGO_REGISTRY_TOKEN" || { echo "::error::CARGO_REGISTRY_TOKEN is not set in the glassdocx-release environment."; exit 1; }
+          test -n "$NPM_TOKEN" || { echo "::error::NPM_TOKEN is not set in the glassdocx-release environment."; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.11.0'
+          registry-url: 'https://registry.npmjs.org'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: glassdocx-npm-tarballs
+          path: ${{ runner.temp }}/npm-tarballs
+      - name: Check the npm token before anything is published
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm whoami
+      # npm goes first and skips versions the registry already holds, so
+      # re-running this job after a failure repeats only what is missing.
+      # `cargo publish --workspace` does not skip: if it fails after some crates
+      # went out, publish the rest by hand in the dry run's order (glass-opc,
+      # glass-tabular, glassdocx-core, glassdocx-agent, glassdocx-cli).
+      - name: Publish the checked npm tarballs
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: 'true'
+          TARBALLS: ${{ runner.temp }}/npm-tarballs
+        run: |
+          for tarball in "$TARBALLS"/*.tgz; do
+            spec=$(tar -xOzf "$tarball" package/package.json | python3 -c 'import json, sys; m = json.load(sys.stdin); print(m["name"] + "@" + m["version"])')
+            # Skip only when npm names exactly this version; anything else publishes.
+            if [ "$(npm view "$spec" version 2>/dev/null)" = "${spec##*@}" ]; then
+              echo "$spec is already published; skipping."
+            else
+              npm publish --access public "$tarball"
+            fi
+          done
+      # The dry-run job built every crate from its .crate file on this commit;
+      # --no-verify keeps third-party build scripts out of this job.
+      - name: Publish the crates
+        working-directory: packages/glassdocx
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --workspace --locked --no-verify

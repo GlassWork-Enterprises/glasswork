@@ -1,0 +1,392 @@
+GlassWork
+Copyright (c) 2026 GlassWork Enterprises Inc. and GlassWork contributors
+
+This product includes software developed by GlassWork Enterprises Inc. and
+the GlassWork open-source community.
+
+The repository is licensed under the Apache License, Version 2.0
+(LICENSE.APACHE).
+
+This project may include software developed by third parties. Where those
+projects ship their own NOTICE files, the relevant attributions are
+reproduced below.
+
+THIRD_PARTY_LICENSES.md lists every third-party Rust crate, npm package,
+prebuilt native library and font the desktop app ships, with the license
+texts they require, and reproduces this NOTICE.
+scripts/third-party-licenses.mjs generates it from the lockfiles and vendor
+scripts; every installer bundles it, Settings opens it, and CI fails when
+it is stale.
+
+Bundled fonts:
+
+  - JetBrains Mono (Regular, Bold, Italic, BoldItalic) is distributed with
+    this product at apps/desktop/src-tauri/assets/fonts/ and is licensed
+    under the SIL Open Font License, Version 1.1. The full license text
+    ships beside the fonts as assets/fonts/OFL.txt.
+    Copyright 2020 The JetBrains Mono Project Authors
+    (https://github.com/JetBrains/JetBrainsMono).
+    The faces are embedded unmodified so the spreadsheet region renderer
+    (apps/desktop/src-tauri/src/spreadsheet/render/) can rasterize without
+    reading system fonts.
+
+  - Inter (Regular, SemiBold) is distributed with this product at
+    apps/desktop/src-tauri/assets/fonts/ and is licensed under the SIL Open
+    Font License, Version 1.1. The full license text ships beside the fonts
+    as assets/fonts/Inter-OFL.txt.
+    Copyright (c) 2016 The Inter Project Authors
+    (https://github.com/rsms/inter).
+    The faces are embedded unmodified and served to the headless chart page
+    (apps/desktop/src-tauri/src/chart_render/) through a local @font-face,
+    so chart layout never depends on a font installed on the host.
+    Inter Regular is also compiled into GlassPDF, unmodified, from
+    packages/glasspdf/crates/glasspdf-core/assets/fonts/ (the OFL text beside
+    it), and embedded in the PDFs its overlay and free-text writes produce.
+    Byte-identical copies, with the same Inter-OFL.txt, ship at
+    packages/glassslides/crates/glassslides-core/assets/fonts/, where the
+    GlassSlides engine embeds them to render slide previews.
+
+  - Noto Sans Hebrew and Noto Sans Arabic are embedded, as subsets, in one
+    test fixture: rtl-arabic-hebrew.pdf, LibreOffice's PDF export of an
+    original Hebrew and Arabic text, committed at
+    packages/glasspdf/crates/glasspdf-core/fixtures/pdf/one-off/ and copied to
+    apps/desktop/src-tauri/fixtures/pdf/one-off/. The faces are licensed
+    under the SIL Open Font License, Version 1.1
+    (https://openfontlicense.org), which permits embedding them in
+    documents; they are not otherwise distributed.
+    Copyright 2024 The Noto Project Authors
+    (https://github.com/notofonts/hebrew);
+    Copyright 2022 The Noto Project Authors
+    (https://github.com/notofonts/arabic).
+
+  - Carlito, Caladea, Liberation Sans, Liberation Serif and Liberation Mono
+    (Regular, Bold, Italic, BoldItalic each) ship at
+    packages/glassslides/crates/glassslides-core/assets/fonts/, copied
+    unmodified from the LibreOffice 26.8 bundle. They share advance widths
+    with Calibri, Cambria, Arial, Times New Roman and Courier New, so slide
+    previews measure text in those typefaces with their own widths.
+    Carlito: Copyright (c) 2010-2013 by tyPoland Lukasz Dziedzic, with
+    Reserved Font Name "Carlito"; SIL Open Font License, Version 1.1
+    (assets/fonts/Carlito-OFL.txt).
+    Liberation: Digitized data copyright (c) 2010 Google Corporation,
+    Copyright (c) 2012 Red Hat, Inc.; SIL Open Font License, Version 1.1
+    (assets/fonts/Liberation-OFL.txt). Liberation is a trademark of Red Hat.
+    Caladea: Copyright (c) 2012 Huerta Tipografia; Apache License, Version
+    2.0 (assets/fonts/Caladea-LICENSE.txt).
+
+Bundled third-party JavaScript:
+
+  - apps/desktop/src-tauri/assets/chart-render/chart-render.js is a BUILD
+    ARTIFACT of this repository's own frontend, produced by
+    `pnpm --dir apps/desktop build:chart-bundle`. It bundles vega, vega-lite,
+    vega-embed and vega-interpreter — all BSD-3-Clause
+    (https://github.com/vega/vega) — together with GlassWork's own
+    spreadsheetChartVega.ts. It is committed so that `cargo test` does not
+    require a Node toolchain; the upstream copyright notices are carried
+    inside the bundle by the build.
+
+Vendored and modified third-party source:
+
+  - Calamine 0.38.0 (https://github.com/tafia/calamine), the spreadsheet
+    reader, is vendored at apps/desktop/src-tauri/vendor/calamine/ and is
+    redistributed in MODIFIED form under MIT.
+    Copyright (c) 2016 Johann Tuffe. The full upstream license ships as
+    LICENSE-MIT.md in that directory. GlassWork corrects the reversed XLS
+    BIFF greater-than and greater-than-or-equal formula token mappings and
+    returns an explicit error for unsupported shared/array formulas instead
+    of silently discarding them. PATCHES.md documents these changes; the host vendor lock checks
+    every file against the published crate's hashes.
+
+  - IronCalc Base (https://github.com/ironcalc/ironcalc), the spreadsheet
+    calculation engine, is vendored at
+    apps/desktop/src-tauri/vendor/ironcalc_base/ and is redistributed by this
+    product in MODIFIED form.
+    Copyright (c) 2023 EqualTo GmbH, 2023 Nicolás Hatcher.
+    Upstream offers IronCalc Base under "MIT OR Apache-2.0". GlassWork elects
+    the MIT license and redistributes the vendored fork under MIT alone. The
+    full MIT text ships in the vendored directory as LICENSE-MIT; upstream's
+    LICENSE-Apache-2.0 is retained there unmodified for reference.
+    The modifications are nine engine patches: an added method,
+    `Model::evaluate_dirty_cells`, which evaluates a caller-supplied dirty
+    formula set incrementally instead of walking every occupied cell;
+    external-workbook references evaluated as unavailable (#N/IMPL!) rather
+    than broken (#REF!); sheet names quoted whenever they are not bare
+    identifiers; case-insensitive date and time format tokens; literal x/X
+    numeric-format tokens; standard omitted-zero R1C1 references; deletion of
+    rows or columns shrinking affected ranges; literal tilde wildcard
+    criteria; and preservation of negative signs at the displayed precision.
+    vendor/ironcalc_base/PATCHES.md describes each patch and lists every file
+    that differs from the published 0.8.3 crate; each modified Rust source
+    file carries a modification notice at its top. A test
+    (apps/desktop/src-tauri/tests/vendor_locks.rs) compares the fork with
+    upstream's bytes and fails when that list or those notices drift.
+
+  - pdfium-render (https://github.com/ajrcarey/pdfium-render), the Rust
+    binding to PDFium, is vendored at packages/glasspdf/vendor/pdfium-render/
+    (the GlassPDF workspace; GlassWork patches crates.io's pdfium-render to
+    that one directory) and is redistributed by this product in MODIFIED
+    form.
+    Copyright (c) Alastair Carey.
+    Upstream offers pdfium-render under "MIT OR Apache-2.0". GlassWork elects
+    the MIT license and redistributes the vendored fork under MIT alone; the
+    upstream LICENSE.md is retained there unmodified.
+    The modifications are nine added public methods and three fixes:
+    `PdfPage::form_field_click_at` in src/pdf/document/page.rs, which
+    delivers a click to PDFium's form-fill environment so checkboxes and
+    radio buttons are toggled with the PDF names and appearance streams the
+    specification requires;
+    `PdfPage::form_field_regenerate_appearance_at`, also in page.rs, which
+    drops a form widget's stale appearance stream and has that environment
+    regenerate it from the widget's value;
+    `PdfPage::form_field_select_option_at`, also in page.rs, which selects a
+    single-select combo box or list box option through that environment and
+    refuses a multi-select list box; and
+    `PdfPage::structure_elements`, also in page.rs, which lists a page's tagged
+    structure tree as plain values (`PdfStructElementInfo`, exported from the
+    prelude in src/lib.rs); and, in src/pdf/document/pages.rs,
+    `PdfPages::move_pages`, which reorders pages in place through
+    `FPDF_MovePages` and re-indexes the crate's page index cache through the
+    added `PdfPageIndexCache::move_pages` in
+    src/pdf/document/page/index_cache.rs; and, in
+    src/pdf/document/page/annotation.rs, `PdfPageAnnotationCommon::set_name`,
+    which writes an annotation's `/NM` name through the crate's own string
+    setter, and `PdfPageAnnotationCommon::close`, which releases a typed
+    annotation's native handle (the crate closes it only for its enum type);
+    and, in src/pdf/document/page/annotations.rs,
+    `PdfPageAnnotations::linked_annotation_index`, which finds the annotation
+    another one links to (its pop-up, its parent) on the same page;
+    and, in src/pdf/document/page/field/text.rs, `PdfFormTextField::max_length`,
+    which reads a text widget's `/MaxLen` entry; and a fix to
+    `PdfFormCheckboxField::is_checked` in src/pdf/document/page/field/checkbox.rs,
+    which read only a `Yes` appearance state as checked; and a fix to
+    `PdfFormRadioButtonField::is_checked` in
+    src/pdf/document/page/field/radio.rs, which read an `Off` appearance
+    state as checked; and a fix to
+    `PdfMetadata::get` in src/pdf/document/metadata.rs, which looked the
+    modification date up under `ModificationDate` instead of `/ModDate`.
+    All twelve changes are described in packages/glasspdf/vendor/pdfium-render/
+    PATCHES.md and marked at the top of each modified file. No other Rust
+    source file in the fork differs from 0.9.1; its Cargo.toml also builds
+    only the Rust library. PATCHES.md lists every file that differs from the
+    published 0.9.1 crate, including the upstream files not vendored; a test
+    (packages/glasspdf/crates/glasspdf-core/tests/vendor_lock.rs) compares the
+    fork with upstream's bytes (its UPSTREAM-SHA256SUMS) and fails when that
+    list or those notices drift.
+
+C and C++ libraries compiled or linked into the app by its Rust crates:
+
+  - whisper.cpp and ggml (https://github.com/ggml-org/whisper.cpp), the
+    local dictation engine, built from the sources in whisper-rs-sys 0.15.0.
+    MIT License, Copyright (c) 2023-2024 The ggml authors.
+  - DuckDB v1.5.6 (https://github.com/duckdb/duckdb), built from the sources
+    in libduckdb-sys 1.10506.1. MIT License, Copyright 2021-2026 Stichting
+    DuckDB Foundation. DuckDB compiles in 26 third-party components (brotli,
+    concurrentqueue, fast_float, fastpforlib, fmt, fsst, httplib,
+    hyperloglog, jaro_winkler, libpg_query, lz4, mbedtls, miniz, parquet,
+    pcg, pdqsort, re2, ska_sort, skiplist, snappy, tdigest, thrift,
+    utf8proc, vergesort, yyjson and zstd) whose license files the crate
+    omits; scripts/license-texts/duckdb-v1.5.6/ holds DuckDB's own copies
+    at that release's commit, 069cc9f9b5. Mbed TLS is offered under
+    Apache-2.0 OR GPL-2.0-or-later; GlassWork takes Apache-2.0.
+  - SQLite (https://sqlite.org), public domain, built from libsqlite3-sys
+    0.28.0.
+  - Zstandard (BSD-3-Clause; GlassWork takes it over the GPL-2.0 option),
+    bzip2 1.0.8 (its own BSD-style license) and ring's BoringSSL-derived
+    code (ISC and Apache-2.0), built from the sources in zstd-sys,
+    bzip2-sys and ring.
+  - Microsoft's WebView2 loader (WebView2LoaderStatic.lib) from WebView2 SDK
+    1.0.3800.47, statically linked into Windows builds by webview2-com-sys
+    0.39.1. BSD-style license, Copyright (C) Microsoft Corporation
+    (https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47/License).
+  THIRD_PARTY_LICENSES.md reproduces each of their license texts.
+
+Native libraries and helpers distributed with release builds:
+
+  - llama.cpp (https://github.com/ggml-org/llama.cpp), release b11475,
+    commit 7e8324f5feba1d8be3f966e1791e84107e40cdd7, supplies the optional
+    native embedding server for Apple Silicon on macOS 13.3 or later.
+    Copyright (c) 2023-2026 The ggml authors. MIT License.
+    scripts/vendor-llama.sh builds the pinned source with the embedded web
+    UI and its prebuilt download disabled, together with RPC, OpenSSL,
+    OpenMP, and subprocess tools. It bundles only the server's allowlisted
+    executable/shared-library closure under resources/llama/aarch64-apple-darwin/.
+    Model weights are obtained separately and are not part of the installer.
+    Source LICENSE and pinned third-party texts accompany the runtime:
+      - nlohmann JSON: MIT, Copyright (c) 2013-2025 Niels Lohmann.
+      - cpp-httplib: MIT, Copyright (c) 2017 yhirose.
+      - rotate-bits: MIT, Copyright (c) 2021 William Casarin.
+      - SHA-256: public domain, Igor Pavlov, 2010-06-11.
+      - xxHash: BSD-2-Clause, Copyright (c) 2012-2021 Yann Collet.
+      - stb_image: MIT or public domain; Copyright (c) 2017 Sean Barrett.
+      - miniaudio: public domain or MIT No Attribution;
+        Copyright 2026 David Reid. Its embedded codec notices are retained.
+      - SHA-1: public-domain notices from its source headers.
+      - base64: public-domain dedication from its source header.
+      - llamafile matrix multiplication: MIT, Copyright 2024 Mozilla Foundation.
+      - YaRN rotary scaling: MIT, Copyright (c) 2023 Jeffrey Quesnelle
+        and Bowen Peng, as attributed in the CPU operations source.
+      - sheredom subprocess: its original source-header notice is retained
+        conservatively although the subprocess feature is disabled.
+    The runtime manifest records source and unsigned binary hashes, compiler
+    identity, and build flags. Source files are unmodified; configuration
+    disables features unnecessary for the embedding host. Apple system
+    frameworks/libraries are dynamically linked, not redistributed here.
+
+  - PDFium (https://pdfium.googlesource.com/pdfium/), the PDF engine behind
+    GlassPDF, ships in GlassWork installers as a prebuilt shared library
+    (libpdfium.dylib, libpdfium.so or pdfium.dll) under
+    resources/pdfium/<target-triple>/. The binaries are the unmodified
+    bblanchon/pdfium-binaries release chromium/7934
+    (https://github.com/bblanchon/pdfium-binaries), whose archive LICENSE is
+    MIT, Copyright 2014-2025 Benoit Blanchon (read from build 7947's copy).
+    PDFium is licensed under the BSD 3-Clause License.
+    Copyright 2014 The PDFium Authors.
+    (PDFium's LICENSE file, as read from build 7947, also carries the Apache
+    License 2.0 text.)
+    scripts/vendor-pdfium.sh, the only step that downloads PDFium (CI and the
+    release workflow run it) and the only place its release is pinned,
+    copies the archive's license texts, its root LICENSE and its licenses/
+    directory, next to each library. It refuses to vendor a library unless
+    those texts include PDFium's license and the licenses of the six
+    components found by strings below (FreeType, ICU, OpenJPEG, Little CMS,
+    zlib and LLVM libc++). It copies the other components' texts when the
+    archive has them, but does not require them. A test
+    (apps/desktop/src-tauri/tests/vendor_locks.rs) fails when this NOTICE,
+    resources/pdfium/README.md or a workflow names a release other than the
+    script's.
+
+    PDFium statically links third-party code whose licenses require their
+    notices to travel with the binary. Identified offline, without the
+    chromium/7934 archive:
+      - Found by strings in a local libpdfium.dylib: FreeType (FreeType
+        License), ICU 78 (Unicode License V3), OpenJPEG (BSD-2-Clause),
+        Little CMS (MIT), zlib (zlib License) and LLVM libc++ (Apache-2.0
+        WITH LLVM-exception).
+      - Named only by the license texts pdfium-binaries ships with a nearby
+        build (7947), with no identifying strings in the local library:
+        libjpeg-turbo (IJG License and BSD-3-Clause), libpng (PNG Reference
+        Library License version 2), libtiff (libtiff License), Abseil
+        (Apache-2.0), Anti-Grain Geometry 2.3 (its own permissive notice),
+        fast_float (MIT) and simdutf (MIT).
+
+    Credits these licenses require for binary distribution:
+      This software is based in part on the work of the FreeType Team.
+      Portions of this software are copyright (c) The FreeType Project
+      (www.freetype.org). All rights reserved.
+      This software is based in part on the work of the Independent JPEG
+      Group.
+
+    Installers carry these credits through THIRD_PARTY_LICENSES.md, which
+    reproduces this NOTICE and PDFium's own license (tauri.conf.json and
+    tauri.release.conf.json bundle it beside resources/pdfium/**/*), and
+    through the license texts in resources/pdfium/<target-triple>/.
+
+    Attribution gaps (open, not covered):
+      - No chromium/7934 archive has been inspected, and the repository
+        carries none of the component texts above (only PDFium's own
+        LICENSE, from its chromium/7934 source branch). A build cannot
+        vendor PDFium without the texts of PDFium and the six components
+        found by strings. Until a CI log of scripts/vendor-pdfium.sh shows the
+        archive's licenses/, treat the seven components named only by build
+        7947's texts as unverified for shipped builds.
+      - A library placed by hand for development (resources/pdfium/README.md)
+        comes with no license texts, so a package built from one is not
+        distributable.
+
+Third-party source licenses of note:
+
+  - docx-preview/docxjs (https://github.com/VolodymyrBaydalka/docxjs),
+    used as the replaceable local-webview layout adapter for the GlassDocx
+    reader, is licensed under the Apache License, Version 2.0. GlassWork
+    redistributes the 0.4.0 npm release in MODIFIED form: a pnpm patch
+    (patches/docx-preview@0.4.0.patch; pnpm-workspace.yaml explains it)
+    changes its tab-stop pass, carriage returns, hyphens and positional
+    tabs, and adds a modification notice to the license header of each
+    patched file. Retained OOXML semantics, anchors, host policy, and agent
+    operations stay outside that adapter.
+
+  - resvg and usvg 0.47 (https://github.com/linebender/resvg), used by the
+    spreadsheet region renderer and the GlassSlides slide preview renderer,
+    are dual-licensed Apache-2.0 OR MIT. No copyleft enters the dependency
+    graph through them.
+
+  - chromiumoxide and chromiumoxide_fetcher
+    (https://github.com/mattsse/chromiumoxide), used by the headless render
+    pipeline (apps/desktop/src-tauri/src/headless/), are dual-licensed MIT
+    OR Apache-2.0. The modified chromiumoxide_fetcher 0.9.1 fork in
+    apps/desktop/src-tauri/vendor/chromiumoxide_fetcher uses ZIP 9 extraction;
+    PATCHES.md records changes and UPSTREAM-SHA256SUMS identifies original files.
+    No copyleft enters the dependency graph through them.
+
+Browser binary obtained at runtime, not distributed:
+
+  - GlassWork ships NO browser. The headless render pipeline downloads one
+    pinned Chromium revision (see PINNED_REVISION in
+    apps/desktop/src-tauri/src/headless/chromium.rs) from Google's public
+    chromium-browser-snapshots storage into the user's own cache directory,
+    on first use, and only when a render actually needs it. That copy is
+    obtained by and belongs to the user; it is not redistributed by this
+    project and is not part of any GlassWork installer or release artifact.
+    Chromium is licensed under the BSD 3-Clause License together with the
+    licenses of its own third-party components
+    (https://chromium.googlesource.com/chromium/src/+/main/LICENSE).
+    Set GLASSWORK_CHROMIUM_PATH to use a browser already on the machine and
+    skip the download entirely.
+
+Model weights obtained at runtime, not distributed:
+
+  GlassWork installers contain no model weights. Each model below comes
+  straight from the host named, under the license that host publishes with
+  it.
+
+  - EmbeddingGemma 2 by Google DeepMind, the optional native retrieval
+    embedder. The picker's Download button fetches embeddinggemma-2-Q8_0.gguf
+    from https://huggingface.co/ggml-org/embeddinggemma-2-GGUF at revision
+    bfcd298762cc34d0357ece5ebdd31791a3a374d8, ggml-org's GGUF conversion of
+    https://huggingface.co/google/embeddinggemma-2. Both repositories
+    declare the Apache License, Version 2.0, the license of the Gemma 4
+    generation (https://ai.google.dev/gemma/docs/gemma_4_license). Google's
+    model card adds that deployments must adhere to the Gemma Prohibited
+    Use Policy (https://ai.google.dev/gemma/prohibited_use_policy). The
+    picker links the model card, which states both, beside the Download
+    button.
+  - Whisper base.en by OpenAI, for local dictation. The app fetches
+    ggml-base.en-q5_1.bin from https://huggingface.co/ggerganov/whisper.cpp
+    at revision c521a4b02f422512d734391fdf08bb08c0862f68 (declared MIT) in
+    the background the first time the app initializes local voice, which
+    a composer's dictation button or a conversation response's read-aloud
+    button does when it first renders, or from the voice dialog's Download
+    button. MIT License, Copyright (c)
+    2022 OpenAI (https://github.com/openai/whisper/blob/main/LICENSE). The
+    voice dialog links the license.
+  - Ollama models. GlassWork downloads none itself: its Pull buttons ask the
+    user's own Ollama to pull a tag from the Ollama library, which ships a
+    license with every tag below except qwen3-embedding:0.6b (its upstream,
+    https://huggingface.co/Qwen/Qwen3-Embedding-0.6B, declares Apache-2.0).
+      - Gemma 4 (gemma4:e2b, gemma4:e4b, gemma4:12b, gemma4:26b,
+        gemma4:31b; Gemma 4 E4B is the catalog's default local model):
+        Apache License, Version 2.0
+        (https://ai.google.dev/gemma/docs/gemma_4_license).
+      - EmbeddingGemma 300M (embeddinggemma:300m): Gemma Terms of Use
+        (https://ai.google.dev/gemma/terms), which bind anyone who uses or
+        reproduces the model and incorporate the Gemma Prohibited Use
+        Policy. Gemma is provided under and subject to the Gemma Terms of
+        Use found at ai.google.dev/gemma/terms. The picker links those
+        terms beside the Pull button.
+      - Phi-4-mini (phi4-mini:3.8b): MIT License, Copyright (c) Microsoft
+        Corporation.
+      - Qwen3 14B and 32B (qwen3:14b, qwen3:32b), gpt-oss 20B
+        (gpt-oss:20b), Devstral 24B (devstral:24b), Nomic Embed Text
+        (nomic-embed-text) and Qwen3 Embedding 0.6B (qwen3-embedding:0.6b):
+        Apache License, Version 2.0.
+
+Office and PDF skill provenance:
+
+  - The bundled Office/PDF extension manifests, prompt fragments, host
+    commands, and verification tests are clean-room GlassWork work.
+  - No source text or implementation from Anthropic's official document
+    skills has been copied into this repository.
+  - Public permissive references for document automation may inform future
+    integrations only when their license permits copying and any required
+    notices are preserved. Dependencies already declared in Cargo/npm
+    manifests remain governed by their upstream licenses.

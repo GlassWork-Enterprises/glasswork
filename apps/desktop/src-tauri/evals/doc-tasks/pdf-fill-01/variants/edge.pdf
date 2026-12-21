@@ -1,0 +1,45 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R 8 0 R] /NeedAppearances true >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R 7 0 R 8 0 R] >>
+endobj
+4 0 obj
+<< /Length 43 >>
+stream
+BT /F1 14 Tf 30 340 Td (Expense form) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Widget /Rect [30 280 270 305] /P 3 0 R /F 4 /FT /Tx /T (Name) /V () >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Widget /Rect [30 240 270 265] /P 3 0 R /F 4 /FT /Tx /T (Department) /V () >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Widget /Rect [30 200 270 225] /P 3 0 R /F 4 /FT /Tx /T (Amount) /V () >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000130 00000 n 
+0000000187 00000 n 
+0000000341 00000 n 
+0000000434 00000 n 
+0000000504 00000 n 
+0000000616 00000 n 
+0000000734 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+848
+%%EOF

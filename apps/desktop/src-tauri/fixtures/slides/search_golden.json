@@ -1,0 +1,346 @@
+{
+  "cases": [
+    {
+      "hits": [
+        {
+          "anchor": {
+            "part": "ppt/slides/slide1.xml",
+            "shape_id": "3"
+          },
+          "cell": null,
+          "editable": true,
+          "slide_index": 0,
+          "source": "shape_text",
+          "text": "Revenue increased 12%"
+        },
+        {
+          "anchor": {
+            "part": "ppt/slides/slide2.xml",
+            "shape_id": "3"
+          },
+          "cell": {
+            "column": 0,
+            "row": 1
+          },
+          "editable": true,
+          "slide_index": 1,
+          "source": "table_cell",
+          "text": "Revenue"
+        },
+        {
+          "anchor": {
+            "part": "ppt/slides/slide2.xml",
+            "shape_id": "5"
+          },
+          "cell": null,
+          "editable": false,
+          "slide_index": 1,
+          "source": "retained_text",
+          "text": "Revenue bridge"
+        }
+      ],
+      "query": "Revenue"
+    },
+    {
+      "hits": [
+        {
+          "anchor": {
+            "part": "ppt/slides/slide2.xml",
+            "shape_id": "2"
+          },
+          "cell": null,
+          "editable": true,
+          "slide_index": 1,
+          "source": "shape_text",
+          "text": "Table and link"
+        },
+        {
+          "anchor": {
+            "part": "ppt/slides/slide2.xml",
+            "shape_id": "4"
+          },
+          "cell": null,
+          "editable": false,
+          "slide_index": 1,
+          "source": "shape_text",
+          "text": "Source link"
+        }
+      ],
+      "query": "  LINK "
+    },
+    {
+      "hits": [
+        {
+          "anchor": {
+            "part": "ppt/slides/slide1.xml",
+            "shape_id": "3"
+          },
+          "cell": null,
+          "editable": true,
+          "slide_index": 0,
+          "source": "shape_text",
+          "text": "𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳"
+        }
+      ],
+      "query": "𝒳"
+    },
+    {
+      "hits": [
+        {
+          "anchor": {
+            "part": "ppt/slides/slide1.xml",
+            "shape_id": "3"
+          },
+          "cell": null,
+          "editable": true,
+          "slide_index": 0,
+          "source": "shape_text",
+          "text": "𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳"
+        }
+      ],
+      "query": "über"
+    },
+    {
+      "hits": [],
+      "query": "metric\nvalue"
+    },
+    {
+      "hits": [],
+      "query": ""
+    },
+    {
+      "hits": [],
+      "query": "no such text"
+    },
+    {
+      "hits": [
+        {
+          "anchor": {
+            "part": "ppt/slides/slide2.xml",
+            "shape_id": "3"
+          },
+          "cell": {
+            "column": 1,
+            "row": 1
+          },
+          "editable": false,
+          "slide_index": 1,
+          "source": "table_cell",
+          "text": "120"
+        }
+      ],
+      "query": "120"
+    }
+  ],
+  "limits": {
+    "max_search_excerpt_chars": 500,
+    "max_search_hits": 200
+  },
+  "slides": [
+    {
+      "shapes": [
+        {
+          "anchor": {
+            "part": "ppt/slides/slide1.xml",
+            "shape_id": "2"
+          },
+          "editable_text": true,
+          "paragraphs": [
+            {
+              "runs": [
+                {
+                  "text": "Quarterly results — actual source"
+                }
+              ]
+            }
+          ],
+          "retained_text": "",
+          "table": null
+        },
+        {
+          "anchor": {
+            "part": "ppt/slides/slide1.xml",
+            "shape_id": "3"
+          },
+          "editable_text": true,
+          "paragraphs": [
+            {
+              "runs": [
+                {
+                  "text": "Revenue increased 12%"
+                }
+              ]
+            },
+            {
+              "runs": [
+                {
+                  "text": "𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳𝒳 ÜBER revenue"
+                }
+              ]
+            },
+            {
+              "runs": [
+                {
+                  "text": "Cash generation improved"
+                }
+              ]
+            }
+          ],
+          "retained_text": "",
+          "table": null
+        },
+        {
+          "anchor": {
+            "part": "ppt/slides/slide1.xml",
+            "shape_id": "4"
+          },
+          "editable_text": true,
+          "paragraphs": [
+            {
+              "runs": [
+                {
+                  "text": "Retained geometry"
+                }
+              ]
+            }
+          ],
+          "retained_text": "",
+          "table": null
+        },
+        {
+          "anchor": {
+            "part": "ppt/slides/slide1.xml",
+            "shape_id": "5"
+          },
+          "editable_text": false,
+          "paragraphs": [],
+          "retained_text": "",
+          "table": null
+        }
+      ]
+    },
+    {
+      "shapes": [
+        {
+          "anchor": {
+            "part": "ppt/slides/slide2.xml",
+            "shape_id": "2"
+          },
+          "editable_text": true,
+          "paragraphs": [
+            {
+              "runs": [
+                {
+                  "text": "Table and link"
+                }
+              ]
+            }
+          ],
+          "retained_text": "",
+          "table": null
+        },
+        {
+          "anchor": {
+            "part": "ppt/slides/slide2.xml",
+            "shape_id": "3"
+          },
+          "editable_text": false,
+          "paragraphs": [],
+          "retained_text": "Metric\nRevenue hidden by the merge\nRevenue\n120",
+          "table": {
+            "rows": [
+              {
+                "cells": [
+                  {
+                    "editable_text": true,
+                    "merged": false,
+                    "paragraphs": [
+                      {
+                        "runs": [
+                          {
+                            "text": "Metric"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "editable_text": false,
+                    "merged": true,
+                    "paragraphs": [
+                      {
+                        "runs": [
+                          {
+                            "text": "Revenue hidden by the merge"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "editable_text": true,
+                    "merged": false,
+                    "paragraphs": [
+                      {
+                        "runs": [
+                          {
+                            "text": "Revenue"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "editable_text": false,
+                    "merged": false,
+                    "paragraphs": [
+                      {
+                        "runs": [
+                          {
+                            "text": "120"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "anchor": {
+            "part": "ppt/slides/slide2.xml",
+            "shape_id": "4"
+          },
+          "editable_text": false,
+          "paragraphs": [
+            {
+              "runs": [
+                {
+                  "text": "Source link"
+                }
+              ]
+            }
+          ],
+          "retained_text": "",
+          "table": null
+        },
+        {
+          "anchor": {
+            "part": "ppt/slides/slide2.xml",
+            "shape_id": "5"
+          },
+          "editable_text": false,
+          "paragraphs": [],
+          "retained_text": "Revenue bridge",
+          "table": null
+        }
+      ]
+    }
+  ]
+}

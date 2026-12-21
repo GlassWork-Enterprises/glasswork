@@ -1,0 +1,51 @@
+[workspace]
+members = ["crates/glasspdf-core", "crates/glasspdf-agent", "crates/glasspdf-cli"]
+# The pdfium-render fork is a [patch] source, not a member: its tests and
+# dev-dependencies are upstream's.
+exclude = ["vendor/pdfium-render"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+authors = ["GlassWork Enterprises Inc."]
+repository = "https://github.com/GlassWork-Enterprises/glasswork"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+# PNG encoding of page renders and JPEG decoding of image objects; pinned
+# to the desktop's version so GlassWork links one copy.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+
+# pdfium-render 0.9.1 cannot tick a checkbox, write an annotation's /NM,
+# close a created annotation, read /MaxLen, read a non-`Yes` on-state,
+# select a choice option, move pages in place or read the structure tree.
+# The fork adds those narrow methods; see vendor/pdfium-render/PATCHES.md.
+# Every workspace that links glasspdf-core must patch to this one directory
+# (GlassWork's contract lock `pdfium_render_patch_points_at_one_fork`).
+[patch.crates-io]
+pdfium-render = { path = "vendor/pdfium-render" }
+
+# Image codecs are pure Rust and slow unoptimized: one Letter page at 2x
+# device pixel ratio took ~950ms to PNG-encode in a debug test against ~6ms
+# in release. The core's tests rasterize real pages, and
+# `the_display_encoder_is_the_cheaper_of_the_two` compares PNG with JPEG,
+# whose debug ordering flips without these entries. Same as GlassWork's.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3

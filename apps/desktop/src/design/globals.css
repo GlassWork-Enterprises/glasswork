@@ -1,0 +1,115 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Midnight Glass — the default GlassWork scheme.
+ * Translucent layers over macOS window vibrancy, with an opaque fallback.
+ *
+ * Values here must stay in sync with packages/design-system/src/tokens.ts.
+ */
+@layer base {
+  :root {
+    /* Glass layers (alpha is part of the token). Thin washes: the native
+       hudWindow material provides the frost; these only tint it. */
+    --gw-glass-window: rgba(18, 28, 52, 0.22);
+    --gw-glass-panel: rgba(10, 16, 32, 0.18);
+    --gw-glass-card: rgba(5, 9, 20, 0.45);
+    --gw-glass-hover: rgba(122, 162, 235, 0.1);
+    --gw-glass-border: rgba(148, 178, 235, 0.16);
+    --gw-glass-edge: rgba(255, 255, 255, 0.07);
+
+    /* Opaque base: paints beneath every glass layer until vibrancy is
+       active, and permanently on platforms without it. */
+    --gw-solid-base: #0d1428;
+
+    --gw-blur: 22px;
+    --gw-sources-sidebar-width: 18rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body {
+    background: var(--gw-solid-base);
+  }
+
+  body {
+    @apply text-foreground;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+
+  /* main.tsx adds .vibrancy on <html> when the macOS shell renders
+     window vibrancy (tauri.conf.json windowEffects: hudWindow). The solid
+     base clears and the desktop shows through every glass layer. The blur
+     itself comes from the native material — CSS backdrop-filter cannot
+     blur anything outside the webview, so we don't pretend it can. */
+  html.vibrancy,
+  html.vibrancy body {
+    background: transparent;
+  }
+
+  /* Native macOS fullscreen moves the app into its own Space, so the
+     window material can no longer sample the desktop behind GlassWork.
+     Keep windowed mode truly transparent, but give fullscreen a controlled
+     Midnight Glass backing layer so the system material cannot turn muddy. */
+  html.vibrancy.fullscreen-glass-fallback {
+    background: #0b1020;
+  }
+
+  html.vibrancy.fullscreen-glass-fallback body {
+    background:
+      linear-gradient(145deg, rgba(108, 165, 247, 0.13), rgba(11, 16, 32, 0) 42%),
+      linear-gradient(225deg, rgba(187, 154, 247, 0.07), rgba(11, 16, 32, 0) 46%),
+      linear-gradient(180deg, rgba(14, 22, 43, 0.98), rgba(7, 11, 24, 0.98));
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 178, 235, 0.22);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 178, 235, 0.38);
+}
+
+/* The spreadsheet exposes its horizontal viewport control beside the sheet
+   tabs, matching desktop spreadsheet apps. Keep vertical scrolling native;
+   hide only the duplicate horizontal track inside the grid. */
+[data-testid='spreadsheet-model-scroll']::-webkit-scrollbar:horizontal {
+  height: 0;
+}
+
+/* xterm.js overrides */
+.xterm {
+  padding: 8px;
+}
+
+.xterm-viewport {
+  overflow-y: auto !important;
+}
+
+/* Disable text selection during drag */
+.no-select {
+  user-select: none;
+}
+
+/* Smooth transitions */
+.transition-sidebar {
+  transition: width 0.2s ease-in-out;
+}

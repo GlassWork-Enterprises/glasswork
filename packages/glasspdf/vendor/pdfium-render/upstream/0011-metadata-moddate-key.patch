@@ -1,0 +1,17 @@
+diff --git a/src/pdf/document/metadata.rs b/src/pdf/document/metadata.rs
+index 48e5055..abc668c 100644
+--- a/src/pdf/document/metadata.rs
++++ b/src/pdf/document/metadata.rs
+@@ -122,9 +122,9 @@ impl<'a> PdfMetadata<'a> {
+             PdfDocumentMetadataTagType::Creator => self.get_raw_metadata_tag("Creator"),
+             PdfDocumentMetadataTagType::Producer => self.get_raw_metadata_tag("Producer"),
+             PdfDocumentMetadataTagType::CreationDate => self.get_raw_metadata_tag("CreationDate"),
+-            PdfDocumentMetadataTagType::ModificationDate => {
+-                self.get_raw_metadata_tag("ModificationDate")
+-            }
++            // `/ModDate` is the /Info key (PDF 32000-1:2008 Table 317); upstream
++            // looks up "ModificationDate", which no conforming file carries.
++            PdfDocumentMetadataTagType::ModificationDate => self.get_raw_metadata_tag("ModDate"),
+         };
+ 
+         result.map(|value| PdfDocumentMetadataTag::new(tag, value))

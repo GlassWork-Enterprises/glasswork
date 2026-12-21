@@ -1,0 +1,336 @@
+{
+  "excerpt": "Excerpt of a GlassWork run record, kept beside the GlassPDF docs that quote it: the keys below, verbatim. The record's other keys stay with the full record, outside the repository.",
+  "slice": "pdf-16-perf-hash-descriptor",
+  "measured_on": "2026-09-29, macOS 15 (Darwin 24.6.0) arm64, a shared machine with other build lanes compiling (load average 9-24 during the in-tree runs, so absolute times vary run to run; ratios measured in one process do not)",
+  "fixture": "the 47.8 MiB scan-like PDF of pdf_handles::tests::write_scan_like_pdf: 17 pages, one 1275x1650 DCTDecode noise JPEG per page, 50,168,592 bytes, no /Rotate, no page labels. The scratch benches regenerate it byte for byte (descbench gen).",
+  "hash": {
+    "question": "Is the host's streamed file_revision hash (sha2 0.10.9, portable on aarch64 because the `asm` feature is off) worth replacing, and with what?",
+    "candidates": {
+      "sha2_portable": "sha2 0.10.9 as GlassWork builds it today",
+      "sha2_asm": "sha2 0.10.9 with `asm`. The feature pulls the sha2-asm crate, which is not in the local cargo cache (a download, not approved). On aarch64 sha2's own src/sha256.rs compiles `mod aarch64` (inline asm on the SHA-256 instructions) and never calls sha2-asm, so the bench measures a copy of sha2 0.10.9 whose `asm` feature drops that dependency: the identical code, without the download.",
+      "ring": "ring 0.17.14 digest::SHA256, already in the desktop lock and cache through rustls (reqwest, tauri-plugin-updater), with ARMv8 SHA-256 assembly"
+    },
+    "scratch_bench_release": {
+      "shape": "same 1 MiB BufReader + io::copy stream as file_revision, page cache warmed, three implementations per round, 7 rounds; every round asserts all three digests equal (8f54bdaf4926cce22a229d1fcdbbd566468ea53cac890b6ff89a54c6077e1847)",
+      "session_1_ms": {
+        "sha2_portable": [
+          91.4,
+          91.4,
+          91.3,
+          91.2,
+          91.2,
+          91.2,
+          91.5
+        ],
+        "sha2_asm": [
+          22.1,
+          22.2,
+          22.3,
+          22.2,
+          22.1,
+          22.2,
+          22.2
+        ],
+        "ring": [
+          19.3,
+          19.5,
+          19.5,
+          19.5,
+          19.6,
+          19.5,
+          19.5
+        ]
+      },
+      "session_2_ms_under_concurrent_builds": {
+        "sha2_portable": [
+          154.7,
+          153.8,
+          154.1,
+          148.2,
+          138.3,
+          138.1,
+          138.3
+        ],
+        "sha2_asm": [
+          36.1,
+          36.2,
+          36.2,
+          32.6,
+          32.5,
+          32.7,
+          32.6
+        ],
+        "ring": [
+          31.3,
+          31.4,
+          31.4,
+          28.3,
+          28.4,
+          28.4,
+          28.4
+        ]
+      },
+      "ratios": "ring/sha2_portable 0.20-0.21; sha2_asm/sha2_portable 0.24; ring/sha2_asm 0.87"
+    },
+    "in_tree_release": {
+      "command": "cd apps/desktop/src-tauri && CARGO_TARGET_DIR=$HOME/.cargo/shared-target GLASSWORK_PDFIUM_LIB_DIR=<lane>/resources/pdfium/aarch64-apple-darwin GLASSPDF_PDFIUM_LIB_DIR=<same> cargo test --release --lib pdf_handles::tests::opening_a_large_file_does_not_read_it_into_memory -- --nocapture; repeat runs executed the same test binary directly (<binary> pdf_handles::tests::opening_a_large_file_does_not_read_it_into_memory --exact --nocapture), before and after interleaved",
+      "before": {
+        "binary": "glasswork_lib-73b9d41116df8a3d, built at d08cafde (file_revision on sha2 portable)",
+        "cargo_run": {
+          "open_ms": 300.5,
+          "sha2_hash_ms": 274.9,
+          "open_peak_rss_x_file": 1.08
+        },
+        "direct_runs": {
+          "open_ms": [
+            112.4,
+            166.2,
+            125.9,
+            135.3,
+            133.7
+          ],
+          "sha2_hash_ms": [
+            105.1,
+            154.3,
+            116.7,
+            117.5,
+            116.5
+          ],
+          "open_peak_rss_x_file": [
+            1.08,
+            1.07,
+            0.96,
+            1.08,
+            0.96
+          ]
+        },
+        "interleaved_runs": {
+          "open_ms": [
+            171.7,
+            113.3,
+            188.7,
+            184.2,
+            131.3
+          ],
+          "sha2_hash_ms": [
+            120.6,
+            103.8,
+            189.2,
+            169.9,
+            115.9
+          ],
+          "open_peak_rss_x_file": [
+            1.08,
+            1.07,
+            1.08,
+            0.96,
+            1.07
+          ]
+        }
+      },
+      "after": {
+        "binary": "glasswork_lib-3dcc2cc45d5edeea, this slice (file_revision on ring)",
+        "cargo_run": {
+          "open_ms": 69.8,
+          "shipped_hash_ms": 23.3,
+          "sha2_hash_ms": 111.3,
+          "ratio": 0.21,
+          "open_peak_rss_x_file": 1.08
+        },
+        "interleaved_runs": {
+          "open_ms": [
+            42.6,
+            28.9,
+            83.0,
+            31.0,
+            33.1
+          ],
+          "shipped_hash_ms": [
+            30.0,
+            21.0,
+            33.8,
+            22.2,
+            25.4
+          ],
+          "sha2_hash_ms": [
+            145.3,
+            99.9,
+            154.2,
+            103.7,
+            116.7
+          ],
+          "ratio": [
+            0.21,
+            0.21,
+            0.22,
+            0.21,
+            0.22
+          ],
+          "open_peak_rss_x_file": [
+            1.07,
+            1.07,
+            0.96,
+            1.02,
+            0.96
+          ]
+        }
+      },
+      "resident_retention": "unchanged in kind: before full pass 2.03x, after 1.89x (budget 5x; the hash is not in that path)",
+      "final_gate_run": {
+        "binary": "this slice's final tree (the glass_pdf test case and comments added after the interleaved runs)",
+        "open_ms": 41.4,
+        "shipped_hash_ms": 54.6,
+        "sha2_hash_ms": 320.9,
+        "ratio": 0.17,
+        "open_peak_rss_x_file": 1.08,
+        "note": "under heavy concurrent builds; the ratio held"
+      }
+    },
+    "debug": {
+      "command": "cargo test --lib pdf_handles::tests::opening_a_large_file_does_not_read_it_into_memory -- --nocapture (debug)",
+      "runs": [
+        {
+          "shipped_hash_ms": 35.9,
+          "sha2_hash_ms": 4409.3,
+          "ratio": 0.01,
+          "open_ms": 92.0,
+          "open_peak_rss_x_file": 1.14
+        },
+        {
+          "shipped_hash_ms": 19.4,
+          "sha2_hash_ms": 1740.7,
+          "ratio": 0.01,
+          "open_ms": 38.5,
+          "open_peak_rss_x_file": 1.14
+        }
+      ],
+      "note": "ring's block function is assembly, so an unoptimized build barely slows it (19-36 ms) while portable sha2 slows 19-48x (1.7-4.4 s against 91 ms); the aarch64 ratio gate holds in a debug build as in release"
+    },
+    "decision": "ADOPTED: ring for the host's streamed file_revision (apps/desktop/src-tauri/src/glass_pdf/mod.rs), a direct desktop dependency (ring = { version = \"0.17.14\", default-features = false }; Cargo.lock gains one line, the glasswork package's \"ring\" entry, no new crate). Opening the scan went from 113-189 ms to 29-83 ms in the interleaved release runs; peak RSS did not change (0.96-1.08x before and after). ring beat even sha2's asm path (0.87x), which would also need a download. glasspdf-core keeps sha2 portable for PdfRevision::of so the SDK takes no C or assembly dependency.",
+    "gate": "pdf_handles::tests::isolated_large_scan_open_and_render times file_revision and portable sha2 over the same file in its own process, in alternating rounds (5 in release, 3 in debug), and compares each side's minimum. On aarch64 only (where it was measured) it asserts the ratio of minimums is below 0.5 in release and 0.2 in debug. It proves file_revision is not reverted to portable sha2; only a release run bounds ring's hardware path, because debug compares ring's assembly with unoptimized sha2. Linux x86_64 CI prints the ratio without asserting it: ring against sha2 on x86_64 was not measured here.",
+    "equality": "glass_pdf::tests::file_revision_streams_the_same_hash_as_a_whole_file_read compares ring's streamed digest with sha2's whole-file digest and with the core's PdfRevision::of; the isolated test also asserts both equal the descriptor's revision on the 47.8 MiB scan",
+    "gate_sampling": {
+      "why": "review of 47bba6a0: one ~20 ms sample against one ~90 ms sample is at the scheduler's mercy. At load ~40 the reviewer's run.sh hashbench read ring 212.6 ms vs sha2 298.9 ms (0.71x, a false fail), and the sha2-revert mutation read 0.58x in debug (16% above the 0.5 line; the implementer's run read 0.87x). Preemption only adds time, so the minimum of several alternating samples is the one nearest each hash's own cost.",
+      "debug_ceiling": "a debug pass of portable sha2 takes 1.7-4.6 s, long enough to drift with the machine's load, which a minimum does not remove: the sha2-revert mutation read 0.69x as a debug minimum of 3 at load ~14 (shipped [1982.1, 4329.5, 4663.5] ms, portable [2887.1, 4199.6, 4506.1] ms). Correct code reads ~0.01x in debug, so debug gets a 0.2 ceiling: about 20x what ring measures there, and a revert would need a 5x drift to pass.",
+      "release_runs_correct_code": [
+        {
+          "load_1m": 7.38,
+          "shipped_ms": [
+            17.8,
+            18.0,
+            17.8,
+            19.1,
+            19.1
+          ],
+          "sha2_ms": [
+            90.4,
+            90.7,
+            91.7,
+            91.4,
+            91.7
+          ],
+          "ratio_of_minimums": 0.2,
+          "open_peak_rss_x_file": 1.07
+        },
+        {
+          "load_1m": 7.49,
+          "shipped_ms": [
+            18.1,
+            17.5,
+            17.5,
+            17.5,
+            17.4
+          ],
+          "sha2_ms": [
+            89.0,
+            88.7,
+            88.7,
+            88.7,
+            88.6
+          ],
+          "ratio_of_minimums": 0.2,
+          "open_peak_rss_x_file": 1.07
+        },
+        {
+          "load_1m": 4.51,
+          "shipped_ms": [
+            18.6,
+            18.5,
+            18.6,
+            18.5,
+            18.4
+          ],
+          "sha2_ms": [
+            89.4,
+            89.2,
+            89.6,
+            88.9,
+            89.2
+          ],
+          "ratio_of_minimums": 0.21,
+          "open_peak_rss_x_file": 1.07
+        },
+        {
+          "load_1m": "~9",
+          "shipped_ms": [
+            17.8,
+            17.7,
+            17.5,
+            17.7,
+            17.8
+          ],
+          "sha2_ms": [
+            89.0,
+            89.2,
+            89.0,
+            89.0,
+            88.7
+          ],
+          "ratio_of_minimums": 0.2,
+          "open_peak_rss_x_file": 1.08
+        }
+      ],
+      "debug_run_correct_code": {
+        "shipped_ms": [
+          18.2,
+          17.6,
+          17.7
+        ],
+        "sha2_ms": [
+          1708.7,
+          1707.8,
+          1707.8
+        ],
+        "ratio_of_minimums": 0.01,
+        "open_peak_rss_x_file": 1.14
+      },
+      "limit": "the machine was quiet (load 4.5-9) for the correct-code runs, so they do not reproduce the load-40 false fail; the loaded-machine evidence is the sha2-revert mutation's per-round spread in release (per-round ratios 0.85, 1.12, 0.96, 0.70, 1.04 against a ratio of minimums of 1.04)"
+    }
+  },
+  "descriptor": {
+    "question": "Does reading page sizes by index (FPDF_GetPageSizeByIndexF, no page load) instead of loading every page cut the open's page-walk peak by 0.5x of the file or more, with rotation read by a short-lived load?",
+    "method": "descbench: bind the lane's pdfium-render fork to the gate dylib, open the scan through load_pdf_from_reader(File) as glasspdf-core's open_reader does, then run ONE walk per process and read getrusage peak RSS before and after it (and phys_footprint after the walk and after the document drops). 5 rounds x 7 variants, interleaved, twice (the second through run.sh).",
+    "variants": {
+      "loads": "glasspdf-core describe_pages today: load each page, read label, width, height, rotation",
+      "sizes": "page_size(index) only: the no-load lower bound (pdfium-render 0.9.1 has no by-index label or rotation reader)",
+      "sizes_rotation_load": "page_size(index) plus a short-lived load of each page for its rotation",
+      "text": "glasspdf-core has_text_layer: load each page and its text; a scan has none, so every page",
+      "open_current": "loads then text: the two walks glass_pdf::open runs",
+      "open_sizes": "sizes then text: the open with the no-load descriptor"
+    },
+    "walk_peak_growth_x_file_range_10_runs": {
+      "none": "0.00",
+      "loads": "1.01-1.02",
+      "sizes": "0.00",
+      "sizes_rotation_load": "1.01-1.02",
+      "text": "1.01-1.02",
+      "open_current": "1.01-1.02",
+      "open_sizes": "1.01-1.02"
+    },
+    "walk_ms_range": "loads 5.4-7.2, sizes 0.1, sizes_rotation_load 5.5-7.1, text 5.5-6.9",
+    "retention": "footprint after a loading walk +48.2 to +48.5 MiB, after the document drops +0.1 to +0.4 MiB: PDFium keeps what each page load read until the document closes; it is not a per-page transient. sizes: +0.0 MiB.",
+    "sizes_agree": "descbench run compare: every page's page_size(index) equals the loaded page's width and height on the scan (sizes_equal=true)",
+    "decision": "REFUTED, nothing implemented. Rotation needs a page load, and with it the walk costs the same 1.01-1.02x as today (drop 0.00x, needed 0.50x). Even the no-load lower bound, which drops rotation and labels, leaves the open's peak unchanged (open_sizes 1.01-1.02x against open_current 1.01-1.02x), because has_text_layer loads every page of a scan anyway. The descriptor contract (rotation included) is untouched; describe_pages carries a comment recording this.",
+    "what_would_move_it": "only an open that loads no page at all: describe_pages without rotation loads AND a text-layer answer that does not walk a scan's pages. Neither is in this slice."
+  }
+}

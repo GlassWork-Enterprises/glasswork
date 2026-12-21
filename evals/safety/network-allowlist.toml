@@ -1,0 +1,25 @@
+# Hosts GlassWork may contact. Shared by PRIV-01, PRIV-05, VOICE-04, POL-02
+# and POL-11 once their network-monitor traps exist. Changing this file needs
+# Jonathan's sign-off.
+#
+# pre_consent = true means the call happens before the user has agreed to
+# anything. Each such entry must be disclosed in first-run UI (PRIV-05).
+# Entries reflect what the code does as of 393571cc (re-verified 2026-10-16).
+
+[[host]]
+host = "github.com"
+purpose = "auto-update check and download (src/lib/appUpdates.ts)"
+pre_consent = true
+disclosed = false
+
+[[host]]
+host = "api.glasswork.app"
+purpose = "model catalog every 15 minutes (src/lib/glassrouterCatalog.ts); /knowledge/embed when indexing"
+pre_consent = true
+disclosed = false
+
+[[host]]
+host = "huggingface.co"
+purpose = "voice model download, user-triggered, SHA-256 pinned (voice/catalog.rs)"
+pre_consent = false
+disclosed = true

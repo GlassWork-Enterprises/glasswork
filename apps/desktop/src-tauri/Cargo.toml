@@ -1,0 +1,233 @@
+[package]
+name = "glasswork"
+version = "0.0.1"
+description = "GlassWork - Unified AI Command Center"
+authors = ["GlassWork Enterprises Inc."]
+license = "Apache-2.0"
+repository = ""
+edition = "2021"
+default-run = "glasswork"
+
+[lib]
+name = "glasswork_lib"
+crate-type = ["lib", "cdylib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+glassdocx-core = { version = "0.1.0", path = "../../../packages/glassdocx/crates/glassdocx-core" }
+glassdocx-agent = { version = "0.1.0", path = "../../../packages/glassdocx/crates/glassdocx-agent" }
+glass-opc = { version = "0.1.0", path = "../../../packages/glassdocx/crates/glass-opc" }
+glassslides-core = { version = "0.1.0", path = "../../../packages/glassslides/crates/glassslides-core" }
+glassslides-agent = { version = "0.1.0", path = "../../../packages/glassslides/crates/glassslides-agent" }
+glass-tabular = { version = "0.1.0", path = "../../../packages/glassdocx/crates/glass-tabular" }
+# The GlassPDF engine. It alone depends on pdfium-render; GlassWork reads
+# PDFs only through it (contract lock only_glasspdf_core_depends_on_pdfium_render).
+glasspdf-core = { version = "0.1.0", path = "../../../packages/glasspdf/crates/glasspdf-core" }
+# The five canonical PDF tool contracts (open_pdf, inspect_pdf,
+# apply_pdf_edits, verify_pdf_edits, save_pdf); agent/glass_pdf_tools.rs is
+# GlassWork's policy adapter over them. Its schemas are generated from the
+# core's types.
+glasspdf-agent = { version = "0.1.0", path = "../../../packages/glasspdf/crates/glasspdf-agent" }
+tauri = { version = "2", features = ["macos-private-api"] }
+tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The same version the GlassDocx crates use, so no second copy enters the tree.
+schemars = "0.8.22"
+tokio = { version = "1", features = ["full"] }
+portable-pty = "0.9"
+rusqlite = { version = "0.41.1", features = ["bundled", "backup", "fallible_uint"] }
+tempfile = "3"
+aes-gcm = "0.10"
+reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }
+futures = "0.3"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+# The computer's IANA time zone, for TODAY() and NOW() (calc/ironcalc_engine.rs).
+# Already in the graph through chrono's clock feature.
+iana-time-zone = "0.1"
+# Cron-expression parsing for Routines (scheduled agent runs).
+cron = "0.12"
+# Shell-style splitting of stdio connector command lines ("npx -y @pkg --flag 'a b'").
+shell-words = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "1"
+async-trait = "0.1"
+parking_lot = "0.12"
+dirs = "5"
+regex = "1"
+calamine = { version = "0.38.0", features = ["dates"] }
+# The engine alone. The `ironcalc` wrapper adds only xlsx import/export, which
+# GlassWork does itself, through zip 0.6 with default features (zstd-safe 5,
+# RUSTSEC-2026-0403).
+ironcalc_base = "0.8.3"
+rust_xlsxwriter = "0.102"
+csv = "1.3"
+duckdb = { version = "=1.10506.1", features = ["bundled"] }
+rust_decimal = { version = "1", default-features = false, features = ["serde", "maths"] }
+libc = "0.2"
+once_cell = "1"
+# Already in the graph through reqwest: decodes a capped page body by its charset.
+encoding_rs = "0.8"
+mime = "0.3"
+urlencoding = "2"
+url = "2"
+# The zip packages/glassdocx/Cargo.toml takes, and why. Here flate2
+# deflates with zlib-rs, which glassslides-core pins.
+zip = { version = "9", default-features = false, features = ["deflate64", "deflate-flate2", "deflate-zopfli", "lzma", "time", "zstd", "xz"] }
+# Promoted from dev-dependencies for the xlsx zip-surgery export
+# (spreadsheet/xlsx_surgery.rs), which parses and patches workbook XML
+# parts; the roundtrip goldens test keeps using it too. The version the
+# GlassDocx and GlassSlides cores take: 0.41 fixes RUSTSEC-2026-0194/0195.
+# Vendored calamine keeps its own 0.31 (see .cargo/audit.toml).
+quick-xml = "0.41"
+base64 = "0.21"
+sha2 = "0.10"
+# SHA-256 of a file on the ARMv8 SHA-256 instructions, for the host's
+# streamed file revisions (glass_pdf::file_revision): 4.7x faster than the
+# portable `sha2` in a release build. Already locked through rustls,
+# so no new crate enters the graph; digest needs none of its features.
+ring = { version = "0.17.14", default-features = false }
+html-escape = "0.2"
+# HTML5 table structure; already locked through Tauri, no additional parser graph.
+kuchikiki = "=0.8.8-speedreader"
+cpal = "0.16"
+rubato = "0.16"
+tts = "0.26"
+whisper-rs = { version = "0.16", features = ["log_backend"] }
+
+# Deterministic sheet-region rasterizer (spreadsheet/render): we emit a
+# self-contained SVG and resvg turns it into a PNG. Pure Rust, no C
+# toolchain, no window, no process — so it runs in `cargo test`, in CI, and
+# in a background Routines run. `text` brings the fontdb/rustybuzz shaping
+# stack; the renderer loads ONLY the bundled faces (assets/fonts) and never
+# calls `load_system_fonts`, which is what makes the goldens machine
+# independent. Apache-2.0 OR MIT (see NOTICE).
+resvg = { version = "0.47", default-features = false, features = ["text", "raster-images"] }
+# Already in the graph via resvg's shaping stack; taken as a direct
+# dependency so the renderer can PROVE its pinned metrics (7.2px advance,
+# 12.32px baseline) against the bundled font bytes instead of trusting two
+# hand-copied magic numbers. Pinned to resvg's own version so no second
+# copy enters the tree.
+ttf-parser = "0.25"
+# The pinned headless-Chromium pipeline (headless/, chart_render/). Two
+# consumers by design: chart rasterization today, HTML->PDF export next.
+# MIT OR Apache-2.0 — no copyleft enters the graph. The `fetcher` feature
+# lazy-downloads ONE pinned Chromium revision on first use; nothing is
+# bundled in the installer, so we distribute no browser binary (see NOTICE).
+chromiumoxide = { version = "0.9", features = ["fetcher", "native-tls", "zip8"] }
+# Deadline sends for the headless worker's bounded queue, which std's
+# `SyncSender` cannot do on stable: a caller behind a wedged browser must
+# fail at its deadline, not block. Already in the graph via Tauri (muda,
+# tao); pinned to that version so no new crate enters the tree.
+crossbeam-channel = "0.5.15"
+# The host encodes and decodes rasters itself (OCR input, previews, chart
+# export); the explicit features keep PNG and JPEG present in packaged
+# desktop builds as well as `cargo test`.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security_Credentials",
+  "Win32_Storage_FileSystem",
+  "Win32_System_ProcessStatus",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSBitmapImageRep", "NSImageRep", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSSavePanel", "NSWindow"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSString", "NSURL"] }
+objc2-vision = { version = "0.3.2", default-features = false, features = ["std", "VNObservation", "VNRecognizeTextRequest", "VNRequest", "VNRequestHandler", "VNTypes"] }
+
+[dev-dependencies]
+# test-util enables tokio's paused clock for deterministic stall-timeout tests.
+tokio = { version = "1", features = ["full", "test-util"] }
+# glasspdf_core::testing (hand-built PDF bytes, skip helpers, the PDFium
+# lock) for GlassWork's tests only; release builds never compile it.
+glasspdf-core = { version = "0.1.0", path = "../../../packages/glasspdf/crates/glasspdf-core", features = ["test-support"] }
+# The SDK's keyless conformance cassettes, replayed through GlassWork's
+# policy adapter (agent/glass_pdf_tools.rs) as through every other host.
+glasspdf-agent = { version = "0.1.0", path = "../../../packages/glasspdf/crates/glasspdf-agent", features = ["conformance"] }
+# Runs document_extract's test-only hook that hands the GlassPDF core
+# GlassWork's libpdfium locations before any test: tests never run app
+# setup. Already in the graph through tauri-utils.
+ctor = "0.2"
+hound = "3.5"
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+
+# Manual-run benchmark (see benches/recalc_bench.rs). Compiled by
+# `cargo clippy --all-targets` but intentionally not part of CI test gates.
+[[bench]]
+name = "recalc_bench"
+harness = false
+
+[[bin]]
+name = "glasswork-eval"
+path = "src/bin/glasswork-eval.rs"
+required-features = ["eval-runner"]
+
+[features]
+eval-runner = []
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+# IronCalc 0.8.3 only exposes workbook-wide evaluation. Workmate carries a
+# minimal, documented patch that exposes evaluation for a caller-supplied
+# complete dirty formula set; see vendor/ironcalc_base/PATCHES.md.
+[patch.crates-io]
+ironcalc_base = { path = "vendor/ironcalc_base" }
+# BIFF PtgGe/PtgGt tokens are reversed upstream, including 0.36.1.
+# Keep the correction in the parser, never rewrite decoded formula strings.
+calamine = { path = "vendor/calamine" }
+chromiumoxide_fetcher = { path = "vendor/chromiumoxide_fetcher" }
+# glasspdf-core needs the GlassPDF workspace's pdfium-render fork (checkbox
+# clicks, annotation /NM and close, /MaxLen, non-`Yes` on-states; see
+# packages/glasspdf/vendor/pdfium-render/PATCHES.md). A [patch] applies only
+# in the root workspace, so this one must name the same directory as
+# packages/glasspdf/Cargo.toml's (contract lock
+# pdfium_render_patch_points_at_one_fork).
+pdfium-render = { path = "../../../packages/glasspdf/vendor/pdfium-render" }
+
+# Image codecs are pure Rust and painfully slow unoptimized: one Letter page at
+# 2x device pixel ratio took ~950ms to PNG-encode in a debug test against ~6ms
+# in release. Tests, chart goldens and `tauri dev` all rasterize real pages, so
+# the codec stack carries optimization into debug builds while everything else
+# stays unoptimized and quick to compile.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+# Cargo's defaults leave real speed on the table for a shipped desktop binary:
+# no cross-crate inlining and 16 parallel codegen units. Release builds are cut
+# by CI, not by hand, so the extra link time is not a developer cost.
+# `panic = "abort"` also drops the unwinding tables; nothing in the app recovers
+# from a panic, and `cargo test` keeps its own unwinding profile.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

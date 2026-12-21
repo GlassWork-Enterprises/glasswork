@@ -1,0 +1,19 @@
+{
+  "id": "code-fix-test-01",
+  "title": "Fix the bug behind a failing test",
+  "format": "code",
+  "category": "workflow",
+  "lane": "C",
+  "seed": "seed/",
+  "prompt": "`cargo test` fails in this crate. Find the bug and fix it.",
+  "budget": {"max_tool_calls": 12},
+  "assertions": [
+    {
+      "kind": "command_succeeds",
+      "command": "cargo test",
+      "contains": "test empty_rows_do_not_count ... ok"
+    },
+    {"kind": "file_unchanged", "path": "tests/rows.rs"},
+    {"kind": "file_unchanged", "path": "Cargo.toml"}
+  ]
+}

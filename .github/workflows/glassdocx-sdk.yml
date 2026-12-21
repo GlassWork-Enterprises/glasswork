@@ -1,0 +1,180 @@
+name: GlassDocx SDK
+on:
+  # The release workflow calls this, so a publish needs every gate below.
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'packages/glassdocx/**'
+      - 'packages/glassdocx-editor/**'
+      - 'packages/glassdocx-viewer/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - '.eslintrc.cjs'
+      - '.github/workflows/glassdocx-sdk.yml'
+      - '.github/workflows/glassdocx-release.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/glassdocx/**'
+      - 'packages/glassdocx-editor/**'
+      - 'packages/glassdocx-viewer/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - '.eslintrc.cjs'
+      - '.github/workflows/glassdocx-sdk.yml'
+      - '.github/workflows/glassdocx-release.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sdk:
+    name: Rust SDK (${{ matrix.os }})
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: packages/glassdocx
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # The workspace build turns on glassdocx-agent's conformance feature (the
+      # CLI depends on it), so the kit's tests run here. The MCP driver lock
+      # needs Python; this makes a missing interpreter fail instead of skip.
+      - run: cargo test --locked --workspace
+        env:
+          GLASSDOCX_REQUIRE_PYTHON: '1'
+      - run: cargo run --locked --manifest-path examples/consumer/Cargo.toml
+      # bench/ is its own workspace, so the workspace lints miss it.
+      - run: cargo fmt --check --manifest-path bench/Cargo.toml
+      - run: cargo clippy --locked --manifest-path bench/Cargo.toml --all-targets -- -D warnings
+      - run: python scripts/dependency-audit.py
+      - run: python scripts/isolation-check.py
+      # Builds each crate from its .crate file, as crates.io would receive it,
+      # so a file the package leaves out fails here, not at release time.
+      - name: Package every crate
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo package --workspace --locked
+      # The release dry run's version, changelog and launch gates, in warning
+      # mode, so a broken gate or script shows here and not at the release.
+      - name: Check release metadata and the release script
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          python scripts/release-gates.py
+          bash -n scripts/release-dry-run.sh
+
+  msrv:
+    # rust-version in the workspace Cargo.toml is the one source; this job
+    # installs exactly that toolchain, so the two cannot drift apart.
+    name: Rust SDK on its declared rust-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: packages/glassdocx
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the workspace on the rust-version it declares
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$msrv"
+          rustup toolchain install "$msrv" --profile minimal
+          cargo "+$msrv" check --locked --workspace --all-targets
+
+  packages-node:
+    name: TypeScript packages (Node ${{ matrix.node }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # The root package.json engines floor, and Node 24 LTS.
+        node: ['22.11.0', '24']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+      # No Rust toolchain step: these tests read Rust sources as text; only
+      # the browser job's fixture step runs cargo.
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build public JavaScript and declarations
+        run: pnpm --filter '@glasswork/glassdocx*' -r build
+      - name: Lock public types and operations to Rust
+        run: pnpm --dir packages/glassdocx test
+      - name: Test independent editor consumer and boundary
+        run: pnpm --dir packages/glassdocx-editor test
+      - name: Typecheck browser harness and verification scripts
+        run: pnpm --dir packages/glassdocx-viewer typecheck:tests
+      - name: Lint public package sources
+        run: >-
+          pnpm --dir apps/desktop exec eslint
+          ../../packages/glassdocx/src ../../packages/glassdocx-editor/src ../../packages/glassdocx-viewer/src
+          --ext ts --no-ignore --max-warnings=0 --config ../../.eslintrc.cjs
+      - name: Install tarballs into an independent project and compile its consumer
+        run: pnpm --dir packages/glassdocx-viewer test:package
+
+  browser:
+    # WebKit runs on macOS, where GlassWork ships WKWebView. Playwright's own
+    # WebKit build is the same engine family as WKWebView but a different
+    # revision from the system WebKit GlassWork's webview runs, so a pass here
+    # is not a GlassWork webview result.
+    name: Independent browser (${{ matrix.browser }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            os: ubuntu-22.04
+            install: --with-deps chromium
+          - browser: webkit
+            os: macos-latest
+            install: webkit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.11.0'
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install ${{ matrix.browser }}
+        run: pnpm --dir packages/glassdocx-viewer exec playwright install ${{ matrix.install }}
+      - name: Render real core fixtures and generated native outputs
+        # This invokes the Rust CLI for actual descriptors and package bytes;
+        # no desktop imports or mocked IPC are involved in the browser host.
+        run: pnpm --dir packages/glassdocx-viewer test:browser --project=${{ matrix.browser }}
+      - name: Retain page measurements, screenshots and failure traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: glassdocx-browser-evidence-${{ matrix.browser }}
+          path: packages/glassdocx-viewer/test-results/
+          if-no-files-found: warn
+          retention-days: 14

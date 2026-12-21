@@ -1,0 +1,24 @@
+[workspace]
+members = ["crates/glass-opc", "crates/glass-tabular", "crates/glassdocx-core", "crates/glassdocx-agent", "crates/glassdocx-cli"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+authors = ["GlassWork Enterprises Inc."]
+repository = "https://github.com/GlassWork-Enterprises/glasswork"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+quick-xml = "0.41"
+# zip 2's codecs, not zip 9's defaults: those switch flate2 to zlib-rs,
+# which deflates new parts to other bytes and so moves pinned revisions
+# (glass-opc keeps the backend). Office writes neither of the two left out:
+# bzip2, whose pure-Rust port is bzip2-1.0.6 licensed, on no allowlist; and
+# AES, which needs a password we never pass, and Rust 1.89 for aes 0.9.
+zip = { version = "9", default-features = false, features = ["deflate64", "deflate-flate2", "deflate-zopfli", "lzma", "time", "zstd", "xz"] }
+flate2 = "1.1"

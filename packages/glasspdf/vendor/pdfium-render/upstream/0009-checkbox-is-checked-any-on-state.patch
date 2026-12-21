@@ -1,0 +1,19 @@
+diff --git a/src/pdf/document/page/field/checkbox.rs b/src/pdf/document/page/field/checkbox.rs
+index 3ce1ae2..d4c13ba 100644
+--- a/src/pdf/document/page/field/checkbox.rs
++++ b/src/pdf/document/page/field/checkbox.rs
+@@ -72,10 +72,11 @@ impl<'a> PdfFormCheckboxField<'a> {
+ 
+         match self.appearance_stream_impl().as_ref() {
+             Some(appearance_stream) => {
+-                // Appearance streams are in use. An appearance stream of "Yes" indicates
+-                // a selected checkbox.
++                // Appearance streams are in use. The off state is always named "Off"; the
++                // on state may carry any name (the IRS W-9 uses "1"), so every other
++                // appearance state indicates a selected checkbox.
+ 
+-                Ok(appearance_stream == "Yes" || appearance_stream == "/Yes")
++                Ok(appearance_stream != "Off" && appearance_stream != "/Off")
+             }
+             None => {
+                 // Appearance streams are not in use. We can fall back to using Pdfium's

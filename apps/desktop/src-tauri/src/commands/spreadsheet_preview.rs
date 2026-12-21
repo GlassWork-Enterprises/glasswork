@@ -1,0 +1,133 @@
+use serde::{Deserialize, Serialize};
+
+use crate::security::sandbox::{FileOperation, SandboxedFs};
+use crate::sheet_core::a1::column_label_one_based;
+use crate::spreadsheet::render::display::format_display_value;
+
+/// The corner of the first sheet a transcript preview card shows: four
+/// columns keep a typical value ("$254,880") whole at the card's width.
+const PREVIEW_ROWS: usize = 8;
+const PREVIEW_COLUMNS: usize = 4;
+
+#[derive(Debug, Deserialize)]
+pub struct WorkbenchSpreadsheetPreviewRequest {
+    pub path: String,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbenchSpreadsheetPreview {
+    pub sheet_name: String,
+    /// One-based sheet row and column of `rows[0][0]`.
+    pub start_row: usize,
+    pub start_column: usize,
+    /// Display text with number formats applied, as the Workbench grid
+    /// shows it after the import a click starts.
+    pub rows: Vec<Vec<String>>,
+}
+
+/// The top-left cells of a workbook's first sheet, for a preview card.
+/// Reads through the Workbench import parser with a row limit, so the card
+/// and the opened grid agree; nothing is imported or stored.
+#[tauri::command]
+pub async fn workbench_spreadsheet_preview(
+    request: WorkbenchSpreadsheetPreviewRequest,
+) -> Result<WorkbenchSpreadsheetPreview, String> {
+    tauri::async_runtime::spawn_blocking(move || preview(&request.path))
+        .await
+        .map_err(|error| format!("Spreadsheet preview worker failed: {error}"))?
+}
+
+fn preview(path: &str) -> Result<WorkbenchSpreadsheetPreview, String> {
+    // A direct user view has no agent workspace allowlist, but the
+    // credential blocklist still applies (as for image previews).
+    let path = SandboxedFs::unrestricted().authorize(path, FileOperation::Read)?;
+    let model = crate::artifact_import::parse_spreadsheet_workbook_model_with_row_limit(
+        &path.to_string_lossy(),
+        Some(PREVIEW_ROWS),
+    )?;
+    let sheet = model
+        .sheets
+        .into_iter()
+        .next()
+        .ok_or_else(|| "Spreadsheet has no sheets to preview.".to_string())?;
+    let start_row = sheet.start_row.unwrap_or(1);
+    let start_column = sheet.start_column.unwrap_or(1);
+    let rows = sheet
+        .rows
+        .iter()
+        .take(PREVIEW_ROWS)
+        .enumerate()
+        .map(|(row_offset, row)| {
+            row.iter()
+                .take(PREVIEW_COLUMNS)
+                .enumerate()
+                .map(|(column_offset, value)| {
+                    let cell = format!(
+                        "{}{}",
+                        column_label_one_based(start_column + column_offset),
+                        start_row + row_offset
+                    );
+                    format_display_value(
+                        value,
+                        None,
+                        sheet.number_formats.get(&cell).map(String::as_str),
+                    )
+                })
+                .collect()
+        })
+        .collect();
+    Ok(WorkbenchSpreadsheetPreview {
+        sheet_name: sheet.name,
+        start_row,
+        start_column,
+        rows,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_xlsxwriter::{Format, Workbook};
+
+    #[test]
+    fn previews_the_first_sheet_corner_with_number_formats_applied() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("model.xlsx");
+        let mut workbook = Workbook::new();
+        let sheet = workbook.add_worksheet().set_name("Returns").expect("name");
+        sheet.write_string(1, 1, "Ticker").expect("header");
+        sheet.write_string(1, 2, "Return").expect("header");
+        sheet.write_string(2, 1, "AAPL").expect("ticker");
+        sheet
+            .write_number_with_format(2, 2, 0.1234, &Format::new().set_num_format("0.0%"))
+            .expect("return");
+        for row in 3..20 {
+            sheet.write_number(row, 1, row as f64).expect("filler");
+        }
+        for column in 3..12 {
+            sheet
+                .write_number(2, column, column as f64)
+                .expect("filler");
+        }
+        workbook.add_worksheet().set_name("Second").expect("name");
+        workbook.save(&path).expect("save");
+
+        let preview = preview(&path.to_string_lossy()).expect("preview");
+
+        assert_eq!(preview.sheet_name, "Returns");
+        assert_eq!((preview.start_row, preview.start_column), (2, 2));
+        assert_eq!(preview.rows.len(), PREVIEW_ROWS);
+        assert!(preview.rows.iter().all(|row| row.len() <= PREVIEW_COLUMNS));
+        assert_eq!(preview.rows[0][..2], ["Ticker", "Return"]);
+        assert_eq!(preview.rows[1][..2], ["AAPL", "12.3%"]);
+    }
+
+    #[test]
+    fn refuses_files_that_are_not_workbooks() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "not a workbook").expect("write");
+        assert!(preview(&path.to_string_lossy()).is_err());
+    }
+}

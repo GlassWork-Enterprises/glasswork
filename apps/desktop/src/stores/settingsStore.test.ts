@@ -1,0 +1,180 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '@/lib/tauri';
+import { useSettingsStore } from './settingsStore';
+import type { AppSettings } from '@/lib/ipc/settings';
+import { LOCAL_HASH_GR_EMBEDDING_MODEL, OPENAI_GR_EMBEDDING_MODEL } from '@/lib/grEmbedders';
+
+vi.mock('@/lib/tauri', () => ({
+  api: {
+    getSettings: vi.fn(),
+    hasApiKey: vi.fn(),
+    setApiKey: vi.fn(),
+    deleteApiKey: vi.fn(),
+    updateSettings: vi.fn(),
+  },
+}));
+
+describe('settings store API key cache', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useSettingsStore.setState({
+      loading: false,
+      error: null,
+      _apiKeyStored: new Map(),
+      apiKeyVersion: 0,
+    });
+  });
+
+  it('caches whether a provider key is stored without marking it changed', async () => {
+    vi.mocked(api.hasApiKey).mockResolvedValue(true);
+
+    expect(await useSettingsStore.getState().hasApiKey('zai')).toBe(true);
+    expect(await useSettingsStore.getState().hasApiKey('zai')).toBe(true);
+
+    expect(api.hasApiKey).toHaveBeenCalledTimes(1);
+    expect(useSettingsStore.getState()._apiKeyStored.get('zai')).toBe(true);
+    expect(useSettingsStore.getState().apiKeyVersion).toBe(0);
+  });
+
+  it('never caches a failed check, so the next one asks again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(api.hasApiKey).mockRejectedValueOnce(new Error('keychain locked')).mockResolvedValue(true);
+
+    expect(await useSettingsStore.getState().hasApiKey('zai')).toBe(false);
+    expect(await useSettingsStore.getState().hasApiKey('zai')).toBe(true);
+  });
+
+  it('bumps the key version when provider keys are saved or deleted', async () => {
+    vi.mocked(api.setApiKey).mockResolvedValue();
+    vi.mocked(api.deleteApiKey).mockResolvedValue();
+
+    await useSettingsStore.getState().setApiKey('zai', 'zai-key');
+
+    expect(api.setApiKey).toHaveBeenCalledWith('zai', 'zai-key');
+    expect(useSettingsStore.getState()._apiKeyStored.get('zai')).toBe(true);
+    expect(useSettingsStore.getState().apiKeyVersion).toBe(1);
+
+    await useSettingsStore.getState().deleteApiKey('zai');
+
+    expect(api.deleteApiKey).toHaveBeenCalledWith('zai');
+    expect(await useSettingsStore.getState().hasApiKey('zai')).toBe(false);
+    expect(api.hasApiKey).not.toHaveBeenCalled();
+    expect(useSettingsStore.getState().apiKeyVersion).toBe(2);
+  });
+
+  it('persists the Glass Box ask-before-acting switch under agent settings', async () => {
+    vi.mocked(api.updateSettings).mockResolvedValue();
+
+    await useSettingsStore.getState().setAskBeforeActing(true);
+
+    const settings = useSettingsStore.getState().settings;
+    expect(settings?.agent.askBeforeActing).toBe(true);
+    expect(settings?.agent.contextCompaction).toBe(true);
+    expect(api.updateSettings).toHaveBeenCalledWith(settings);
+
+    await useSettingsStore.getState().setAskBeforeActing(false);
+    expect(useSettingsStore.getState().settings?.agent.askBeforeActing).toBe(false);
+  });
+
+  it('keeps saved settings when the ask-before-acting write fails', async () => {
+    vi.mocked(api.updateSettings).mockRejectedValue(new Error('disk full'));
+    const before = useSettingsStore.getState().settings;
+
+    await expect(useSettingsStore.getState().setAskBeforeActing(true)).rejects.toThrow(
+      'disk full'
+    );
+
+    expect(useSettingsStore.getState().settings).toEqual(before);
+    expect(useSettingsStore.getState().error).toContain('disk full');
+  });
+
+  it('persists a Chat-scoped model without changing the app default', async () => {
+    vi.mocked(api.updateSettings).mockResolvedValue();
+    const appDefault = useSettingsStore.getState().settings?.defaultProvider;
+
+    await useSettingsStore
+      .getState()
+      .setChatDefaultProvider('anthropic', 'claude-sonnet', 'https://example.test');
+
+    const settings = useSettingsStore.getState().settings;
+    expect(settings?.defaultProvider).toEqual(appDefault);
+    expect(settings?.chat?.defaultProvider).toEqual({
+      providerType: 'anthropic',
+      model: 'claude-sonnet',
+      baseUrl: 'https://example.test',
+    });
+    expect(api.updateSettings).toHaveBeenCalledWith(settings);
+  });
+
+  it('persists a Grounded Research answer model without changing the app default', async () => {
+    vi.mocked(api.updateSettings).mockResolvedValue();
+    const appDefault = useSettingsStore.getState().settings?.defaultProvider;
+    useSettingsStore.setState((state) => ({
+      settings: {
+        ...(state.settings ?? {}),
+        groundedResearch: {
+          autoImportPromptUrls: false,
+        },
+      } as never,
+    }));
+
+    await useSettingsStore
+      .getState()
+      .setGroundedResearchDefaultProvider('google', 'gemini-2.5-flash');
+
+    const settings = useSettingsStore.getState().settings;
+    expect(settings?.defaultProvider).toEqual(appDefault);
+    expect(settings?.groundedResearch).toEqual({
+      autoImportPromptUrls: false,
+      defaultProvider: {
+        providerType: 'google',
+        model: 'gemini-2.5-flash',
+        baseUrl: undefined,
+      },
+    });
+    expect(api.updateSettings).toHaveBeenCalledWith(settings);
+  });
+
+  it('persists the Grounded Research embedder and keeps the legacy cloud flag in sync', async () => {
+    vi.mocked(api.updateSettings).mockResolvedValue();
+
+    await useSettingsStore.getState().setGroundedResearchEmbeddingModel(OPENAI_GR_EMBEDDING_MODEL);
+    expect(useSettingsStore.getState().settings?.gr).toEqual({
+      cloudEmbeddings: true,
+      embeddingModel: OPENAI_GR_EMBEDDING_MODEL,
+    });
+
+    await useSettingsStore
+      .getState()
+      .setGroundedResearchEmbeddingModel(LOCAL_HASH_GR_EMBEDDING_MODEL);
+
+    const settings = useSettingsStore.getState().settings;
+    expect(settings?.gr?.embeddingModel).toBe(LOCAL_HASH_GR_EMBEDDING_MODEL);
+    expect(settings?.gr?.cloudEmbeddings).toBe(false);
+    expect(api.updateSettings).toHaveBeenCalledWith(settings);
+  });
+
+  it('indexes on-device until OpenAI is picked: a fresh install, and a file that chose nothing', async () => {
+    const loaded = async (gr: AppSettings['gr']) => {
+      vi.mocked(api.getSettings).mockResolvedValue({ defaultProvider: null, gr } as unknown as AppSettings);
+      await useSettingsStore.getState().fetchSettings();
+      return useSettingsStore.getState().settings?.gr;
+    };
+
+    // GrSettings::default, as the host answers a fresh install.
+    expect(await loaded({ cloudEmbeddings: false, embeddingModel: null })).toEqual({
+      cloudEmbeddings: false,
+      embeddingModel: LOCAL_HASH_GR_EMBEDDING_MODEL,
+    });
+    // A file from before the picker: its true has always meant OpenAI.
+    expect(await loaded({ cloudEmbeddings: true, embeddingModel: null })).toEqual({
+      cloudEmbeddings: true,
+      embeddingModel: OPENAI_GR_EMBEDDING_MODEL,
+    });
+    // A saved OpenAI pick stays OpenAI.
+    expect(await loaded({ cloudEmbeddings: true, embeddingModel: OPENAI_GR_EMBEDDING_MODEL })).toEqual({
+      cloudEmbeddings: true,
+      embeddingModel: OPENAI_GR_EMBEDDING_MODEL,
+    });
+  });
+});

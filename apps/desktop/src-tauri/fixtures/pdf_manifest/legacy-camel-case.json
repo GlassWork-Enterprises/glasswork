@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "kind": "verified_pdf_revisions",
+  "verifiedAt": "2026-09-28T12:00:00+00:00",
+  "scope": "Records the supplied checks on exact PDF revisions. Paths are not immutable; later writes invalidate their checks. Client IDs are labels, not independently inferred identities. Rendering covers page 1 only; visual correctness and hidden-content removal are not certified.",
+  "memberCount": 1,
+  "members": [
+    {
+      "clientId": "linked",
+      "path": "fixtures/pdf/generated/linked-annotated.pdf",
+      "revision": {
+        "byteSize": 1441,
+        "contentHash": "23f1c5969e15bd43b92e2a6e2dc4e3f6fdcd7d6798e937365956888885bf452f"
+      },
+      "verification": {
+        "ok": true,
+        "revision": {
+          "byteSize": 1441,
+          "contentHash": "23f1c5969e15bd43b92e2a6e2dc4e3f6fdcd7d6798e937365956888885bf452f"
+        },
+        "expectedText": [
+          {
+            "found": true,
+            "text": "GlassPDF linked fixture"
+          }
+        ]
+      }
+    }
+  ]
+}

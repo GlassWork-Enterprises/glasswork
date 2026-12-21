@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBundleCommand": "bash ../../scripts/macos-lipo-glasswork-cli.sh"
+  },
+  "bundle": {
+    "macOS": {
+      "files": {
+        "Resources/resources/llama": "../../../resources/llama"
+      }
+    }
+  }
+}

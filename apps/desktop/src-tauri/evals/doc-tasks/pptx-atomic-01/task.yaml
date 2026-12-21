@@ -1,0 +1,22 @@
+id: pptx-atomic-01
+title: "Retitle slide 1"
+format: pptx
+category: atomic
+lane: A
+seed: seed/title.pptx
+prompt: "In title.pptx, change the title of slide 1 to 'Q3 Review'. Keep the subtitle."
+budget:
+  # The pptx skill teaches seven calls: open_pptx, inspect_pptx slides,
+  # inspect_pptx shapes, apply_pptx_edits, verify_pptx_edits, save_pptx,
+  # then inspect verify on the saved file. One spare call, as the sibling
+  # pptx tasks keep, so one recoverable schema error does not fail it.
+  max_tool_calls: 8
+assertions:
+  - kind: slide_title
+    slide: 1
+    equals: "Q3 Review"
+  - kind: slide_has_text
+    slide: 1
+    contains: "Subtitle here"
+  - kind: file_well_formed
+    path: "title.pptx"

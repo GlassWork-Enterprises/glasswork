@@ -1,0 +1,20 @@
+{
+  "what": "a chart placement box parked on top of live data, plus a highlight outline over the cells an agent just edited",
+  "rowStart": 1, "rowEnd": 8, "colStart": 1, "colEnd": 5,
+  "highlight": ["B2:C3"],
+  "charts": [
+    {"title": "Revenue by segment", "kind": "column", "anchorCell": "C4", "widthPx": 320, "heightPx": 180}
+  ],
+  "cells": [
+    {"r": 1, "c": 1, "v": "Segment", "t": "s", "st": {"b": true}},
+    {"r": 1, "c": 2, "v": "FY26A", "t": "s", "st": {"b": true}},
+    {"r": 1, "c": 3, "v": "FY27E", "t": "s", "st": {"b": true}},
+    {"r": 2, "c": 1, "v": "Core", "t": "s"},
+    {"r": 2, "c": 2, "v": "88680", "nf": "#,##0", "t": "n"},
+    {"r": 2, "c": 3, "v": "91000", "nf": "#,##0", "t": "n"},
+    {"r": 3, "c": 1, "v": "New", "t": "s"},
+    {"r": 3, "c": 2, "v": "58704", "nf": "#,##0", "t": "n"},
+    {"r": 3, "c": 3, "v": "62500", "nf": "#,##0", "t": "n"},
+    {"r": 5, "c": 4, "v": "under the chart", "t": "s"}
+  ]
+}

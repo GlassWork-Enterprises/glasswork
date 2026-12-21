@@ -1,0 +1,46 @@
+[package]
+name = "glassslides-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/glassslides-core"
+description = "Owned retained PPTX/PPTM semantics, typed edits, and verified surgical saving"
+keywords = ["office", "documents", "powerpoint"]
+categories = ["parsing", "data-structures"]
+# What a published crate ships: the library, the assets it embeds, and its
+# legal files. Test fixtures, integration tests and the native-PowerPoint
+# bundle generator stay in the repository, so the packaged crate's tests do
+# not build. scripts/package-check.py builds the library from exactly this
+# file set.
+include = ["/src/**", "/assets/**", "/LICENSE", "/NOTICE", "/README.md"]
+
+[features]
+default = []
+schema = ["dep:schemars", "glass-opc/schema"]
+
+[dependencies]
+glass-opc = { version = "0.1.0", path = "../../../glassdocx/crates/glass-opc" }
+serde.workspace = true
+# A chart's data round-trips through its tag's JSON exactly: the default
+# parser may land one unit in the last place away.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+quick-xml.workspace = true
+sha2.workspace = true
+zip.workspace = true
+# The deflate backend writes a saved deck's bytes, and so its revision.
+# GlassWork's build resolves flate2's zlib-rs backend through other crates;
+# naming it here gives every host the same bytes for the same edit, which
+# the slides tool traces check in both workspaces. The traces cover only
+# their own inputs, so both lockfiles also pin the same flate2 and zlib-rs
+# versions (slides_contract_locks.rs); bump them together. glass-opc owns
+# the zip writer, so the pin belongs there once GlassDocx adopts it; until
+# then GlassDocx's own hosts still deflate with miniz_oxide.
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+base64.workspace = true
+schemars = { version = "0.8.22", optional = true }
+image.workspace = true
+resvg.workspace = true
+rustybuzz.workspace = true

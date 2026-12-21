@@ -1,0 +1,50 @@
+[
+  {
+    "storedModelId": "ollama:nomic-embed-text",
+    "runtime": "ollama",
+    "ollamaTag": "nomic-embed-text",
+    "weightsSha256": null,
+    "dimensions": 768,
+    "storedDimensions": 768,
+    "queryPrefix": "",
+    "documentPrefix": "",
+    "runtimeContract": null,
+    "inputFormatVersion": "gr-title-location-v1"
+  },
+  {
+    "storedModelId": "ollama:embeddinggemma:300m",
+    "runtime": "ollama",
+    "ollamaTag": "embeddinggemma:300m",
+    "weightsSha256": null,
+    "dimensions": 768,
+    "storedDimensions": 768,
+    "queryPrefix": "",
+    "documentPrefix": "",
+    "runtimeContract": null,
+    "inputFormatVersion": "gr-title-location-v1"
+  },
+  {
+    "storedModelId": "ollama:qwen3-embedding:0.6b",
+    "runtime": "ollama",
+    "ollamaTag": "qwen3-embedding:0.6b",
+    "weightsSha256": null,
+    "dimensions": 1024,
+    "storedDimensions": 1024,
+    "queryPrefix": "",
+    "documentPrefix": "",
+    "runtimeContract": null,
+    "inputFormatVersion": "gr-title-location-v1"
+  },
+  {
+    "storedModelId": "native:embeddinggemma-2:b11475:q8_0:768:v1",
+    "runtime": "native",
+    "ollamaTag": null,
+    "weightsSha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135",
+    "dimensions": 768,
+    "storedDimensions": 768,
+    "queryPrefix": "task: search result | query: ",
+    "documentPrefix": "title: none | text: ",
+    "runtimeContract": "llama.cpp-b11475-mean-l2-v1",
+    "inputFormatVersion": "gr-title-location-v1"
+  }
+]

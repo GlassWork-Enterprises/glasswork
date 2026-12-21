@@ -1,0 +1,197 @@
+# Providers
+
+GlassWork runs model calls through your own provider API keys or through local models with Ollama. It needs no GlassWork account.
+
+## Connected Provider Keys
+
+Connected provider keys are the simplest local path:
+
+1. Open Settings.
+2. Go to Models.
+3. Choose a provider.
+4. Paste an API key from that provider's developer console.
+5. Save the settings.
+6. Choose the provider and model from the model picker in the Workroom or Workbench composer.
+
+Keys are stored in the OS credential vault when available, with encrypted local fallback. With connected keys, the desktop app calls the provider directly and that provider bills you directly.
+
+## Supported Providers
+
+The desktop app supports:
+
+- OpenAI
+- Anthropic
+- Google Gemini
+- OpenRouter
+- Ollama
+- Groq
+- xAI
+- Meta Model API
+- DeepSeek
+- Mistral
+- NVIDIA
+- Z.ai
+- Kimi
+- Qwen
+
+Apart from `OLLAMA_HOST` for Ollama, GlassWork has no setting for another endpoint, such as a self-hosted OpenAI-compatible server, or for a model id its catalog does not list: the model picker offers the catalog's models for each hosted provider. Provider model names, availability, pricing, and rate limits change often; treat the provider dashboard as the source of truth.
+
+## Local Models
+
+Ollama is the local/offline model path. No API key is ever needed for local
+models — if a settings screen asks for one on the local path, that is a bug.
+
+1. Install Ollama from https://ollama.com/download and start the service.
+2. In GlassWork, open the model picker and choose a local model; GlassWork
+   downloads it with progress shown up front.
+
+`OLLAMA_HOST` overrides the endpoint for everything GlassWork asks Ollama —
+chat, runtime status, downloads, and embeddings — so the four can never
+disagree about which server they mean. Scheme-less values are accepted in
+Ollama's own spelling (`127.0.0.1:11434`, `0.0.0.0`) and default to `http`
+and port 11434; a value that names its own scheme is used exactly as
+written, so `https://ollama.example.com` keeps port 443. Default:
+`http://127.0.0.1:11434`.
+
+What to expect: the first run loads weights into memory and can take
+10–60 seconds — the UI shows a loading state rather than a bare spinner.
+Model downloads are multi-gigabyte; the picker shows each model's memory
+requirement next to it, the download size is in the table below, and
+downloads are cancellable.
+
+### Recommended models by hardware
+
+GlassWork classifies your machine (Small / Balanced / High from CPU threads
+and RAM) and recommends accordingly. The curated list lives in
+`apps/desktop/src/catalog/local-model-catalog.v1.json`.
+
+| Role | Model | Pull size | Context | Tools | Vision | License |
+|---|---|---|---|---|---|---|
+| instant | Phi-4-mini (`phi4-mini:3.8b`) | ~2.5 GB | 128K | yes | no | MIT |
+| instant | Gemma 4 E2B (`gemma4:e2b`) | ~7.2 GB | 128K | yes | yes | Apache-2.0 |
+| default | Gemma 4 E4B (`gemma4:e4b`) | ~9.6 GB | 128K | yes | yes | Apache-2.0 |
+| default | Qwen3 14B (`qwen3:14b`) | ~9.3 GB | 40K | yes | no | Apache-2.0 |
+| default | gpt-oss 20B (`gpt-oss:20b`) | ~14 GB | 128K | yes | no | Apache-2.0 |
+| multimodal | Gemma 4 12B (`gemma4:12b`) | ~7.6 GB | 256K | yes | yes | Apache-2.0 |
+| coding | Devstral 24B (`devstral:24b`) | ~14 GB | 128K | yes | no | Apache-2.0 |
+| depth | Qwen3 32B (`qwen3:32b`) | ~20 GB | 40K | yes | no | Apache-2.0 |
+| depth | Gemma 4 26B (`gemma4:26b`) | ~19 GB | 256K | yes | yes | Apache-2.0 |
+| depth | Gemma 4 31B (`gemma4:31b`) | ~20 GB | 256K | yes | yes | Apache-2.0 |
+
+- Small machines → Phi-4-mini; Balanced → Qwen3 14B; High → Qwen3 32B. This
+  is a change from earlier builds, which recommended Gemma 4 E4B at every
+  tier; if you already pulled E4B it stays selectable and the picker will
+  offer the new recommendation rather than switch for you.
+- Sizes and context windows above are the Ollama library's own figures, last
+  checked 2026-09-20. Re-check them before editing the catalog.
+- All Gemma 4 tags are natively multimodal (text+image); the adapter already
+  passes images through, so vision is advertised, not hidden.
+- All families above are Apache-2.0 or MIT, as each model's Ollama library
+  license and upstream model card state (checked 2026-10-17). Gemma 4 is the
+  first Gemma generation under Apache-2.0
+  ([Gemma 4 license](https://ai.google.dev/gemma/docs/gemma_4_license));
+  earlier Gemma models, including EmbeddingGemma 300M below, use the
+  [Gemma Terms of Use](https://ai.google.dev/gemma/terms).
+
+### Apple Silicon: the MLX backend
+
+Ollama ≥ 0.19 ships a preview MLX inference backend for Apple Silicon that
+roughly doubles decode throughput versus the old Metal path. Requirements:
+Apple Silicon, 32 GB+ unified memory, Ollama ≥ 0.19. Enable it by restarting
+the Ollama server with `OLLAMA_USE_MLX=1` in its environment:
+
+```sh
+OLLAMA_USE_MLX=1 ollama serve
+```
+
+GlassWork's local-model status reports MLX eligibility honestly: whether
+your Mac qualifies, whether your Ollama is new enough, and whether
+`OLLAMA_USE_MLX=1` was seen — in GlassWork's own environment, not the
+server's. GlassWork cannot see the server's environment, so it never claims
+the backend is active; it only tells you it is available and how to turn it
+on. Caveat: MLX long-context prefill (40K+ tokens) can be slow — the
+headlines oversell it.
+
+### Local embeddings (Grounded Research)
+
+The semantic index stays on-device unless you choose otherwise: a new install
+indexes with the on-device hash embedder. For more semantic retrieval, choose
+an embedder in the Grounded Research model picker. A local one keeps source
+text on this device; OpenAI text-embedding-3-small sends source text to OpenAI
+with your OpenAI API key, only once you pick it. An install that already uses
+OpenAI keeps it.
+
+EmbeddingGemma 2 is an optional native embedder for **Apple Silicon Macs with
+macOS 13.3 or newer**. Choose **Download · ~310 MB** in the picker, then select
+it after installation. This does not require Ollama or a provider key. Builds
+without the bundled runtime and other platforms show an unavailable option.
+Self-built Mac apps need
+`bash scripts/vendor-llama.sh aarch64-apple-darwin resources/llama/aarch64-apple-darwin`
+before packaging.
+
+Google publishes EmbeddingGemma 2 under the Apache License 2.0
+([model card](https://huggingface.co/google/embeddinggemma-2)); the card adds
+that deployments must adhere to the
+[Gemma Prohibited Use Policy](https://ai.google.dev/gemma/prohibited_use_policy).
+GlassWork downloads ggml-org's Apache-2.0 GGUF conversion
+([ggml-org/embeddinggemma-2-GGUF](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF))
+from Hugging Face, and the picker links the model card, which states both,
+beside the Download button.
+
+The native model uses pinned Q8 weights, 768-dimensional normalized vectors,
+and separate document/query prompts. Inputs over its 8192-token limit are
+rejected rather than truncated. Downloads support cancellation and must match
+the pinned size and SHA-256 before installation; inference checks integrity
+again before loading. Weights live under the app data directory at
+`embeddings/models/embeddinggemma-2/<revision>/model.gguf`. The private local
+runtime unloads after two idle minutes and exits with GlassWork. A local M4
+pilot measured about 1 GB peak runtime memory; usage varies with inputs and
+hardware. Each indexed chunk stores 768 numbers in JSON, so its database cost
+is larger than the 3072-byte packed float representation.
+
+The following alternatives use Ollama's `/api/embed` endpoint:
+
+| Model | Tag | Dims | Input limit | Download | License |
+|---|---|---|---|---|---|
+| Nomic Embed Text | `nomic-embed-text` | 768 | 2K tokens | ~274 MB | Apache-2.0 |
+| EmbeddingGemma 300M | `embeddinggemma:300m` | 768 | 2K tokens | ~622 MB | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) |
+| Qwen3 Embedding 0.6B | `qwen3-embedding:0.6b` | 1024 | 32K tokens | ~639 MB | Apache-2.0 |
+
+The Gemma Terms of Use bind anyone who uses or reproduces EmbeddingGemma
+300M and incorporate the
+[Gemma Prohibited Use Policy](https://ai.google.dev/gemma/prohibited_use_policy);
+the picker links them beside its Pull button.
+
+For these Ollama models, the input limit is the server's: a chunk longer than it is
+truncated by Ollama before embedding, so prefer the 32K model for long
+chunks.
+
+Pull the embedder before selecting it — the retrieval-embedder column of the
+model picker shows `Installed` or a `Pull` button per embedder, with the same
+progress and cancel behavior as chat models, or use `ollama pull <tag>` in a
+terminal. The picker reads install state from `local_model_runtime_status`,
+so it reports what is actually on disk rather than what is curated.
+
+The embedder selection applies globally. The picker asks for confirmation:
+projects rebuild toward the new model on their next source refresh, and
+retrieval uses the best-covered available index during the transition. After a
+switch from OpenAI to an on-device embedder, queries stay on-device: retrieval
+skips the OpenAI vectors and uses the best-covered on-device index, or answers
+from keyword search and rebuilds the index on-device when none exists. Existing
+Ollama vectors keep their original identity, prompts, and dimensions. Hash
+vectors remain available when superseded semantic indexes are pruned.
+
+If the local embedder is missing or unreachable, indexing falls back to the
+deterministic on-device hash vectors and says so: retrieval keeps working,
+just less semantically, and you get a "Semantic index fell back to hash
+vectors" notice rather than silently worse answers.
+
+## Troubleshooting
+
+- If authentication fails, confirm the key is active in the provider dashboard and save it again under Settings > Models.
+- If a model call fails, confirm the model id is available to that account and region.
+- If a key was rotated, paste the new key under Settings > Models and save; it replaces the old one.
+- If a local Ollama model is missing, run `ollama list` and pull the model before using it in GlassWork.
+- If local embeddings fail, check `ollama list` for the embedder tag and that the Ollama service is running; the model picker's retrieval-embedder column reports per-model install status.
+- If native EmbeddingGemma 2 reports a corrupt or missing model, download it again from the picker. A missing runtime requires a build that bundles it; installing Ollama does not repair that runtime.
+- If you set `OLLAMA_HOST`, confirm GlassWork resolved it the way you meant: the local-model runtime status reports the endpoint it is actually using.

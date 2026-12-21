@@ -1,0 +1,30 @@
+{
+  "fixture": "scan.pdf + annotate(sticky_note, highlight, square)",
+  "page": 1,
+  "width_px": 300,
+  "raster": [
+    300,
+    400
+  ],
+  "tolerance": 12,
+  "dylib_sha256": "df568fcd17a6a6296956aa79abea1181db187458432f360b084fec1cea7cd4d9",
+  "generated_on": "2026-09-28",
+  "grid": [
+    "ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00",
+    "ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00",
+    "ff0000 ff0000 ce5e00 f11400 ff0000 ff0000 ff0000 ff0000 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00",
+    "ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00",
+    "ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00",
+    "ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00",
+    "ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00",
+    "ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 ff0000 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00",
+    "0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff ffff00 ffff00 ffff00 ffff00 ffff00 ffff00 ffff00 ffff00",
+    "0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff ffff00 ffff00 ffff00 ffff00 ffff00 ffff00 ffff00 ffff00",
+    "0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff ffff00 fdee00 fef500 fef500 fef500 fef500 fdee00 ffff00",
+    "0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff ffff00 fdf200 ffff00 ffff00 ffff00 ffff00 fdf200 ffff00",
+    "0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff ffff00 fdf200 ffff00 ffff00 ffff00 ffff00 fdf200 ffff00",
+    "0000ff 0000c6 000063 000063 000063 000063 0000bd 0000ff ffff00 fdf200 ffff00 ffff00 ffff00 ffff00 fdf200 ffff00",
+    "0000ff 0000e2 0000b1 0000b1 0000b1 0000b1 0000de 0000ff ffff00 fef600 fef500 fef500 fef500 fef500 fef600 ffff00",
+    "0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff 0000ff ffff00 ffff00 ffff00 ffff00 ffff00 ffff00 ffff00 ffff00"
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "name": "@glasswork/glassdocx-viewer",
+  "version": "0.1.0",
+  "description": "Framework-independent browser viewer for retained GlassDocx documents.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GlassWork-Enterprises/glasswork.git",
+    "directory": "packages/glassdocx-viewer"
+  },
+  "engines": {
+    "node": ">=22.11.0"
+  },
+  "files": [
+    "dist",
+    "src/styles.css",
+    "NOTICE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "browser": "./src/index.ts",
+      "import": "./dist/index.js"
+    },
+    "./selection": {
+      "types": "./dist/selection.d.ts",
+      "browser": "./src/selection.ts",
+      "import": "./dist/selection.js"
+    },
+    "./styles.css": "./src/styles.css"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./selection": {
+        "types": "./dist/selection.d.ts",
+        "import": "./dist/selection.js"
+      },
+      "./styles.css": "./src/styles.css"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test:browser": "node scripts/prepare-fixtures.mjs && playwright test",
+    "test:package": "pnpm --dir ../glassdocx build && pnpm --dir ../glassdocx-editor build && pnpm build && node scripts/test-package.mjs",
+    "typecheck:tests": "tsc -p tsconfig.tests.json"
+  },
+  "dependencies": {
+    "@glasswork/glassdocx": "workspace:*",
+    "docx-preview": "0.4.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3",
+    "vite": "^5.0.10",
+    "@playwright/test": "^1.48.0",
+    "@types/node": "^20.10.0",
+    "axe-core": "4.12.1",
+    "jszip": "3.10.1"
+  }
+}

@@ -1,0 +1,110 @@
+[
+  {
+    "name": "let_scalar",
+    "cells": {
+      "A1": "=LET(x,2,x*3)"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "number",
+        "value": 6.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "lambda_immediate_call",
+    "cells": {
+      "A1": "=LAMBDA(x,x+1)(2)"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "number",
+        "value": 3.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "sequence_spills_column",
+    "cells": {
+      "A1": "=SEQUENCE(3)"
+    },
+    "expect": {
+      "cell": "A3",
+      "value": {
+        "kind": "number",
+        "value": 3.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "sequence_scalar_start",
+    "cells": {
+      "A1": "=SEQUENCE(1,1,5)"
+    },
+    "expect": {
+      "cell": "A1",
+      "value": {
+        "kind": "number",
+        "value": 5.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "filter_spills_matches",
+    "cells": {
+      "A1": "1",
+      "A2": "2",
+      "A3": "3",
+      "C1": "=FILTER(A1:A3,A1:A3>1)"
+    },
+    "expect": {
+      "cell": "C2",
+      "value": {
+        "kind": "number",
+        "value": 3.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "unique_spills_deduped",
+    "cells": {
+      "A1": "a",
+      "A2": "b",
+      "A3": "a",
+      "A4": "c",
+      "B1": "=UNIQUE(A1:A4)"
+    },
+    "expect": {
+      "cell": "B3",
+      "value": {
+        "kind": "text",
+        "value": "c"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "sort_spills_ascending",
+    "cells": {
+      "A1": "3",
+      "A2": "1",
+      "A3": "2",
+      "B1": "=SORT(A1:A3)"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 1.0
+      }
+    },
+    "known_fail": false
+  }
+]

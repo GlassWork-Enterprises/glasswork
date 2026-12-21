@@ -1,0 +1,98 @@
+[
+  {
+    "name": "date_serial_number",
+    "cells": { "A1": "=DATE(2021,1,1)" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 44197.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "date_formatted_short_date",
+    "cells": { "A1": "=DATE(2021,1,1)" },
+    "expect": { "cell": "A1", "formatted": "1/1/2021" },
+    "known_fail": false
+  },
+  {
+    "name": "date_month_overflow_rolls_year",
+    "cells": { "A1": "=DATE(2020,14,1)" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 44228.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "year_of_date",
+    "cells": { "A1": "=YEAR(DATE(2021,7,5))" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 2021.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "month_of_date",
+    "cells": { "A1": "=MONTH(DATE(2021,7,5))" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 7.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "day_of_date",
+    "cells": { "A1": "=DAY(DATE(2021,7,5))" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 5.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "year_of_raw_serial",
+    "cells": { "A1": "=YEAR(44562)" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 2022.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "edate_clamps_to_month_end",
+    "cells": { "A1": "=EDATE(DATE(2021,1,31),1)" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 44255.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "edate_backward",
+    "cells": { "A1": "=EDATE(DATE(2021,3,31),-1)" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 44255.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "eomonth_same_month",
+    "cells": { "A1": "=EOMONTH(DATE(2021,2,15),0)" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 44255.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "eomonth_next_month",
+    "cells": { "A1": "=EOMONTH(DATE(2021,1,15),1)" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 44255.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "yearfrac_default_basis_full_year",
+    "cells": { "A1": "=YEARFRAC(DATE(2021,1,1),DATE(2022,1,1))" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 1.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "yearfrac_actual_365",
+    "cells": { "A1": "=YEARFRAC(DATE(2021,1,1),DATE(2021,7,1),3)" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 0.4958904109589041 } },
+    "known_fail": false
+  },
+  {
+    "name": "datedif_days",
+    "cells": { "A1": "=DATEDIF(DATE(2021,1,1),DATE(2021,2,1),\"D\")" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 31.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "datedif_whole_months",
+    "cells": { "A1": "=DATEDIF(DATE(2020,1,15),DATE(2020,3,14),\"M\")" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 1.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "datedif_whole_years",
+    "cells": { "A1": "=DATEDIF(DATE(2020,1,15),DATE(2021,3,20),\"Y\")" },
+    "expect": { "cell": "A1", "value": { "kind": "number", "value": 1.0 } },
+    "known_fail": false
+  }
+]

@@ -1,0 +1,504 @@
+//! Child-process construction for work GlassWork runs in the background.
+//!
+//! Windows gives an ordinary child process its own console window unless the
+//! caller opts out. Agent tools, parsers, Git, and connectors are app internals,
+//! so presenting their PowerShell/Python console is both distracting and a
+//! misleading second terminal surface. Keep the platform detail here rather
+//! than scattering creation flags through tool implementations. The same
+//! goes for killing what a child started ([`kill_process_group`]), and for
+//! the PATH a child sees ([`login_shell_path`]).
+
+use std::ffi::{OsStr, OsString};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Drop-in constructor namespace for modules with many Tokio command sites.
+pub(crate) mod tokio_background {
+    use super::*;
+
+    pub(crate) fn new(program: impl AsRef<OsStr>) -> tokio::process::Command {
+        tokio_command(program)
+    }
+}
+
+/// Drop-in constructor namespace for modules with many synchronous command
+/// sites. The returned value is the standard library command itself.
+pub(crate) mod std_background {
+    use super::*;
+
+    pub(crate) fn new(program: impl AsRef<OsStr>) -> std::process::Command {
+        std_command(program)
+    }
+}
+
+pub(crate) fn tokio_command(program: impl AsRef<OsStr>) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(program);
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    apply_login_path(command.as_std_mut(), login_shell_path());
+    command
+}
+
+/// Give `command` the login shell's PATH when one was resolved; None keeps
+/// the inherited PATH.
+fn apply_login_path(command: &mut std::process::Command, path: Option<&OsStr>) {
+    if let Some(path) = path {
+        command.env("PATH", path);
+    }
+}
+
+/// The PATH launchd hands an app started from the Dock, Finder, Spotlight
+/// or LaunchServices. An app started from a terminal inherits the shell's.
+const LAUNCHD_DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+/// How long the login shell may take to print its environment. A profile
+/// that prompts, execs tmux or hangs is cut off here and the inherited PATH
+/// stays.
+const LOGIN_SHELL_PATH_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Brackets the `env` dump, so whatever a profile prints before or after it
+/// (a banner, a motd) is ignored.
+const LOGIN_SHELL_ENV_MARKER: &str = "__GW_ENV__";
+
+/// The user's login-shell PATH, when this macOS app inherited launchd's
+/// default; None otherwise, and on any failure.
+///
+/// Without it a Finder-launched GlassWork runs the agent's `npm test`,
+/// `cargo build` and `python3` on `/usr/bin:/bin:/usr/sbin:/sbin`: node,
+/// pnpm, cargo and brew are missing (exit 127) and `python3` is the
+/// Command Line Tools interpreter without the user's packages. Resolved
+/// once, at startup by [`prewarm_login_shell_path`] (or by a child built
+/// before that finishes, which waits on the same lock), and applied to
+/// every child built here, so shell, python, MCP stdio connectors and
+/// spreadsheet scripts all see it. The app's own PATH is not changed. Linux and Windows keep
+/// the inherited PATH: their defaults differ and are unverified.
+fn login_shell_path() -> Option<&'static OsStr> {
+    static RESOLVED: OnceLock<Option<OsString>> = OnceLock::new();
+    RESOLVED
+        .get_or_init(|| {
+            if !cfg!(target_os = "macos")
+                || !is_launchd_default_path(std::env::var_os("PATH").as_deref())
+            {
+                return None;
+            }
+            let shell = std::env::var_os("SHELL")
+                .filter(|shell| !shell.is_empty())
+                .unwrap_or_else(|| OsString::from("/bin/zsh"));
+            match read_login_shell_path(&shell, LOGIN_SHELL_PATH_TIMEOUT) {
+                Ok(path) => {
+                    tracing::info!(
+                        "Child processes use the login shell's PATH ({}): {}",
+                        shell.to_string_lossy(),
+                        path.to_string_lossy()
+                    );
+                    Some(path)
+                }
+                Err(reason) => {
+                    tracing::warn!(
+                        "Child processes keep launchd's PATH ({LAUNCHD_DEFAULT_PATH}): \
+                         the login shell {} did not report one ({reason})",
+                        shell.to_string_lossy()
+                    );
+                    None
+                }
+            }
+        })
+        .as_deref()
+}
+
+/// Resolve [`login_shell_path`] on a thread of its own at app start, so the
+/// first agent tool call does not hold a Tokio worker for up to
+/// [`LOGIN_SHELL_PATH_TIMEOUT`] while the login shell starts. Failure-safe:
+/// the resolver logs and keeps the inherited PATH on any error, a thread
+/// that cannot start is logged and leaves resolution to the first child, and
+/// a panic leaves the lock unset for that child to retry.
+#[cfg(target_os = "macos")]
+pub(crate) fn prewarm_login_shell_path() {
+    if let Err(error) = std::thread::Builder::new()
+        .name("login-shell-path".into())
+        .spawn(|| {
+            login_shell_path();
+        })
+    {
+        tracing::warn!("The login shell's PATH will be read on first use: {error}");
+    }
+}
+
+/// Whether `path` is the PATH launchd gives a GUI app, the only case
+/// [`login_shell_path`] spawns a shell for.
+fn is_launchd_default_path(path: Option<&OsStr>) -> bool {
+    path.and_then(OsStr::to_str)
+        .is_some_and(|path| path.trim() == LAUNCHD_DEFAULT_PATH)
+}
+
+/// Run `shell -ilc` (interactive and login, so zsh reads `.zshrc` and
+/// `.zprofile` where conda, nvm, cargo and Homebrew put their PATH lines),
+/// print `env` between two markers, and take its `PATH=` line. Reading
+/// `env` rather than `$PATH` keeps fish, which space-joins `$PATH`, working.
+fn read_login_shell_path(shell: &OsStr, timeout: Duration) -> Result<OsString, String> {
+    // Not `std_command`: that applies this very PATH, and re-entering the
+    // OnceLock that is resolving it would deadlock.
+    let mut command = std::process::Command::new(shell);
+    command.arg("-ilc").arg(format!(
+        "printf '\\n%s\\n' {LOGIN_SHELL_ENV_MARKER}; env; printf '%s\\n' {LOGIN_SHELL_ENV_MARKER}"
+    ));
+    // Complete at the closing marker: a background job the profile started
+    // may hold stdout open long after the shell exits.
+    let dump = stdout_within(command, timeout, |dump| path_from_env_dump(dump).is_some())?;
+    path_from_env_dump(&dump).ok_or_else(|| "no PATH between the markers".to_string())
+}
+
+/// `command`'s stdout, if it exits 0 within `timeout`, read up to the point
+/// `is_complete` accepts it or to EOF. stdin is closed and stderr
+/// discarded; the child runs in a process group of its own, so a timeout
+/// also kills what it started.
+fn stdout_within(
+    mut command: std::process::Command,
+    timeout: Duration,
+    is_complete: fn(&[u8]) -> bool,
+) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("could not start: {error}"))?;
+
+    // Read on a thread: a background process that keeps stdout open would
+    // otherwise block the read past the deadline.
+    let mut stdout = child.stdout.take().ok_or("no stdout pipe")?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut captured = Vec::new();
+        let mut chunk = [0u8; 8192];
+        loop {
+            match stdout.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => {
+                    captured.extend_from_slice(&chunk[..read]);
+                    if is_complete(&captured) {
+                        break;
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        let _ = sender.send(captured);
+        // Keep the pipe open: a later write (a .zlogout banner) would
+        // otherwise SIGPIPE the shell into a non-zero exit. A background
+        // process still holding stdout parks only this thread.
+        let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+    });
+
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            waited => {
+                // Unreaped, so the pid is still the group id.
+                kill_process_group(child.id());
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(match waited {
+                    Err(error) => format!("wait failed: {error}"),
+                    _ => format!("timed out after {}ms", timeout.as_millis()),
+                });
+            }
+        }
+    };
+    if !status.success() {
+        return Err(format!("exited with {status}"));
+    }
+    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    receiver
+        .recv_timeout(remaining.max(Duration::from_millis(100)))
+        .map_err(|_| "its output did not close".to_string())
+}
+
+/// The non-empty `PATH=` value between the first two marker lines of an
+/// `env` dump, ignoring anything printed outside them.
+fn path_from_env_dump(dump: &[u8]) -> Option<OsString> {
+    let mut lines = dump
+        .split(|byte| *byte == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line));
+    let marker = LOGIN_SHELL_ENV_MARKER.as_bytes();
+    lines.find(|line| *line == marker)?;
+    let mut path = None;
+    for line in lines {
+        if line == marker {
+            return path;
+        }
+        if path.is_none() {
+            if let Some(value) = line.strip_prefix(b"PATH=") {
+                let value = std::str::from_utf8(value).ok()?.trim();
+                if value.is_empty() {
+                    return None;
+                }
+                path = Some(OsString::from(value));
+            }
+        }
+    }
+    // No closing marker: the dump was cut short.
+    None
+}
+
+/// Environment variable NAMES whose value is assumed to be a credential.
+///
+/// Matched case-insensitively as a substring of the name, because the shape
+/// is what identifies these: `OPENAI_API_KEY`, `AWS_SECRET_ACCESS_KEY`,
+/// `NPM_TOKEN`, `PGPASSWORD`. Deliberately NOT a bare `AUTH`: that would
+/// take `GIT_AUTHOR_NAME` and `SSH_AUTH_SOCK` with it, breaking commits and
+/// SSH pushes, which Code mode runs without asking.
+const SECRET_ENV_NAME_FRAGMENTS: &[&str] = &[
+    "TOKEN",
+    "SECRET",
+    "PASSWORD",
+    "PASSWD",
+    "API_KEY",
+    "APIKEY",
+    "ACCESS_KEY",
+    "PRIVATE_KEY",
+    "CREDENTIAL",
+];
+
+/// Names kept even when a fragment matches. `SSH_AUTH_SOCK` is a socket
+/// path, not a secret, and dropping it breaks `git push` over SSH.
+const SECRET_ENV_KEEP: &[&str] = &["SSH_AUTH_SOCK"];
+
+/// Whether this variable's NAME marks it as a credential.
+///
+/// Honest limit: this reads names, not values. A `DATABASE_URL` with a
+/// password inside it, or a key exported under a name nobody would guess,
+/// passes straight through. Closing that needs an OS sandbox, not a list.
+pub(crate) fn is_secret_env_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    if SECRET_ENV_KEEP.iter().any(|keep| upper == *keep) {
+        return false;
+    }
+    SECRET_ENV_NAME_FRAGMENTS
+        .iter()
+        .any(|fragment| upper.contains(fragment))
+}
+
+/// Withhold secret-shaped variables from a child process.
+///
+/// The agent picks the commands, so an injected instruction in a file it
+/// reads — or an install script a build runs — inherits whatever the app
+/// was launched with. `env`, `printenv` and `echo $OPENAI_API_KEY` all
+/// classify as Read commands, so nothing prompts before the value reaches
+/// the transcript, the run ledger and the model provider.
+///
+/// The container path needs no equivalent: `docker run` passes no host
+/// environment unless asked, so a containerised command is already clean.
+pub(crate) fn scrub_secret_env(command: &mut tokio::process::Command) {
+    for (name, _) in std::env::vars_os().filter_map(|(name, value)| {
+        name.to_str()
+            .map(|name| (name.to_string(), value))
+            .filter(|(name, _)| is_secret_env_name(name))
+    }) {
+        command.env_remove(name);
+    }
+}
+
+/// Start the child as the leader of a process group of its own, so
+/// [`kill_process_group`] reaches everything it starts. Unix only; a no-op
+/// elsewhere.
+pub(crate) fn own_process_group(command: &mut tokio::process::Command) {
+    #[cfg(unix)]
+    command.process_group(0);
+    #[cfg(not(unix))]
+    let _ = command;
+}
+
+/// SIGKILL the process group [`own_process_group`] gave the child `pid`.
+///
+/// Call it while the child is still unreaped: until then its pid, which is
+/// also the group id, cannot be reused by an unrelated process. Best
+/// effort, and a no-op off Unix. A daemon that double-forks into a session
+/// of its own (`setsid`) leaves the group and survives.
+pub(crate) fn kill_process_group(pid: u32) {
+    #[cfg(unix)]
+    {
+        // 0 and 1 would turn "kill group -pgid" into "kill our own group"
+        // and "kill every process we may signal".
+        let Some(pgid) = libc::pid_t::try_from(pid).ok().filter(|pgid| *pgid > 1) else {
+            return;
+        };
+        // SAFETY: kill(2) with a negative pid signals that process group; it
+        // takes no pointers.
+        unsafe { libc::kill(-pgid, libc::SIGKILL) };
+    }
+    #[cfg(not(unix))]
+    let _ = pid;
+}
+
+pub(crate) fn std_command(program: impl AsRef<OsStr>) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    apply_login_path(&mut command, login_shell_path());
+    command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_login_shell_path_is_read_between_the_markers() {
+        // A profile banner with no newline, a PATH line outside the markers
+        // and look-alike names inside them must all be ignored.
+        let dump = b"Last login: Mon\nPATH=/from/the/banner\nWelcome!\n__GW_ENV__\n\
+            HOME=/Users/me\nMANPATH=/usr/share/man\nPATH=/opt/homebrew/bin:/Users/me/.cargo/bin:/usr/bin:/bin\n\
+            XPATH=/elsewhere\n__GW_ENV__\nPATH=/after/the/dump\n";
+        assert_eq!(
+            path_from_env_dump(dump),
+            Some(OsString::from(
+                "/opt/homebrew/bin:/Users/me/.cargo/bin:/usr/bin:/bin"
+            ))
+        );
+        // CRLF line ends from an odd profile still parse.
+        assert_eq!(
+            path_from_env_dump(b"__GW_ENV__\r\nPATH=/a:/b\r\n__GW_ENV__\r\n"),
+            Some(OsString::from("/a:/b"))
+        );
+    }
+
+    #[test]
+    fn a_dump_without_both_markers_or_a_path_yields_none() {
+        for dump in [
+            &b""[..],
+            b"PATH=/no/markers\n",
+            b"__GW_ENV__\nPATH=/cut/short\n",
+            b"__GW_ENV__\nHOME=/Users/me\n__GW_ENV__\n",
+            b"__GW_ENV__\nPATH=\n__GW_ENV__\n",
+        ] {
+            assert_eq!(
+                path_from_env_dump(dump),
+                None,
+                "{}",
+                String::from_utf8_lossy(dump)
+            );
+        }
+    }
+
+    /// Only launchd's default triggers the login shell; a PATH the app
+    /// inherited from a terminal is left alone, with nothing spawned.
+    #[test]
+    fn only_launchds_default_path_asks_the_login_shell() {
+        assert!(is_launchd_default_path(Some(OsStr::new(
+            "/usr/bin:/bin:/usr/sbin:/sbin"
+        ))));
+        assert!(is_launchd_default_path(Some(OsStr::new(
+            " /usr/bin:/bin:/usr/sbin:/sbin\n"
+        ))));
+        for inherited in [
+            "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "",
+        ] {
+            assert!(
+                !is_launchd_default_path(Some(OsStr::new(inherited))),
+                "{inherited}"
+            );
+        }
+        assert!(!is_launchd_default_path(None));
+    }
+
+    /// Every failure is an Err, which keeps the inherited PATH: a shell that
+    /// cannot start, exits non-zero, or hangs past the deadline.
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_that_fails_or_hangs_yields_an_error_in_time() {
+        let sh = |script: &str| {
+            let mut command = std::process::Command::new("/bin/sh");
+            command.arg("-c").arg(script);
+            command
+        };
+        assert_eq!(
+            stdout_within(sh("printf captured"), Duration::from_secs(5), |_| false).unwrap(),
+            b"captured"
+        );
+        assert!(
+            stdout_within(sh("exit 3"), Duration::from_secs(5), |_| false)
+                .unwrap_err()
+                .contains("exited")
+        );
+        let started = std::time::Instant::now();
+        assert!(
+            stdout_within(sh("sleep 30"), Duration::from_millis(200), |_| false)
+                .unwrap_err()
+                .contains("timed out")
+        );
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(read_login_shell_path(
+            OsStr::new("/nonexistent/glasswork-test-shell"),
+            Duration::from_secs(5)
+        )
+        .unwrap_err()
+        .contains("could not start"));
+    }
+
+    /// A profile's background job that keeps the inherited stdout open does
+    /// not cost the dump: the read stops at the closing marker, and a write
+    /// after it (a `.zlogout` banner) still reaches an open pipe.
+    #[cfg(unix)]
+    #[test]
+    fn a_background_job_holding_stdout_does_not_cost_the_dump() {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.arg("-c").arg(
+            "printf '__GW_ENV__\\nPATH=/a\\n__GW_ENV__\\n'; sleep 3 & sleep 0.2; printf 'logout banner\\n'",
+        );
+        let started = std::time::Instant::now();
+        let dump = stdout_within(command, Duration::from_secs(2), |dump| {
+            path_from_env_dump(dump).is_some()
+        })
+        .expect("the complete dump");
+        assert_eq!(path_from_env_dump(&dump), Some(OsString::from("/a")));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    /// Both builders give a child the resolved login PATH, and None leaves
+    /// the inherited one.
+    #[test]
+    fn a_resolved_login_path_is_the_childs_path_and_none_keeps_the_inherited_one() {
+        let path_of = |command: &std::process::Command| {
+            command
+                .get_envs()
+                .find(|(name, _)| *name == "PATH")
+                .and_then(|(_, value)| value)
+                .map(OsStr::to_os_string)
+        };
+        let mut std_child = std::process::Command::new("true");
+        apply_login_path(
+            &mut std_child,
+            Some(OsStr::new("/opt/homebrew/bin:/usr/bin")),
+        );
+        assert_eq!(
+            path_of(&std_child),
+            Some(OsString::from("/opt/homebrew/bin:/usr/bin"))
+        );
+        let mut tokio_child = tokio::process::Command::new("true");
+        apply_login_path(tokio_child.as_std_mut(), Some(OsStr::new("/x")));
+        assert_eq!(path_of(tokio_child.as_std()), Some(OsString::from("/x")));
+        let mut inherited = std::process::Command::new("true");
+        apply_login_path(&mut inherited, None);
+        assert_eq!(path_of(&inherited), None);
+    }
+}

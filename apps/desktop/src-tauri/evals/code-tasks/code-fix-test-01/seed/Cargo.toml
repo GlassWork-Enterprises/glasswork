@@ -1,0 +1,9 @@
+[package]
+name = "rowstats"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Its own workspace root: the eval copies this crate to a scratch directory,
+# and no enclosing workspace may claim it.
+[workspace]

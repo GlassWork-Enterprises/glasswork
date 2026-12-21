@@ -1,0 +1,48 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /NeedAppearances true /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R] >>
+endobj
+4 0 obj
+<< /Length 43  >>
+stream
+BT /F1 14 Tf 30 340 Td (Form fixture) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Widget /Rect [30 280 270 310] /P 3 0 R /F 4 /FT /Sig /T (Signature) /V 8 0 R /AP << /N 7 0 R >> >>
+endobj
+7 0 obj
+<< /Length 49 /Type /XObject /Subtype /Form /BBox [0 0 240 30] >>
+stream
+1 1 1 rg 0 0 240 30 re f 0 0 0 RG 0 0 240 30 re S
+endstream
+endobj
+8 0 obj
+<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 100 200 100] /Contents <01020304> /Reason (Synthetic signature-presence probe) >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000174 00000 n 
+0000000231 00000 n 
+0000000373 00000 n 
+0000000467 00000 n 
+0000000537 00000 n 
+0000000677 00000 n 
+0000000825 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+1005
+%%EOF

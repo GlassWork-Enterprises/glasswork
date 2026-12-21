@@ -1,0 +1,6 @@
+[
+ {"id":"mixed","publication":"2026-03-02","publicationStatus":"declared","headerRows":1,"docxColumns":2},
+ {"id":"localized-month","publication":"31 March 2026","publicationStatus":"declared","headerRows":1,"docxColumns":2},
+ {"id":"ambiguous-numeric-multiheader","publication":"03/04/2026","publicationStatus":"ambiguous","headerRows":2,"docxColumns":0},
+ {"id":"absent-date-page-boundary","publication":null,"publicationStatus":"unknown","headerRows":1,"docxColumns":2}
+]

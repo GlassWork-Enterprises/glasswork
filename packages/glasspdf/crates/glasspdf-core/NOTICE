@@ -1,0 +1,33 @@
+GlassPDF
+Copyright (c) 2026 GlassWork Enterprises Inc. and GlassWork contributors
+
+glasspdf-core is licensed under the Apache License, Version 2.0. See
+LICENSE. It originated in GlassWork and retains the same attribution.
+
+pdfium-render (https://github.com/ajrcarey/pdfium-render), the Rust binding
+to PDFium, Copyright (c) Alastair Carey, is linked in MODIFIED form: the
+workspace vendors pdfium-render 0.9.1 at vendor/pdfium-render/ with narrow
+GlassWork patches, and redistributes that fork under the MIT license, one
+of the two upstream offers. vendor/pdfium-render/PATCHES.md describes each
+change and lists every file that differs from the published crate; the
+upstream LICENSE.md is retained there unmodified.
+
+The Inter typeface (assets/fonts/Inter-Regular.ttf), Copyright (c) 2016 The
+Inter Project Authors, is embedded in overlay and free-text writes under
+the SIL Open Font License 1.1 (assets/fonts/Inter-OFL.txt).
+
+One test fixture, fixtures/pdf/one-off/rtl-arabic-hebrew.pdf (LibreOffice's
+export of an original Hebrew and Arabic text), embeds subsets of Noto Sans
+Hebrew (Copyright 2024 The Noto Project Authors) and Noto Sans Arabic
+(Copyright 2022 The Noto Project Authors) under the SIL Open Font License
+1.1, which permits embedding them in documents.
+
+PDFium (https://pdfium.googlesource.com/pdfium/), Copyright 2014 The PDFium
+Authors, BSD 3-Clause, is not bundled: the crate binds a PDFium library the
+host supplies at run time. A host that distributes PDFium carries PDFium's
+license and those of the third-party code it statically links (FreeType,
+ICU, OpenJPEG, Little CMS, zlib and others).
+
+Every crate in the workspace's Cargo.lock offers a permissive license (MIT,
+Apache-2.0, BSD-3-Clause, ISC, Zlib or Unicode-3.0), read from cargo
+metadata on 2026-09-29. See Cargo.lock for the full resolved inventory.

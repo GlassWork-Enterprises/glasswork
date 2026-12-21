@@ -1,0 +1,482 @@
+{
+  "name": "annotate-verify-save",
+  "description": "Add a sticky note and a highlight whose /NM ids and dates come from the host's hooks, list them, re-verify, publish.",
+  "session_id": "cassette-annotate-verify-save",
+  "host": {
+    "sources": {
+      "memory://linked-annotated.pdf": "generated/linked-annotated.pdf"
+    },
+    "clock_unix_seconds": 1790000000,
+    "annotation_id_prefix": "cassette-"
+  },
+  "steps": [
+    {
+      "tool": "open_pdf",
+      "request": {
+        "source": "memory://linked-annotated.pdf"
+      },
+      "result": {
+        "capabilities": {
+          "annotations": true,
+          "edits": true,
+          "links": true,
+          "ocr": false,
+          "renders_pages": true,
+          "search": true,
+          "stable_citations": true,
+          "text_selection": true
+        },
+        "complete": true,
+        "contract_version": 1,
+        "fidelity_warnings": [],
+        "form_state": {
+          "field_count": 0,
+          "fillable_count": 0
+        },
+        "limits": {
+          "core": {
+            "max_drawn_text_chars": 2000,
+            "max_image_bytes": 8388608,
+            "max_image_pixels": 25000000,
+            "max_inserted_pages": 1000,
+            "max_redact_areas": 1000,
+            "max_render_pixels": 20480000,
+            "max_render_width_px": 3200,
+            "max_search_results": 500,
+            "max_transaction_edits": 128,
+            "min_render_width_px": 160
+          },
+          "tool": {
+            "max_documents": 16,
+            "max_operations": 128,
+            "max_render_bytes": 2097152,
+            "max_render_width_px": 1600,
+            "max_request_bytes": 2097152,
+            "max_result_bytes": 65536,
+            "max_retained_bytes": 536870912
+          }
+        },
+        "next_cursor": null,
+        "page_count": 2,
+        "pdf_id": "pdf-6280da0e4b23985a0ddf385e-1",
+        "revision": {
+          "byte_size": 1441,
+          "content_hash": "23f1c5969e15bd43b92e2a6e2dc4e3f6fdcd7d6798e937365956888885bf452f"
+        },
+        "security": {
+          "encrypted": false,
+          "opened_with_host_password": false,
+          "permissions": {
+            "annotate": true,
+            "assemble": true,
+            "encrypted": false,
+            "extract": true,
+            "fill_forms": true,
+            "modify_contents": true,
+            "print": true
+          }
+        },
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "apply_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "transaction": {
+          "base_revision": {
+            "$ref": "0/revision"
+          },
+          "edits": [
+            {
+              "annotations": [
+                {
+                  "at": [
+                    240.0,
+                    300.0
+                  ],
+                  "author": "Cassette",
+                  "color": [
+                    255,
+                    220,
+                    60
+                  ],
+                  "contents": "Check this heading",
+                  "kind": "sticky_note",
+                  "page": 1
+                },
+                {
+                  "author": "Cassette",
+                  "kind": "highlight",
+                  "page": 1,
+                  "text": "linked fixture"
+                }
+              ],
+              "op": "annotate"
+            }
+          ]
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion_state": "edited_not_saved",
+        "contract_version": 1,
+        "next_cursor": null,
+        "pdf_id": "pdf-6280da0e4b23985a0ddf385e-1",
+        "receipt": {
+          "base_revision": {
+            "byte_size": 1441,
+            "content_hash": "23f1c5969e15bd43b92e2a6e2dc4e3f6fdcd7d6798e937365956888885bf452f"
+          },
+          "base_revision_guarded": true,
+          "output_revision": "written-revision-1",
+          "preservation": {
+            "annotations_changed_pages": [],
+            "byte_identical": false,
+            "byte_identity_reason": "FPDF_SaveAsCopy rewrites the whole file: object numbers, offsets and stream encodings change on every page, touched or not. Untouched pages are preserved semantically (text, links, annotations, image count), never byte for byte.",
+            "form_values_changed": [],
+            "geometry_changed_pages": [],
+            "image_count_changed_pages": [],
+            "links_changed_pages": [],
+            "page_count_after": 2,
+            "page_count_before": 2,
+            "text_changed_pages": [],
+            "untouched_pages": [
+              2
+            ]
+          },
+          "steps": [
+            {
+              "annotations": [
+                {
+                  "author_read_back": "Cassette",
+                  "contents_read_back": "Check this heading",
+                  "has_appearance": true,
+                  "id": "glasswork-cassette-1",
+                  "index": 3,
+                  "kind": "sticky_note",
+                  "link_read_back": null,
+                  "page": 1,
+                  "quads": [],
+                  "rect": [
+                    240.0,
+                    300.0,
+                    260.0,
+                    320.0
+                  ],
+                  "subtype": "Text",
+                  "text_fits": null,
+                  "visible_in_render": {
+                    "status": "visible"
+                  }
+                },
+                {
+                  "author_read_back": "Cassette",
+                  "contents_read_back": null,
+                  "has_appearance": true,
+                  "id": "glasswork-cassette-2",
+                  "index": 4,
+                  "kind": "highlight",
+                  "link_read_back": null,
+                  "page": 1,
+                  "quads": [
+                    [
+                      98.57200622558594,
+                      350.1919860839844,
+                      175.6840057373047,
+                      350.1919860839844,
+                      98.57200622558594,
+                      339.84600830078125,
+                      175.6840057373047,
+                      339.84600830078125
+                    ]
+                  ],
+                  "rect": [
+                    98.57200622558594,
+                    339.84600830078125,
+                    175.6840057373047,
+                    350.1919860839844
+                  ],
+                  "subtype": "Highlight",
+                  "text_fits": null,
+                  "visible_in_render": {
+                    "status": "visible"
+                  }
+                }
+              ],
+              "annotations_after": 5,
+              "annotations_before": 3,
+              "note": "Annotations are /Annots entries on retained pages; no page content stream was regenerated. Each touched page was rendered once before saving so pdfium wrote appearance streams (/AP) into the annotation dictionaries — including for any pre-existing annotation on those pages that lacked one — and pdfium's private marker /PDFIUM_HasGeneratedAP is saved beside each generated /AP (its C API has no key remover). has_appearance and visible_in_render are measured on the saved bytes; annotations whose rects overlap on one page were written in successive saves so each pixel diff is attributable to one annotation (their /Annots order then follows the saves, not the request). A viewer that ignores /AP for sticky notes draws its own icon instead. free_text is a Stamp carrying a real text object, not an editable /FreeText: its text is not in the selectable text layer, and text_fits says whether it sat inside rect. Links have no appearance and are verified by reading the link back; internal page targets cannot be written. Saving is a full rewrite (FPDF_SaveAsCopy): existing annotations are preserved semantically, never byte-for-byte.",
+              "op": "annotate",
+              "output_revision": "written-revision-1",
+              "source_revision": {
+                "byte_size": 1441,
+                "content_hash": "23f1c5969e15bd43b92e2a6e2dc4e3f6fdcd7d6798e937365956888885bf452f"
+              }
+            }
+          ],
+          "verification": {
+            "annotations_not_removed": [],
+            "annotations_not_updated": [],
+            "annotations_not_visible": [],
+            "annotations_text_clipped": [],
+            "annotations_unverified": [],
+            "annotations_without_appearance": [],
+            "fields_not_set": [],
+            "fields_not_visible": [],
+            "fields_unverified": [],
+            "form_warnings": [],
+            "overlay_collisions": 0,
+            "overlay_texts_missing": [],
+            "overlay_texts_not_visible": [],
+            "overlay_texts_unverified": [],
+            "pages_mismatched": [],
+            "passed": true,
+            "redaction_leaks": [],
+            "redaction_unverified": [],
+            "stamps_not_visible": [],
+            "stamps_unverified": [],
+            "status": "passed",
+            "text_occluded": [],
+            "watermarks_missing": []
+          }
+        },
+        "revision": "written-revision-1",
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "inspect_pdf",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "query": {
+          "kind": "annotations",
+          "page": 1
+        },
+        "revision": {
+          "$ref": "1/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "items": [
+          {
+            "author": null,
+            "contents": null,
+            "created": null,
+            "has_appearance": false,
+            "hidden": false,
+            "id": null,
+            "index": 0,
+            "kind": "link",
+            "modified": null,
+            "page": 1,
+            "printed": false,
+            "quads": [],
+            "rect": [
+              30.0,
+              335.0,
+              190.0,
+              355.0
+            ],
+            "subtype": "Link"
+          },
+          {
+            "author": null,
+            "contents": null,
+            "created": null,
+            "has_appearance": false,
+            "hidden": false,
+            "id": null,
+            "index": 1,
+            "kind": "link",
+            "modified": null,
+            "page": 1,
+            "printed": false,
+            "quads": [],
+            "rect": [
+              30.0,
+              305.0,
+              190.0,
+              325.0
+            ],
+            "subtype": "Link"
+          },
+          {
+            "author": "GlassWork fixture",
+            "contents": "Retained review note",
+            "created": null,
+            "has_appearance": true,
+            "hidden": false,
+            "id": "fixture-note",
+            "index": 2,
+            "kind": "sticky_note",
+            "modified": null,
+            "page": 1,
+            "printed": true,
+            "quads": [],
+            "rect": [
+              230.0,
+              330.0,
+              250.0,
+              350.0
+            ],
+            "subtype": "Text"
+          },
+          {
+            "author": "Cassette",
+            "contents": "Check this heading",
+            "created": "D:20260921141320Z00'00'",
+            "has_appearance": true,
+            "hidden": false,
+            "id": "glasswork-cassette-1",
+            "index": 3,
+            "kind": "sticky_note",
+            "modified": "D:20260921141320Z00'00'",
+            "page": 1,
+            "printed": true,
+            "quads": [],
+            "rect": [
+              240.0,
+              300.0,
+              260.0,
+              320.0
+            ],
+            "subtype": "Text"
+          },
+          {
+            "author": "Cassette",
+            "contents": null,
+            "created": "D:20260921141320Z00'00'",
+            "has_appearance": true,
+            "hidden": false,
+            "id": "glasswork-cassette-2",
+            "index": 4,
+            "kind": "highlight",
+            "modified": "D:20260921141320Z00'00'",
+            "page": 1,
+            "printed": true,
+            "quads": [
+              [
+                98.57200622558594,
+                350.1919860839844,
+                175.6840057373047,
+                350.1919860839844,
+                98.57200622558594,
+                339.84600830078125,
+                175.6840057373047,
+                339.84600830078125
+              ]
+            ],
+            "rect": [
+              98.57200622558594,
+              339.84600830078125,
+              175.6840057373047,
+              350.1919860839844
+            ],
+            "subtype": "Highlight"
+          }
+        ],
+        "next_cursor": null,
+        "pdf_id": "pdf-6280da0e4b23985a0ddf385e-1",
+        "revision": "written-revision-1",
+        "total": 5,
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "verify_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "revision": {
+          "$ref": "1/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "next_cursor": null,
+        "pdf_id": "pdf-6280da0e4b23985a0ddf385e-1",
+        "revision": "written-revision-1",
+        "status": "verified",
+        "truncated": false,
+        "verification": {
+          "coverage": {
+            "checks_not_run": [],
+            "checks_run": [
+              "annotation_appearance_present",
+              "annotation_visibility",
+              "annotations",
+              "field_values",
+              "image_count",
+              "links",
+              "page_geometry",
+              "preservation",
+              "replay",
+              "text"
+            ],
+            "pages_compared": 2,
+            "pages_total": 2
+          },
+          "differences": [],
+          "replay_receipt_status": "passed",
+          "status": "passed",
+          "supplied_output_status": "passed"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "tool": "save_pdf",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "revision": {
+          "$ref": "1/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion": "verified",
+        "completion_state": "saved",
+        "content_hash": "written-revision-1",
+        "contract_version": 1,
+        "next_cursor": null,
+        "output": {
+          "reference": "memory://out/1",
+          "revision": "written-revision-1"
+        },
+        "pdf_id": "pdf-6280da0e4b23985a0ddf385e-1",
+        "preservation": {
+          "annotations_changed_pages": [],
+          "byte_identical": false,
+          "byte_identity_reason": "FPDF_SaveAsCopy rewrites the whole file: object numbers, offsets and stream encodings change on every page, touched or not. Untouched pages are preserved semantically (text, links, annotations, image count), never byte for byte.",
+          "form_values_changed": [],
+          "geometry_changed_pages": [],
+          "image_count_changed_pages": [],
+          "links_changed_pages": [],
+          "page_count_after": 2,
+          "page_count_before": 2,
+          "text_changed_pages": [],
+          "untouched_pages": [
+            2
+          ]
+        },
+        "revision": "written-revision-1",
+        "truncated": false,
+        "warnings": []
+      }
+    }
+  ]
+}

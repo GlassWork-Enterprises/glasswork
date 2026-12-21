@@ -1,0 +1,175 @@
+# Local IronCalc patches
+
+This directory is IronCalc Base 0.8.3. Upstream offers it under "MIT OR
+Apache-2.0"; GlassWork **elects MIT** and redistributes this fork under MIT
+alone. That election is declared in this directory's `Cargo.toml`, marked at
+the top of every modified source file, and attributed in the repository
+`NOTICE`. Both upstream license texts are retained here unmodified.
+
+Electing MIT is deliberate: Apache-2.0 §4(b) obliges a redistributor to carry
+prominent notices on every changed file, which is a standing obligation on a
+fork that tracks upstream. MIT asks only that the copyright and permission
+notice travel with the code. Keep the election if the fork stays patched.
+
+## Engine patches
+
+GlassWork carries the engine patches below, each marked in its files.
+Patches 1, 2 and 5 are tested through the host adapter
+(`src/calc/ironcalc_engine.rs`); patches 3 and 4 by tests inside this crate;
+patch 7 by both.
+
+1. **Incremental evaluation API** (`src/model.rs`).
+   `Model::evaluate_dirty_cells` invalidates and recursively evaluates a
+   caller-supplied complete dirty formula set while retaining unaffected
+   cached formula results. IronCalc 0.8.3's public `evaluate` clears the
+   whole formula cache, formula support graph, LET/LAMBDA state, and walks
+   every occupied cell. Its single-cell recursive evaluator is private, so
+   the incremental contract cannot be implemented truthfully in an adapter
+   alone. The patch invalidates the supplied cell cache and support entries,
+   resets LET/LAMBDA state, evaluates the supplied complete set, and
+   refreshes conditional-formatting results while retaining unaffected
+   cached formula values. Workbench owns the reverse dependency proof and
+   falls back to full evaluation for spill-capable, dynamic, volatile, or
+   unresolved formulas.
+
+2. **External workbook references are unavailable, not broken**
+   (`src/model.rs`). Upstream evaluates a reference into another workbook
+   (`'[2]GAAP-Financials'!E5`, or a range of one) as `#REF!`, the same
+   error as a genuinely broken internal reference. No in-process source
+   exists for an external link, so the patch evaluates it as the
+   engine-private `#N/IMPL!` (`Error::NIMPL`) instead. The host treats that
+   marker as a calculation limit and keeps the workbook's imported cached
+   result rather than overwriting it with a fabricated `#REF!`. Only the
+   evaluated reference is classified: an unused external branch
+   (`IF(TRUE, MissingSheet!A1, '[2]X'!A1)`) still reports the broken
+   internal reference.
+
+3. **Sheet names quote whenever they are not bare identifiers**
+   (`src/expressions/utils/mod.rs`). Upstream decides whether a sheet name
+   needs quotes with a partial punctuation deny-list, which omits characters
+   such as `&`, `%` and `=`. `'SG&A'!C5` therefore serialized as `SG&A!C5`
+   and then evaluated as `#NAME?`. The patch quotes every name that is not a
+   valid A1 identifier, reusing the lexer's own rule. An empty name stays
+   bare, as upstream: `ADDRESS(1,1,1,TRUE,"")` is `!$A$1`.
+
+4. **Date and time format tokens ignore case** (`src/formatter/lexer.rs`).
+   Excel reads `YYYY/MM/DD` and `yyyy/mm/dd` identically; upstream only
+   recognized the lowercase `d`, `m`, `y` and `s` tokens, so
+   `TEXT(DATE(2022,10,25),"YYYY/MM/DD")` rendered the letters literally.
+   Quoted and escaped literals keep their case.
+
+5. **Literal multiple suffixes** (`src/formatter/lexer.rs`).
+   Excel accepts the unquoted `x` in `0.0x` and `0.00x` financial multiple
+   formats. Upstream rejects it, so `TEXT(12.34,"0.0x")` returns `#VALUE!`
+   during recalculation. Treat `x` and `X` as literal tokens, retaining case.
+
+6. **Standard R1C1 omitted zero offsets** (`src/expressions/lexer/ranges.rs`).
+   Excel SpreadsheetML uses `RC[-1]`, `R[-2]C`, and `RC` to mean relative zero
+   row/column offsets. Upstream's lexer comments advertise these forms but
+   require explicit numeric/bracket offsets, rejecting ordinary XML workbook
+   formulas. Accept an omitted row before `C` and an omitted column before an
+   operator or end of input as relative zero. Existing bounds/identifier rules
+   still reject malformed references. Lexer tests and the host SpreadsheetML
+   conversion fixture cover mixed absolute/relative references and ranges.
+
+7. **Deleting rows or columns shrinks the ranges that span them**
+   (`src/expressions/parser/stringify.rs`). Excel and LibreOffice move a
+   range as a whole: the deleted rows or columns drop out and the rest
+   closes up, so `SUM(A1:A3)` less row 1, 2 or 3 reads `SUM(A1:A2)`, and a
+   delete that removes the whole range leaves `#REF!`. Upstream displaced
+   each corner alone, so a corner inside the deleted band became `#REF!`:
+   `SUM(A1:#REF!)`, which evaluates to `#VALUE!` (upstream's `actions.rs`
+   note and its `test_delete_columns` FIXME record the gap). The patch
+   shrinks a range along the deleted axis and prints it without further
+   displacement. Single references, inserts, row and column moves, and
+   ranges spanning every row or column of the deleted axis keep upstream
+   behavior. A range shrunk to one cell keeps its range form (`A1:A1`), as
+   LibreOffice writes it. Cell formulas and conditional-format formulas
+   print through this function, and the host rewrites defined names with
+   it. Tests cover rows and columns, first, last, middle, crossing and
+   whole deletes, absolute and mixed references, and cross-sheet and
+   same-sheet formulas, against LibreOffice 26.8's results for the same
+   workbook.
+
+8. **Literal tilde wildcard criteria** (`src/functions/util.rs`).
+   Equality and inequality aggregate criteria now route tilde escapes through
+   the shared wildcard matcher. The matcher parses once rather than replacing
+   fragments of an escaped regex: `~~`, `~*`, and `~?` match literals, while
+   trailing tildes and tildes before ordinary characters remain literal.
+   In-module regressions cover mixed escapes, regex punctuation, exact and
+   search matching, and SUMIF/SUMIFS/COUNTIF/COUNTIFS/AVERAGEIF consumers.
+
+9. **Signs at the displayed precision** (`src/formatter/format.rs`).
+   The automatic minus sign is based on the rendered integer/fraction digits,
+   rather than a strict magnitude threshold. This preserves negative one-unit
+   values and values rounding to them (for example -0.1% and -0.09 formatted
+   as 0.0), while values displayed as zero remain unsigned. Explicit negative
+   sections retain their own sign/parentheses. Fixed subunit values round
+   once at the requested decimal place, avoiding significant-digit then
+   decimal double rounding (0.0499 becoming 0.1 under 0.0). Scientific and
+   whole-number rounding retain the existing policy. In-module regressions
+   cover percentages, decimals, integers, rounded/negative zero, both sides
+   of a rounding boundary, and explicit sections.
+
+10. **The array classifier is public**
+    (`src/expressions/parser/static_analysis.rs`). `run_static_analysis_on_node`
+    decides whether a formula becomes an array formula that spills into
+    other cells. It was crate-private. The host has to make the same
+    decision to know when an incremental recalculation is unsafe (patch 1),
+    and a second copy of the rule would drift from the engine's. Visibility
+    only; no behavior changes.
+
+11. **XIRR Newton root admission** (`src/functions/financial/financial_util.rs`).
+    Both default-guess and high-rate Newton attempts share finite-rate,
+    rate-greater-than-minus-one and scaled-residual convergence checks.
+    Reject invalid attempts without clamping so the existing bisection and
+    high-rate fallback remain available. Worksheet regressions use real
+    dates 2026-11-20 and 2028-11-19, downside/positive controls and explicit
+    guesses; helper/error tests cover invalid attempts and fallback.
+
+12. **The release is the crate version, not `git describe`** (`build.rs`).
+    `INFO("release")` returns the `GIT_VERSION` that the build script sets.
+    Upstream's script takes it from `git describe` and watches `.git/HEAD`
+    and `.git/refs` beside the crate, which neither the published crate nor
+    this directory has. Git described the repository around the fork, so
+    the function returned GlassWork's own tag or commit. Cargo treats a
+    missing watched path as changed, so every build reran the script and
+    recompiled this crate and the host crate. The patch sets `GIT_VERSION`
+    to `v` plus the crate version (`v0.8.3`, upstream's tag for this
+    release) and watches `build.rs` alone. A test inside this crate asserts
+    the value; it fails on upstream's script.
+
+Prefer upstreaming each patch and removing it from this fork when a
+compatible release contains the behavior.
+
+## Files that differ from 0.8.3
+
+`UPSTREAM-SHA256SUMS` records the published crate's bytes.
+`tests/vendor_locks.rs` in the host crate fails when a file differs from it
+without being listed here, when a modified Rust source lacks the GlassWork
+notice at its top, or when a listed file no longer differs.
+
+- `src/formatter/format.rs` — patch 9 and its unit regressions.
+- `src/model.rs` — patches 1 and 2.
+- `src/functions/util.rs` — patch 8 and its unit regressions.
+- `src/functions/financial/financial_util.rs` — patch 11 and its unit regressions; retains the earlier IRR invalid-root guard.
+- `src/expressions/utils/mod.rs` — patch 3, plus unit assertions.
+- `src/formatter/lexer.rs` — patches 4 and 5.
+- `src/expressions/lexer/ranges.rs` — patch 6.
+- `src/expressions/lexer/test/test_ranges.rs` — tests for patch 6.
+- `src/expressions/parser/stringify.rs` — patch 7.
+- `src/expressions/parser/static_analysis.rs` — patch 10.
+- `src/test/test_actions.rs` — tests for patch 7; upstream's
+  `test_delete_columns` FIXME now asserts Excel's `SUM(D4:K4)`.
+- `src/test/test_sheets.rs` — test for patch 3.
+- `src/formatter/test/test_dates.rs` — test for patch 4.
+- `src/test/test_today.rs` — test for patch 4 through `TEXT`.
+- `build.rs` — patch 12.
+- `src/test/test_cell_info_n_sheets.rs` — test for patch 12.
+- `Cargo.toml` — `license = "MIT"`, the license election.
+- `README.md` — trailing blank lines removed; no content change.
+- `.gitignore` — also ignores the `Cargo.lock` a local `cargo test` creates.
+- `PATCHES.md` — added: this file.
+- `UPSTREAM-SHA256SUMS` — added: the upstream manifest.
+- `LICENSE-MIT` — added: upstream's MIT license text, unmodified.
+- `LICENSE-Apache-2.0` — added: upstream's Apache-2.0 text, unmodified.

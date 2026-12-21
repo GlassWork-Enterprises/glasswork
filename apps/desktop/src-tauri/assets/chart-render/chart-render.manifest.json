@@ -1,0 +1,16 @@
+{
+  "files": {
+    "src/components/workbench/spreadsheet/spreadsheetChartVega.ts": "4030dad7d4da8ff54ed2d953e91fbdde1729ce34cf9c4c007f1c41638435035a",
+    "src/headless/chartRenderEntry.ts": "54442a3a3b5305fbc639b4bd98f1314cb25d9130cdd73eb6505dd7c82b60faa1",
+    "src/lib/formulaHighlight.ts": "49c32a72f6f1cc3556ee340f55832baf0ef3bf9ccf12900e9148d2f95a7f08ac",
+    "src/lib/formulaRewrite.ts": "5a09b9715653e26ffc0a7a7d5404752e1d2b1c6b2caa5f53b2aaec74fb988585",
+    "src/lib/spreadsheetA1.ts": "f93685005cfea2d5aaa7e57b9370a2ab17eeaeafa1db9a2cbee2a8d75597eb80",
+    "src/lib/spreadsheetNumberFormat.ts": "9f4eec9cf52a8130d41f3cd43c66531ba3f73bd214107c629baea1b426868239"
+  },
+  "packages": {
+    "vega": "^6.2.0",
+    "vega-lite": "^6.4.3",
+    "vega-embed": "^7.1.0",
+    "vega-interpreter": "^2.2.1"
+  }
+}

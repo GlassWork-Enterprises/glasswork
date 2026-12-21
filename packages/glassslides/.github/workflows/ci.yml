@@ -1,0 +1,41 @@
+name: GlassSlides SDK
+# Standalone-repository mirror of the monorepo's
+# .github/workflows/glassslides-sdk.yml. GitHub reads workflows only from a
+# repository's root, so this file is inert inside GlassWork. It cannot pass
+# in a standalone repository yet: glassslides-core reaches glass-opc by a
+# path into packages/glassdocx, which must first resolve outside the
+# monorepo (for example, a published glass-opc). A contract lock keeps the
+# run commands and OS matrix identical to the monorepo job.
+on: [push, pull_request]
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # examples/consumer is its own workspace, so the two lines above miss it.
+      - run: cargo fmt --check --manifest-path examples/consumer/Cargo.toml
+      - run: cargo clippy --locked --manifest-path examples/consumer/Cargo.toml -- -D warnings
+      # So is bench/.
+      - run: cargo fmt --check --manifest-path bench/Cargo.toml
+      - run: cargo clippy --locked --manifest-path bench/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --locked --workspace --all-features
+      # Release-readiness checks (scripts/): an independent public-API
+      # consumer, dependency and font licences, a relocated build with only
+      # glass-opc beside it, and what a published core would ship. None
+      # publishes anything.
+      - run: cargo run --locked --manifest-path examples/consumer/Cargo.toml
+      - run: python scripts/dependency-audit.py
+      - run: python scripts/isolation-check.py
+      - run: python scripts/package-check.py
+      # interop-check.py needs LibreOffice and pdfium, so it runs by hand
+      # (docs/compatibility.md); its tests replace both with stand-ins.
+      - run: python scripts/test_interop_check.py

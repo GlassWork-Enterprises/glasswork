@@ -1,0 +1,52 @@
+{
+  "assertions": [
+    {
+      "actual": false,
+      "assertionId": "assert_1",
+      "cellRef": "B4",
+      "expected": true,
+      "label": "Balance sheet balances",
+      "message": "Assets no longer equal liabilities plus equity",
+      "severity": "error",
+      "sheetName": "Model",
+      "status": "fail"
+    }
+  ],
+  "changedCellCount": 7,
+  "errorTriage": {
+    "new": [
+      {
+        "cell": "B4",
+        "error": "#DIV/0!",
+        "sheetName": "Model"
+      }
+    ],
+    "resolvedOmitted": 3,
+    "summary": "1 new error"
+  },
+  "modelId": "sheet_model_123",
+  "note": "Cell values are not echoed. To read them back, use an inspect query request: template cell_range, params {\"sheet\": sheetName, \"range\": changedRange}.",
+  "openStatus": "opened_live",
+  "resourceId": "sheet_model_123",
+  "sequence": 12,
+  "sheetNames": [
+    "Inputs",
+    "Model"
+  ],
+  "sheets": [
+    {
+      "changedCells": 6,
+      "changedRange": "B2:C4",
+      "formulaCells": 0,
+      "sheetName": "Inputs"
+    },
+    {
+      "changedCells": 1,
+      "changedRange": "B4",
+      "formulaCells": 1,
+      "sheetName": "Model"
+    }
+  ],
+  "snapshotId": "snapshot_12",
+  "sourcePath": "/tmp/forecast.xlsx"
+}

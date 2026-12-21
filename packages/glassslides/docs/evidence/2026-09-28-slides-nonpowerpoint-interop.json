@@ -1,0 +1,5129 @@
+{
+  "scope": "non-PowerPoint; does not close the PowerPoint gate",
+  "run_date": "2026-10-01",
+  "readers": {
+    "libreoffice": "LibreOffice 26.8.0.3 bce0998afefdbc355585ca324285661a2170ba77",
+    "glassslides": "glassslides inspect",
+    "pdf_text": "pdfium via ctypes",
+    "package": "interop-check.py's ZIP and XML reader"
+  },
+  "measurements": [
+    "resave_anchors"
+  ],
+  "decks": 54,
+  "summary": {
+    "package_reads": {
+      "pass": 54,
+      "fail": 0,
+      "unverified": 0
+    },
+    "engine_reading_agrees": {
+      "pass": 54,
+      "fail": 0,
+      "unverified": 0
+    },
+    "receipt_matches_package": {
+      "pass": 29,
+      "fail": 0,
+      "unverified": 0
+    },
+    "pdf_converts": {
+      "pass": 54,
+      "fail": 0,
+      "unverified": 0
+    },
+    "pdf_page_count": {
+      "pass": 54,
+      "fail": 0,
+      "unverified": 0
+    },
+    "pdf_page_text": {
+      "pass": 53,
+      "fail": 1,
+      "unverified": 0
+    },
+    "pptx_resaves": {
+      "pass": 54,
+      "fail": 0,
+      "unverified": 0
+    },
+    "resave_engine_reads": {
+      "pass": 54,
+      "fail": 0,
+      "unverified": 0
+    },
+    "resave_slide_count": {
+      "pass": 54,
+      "fail": 0,
+      "unverified": 0
+    },
+    "resave_text": {
+      "pass": 54,
+      "fail": 0,
+      "unverified": 0
+    },
+    "resave_anchors": {
+      "pass": 1,
+      "fail": 53,
+      "unverified": 0
+    }
+  },
+  "passed": false,
+  "files": [
+    {
+      "set": "bundle",
+      "file": "source-report.pptx",
+      "sha256": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "source-reordered.pptx",
+      "sha256": "d02af201615bc00b9af19afff765d5ae8a1d6b5ea8ee9ac981e3d5ad400c2819",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 0,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 0,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "source-template.pptx",
+      "sha256": "86ae08965e195136a1194b416d10f141b04857e7d66150f47b85f70a2bd68d81",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 2,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-text.pptx",
+      "sha256": "802e2a25387631778a25238573ffa0295357d13fa8a6c406b0d5f6ce798b0397",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-font-size.pptx",
+      "sha256": "50428cea711a41c3fb5b1d3eb026a7027244ac24ba9c71056711c351a7c56f26",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-geometry.pptx",
+      "sha256": "127aaeb8f8e1b944d5fe8c6ffb28883275f504e4fa35464f4eaf210203ab3e03",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-notes.pptx",
+      "sha256": "35012c25751a92824fdf846049cd67d4110ae2a1286ba81ecd5b9dc7594da342",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-layout.pptx",
+      "sha256": "d76a362b47ba3cb4186f8e64366b84811e46e72d86399b4e80c709dc40a706f3",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-delete-shape.pptx",
+      "sha256": "9fc16efa619ada5bb9afcff3f39059a8a3adb2575ce8ef1b11c1aeb6af234cc3",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 9,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 6
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-replacement.pptx",
+      "sha256": "6cca44dbd14ce325c8b75911ab7d04e1e07d1351090b7f7998a11e2a120e7425",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-delete-slide.pptx",
+      "sha256": "23a88b3ea109e7618351933ba1200f257fcf3e84f72de70b52ad4ad1bde27eb9",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 7
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 6,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 0,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 0,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 3
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-move-slide.pptx",
+      "sha256": "5610e49253fdf72afbc2cf9ed47d071db6f0907cdf27b446dd3e654aa9733a01",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 0,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 0,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-insert-slide.pptx",
+      "sha256": "19fae918c155f2ae4989fe2c07f4537959aa821e64cee9e7bc4480ea887a00be",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 3
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              3,
+              3
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 7
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 3,
+            "visible_slides": 3
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 11,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              3,
+              3
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 3,
+            "saved": 3
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 3,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 3
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 3
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 8
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-duplicate-slide.pptx",
+      "sha256": "e47460f8b01bc6d1586a645e0f0da14316df0981604dcd49223354b208e351da",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 3
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              3,
+              3
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 7
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 3,
+            "visible_slides": 3
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 14,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              3,
+              3
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 3,
+            "saved": 3
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 3,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 3
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 3
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 11
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "created.pptx",
+      "sha256": "f46f597fd4ecb04f82404ef096af241d3125a42566845f27d80035048dfe128e",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 3,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "created-insert-slide.pptx",
+      "sha256": "63e2ff84251550b8f7675c4c7883824b787735f6ab3bcc3fe55ef252c841d4d3",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "created.pptx",
+            "transactions": 1,
+            "parts_changed": 7
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 6,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 4
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "created-layout-remap.pptx",
+      "sha256": "07914f369ae1703819d1c950bb82ee9ede94a9ecafe0282c0647fd5d83cb5e29",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "created.pptx",
+            "transactions": 2,
+            "parts_changed": 5
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 5,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 4
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "created-reset-slide.pptx",
+      "sha256": "182337696bc71c1341acfa653cc97a40b7f6a8b5d550ebf681adc4358598587f",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "created.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 3,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "created-notes-added.pptx",
+      "sha256": "543a64f89169cbaa1dd295b1cad693cde27f556ff46fb33ed022421199850467",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "created.pptx",
+            "transactions": 2,
+            "parts_changed": 7
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 5,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 4
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "source-report-no-notes.pptx",
+      "sha256": "5fa2fdd9da96b1672961871f442d0e99d09fb921df2b1543c99a5252f4008756",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-notes-master-added.pptx",
+      "sha256": "58a9f7502b20c98412d612576a10fbe4d0e43b03159b9540893a5c5114e319a3",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report-no-notes.pptx",
+            "transactions": 1,
+            "parts_changed": 12
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-insert-objects.pptx",
+      "sha256": "d3859d8057e441d19b42edfbbb069b07b4c197bf2238c78c87ba5fe92911256e",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 14,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 11
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "created-insert-objects.pptx",
+      "sha256": "eb833d4841136c0276a93c2c96a59519158d45088cc662af13c2c4acbcba3f5a",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "created.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 5,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 4
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-insert-image.pptx",
+      "sha256": "d710c578ca579d139df3efcf1ae9eaa550831a211e43cecc995258d0b3a79aba",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 6
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 9
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "created-insert-image.pptx",
+      "sha256": "01f265c68af14fc39f8e9cb96b7d29f8be5907d6d9464d8769714c23386c4644",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "created.pptx",
+            "transactions": 1,
+            "parts_changed": 4
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 3,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 3
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-text-format.pptx",
+      "sha256": "e4dec03e5f085704ab38fa1a8cd92434cc288347626203fec2a3a35b74e75354",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 2
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "created-text-format.pptx",
+      "sha256": "147230eddb261c9f101a6128cda1248253f913e95fa99b5a0b4a4014920c1a6e",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "created.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 3,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-table-cells.pptx",
+      "sha256": "5569af53d0133ddba752546a71eccc5903e81e0d46e59d3ca35dda4d644d3464",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 11,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-insert-table.pptx",
+      "sha256": "67b9c4579a5b5100ff6c69108bd2e6201fb9a9e79435c7149daa17ca10eed3a3",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 19,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 8
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "created-insert-table.pptx",
+      "sha256": "9b94605c6c680af88454557a5d2e4831e0021ffd2832dbded9df70b3dea7259a",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "created.pptx",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 9,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 3
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-insert-chart.pptx",
+      "sha256": "4bf177ad78f1d540299da5175c1a92c6a1b2332d9f239de6c5d5973ea8aa8648",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 4
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 22,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 8
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "created-update-chart.pptx",
+      "sha256": "3eb950be50c6873bfc236e87b245844443c4122416486ef424e09f5efffcfc4f",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "created.pptx",
+            "transactions": 2,
+            "parts_changed": 4
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 7,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 3
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-assertions.pptx",
+      "sha256": "58d89b6a35e4bc0ae39201e2ca15ff4f329511537d80ea163e64a00ccbd00696",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-report.pptx",
+            "transactions": 1,
+            "parts_changed": 4
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "source-macro-wired.pptm",
+      "sha256": "ac232769fa97b53e10bcb04b26466a638dd318d454beeae97fe3f41c65dca0da",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 1,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "edited-macro-wired.pptm",
+      "sha256": "3cebe94ceba64b265a50efc7b0084c11a34cf91f3f39d772c372ae14cb041ab0",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "receipt_matches_package": {
+          "status": "pass",
+          "detail": {
+            "base": "source-macro-wired.pptm",
+            "transactions": 1,
+            "parts_changed": 1
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 1,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "source-comments-legacy.pptx",
+      "sha256": "3fe19becbb772944d4953f96838d3d21b66c46d4efb5e8eaa84cf3af34c586ad",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 2,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "bundle",
+      "file": "source-comments-modern.pptx",
+      "sha256": "26ecc5a7c04d70900c802501ad2a32321cc09383ee62f2d5ee719bf4f7173fb7",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 2,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "animations.pptx",
+      "sha256": "2a8e340655bbb77fc0c9c9b43215c22d569f100f7512c371855cb419f565f15c",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 2,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "charts.pptx",
+      "sha256": "43af314a78ffa17ab0697df6587d88601daed16993f6b5b3caf44e2436cb3946",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 1,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 3
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "cjk-rtl.pptx",
+      "sha256": "12c63a069bb0b7f99556cae7060fc616d708e7d7951eaf19b2e2eb54d6735ff3",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "fail",
+          "detail": {
+            "paragraphs": 5,
+            "missing": 4,
+            "first_missing": [
+              {
+                "slide": 1,
+                "paragraph": "四半期の見通し"
+              },
+              {
+                "slide": 1,
+                "paragraph": "季度收入增长了百分之十二。"
+              },
+              {
+                "slide": 1,
+                "paragraph": "분기 매출이 증가했습니다."
+              },
+              {
+                "slide": 1,
+                "paragraph": "ارتفعت الإيرادات الفصلية."
+              }
+            ]
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "comments-legacy.pptx",
+      "sha256": "3fe19becbb772944d4953f96838d3d21b66c46d4efb5e8eaa84cf3af34c586ad",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 2,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "comments-modern.pptx",
+      "sha256": "26ecc5a7c04d70900c802501ad2a32321cc09383ee62f2d5ee719bf4f7173fb7",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 2,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "embedded-font.pptx",
+      "sha256": "c392c1157709764e3bbe6725e00073d0ae60c0fa37313df97ea8bc13a44f6f42",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 1,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "groups-connectors.pptx",
+      "sha256": "ef8b1c95cf8b8d5bf0994b2df09a62384ecec9e1b2e8a55163a11b8ec1a953b0",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 5,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 5
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "inherited.pptx",
+      "sha256": "79940c54162f42aa7f8ba74c5283a9f26a4dcfb480556b6192f0cdafa87ed2ff",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 5,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "large-deck.pptx",
+      "sha256": "4b32f6c8300d2dc83542e16620acb187d28207520160cce12bcf2eb09eafc984",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 300
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              300,
+              300
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 300,
+            "visible_slides": 300
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 300,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              300,
+              300
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 300,
+            "saved": 300
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 300,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 300,
+              "total": 300
+            },
+            "slide_ids": {
+              "kept": 300,
+              "total": 300
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 300
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "macro-wired.pptm",
+      "sha256": "ac232769fa97b53e10bcb04b26466a638dd318d454beeae97fe3f41c65dca0da",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 1,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "media.pptx",
+      "sha256": "9c9a8909ed81e4ffca6c9a08409e0af6033765f7346dbf2528e9e0a978ffb9cc",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 1,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 3
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "ole-smartart.pptx",
+      "sha256": "3abf0b7b07223e1638f9d05dfe8876095154378d8e198ddb356edd5880cae21f",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 0,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "reordered.libreoffice.pptx",
+      "sha256": "c7264e8bd739fb384359529291dfbe35805a06ad4f6bc2cd919b53dbf1b6e3f6",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "pass",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 7,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "reordered.pptx",
+      "sha256": "d02af201615bc00b9af19afff765d5ae8a1d6b5ea8ee9ac981e3d5ad400c2819",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 0,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 0,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "report.pptx",
+      "sha256": "c14f6198a3d9f79317d7c8d3603edb9e5f7d707b761eea8a99b4fccfbcaa2dae",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 2
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 2,
+            "visible_slides": 2
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 10,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              2,
+              2
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 2,
+            "saved": 2
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 2,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 2,
+              "total": 2
+            },
+            "slide_ids": {
+              "kept": 2,
+              "total": 2
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 7
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "sections.pptx",
+      "sha256": "f671d6935d6cc4cbda3c87f4af727d37e99c8579937caf50abea78780f9e3b4e",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 3
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              3,
+              3
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 3,
+            "visible_slides": 3
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 3,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              3,
+              3
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 3,
+            "saved": 3
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 3,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 3,
+              "total": 3
+            },
+            "slide_ids": {
+              "kept": 3,
+              "total": 3
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 3
+            }
+          }
+        }
+      }
+    },
+    {
+      "set": "corpus",
+      "file": "template.potx",
+      "sha256": "56c49963775d4da9c5440a038c6d024bce0f8d8928338cf0c447c4cfc1035df4",
+      "checks": {
+        "package_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": 1
+          }
+        },
+        "engine_reading_agrees": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "pdf_converts": {
+          "status": "pass",
+          "detail": null
+        },
+        "pdf_page_count": {
+          "status": "pass",
+          "detail": {
+            "pages": 1,
+            "visible_slides": 1
+          }
+        },
+        "pdf_page_text": {
+          "status": "pass",
+          "detail": {
+            "paragraphs": 2,
+            "missing": 0,
+            "first_missing": []
+          }
+        },
+        "pptx_resaves": {
+          "status": "pass",
+          "detail": null
+        },
+        "resave_engine_reads": {
+          "status": "pass",
+          "detail": {
+            "slides": [
+              1,
+              1
+            ],
+            "slides_differing": 0,
+            "first_differences": []
+          }
+        },
+        "resave_slide_count": {
+          "status": "pass",
+          "detail": {
+            "source": 1,
+            "saved": 1
+          }
+        },
+        "resave_text": {
+          "status": "pass",
+          "detail": {
+            "slides_compared": 1,
+            "slides_differing": 0
+          }
+        },
+        "resave_anchors": {
+          "status": "fail",
+          "detail": {
+            "slide_parts": {
+              "kept": 1,
+              "total": 1
+            },
+            "slide_ids": {
+              "kept": 1,
+              "total": 1
+            },
+            "object_ids": {
+              "kept": 0,
+              "total": 2
+            }
+          }
+        }
+      }
+    }
+  ]
+}

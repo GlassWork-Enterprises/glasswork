@@ -1,0 +1,489 @@
+{
+  "name": "fill-form",
+  "description": "Fill the real IRS W-9: read its first fields a page at a time, fill a name and tick the individual box, re-verify, publish.",
+  "session_id": "cassette-fill-form",
+  "host": {
+    "sources": {
+      "memory://fw9.pdf": "real/fw9.pdf"
+    },
+    "clock_unix_seconds": 1790000000,
+    "annotation_id_prefix": "cassette-"
+  },
+  "steps": [
+    {
+      "tool": "open_pdf",
+      "request": {
+        "source": "memory://fw9.pdf"
+      },
+      "result": {
+        "capabilities": {
+          "annotations": true,
+          "edits": true,
+          "links": true,
+          "ocr": false,
+          "renders_pages": true,
+          "search": true,
+          "stable_citations": true,
+          "text_selection": true
+        },
+        "complete": true,
+        "contract_version": 1,
+        "fidelity_warnings": [
+          "This is an XFA form (AcroForm + XFA): XFA-aware viewers (Adobe Acrobat/Reader) may show the XFA data instead of the filled AcroForm values.",
+          "The full rewrite invalidates the document's usage-rights (/Perms UR3) signature; Adobe Reader may drop its extended features for the output.",
+          "The form sets /SigFlags AppendOnly, which asks for incremental saves; GlassPDF saves a full rewrite, so that request is not honored."
+        ],
+        "form_state": {
+          "field_count": 23,
+          "fillable_count": 23
+        },
+        "limits": {
+          "core": {
+            "max_drawn_text_chars": 2000,
+            "max_image_bytes": 8388608,
+            "max_image_pixels": 25000000,
+            "max_inserted_pages": 1000,
+            "max_redact_areas": 1000,
+            "max_render_pixels": 20480000,
+            "max_render_width_px": 3200,
+            "max_search_results": 500,
+            "max_transaction_edits": 128,
+            "min_render_width_px": 160
+          },
+          "tool": {
+            "max_documents": 16,
+            "max_operations": 128,
+            "max_render_bytes": 2097152,
+            "max_render_width_px": 1600,
+            "max_request_bytes": 2097152,
+            "max_result_bytes": 65536,
+            "max_retained_bytes": 536870912
+          }
+        },
+        "next_cursor": null,
+        "page_count": 6,
+        "pdf_id": "pdf-38b745eefd66edc8390f3698-1",
+        "revision": {
+          "byte_size": 140815,
+          "content_hash": "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53"
+        },
+        "security": {
+          "encrypted": false,
+          "opened_with_host_password": false,
+          "permissions": {
+            "annotate": true,
+            "assemble": true,
+            "encrypted": false,
+            "extract": true,
+            "fill_forms": true,
+            "modify_contents": true,
+            "print": true
+          }
+        },
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "inspect_pdf",
+      "request": {
+        "limit": 3,
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "query": {
+          "kind": "forms"
+        },
+        "revision": {
+          "$ref": "0/revision"
+        }
+      },
+      "result": {
+        "complete": false,
+        "contract_version": 1,
+        "items": [
+          {
+            "fillable": true,
+            "index_in_group": null,
+            "kind": "text",
+            "max_length": null,
+            "multiselect": false,
+            "name": "topmostSubform[0].Page1[0].f1_01[0]",
+            "nearby_text": "1 Name of entity/individual. An entry is required. (For a sole proprietor or disregarded entity, enter the owner’s name",
+            "options": [],
+            "page": 1,
+            "rect": [
+              58.599998474121094,
+              659.9669799804688,
+              576.0,
+              673.9669799804688
+            ],
+            "value": null
+          },
+          {
+            "fillable": true,
+            "index_in_group": null,
+            "kind": "text",
+            "max_length": null,
+            "multiselect": false,
+            "name": "topmostSubform[0].Page1[0].f1_02[0]",
+            "nearby_text": "2 Business name/disregarded entity name, if different from above.",
+            "options": [],
+            "page": 1,
+            "rect": [
+              58.599998474121094,
+              635.9660034179688,
+              576.0,
+              649.9669799804688
+            ],
+            "value": null
+          },
+          {
+            "fillable": true,
+            "index_in_group": null,
+            "kind": "checkbox",
+            "max_length": null,
+            "multiselect": false,
+            "name": "topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[0]",
+            "nearby_text": "Individual/sole proprietor",
+            "options": [],
+            "page": 1,
+            "rect": [
+              73.0,
+              603.718994140625,
+              81.0,
+              611.718994140625
+            ],
+            "value": "false"
+          }
+        ],
+        "next_cursor": "v1:3:226e158339fcdaab20c6667e98aa9df2e7a81196a20188b83b4511fbc5e7bb56",
+        "pdf_id": "pdf-38b745eefd66edc8390f3698-1",
+        "revision": {
+          "byte_size": 140815,
+          "content_hash": "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53"
+        },
+        "total": 23,
+        "truncated": false,
+        "warnings": [
+          "This is an XFA form (AcroForm + XFA): XFA-aware viewers (Adobe Acrobat/Reader) may show the XFA data instead of the filled AcroForm values.",
+          "The full rewrite invalidates the document's usage-rights (/Perms UR3) signature; Adobe Reader may drop its extended features for the output.",
+          "The form sets /SigFlags AppendOnly, which asks for incremental saves; GlassPDF saves a full rewrite, so that request is not honored."
+        ]
+      }
+    },
+    {
+      "tool": "inspect_pdf",
+      "request": {
+        "cursor": {
+          "$ref": "1/next_cursor"
+        },
+        "limit": 3,
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "query": {
+          "kind": "forms"
+        },
+        "revision": {
+          "$ref": "0/revision"
+        }
+      },
+      "result": {
+        "complete": false,
+        "contract_version": 1,
+        "items": [
+          {
+            "fillable": true,
+            "index_in_group": null,
+            "kind": "checkbox",
+            "max_length": null,
+            "multiselect": false,
+            "name": "topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[1]",
+            "nearby_text": "C corporation",
+            "options": [],
+            "page": 1,
+            "rect": [
+              180.0,
+              603.718994140625,
+              188.0,
+              611.718994140625
+            ],
+            "value": "false"
+          },
+          {
+            "fillable": true,
+            "index_in_group": null,
+            "kind": "checkbox",
+            "max_length": null,
+            "multiselect": false,
+            "name": "topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[2]",
+            "nearby_text": "S corporation",
+            "options": [],
+            "page": 1,
+            "rect": [
+              252.0,
+              603.718994140625,
+              260.0,
+              611.718994140625
+            ],
+            "value": "false"
+          },
+          {
+            "fillable": true,
+            "index_in_group": null,
+            "kind": "checkbox",
+            "max_length": null,
+            "multiselect": false,
+            "name": "topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[3]",
+            "nearby_text": "Partnership",
+            "options": [],
+            "page": 1,
+            "rect": [
+              324.0,
+              603.718994140625,
+              332.0,
+              611.718994140625
+            ],
+            "value": "false"
+          }
+        ],
+        "next_cursor": "v1:6:999ddd92ee7c3a3d7928bf03d43f71f38240e60409805dc8bcb4cae2ac62790c",
+        "pdf_id": "pdf-38b745eefd66edc8390f3698-1",
+        "revision": {
+          "byte_size": 140815,
+          "content_hash": "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53"
+        },
+        "total": 23,
+        "truncated": false,
+        "warnings": [
+          "This is an XFA form (AcroForm + XFA): XFA-aware viewers (Adobe Acrobat/Reader) may show the XFA data instead of the filled AcroForm values.",
+          "The full rewrite invalidates the document's usage-rights (/Perms UR3) signature; Adobe Reader may drop its extended features for the output.",
+          "The form sets /SigFlags AppendOnly, which asks for incremental saves; GlassPDF saves a full rewrite, so that request is not honored."
+        ]
+      }
+    },
+    {
+      "tool": "apply_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "transaction": {
+          "base_revision": {
+            "$ref": "0/revision"
+          },
+          "edits": [
+            {
+              "fields": {
+                "topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[0]": true,
+                "topmostSubform[0].Page1[0].f1_01[0]": "Jane Q. Example"
+              },
+              "op": "fill_form"
+            }
+          ]
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion_state": "edited_not_saved",
+        "contract_version": 1,
+        "next_cursor": null,
+        "pdf_id": "pdf-38b745eefd66edc8390f3698-1",
+        "receipt": {
+          "base_revision": {
+            "byte_size": 140815,
+            "content_hash": "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53"
+          },
+          "base_revision_guarded": true,
+          "output_revision": "written-revision-1",
+          "preservation": {
+            "annotations_changed_pages": [],
+            "byte_identical": false,
+            "byte_identity_reason": "FPDF_SaveAsCopy rewrites the whole file: object numbers, offsets and stream encodings change on every page, touched or not. Untouched pages are preserved semantically (text, links, annotations, image count), never byte for byte.",
+            "form_values_changed": [],
+            "geometry_changed_pages": [],
+            "image_count_changed_pages": [],
+            "links_changed_pages": [],
+            "page_count_after": 6,
+            "page_count_before": 6,
+            "text_changed_pages": [],
+            "untouched_pages": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
+          },
+          "steps": [
+            {
+              "filled": [
+                {
+                  "group_option": null,
+                  "kind": "text",
+                  "name": "topmostSubform[0].Page1[0].f1_01[0]",
+                  "nearby_text": "1 Name of entity/individual. An entry is required. (For a sole proprietor or disregarded entity, enter the owner’s name",
+                  "page": 1,
+                  "read_back": "Jane Q. Example",
+                  "set_as_requested": true,
+                  "visible_in_render": true
+                },
+                {
+                  "group_option": null,
+                  "kind": "checkbox",
+                  "name": "topmostSubform[0].Page1[0].Boxes3a-b_ReadOrder[0].c1_1[0]",
+                  "nearby_text": "Individual/sole proprietor",
+                  "page": 1,
+                  "read_back": "true",
+                  "set_as_requested": true,
+                  "visible_in_render": true
+                }
+              ],
+              "form": {
+                "sig_flags_append_only": true,
+                "usage_rights_signature": true,
+                "xfa": "hybrid"
+              },
+              "note": "Text values are stored in /V and PDFium regenerated the widget appearance where the form allows it; checkboxes and radios were toggled through pdfium's own click path, and combo and list box options selected through pdfium's own selection, which write proper names and appearances. set_as_requested compares each value read back from the saved file with the request. visible_in_render is measured with PDFium: the saved page was rendered and each field's rectangle compared against the source. It is false when the render does not agree with the request: no ink for a written value, or ink left after a clear or untick. Other viewers' font substitution and XFA behavior are not verified; the field's value and PDFium visibility are separate from cross-viewer fidelity.",
+              "op": "fill_form",
+              "output_revision": "written-revision-1",
+              "source_revision": {
+                "byte_size": 140815,
+                "content_hash": "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53"
+              },
+              "warnings": [
+                "This is an XFA form (AcroForm + XFA): XFA-aware viewers (Adobe Acrobat/Reader) may show the XFA data instead of the filled AcroForm values.",
+                "The full rewrite invalidates the document's usage-rights (/Perms UR3) signature; Adobe Reader may drop its extended features for the output.",
+                "The form sets /SigFlags AppendOnly, which asks for incremental saves; GlassPDF saves a full rewrite, so that request is not honored."
+              ]
+            }
+          ],
+          "verification": {
+            "annotations_not_removed": [],
+            "annotations_not_updated": [],
+            "annotations_not_visible": [],
+            "annotations_text_clipped": [],
+            "annotations_unverified": [],
+            "annotations_without_appearance": [],
+            "fields_not_set": [],
+            "fields_not_visible": [],
+            "fields_unverified": [],
+            "form_warnings": [
+              "This is an XFA form (AcroForm + XFA): XFA-aware viewers (Adobe Acrobat/Reader) may show the XFA data instead of the filled AcroForm values.",
+              "The full rewrite invalidates the document's usage-rights (/Perms UR3) signature; Adobe Reader may drop its extended features for the output.",
+              "The form sets /SigFlags AppendOnly, which asks for incremental saves; GlassPDF saves a full rewrite, so that request is not honored."
+            ],
+            "overlay_collisions": 0,
+            "overlay_texts_missing": [],
+            "overlay_texts_not_visible": [],
+            "overlay_texts_unverified": [],
+            "pages_mismatched": [],
+            "passed": true,
+            "redaction_leaks": [],
+            "redaction_unverified": [],
+            "stamps_not_visible": [],
+            "stamps_unverified": [],
+            "status": "passed",
+            "text_occluded": [],
+            "watermarks_missing": []
+          }
+        },
+        "revision": "written-revision-1",
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "verify_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "revision": {
+          "$ref": "3/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "next_cursor": null,
+        "pdf_id": "pdf-38b745eefd66edc8390f3698-1",
+        "revision": "written-revision-1",
+        "status": "verified",
+        "truncated": false,
+        "verification": {
+          "coverage": {
+            "checks_not_run": [],
+            "checks_run": [
+              "annotations",
+              "field_read_back",
+              "field_values",
+              "field_visibility",
+              "image_count",
+              "links",
+              "page_geometry",
+              "preservation",
+              "replay",
+              "text"
+            ],
+            "pages_compared": 6,
+            "pages_total": 6
+          },
+          "differences": [],
+          "replay_receipt_status": "passed",
+          "status": "passed",
+          "supplied_output_status": "passed"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "tool": "save_pdf",
+      "request": {
+        "destination": "memory://fw9-filled.pdf",
+        "pdf_id": {
+          "$ref": "0/pdf_id"
+        },
+        "revision": {
+          "$ref": "3/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion": "verified",
+        "completion_state": "saved",
+        "content_hash": "written-revision-1",
+        "contract_version": 1,
+        "next_cursor": null,
+        "output": {
+          "reference": "memory://fw9-filled.pdf",
+          "revision": "written-revision-1"
+        },
+        "pdf_id": "pdf-38b745eefd66edc8390f3698-1",
+        "preservation": {
+          "annotations_changed_pages": [],
+          "byte_identical": false,
+          "byte_identity_reason": "FPDF_SaveAsCopy rewrites the whole file: object numbers, offsets and stream encodings change on every page, touched or not. Untouched pages are preserved semantically (text, links, annotations, image count), never byte for byte.",
+          "form_values_changed": [],
+          "geometry_changed_pages": [],
+          "image_count_changed_pages": [],
+          "links_changed_pages": [],
+          "page_count_after": 6,
+          "page_count_before": 6,
+          "text_changed_pages": [],
+          "untouched_pages": [
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        "revision": "written-revision-1",
+        "truncated": false,
+        "warnings": []
+      }
+    }
+  ]
+}

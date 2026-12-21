@@ -1,0 +1,37 @@
+name: Change request
+description: Ask for a change or new capability — plain English, no code needed.
+labels: ["change-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in your own words — no technical language needed. Please keep it to one request per issue.
+
+  - type: textarea
+    id: change
+    attributes:
+      label: What would you like GlassWork to do differently?
+      placeholder: I'd like to export a spreadsheet straight to PDF from the toolbar.
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why? What problem does this solve for you?
+      placeholder: I send weekly reports to clients and currently have to export twice.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: GlassWork version
+      description: Shown in Settings, or prefilled if you came from the app.
+      placeholder: 1.1.5
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15, Windows 11, ...

@@ -1,0 +1,29 @@
+{
+  "name": "@glasswork/glasspdf",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "exports": {
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "browser": "./src/types.ts",
+      "import": "./dist/types.js"
+    },
+    "./wire": {
+      "types": "./dist/wire.d.ts",
+      "browser": "./src/wire.ts",
+      "import": "./dist/wire.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "pnpm build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3"
+  }
+}

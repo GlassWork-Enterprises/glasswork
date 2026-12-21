@@ -1,0 +1,146 @@
+{
+  "choice-form.pdf": {
+    "bytes": 2413,
+    "sha256": "d485bab60093b4fa0c0253e6d3a9779c12094de4cf8d27c3e179324bf0715f19",
+    "description": "A combo box 'Color' (Red, Green, Blue; value Red), a list box 'Size' (Small, Medium, Large; value Medium) and a radio group 'Plan' of three widgets sharing one name (on-states Basic, Plus, Pro; none on), with NeedAppearances true.",
+    "expectations": "form_fields lists Color and Size with their values; selecting Green through PdfPage::form_field_select_option_at reads back after save and reopen and draws new ink in the Color widget."
+  },
+  "encrypted-no-changes.pdf": {
+    "bytes": 952,
+    "sha256": "67595d027d4ed10f8e2c1b1d17af04aa35bc118487b651353bee57fa5aa5184b",
+    "description": "V=1 RC4 (40-bit) encryption; empty user password, owner password 'ownerpass', permissions allow printing and copying but deny modifying, assembling, annotating and form filling (P=-44).",
+    "expectations": "Opens without a password and reads; capabilities report no edits; every GlassPDF write refuses naming the denied permission."
+  },
+  "encrypted-owner-only.pdf": {
+    "bytes": 951,
+    "sha256": "a9356f1d5580f026ef5512947903ca18e10b7d3f0f87578f0585ffbde79470e5",
+    "description": "V=1 RC4 (40-bit) encryption; empty user password, owner password 'ownerpass', permissions deny printing (P=-8).",
+    "expectations": "Opens without a password; the permissions flag reports printing denied."
+  },
+  "encrypted-r3-annotate-only.pdf": {
+    "bytes": 961,
+    "sha256": "d0c9852a52fe5127b90dc60480b6920d999bcc541fcd6f6b07137335116be818",
+    "description": "V=2 R=3 RC4 (128-bit) encryption; empty user password, owner password 'ownerpass'; of the permission bits only bit 6 (annotate, which also grants form filling) is set (P=-3872).",
+    "expectations": "Opens without a password; permissions report annotate and fillForms; an annotation saves and the output keeps the source's encryption and /P."
+  },
+  "encrypted-r3-assemble-only.pdf": {
+    "bytes": 961,
+    "sha256": "408d9a400a45cf2f449ef24b854d108b6fe2b8b0fa615fde18640a4c1604222f",
+    "description": "V=2 R=3 RC4 (128-bit) encryption; empty user password, owner password 'ownerpass'; of the permission bits only bit 11 (assemble) is set (P=-2880).",
+    "expectations": "Opens without a password; permissions report assemble only; capabilities report no edits; rotate saves and keeps the encryption; split refuses."
+  },
+  "encrypted-r3-fill-only.pdf": {
+    "bytes": 957,
+    "sha256": "21955bb7ff8b312016382cc2c18ba78628b2c8d45659674d64286ed7c2380d50",
+    "description": "V=2 R=3 RC4 (128-bit) encryption; empty user password, owner password 'ownerpass'; of the permission bits only bit 9 (fill form fields) is set (P=-3648).",
+    "expectations": "Opens without a password; permissions report fillForms only; capabilities report edits but not annotations; every other write refuses by name."
+  },
+  "encrypted-r3-form.pdf": {
+    "bytes": 1486,
+    "sha256": "89e2650eec6926d917e6a094c9ea7ae0fec3ad91b38fa2d855cb21d398f0dcf2",
+    "description": "V=2 R=3 RC4 (128-bit) encryption; empty user password, owner password 'ownerpass'; only bit 9 (fill form fields) is set (P=-3648); one text field Name holding an encrypted value.",
+    "expectations": "Opens without a password; fill_form fills Name, the output keeps /Encrypt and the source /P, the value is absent from its raw bytes and reads back; every other write refuses."
+  },
+  "encrypted-user.pdf": {
+    "bytes": 955,
+    "sha256": "12b534bdb77256aeac41d34892cf266ef3c4c1b55768a4967b5ba4a860707cc5",
+    "description": "V=1 RC4 (40-bit) encryption; user password 'glasspdf', distinct owner password 'glass-owner-probe'. All strings and streams are encrypted.",
+    "expectations": "Opens with the user password and fails with a wrong one; text extracts once opened; the probe text is absent from the raw bytes."
+  },
+  "filled-form.pdf": {
+    "bytes": 1075,
+    "sha256": "fb9de9b72c545e743376b0382a9d2a0edf0852d3923269101ddc2d14915430f2",
+    "description": "Prefilled text form field with NeedAppearances and an appearance stream.",
+    "expectations": "form_fields lists Name=Fixture Person; fill_form round-trips the value."
+  },
+  "font-no-tounicode.pdf": {
+    "bytes": 627,
+    "sha256": "92eb475bc6e57250b4ddbed9d2a266006f412c3ad877ed43e0eb599f7577f197",
+    "description": "WinAnsi-encoded Base14 font with deliberately no ToUnicode CMap.",
+    "expectations": "Text extraction falls back to WinAnsiEncoding and returns the probe string."
+  },
+  "font-type3.pdf": {
+    "bytes": 1063,
+    "sha256": "fe44c0035ae66c47668038f37ed3069d1899322ba7ba40dbf47981fb9c372fc2",
+    "description": "Minimal Type3 font: two glyph CharProcs (stroked triangle, filled rectangle) selected through a Differences encoding.",
+    "expectations": "Font parses without crashing; glyph widths resolve; page content reads."
+  },
+  "image-only.pdf": {
+    "bytes": 695,
+    "sha256": "4b5e03a70e55c314caffb7e38c8389e9da2401e5ffd22041414c613be7bc71ad",
+    "description": "Single page whose content is one 2x2 RGB image XObject; no text operators.",
+    "expectations": "Text extraction and search yield nothing; the image XObject is enumerable."
+  },
+  "linked-annotated.pdf": {
+    "bytes": 1441,
+    "sha256": "23f1c5969e15bd43b92e2a6e2dc4e3f6fdcd7d6798e937365956888885bf452f",
+    "description": "Two pages: roman/decimal page labels, a 90-degree rotated second page, URI and internal-destination links, and a sticky-note annotation with metadata.",
+    "expectations": "Pages, labels, rotation, links and annotation metadata survive reads; anchors resolve; source bytes are preserved by reads."
+  },
+  "long.pdf": {
+    "bytes": 34932,
+    "sha256": "c74912bdcaac85707e017ade83b03bea9fa232b639864bb76725678a0d21de8f",
+    "description": "120-page text document with a per-page needle.",
+    "expectations": "Bounded open/search/render timing; search is bounded and the last page renders."
+  },
+  "malformed-bad-xref.pdf": {
+    "bytes": 1441,
+    "sha256": "905f6efc30ef11b9fff6e047f7722fff98340f3cd439be19f7674a476cf18289",
+    "description": "Valid objects with every in-use xref offset zeroed.",
+    "expectations": "Readers with xref recovery still open it; strict parsers fail cleanly."
+  },
+  "malformed-truncated.pdf": {
+    "bytes": 23288,
+    "sha256": "f233da810cb2248583cc1b6d557689a959e4de941a2f0e4ce2097fc9fcea5290",
+    "description": "A valid 120-page document cut at two-thirds: mid-object, no %%EOF.",
+    "expectations": "Open fails cleanly or recovers partial pages; never hangs."
+  },
+  "malformed.pdf": {
+    "bytes": 53,
+    "sha256": "8f14beaa71b3dc8581b7c504dadb8463317a95628b730e95852ad572540937b7",
+    "description": "Not a PDF: garbage bytes with a %%EOF trailer.",
+    "expectations": "Open fails cleanly; invalid page requests fail cleanly; never hangs."
+  },
+  "mixed-signatures.pdf": {
+    "bytes": 1397,
+    "sha256": "b42eb187be60bc073ae0dd1bea8c88a109e08f237291fe96cd0d949e3768cfd8",
+    "description": "Empty signature widget first, signed signature value second.",
+    "expectations": "An empty first widget must not hide a later signature value; edits are refused."
+  },
+  "outline-metadata.pdf": {
+    "bytes": 2083,
+    "sha256": "069b8d653c3cda8f74d2f58e2ff0c33e7be034d141e693d931e8d11c3c7a2654",
+    "description": "Three pages with a nested outline (Chapter 1 > Section 1.1 by /Dest, Chapter 2 by a GoTo action, a UTF-16BE titled entry with no destination) and an /Info dictionary carrying every standard key, /ModDate included.",
+    "expectations": "outline lists four entries depth-first with depths 0, 1, 0, 0 and pages 1, 2, 3 and none; metadata reads every /Info value, the modification date included."
+  },
+  "overlapping-text.pdf": {
+    "bytes": 1469,
+    "sha256": "d80b23fef642f39c5276e2e029036ac80f69ae14991450a20da71ff854141e05",
+    "description": "Original table with tightly positioned mixed-font glyphs, repeated words, and a rotated word. Segment rectangles overlap; source characters do not repeat.",
+    "expectations": "Positioned text preserves each source character once, signed values and legitimate repeats; table cells and search anchors retain geometry; reads do not alter raster."
+  },
+  "scan.pdf": {
+    "bytes": 735,
+    "sha256": "189bf7bbc1801ea70ea05ba7161bea06ec96dcc4a512ecfeeb2c3ffffa001b7c",
+    "description": "Authored image-only page: four opaque RGB quadrants, no text layer.",
+    "expectations": "Render golden matches the four quadrants exactly; text extraction and search yield nothing; no table candidates."
+  },
+  "signature-value.pdf": {
+    "bytes": 1249,
+    "sha256": "2152d65e9b88982918e059ce3d4bd2923006379d40471b47d3cf98d59d5bfb43",
+    "description": "Signature widget carrying a placeholder (intentionally invalid) CMS value.",
+    "expectations": "Signature presence is detected (presence probe only, not cryptographic verification); rewrites are refused."
+  },
+  "tagged.pdf": {
+    "bytes": 1527,
+    "sha256": "af882c29fa7fc17b219d78e8114f1dad932ccb271f71b2ba99c865fc3b19875c",
+    "description": "A tagged page (/MarkInfo /Marked true): a Document element holding an H1 with /T and /ID, a P with /ActualText and /Lang, and a Figure with /Alt, each owning one marked-content sequence (MCID 0, 1, 2) through a ParentTree.",
+    "expectations": "structure(1) is tagged and lists Document, H1, P and Figure pre-order with depths 0, 1, 1, 1, the Figure's alt text and MCIDs 0, 1, 2."
+  },
+  "unsigned-widget.pdf": {
+    "bytes": 1039,
+    "sha256": "7b4a6d80d6984d714cc752d5504d771bc8632cb1df8a07603d4915ae7b83d5d6",
+    "description": "Empty signature widget: no value, no appearance stream.",
+    "expectations": "Widget is listed with an empty value; the document stays editable."
+  }
+}

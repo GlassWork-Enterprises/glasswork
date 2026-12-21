@@ -1,0 +1,53 @@
+[package]
+name = "glasspdf-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+documentation = "https://docs.rs/glasspdf-core"
+description = "Owned PDF documents over PDFium: reads, stable anchors, typed edits with receipts, bytes in and bytes out"
+keywords = ["pdf", "documents", "pdfium"]
+categories = ["parsing", "rendering"]
+
+[features]
+default = []
+# Hand-built PDF bytes, skip helpers and the PDFium lock for a HOST's
+# tests (GlassWork enables it under [dev-dependencies] only). Not API.
+test-support = []
+# JSON Schema for every public wire type (`schemars::JsonSchema`) and the
+# generated edit schema, `pdf_operation_schema`. GlassWork enables it to
+# hand the agent the op schema; the lock
+# `every_public_wire_type_derives_schema` keeps every wire type in it.
+schema = ["dep:schemars"]
+
+[dependencies]
+# The fork in ../../vendor/pdfium-render, through the workspace [patch].
+pdfium-render = "0.9.1"
+glass-tabular = { version = "0.1.0", path = "../../../glassdocx/crates/glass-tabular" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+image.workspace = true
+parking_lot = "0.12"
+once_cell = "1"
+uuid = { version = "1", features = ["v4"] }
+# pdfium-render's date setters take chrono's `DateTime<Utc>`; the core turns
+# the host clock's `SystemTime` into one (already in the graph through it).
+chrono = "0.4"
+# Inflates PDF object streams to read /Perms and /SigFlags (form_traits).
+flate2 = "1"
+# Proves the embedded Inter face has a glyph before text is drawn.
+ttf-parser = "0.25"
+# Zeroes the host's PDF password when it drops (security.rs); 1.8.2 is
+# the version GlassWork's lock already carries.
+zeroize = "1.8"
+# 0.8.22: the version GlassWork's lock already carries (through Tauri).
+schemars = { version = "0.8.22", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+regex = "1"
+libc = "0.2"

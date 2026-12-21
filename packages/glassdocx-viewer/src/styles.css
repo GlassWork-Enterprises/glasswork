@@ -1,0 +1,165 @@
+/* GlassDocx owns this renderer namespace. The source package supplies page
+   geometry, styles, fonts, tables, and media; the host supplies only the
+   surrounding professional reader surface and anchor feedback. */
+.glass-docx-render-root {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  flex-direction: column;
+  align-items: center;
+  /* Page zoom must not scale the viewport gutter used by fit-width/page. */
+  gap: calc(18px / var(--glass-docx-scale, 1));
+  padding: calc(18px / var(--glass-docx-scale, 1))
+    calc(28px / var(--glass-docx-scale, 1))
+    calc(36px / var(--glass-docx-scale, 1));
+  transform-origin: top center;
+}
+
+.glass-docx-render-root > style {
+  display: none;
+}
+
+.glass-docx-render-root .glass-docx-page {
+  /* docx-preview's section width/height already include the Word margins. */
+  box-sizing: border-box;
+  margin: 0 !important;
+  flex: 0 0 auto;
+  background: white;
+  color: black;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+  contain: layout paint style;
+  position: relative;
+}
+
+/* Margin hints belong to the interactive page only, never the document
+   model or thumbnail. They don't intercept typing or alter page geometry. */
+.glass-docx-render-root:is(.glass-docx-editing, [data-header-footer-editing]) .glass-docx-page::before,
+.glass-docx-render-root:is(.glass-docx-editing, [data-header-footer-editing]) .glass-docx-page::after {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  color: #64748b;
+  font: 10px/1.4 system-ui, sans-serif;
+  pointer-events: none;
+  opacity: 0;
+}
+.glass-docx-render-root:is(.glass-docx-editing, [data-header-footer-editing]) .glass-docx-page::before {
+  content: 'Header · double-click to edit';
+  top: 6px;
+}
+.glass-docx-render-root:is(.glass-docx-editing, [data-header-footer-editing]) .glass-docx-page::after {
+  content: 'Footer · double-click to edit';
+  bottom: 6px;
+}
+.glass-docx-render-root.glass-docx-editing .glass-docx-page:hover::before,
+.glass-docx-render-root.glass-docx-editing .glass-docx-page:hover::after { opacity: 1; }
+
+/* Header and footer editing, which the host turns on with
+   `data-header-footer-editing` (Word's double-click into the margin): the
+   body dims, and every page names and bounds its header and footer. The
+   bounds are drawn, never laid out, so no line moves. */
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page article { opacity: 0.5; }
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page::before { content: 'Header'; opacity: 1; }
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page::after { content: 'Footer'; opacity: 1; }
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page > :is(header, footer) { position: relative; }
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page > header::after,
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page > footer::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed #64748b;
+  pointer-events: none;
+}
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page > header::after { bottom: 0; }
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page > footer::before { top: 0; }
+
+.glass-docx-render-root .glass-docx-page[hidden] {
+  display: none !important;
+}
+
+.glass-docx-render-root .glass-docx-anchor-highlight {
+  border-radius: 2px;
+  background: rgba(255, 221, 87, 0.5) !important;
+  box-shadow: 0 0 0 2px rgba(232, 194, 102, 0.82);
+  scroll-margin: 120px;
+}
+
+.glass-docx-render-root a {
+  cursor: pointer;
+}
+
+/* Core-resolved list counters remain stable across page virtualization. */
+.glassdocx [data-docx-list-label] { list-style-type: none !important; }
+.glassdocx [data-docx-list-label]::before {
+  content: attr(data-docx-list-label) !important;
+  font-family: inherit !important;
+  display: inline-block;
+  min-width: 1.5em;
+  text-indent: 0;
+}
+.glassdocx [data-docx-list-suffix="space"]::before { min-width: 0; padding-right: .25em; }
+.glassdocx [data-docx-list-suffix="nothing"]::before { min-width: 0; padding-right: 0; }
+
+/* Click-and-type editing. `pre-wrap` keeps a typed space a space: in normal
+   white-space a browser writes U+00A0 to keep it visible, and that would be
+   saved into the document. */
+.glass-docx-render-root.glass-docx-editing { outline: none; }
+.glass-docx-render-root.glass-docx-editing p[data-docx-editable] {
+  white-space: pre-wrap;
+  cursor: text;
+  min-height: 1.15em;
+}
+.glass-docx-render-root.glass-docx-editing [contenteditable="false"] { cursor: default; }
+
+/* A re-render is laid out here, measured, and swapped in whole. It takes no
+   room and cannot be seen or touched until then. */
+.glass-docx-render-root.glass-docx-staging {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Tracked changes by author (`data-docx-author-index`, set by the viewer).
+   The page is white paper in either colour scheme, so one palette serves
+   both: each colour reads at 5.3:1 or better on white, above WCAG AA for
+   text. A host may set --glass-docx-author-0 … -7 on any ancestor. Colour
+   is never the only signal: an insertion keeps its underline, a deletion
+   its strike, a move its double line, and each element's title names the
+   author and date. */
+.glassdocx [data-docx-author-index="0"] { --glass-docx-author: var(--glass-docx-author-0, #b3261e); }
+.glassdocx [data-docx-author-index="1"] { --glass-docx-author: var(--glass-docx-author-1, #8e3fb0); }
+.glassdocx [data-docx-author-index="2"] { --glass-docx-author: var(--glass-docx-author-2, #0b6e7f); }
+.glassdocx [data-docx-author-index="3"] { --glass-docx-author: var(--glass-docx-author-3, #a34c00); }
+.glassdocx [data-docx-author-index="4"] { --glass-docx-author: var(--glass-docx-author-4, #1e7b34); }
+.glassdocx [data-docx-author-index="5"] { --glass-docx-author: var(--glass-docx-author-5, #b0206a); }
+.glassdocx [data-docx-author-index="6"] { --glass-docx-author: var(--glass-docx-author-6, #1a5fb4); }
+.glassdocx [data-docx-author-index="7"] { --glass-docx-author: var(--glass-docx-author-7, #5f6300); }
+.glassdocx :is(ins, del)[data-docx-author-index] { color: var(--glass-docx-author); }
+.glassdocx [data-docx-move] { text-decoration-style: double; }
+
+/* Word draws a short rule above a page's footnotes and above the
+   endnotes. Its length here is a fixed approximation, not read from the
+   document's own separator note. */
+.glass-docx-render-root .glass-docx-notes { position: relative; padding-top: 6pt; }
+.glass-docx-render-root .glass-docx-notes::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2in;
+  max-width: 100%;
+  border-top: 0.75pt solid currentColor;
+}
+
+/* "No markup": read the document as if every tracked change were accepted.
+   A way of LOOKING only — nothing in the document or the model changes.
+   These rules tie the author rules above on specificity and win by coming
+   after them. */
+.glass-docx-no-markup .glassdocx del { display: none; }
+.glass-docx-no-markup .glassdocx ins { color: inherit; text-decoration: none; }

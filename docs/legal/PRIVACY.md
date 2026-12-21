@@ -1,0 +1,109 @@
+# GlassWork Privacy Policy
+
+_Last updated: October 25, 2026. Effective date of first public release._
+
+GlassWork is a desktop AI command center. The current release needs no account: you use your own model-provider API keys or local models. This policy describes the data the current product handles. We do not sell personal data.
+
+## Who we are
+
+GlassWork is operated by GlassWork Enterprises Inc. ("GlassWork", "we", "us"). Contact: privacy@glasswork.app.
+
+## Desktop data
+
+The desktop app stores provider API keys in the operating system credential vault when available, with an encrypted device fallback. It stores conversations, project settings, execution traces, trust policies, audit logs, and workspace state in the platform app-data directory:
+
+- macOS: `~/Library/Application Support/com.glasswork.app/`
+- Windows: `%APPDATA%\com.glasswork.app\`
+- Linux: `~/.local/share/com.glasswork.app/`
+
+Project files remain in the folders you select. Work you start without a project goes to `GlassWork/Scratchpad` in your Desktop folder. The desktop app does not sync local conversations or project files to GlassWork. Content leaves the device only when a feature requires it, such as a model request, web request, or connected service call.
+
+Connected provider keys call the selected provider directly from the desktop app. Those providers receive the prompts and attachments included in the request and apply their own privacy terms. On a fresh profile, Grounded Research uses local retrieval by default. If you choose a remote embedding provider, the app sends the text needed to build its index to that provider.
+
+When the agent searches the web, it sends the search query to Brave Search (`search.brave.com`) and, if Brave returns nothing, to DuckDuckGo (`html.duckduckgo.com`, then `lite.duckduckgo.com`). The model writes the query, so it can contain words from your request or your files. If you set an `EXA_API_KEY`, the query goes to Exa (`api.exa.ai`) first. Web pages the agent opens receive ordinary requests from your computer.
+
+Charts and PDF printing need a pinned Chromium build, about 180 MB, from Google's `storage.googleapis.com`. The first time GlassWork needs it, the app asks first and downloads nothing until you agree; until then, charts show as placeholders. The download goes to your cache folder and carries no content from your work.
+
+## Telemetry, updates, and crash reports
+
+The desktop app sends no analytics, usage events, or crash reports. It makes one automatic request, which carries no account, prompt, or file content: an update check against GitHub Releases (`github.com`) at launch and every four hours. When a newer version exists, the app downloads and installs it. The first-run screen says so. GitHub sees ordinary request metadata, such as your IP address and the app version.
+
+The model picker uses the model catalog bundled with the app. The current release does not download a catalog from `api.glasswork.app`.
+
+If GlassWork crashes, it writes a crash report on your device. GlassWork never sends crash reports anywhere. Keep the full report local. If a short excerpt would help diagnose a bug, remove identifiers, file paths, and work content before you post it. Anything you post in a public GitHub issue is public.
+
+## Account and hosted-service data
+
+The current desktop release offers no account sign-in and sends nothing to the GlassWork account service, even if an earlier build signed you in. If you create a GlassWork account, the hosted service may process:
+
+- Account identity from WorkOS AuthKit, including email address, name, identity identifier, organization membership, and entitlement data.
+- Hashed GlassWork API tokens and token metadata. The token-management endpoint stores only token hashes; the desktop sign-in handoff temporarily stores a short-lived plaintext token until its one-time code is exchanged or expires.
+- Content-free product events such as app version, platform, selected surface, provider type, task status, and artifact counts, if a client sends them. The current desktop app sends none. The analytics endpoint rejects prompt, message, document, credential, token, and similar content fields.
+- Authentication-security events, including email, IP address, device identifier, user agent, and timestamps, for abuse review and rate-limit forensics.
+- Connector credentials and data when you explicitly connect or call an account-backed service. Connector secrets are encrypted before database storage.
+- Prompts, payloads, results, and errors for cloud jobs when an account-backed workflow explicitly creates one.
+
+The public website may record download metadata such as platform, asset, version, source, user agent, and timestamp.
+
+## How we use data
+
+We use data to:
+
+- Authenticate accounts and provide requested desktop or hosted features.
+- Route model and connector requests selected by the user.
+- Maintain security, prevent abuse, diagnose failures, and support users.
+- Measure content-free product operation and adoption.
+
+We do not use customer prompts or project content to train models, and we do not use that content for advertising.
+
+## Service providers
+
+The current product relies on:
+
+- **WorkOS AuthKit** for authentication, organizations, SSO, and directory-backed identity features.
+- **GitHub** for releases, update checks, and issues.
+- **Brave Search** and **DuckDuckGo** for the agent's web search, and **Exa** when you set an Exa API key.
+- **Google**, whose `storage.googleapis.com` hosts the Chromium build the app downloads for charts and PDF printing.
+- **GlassRouter**, which publishes the model catalog bundled with the desktop app.
+- **Hugging Face**, which hosts the speech-to-text and EmbeddingGemma model files the app downloads when you turn those features on, and **Ollama**, which downloads the local models you choose.
+- **Stripe** for payment processing through the hosted checkout flow, which the current release does not offer.
+- **Model providers** you select with your own API keys.
+- **Railway** for hosted-service infrastructure.
+- **Neon-compatible Postgres** for GlassWork account and hosted-workflow data.
+- **Connected service providers** when the user explicitly configures and calls a connector.
+
+Each provider processes data under its own terms and only receives data needed for the selected feature.
+
+## Retention and deletion
+
+Local desktop data remains on the device until the user removes it. Provider keys remain in credential storage until removed.
+
+Hosted data is retained for account operation, security, support, and applicable legal obligations. Billing records may be retained by GlassRouter or Stripe where legally required.
+
+The shipping desktop app does not currently expose a self-service account deletion or cloud-data export control. The internal `DELETE /api/account` route currently revokes GlassWork API tokens, deletes product events tied to the account, and tombstones the GlassWork user row; it does not by itself delete every record held by WorkOS, GlassRouter, Stripe, security logs, connector storage, or cloud jobs. See [GDPR_DELETION.md](GDPR_DELETION.md) for the implementation boundary.
+
+Until an end-to-end deletion and export workflow is implemented and tested, users should send access, correction, export, restriction, objection, or deletion requests to privacy@glasswork.app. We will verify the requester and coordinate the applicable systems under the timelines required by law.
+
+## Security
+
+GlassWork uses operating-system credential storage where available, encrypted fallback storage for desktop provider keys, encryption for hosted connector secrets, TLS for network transport, and repository secret scanning. No system is perfectly secure. Report suspected vulnerabilities privately, as [SECURITY.md](../../SECURITY.md) describes: through GitHub private vulnerability reporting or to security@glasswork.app.
+
+## Children
+
+GlassWork is not directed at children under 13, and we do not knowingly collect personal data from children under 13. Contact privacy@glasswork.app if you believe a child has provided data.
+
+## Cookies
+
+The desktop app does not use browser cookies. WorkOS AuthKit and hosted web flows may use session cookies required for authentication. GlassWork does not use third-party advertising cookies in the product.
+
+## International rights
+
+Depending on location, users may have rights to access, correct, delete, export, restrict, or object to processing and to complain to a data-protection authority. Contact privacy@glasswork.app to exercise those rights.
+
+## Changes
+
+We will post changes here. Material changes to data categories, processors, or purposes will receive notice as required by applicable law.
+
+## Contact
+
+privacy@glasswork.app

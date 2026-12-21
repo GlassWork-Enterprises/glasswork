@@ -1,0 +1,20 @@
+{
+  "what": "a chart whose interior was really drawn, composited into the sheet. The stand-in drawing below is a miniature of what chart_render returns; the real vega markup is golden-ed separately under fixtures/chart/. What this locks is the COMPOSITING: the chart still gets its frame so overlap with live data stays visible, and the drawing is nested under a translate that accounts for the card's 8px padding rather than being pasted at the anchor",
+  "rowStart": 1, "rowEnd": 8, "colStart": 1, "colEnd": 5,
+  "charts": [
+    {
+      "title": "Revenue by segment",
+      "kind": "column",
+      "anchorCell": "C4",
+      "widthPx": 320,
+      "heightPx": 180,
+      "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"marks\" width=\"304\" height=\"164\" viewBox=\"0 0 304 164\"><rect width=\"304\" height=\"164\" fill=\"#ffffff\"/><rect x=\"40\" y=\"60\" width=\"36\" height=\"80\" fill=\"#1F4E79\" aria-label=\"category: FY26A; value: 88680\"/><rect x=\"120\" y=\"96\" width=\"36\" height=\"44\" fill=\"#7F7F7F\" aria-label=\"category: FY27E; value: 58704\"/></svg>"
+    }
+  ],
+  "cells": [
+    {"r": 1, "c": 1, "v": "Segment", "t": "s", "st": {"b": true}},
+    {"r": 2, "c": 1, "v": "Core", "t": "s"},
+    {"r": 2, "c": 2, "v": "88680", "nf": "#,##0", "t": "n"},
+    {"r": 5, "c": 4, "v": "under the chart", "t": "s"}
+  ]
+}

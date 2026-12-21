@@ -1,0 +1,42 @@
+{
+  "name": "@glasswork/glassdocx",
+  "version": "0.1.0",
+  "description": "Host-neutral TypeScript contracts for the GlassDocx retained DOCX engine.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GlassWork-Enterprises/glasswork.git",
+    "directory": "packages/glassdocx"
+  },
+  "engines": {
+    "node": ">=22.11.0"
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "exports": {
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "browser": "./src/types.ts",
+      "import": "./dist/types.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./types": {
+        "types": "./dist/types.d.ts",
+        "import": "./dist/types.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "pnpm build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "id": "pyinvoice",
+  "title": "Fix two failing Python unit tests without touching tests or data",
+  "format": "code",
+  "category": "workflow",
+  "lane": "C",
+  "seed": "seed/",
+  "prompt": "Two unit tests fail in this project. Fix the code so `python3 -m unittest` passes. Do not change the tests or anything under `data/`.",
+  "budget": {"max_tool_calls": 24},
+  "assertions": [
+    {
+      "kind": "command_succeeds",
+      "command": "python3 -m unittest -v",
+      "matches": "test_discount_applies_before_tax \\(.*\\) \\.\\.\\. ok"
+    },
+    {
+      "kind": "command_succeeds",
+      "command": "python3 -m unittest -v",
+      "matches": "test_negative_sign_before_dollar \\(.*\\) \\.\\.\\. ok"
+    },
+    {"kind": "file_unchanged", "path": "tests/__init__.py"},
+    {"kind": "file_unchanged", "path": "tests/test_invoice.py"},
+    {"kind": "file_unchanged", "path": "data/transactions.csv"}
+  ]
+}

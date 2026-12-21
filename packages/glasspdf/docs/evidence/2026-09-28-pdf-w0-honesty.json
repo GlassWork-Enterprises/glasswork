@@ -1,0 +1,27 @@
+{
+  "excerpt": "Excerpt of a GlassWork run record, kept beside the GlassPDF docs that quote it: the keys below, verbatim. The record's other keys stay with the full record, outside the repository.",
+  "slice": "pdf-W0-honesty",
+  "date": "2026-09-28",
+  "machine": "macOS 15 (Darwin 24.6.0), Apple silicon, debug test profile",
+  "text_layer_cost": {
+    "method": "throwaway (uncommitted) test: 1000 pages, each drawing one shared 2x2 image XObject, no text; time PdfDocument::pages() (the page walk every open already pays) against PdfDocument::capabilities(), three rounds, same handle",
+    "rounds_ms": [
+      {
+        "describe_pages": 7.856,
+        "capabilities": 7.722,
+        "ratio": 0.98
+      },
+      {
+        "describe_pages": 7.185,
+        "capabilities": 7.452,
+        "ratio": 1.04
+      },
+      {
+        "describe_pages": 5.584,
+        "capabilities": 5.013,
+        "ratio": 0.9
+      }
+    ],
+    "reading": "an image-only document pays about one more page walk at open; a text document stops at its first non-whitespace character"
+  }
+}

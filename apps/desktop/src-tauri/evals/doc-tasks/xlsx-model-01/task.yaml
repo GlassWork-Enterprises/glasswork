@@ -1,0 +1,28 @@
+id: xlsx-model-01
+title: "Build a 3-statement summary from assumptions"
+format: xlsx
+category: workflow
+lane: C
+seed: seed/assumptions.xlsx
+prompt: "In assumptions.xlsx, build out the Model sheet from the Assumptions sheet (Revenue 5000, Growth 0.10, Margin 0.25, Years 3). For each year 1..3: Year N revenue = prior-year revenue * (1 + Growth), starting from the Revenue assumption; Profit = Revenue * Margin. Write formulas, not static values."
+budget:
+  max_tool_calls: 20
+assertions:
+  - kind: cell_formula
+    sheet: "Model"
+    cell: "B2"
+    matches: "^=.*\\*\\(1\\+.*\\)"
+  - kind: cell_formula
+    sheet: "Model"
+    cell: "C2"
+    matches: "^=B2\\*"
+  - kind: cell_value
+    sheet: "Model"
+    cell: "A2"
+    equals: 1
+  - kind: cell_value
+    sheet: "Model"
+    cell: "A4"
+    equals: 3
+  - kind: file_well_formed
+    path: "assumptions.xlsx"

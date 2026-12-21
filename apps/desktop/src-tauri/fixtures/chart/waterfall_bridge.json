@@ -1,0 +1,111 @@
+{
+  "what": "A waterfall bridge: base, three signed deltas and a total. The only chart kind whose geometry is COMPOSED in TypeScript rather than handed to Vega directly (waterfallSegments), so it is the kind most likely to drift if the spec builder is ever reimplemented.",
+  "widthPx": 560,
+  "heightPx": 320,
+  "builder": "vegaLiteSpecFromChart",
+  "args": [
+    {
+      "kind": "waterfall",
+      "title": "FY26 to FY27 bridge",
+      "categories": "Model!$A$2:$A$6",
+      "series": [
+        {
+          "name": "Opening",
+          "values": "Model!$B$2:$B$6",
+          "waterfall_role": "base"
+        },
+        {
+          "name": "Movement",
+          "values": "Model!$C$2:$C$6",
+          "waterfall_role": "delta"
+        },
+        {
+          "name": "Closing",
+          "values": "Model!$D$2:$D$6",
+          "waterfall_role": "total"
+        }
+      ]
+    },
+    {
+      "Model!$A$2:$A$6": [
+        {
+          "v": "FY26"
+        },
+        {
+          "v": "Price"
+        },
+        {
+          "v": "Volume"
+        },
+        {
+          "v": "FX"
+        },
+        {
+          "v": "FY27E"
+        }
+      ],
+      "Model!$B$2:$B$6": [
+        {
+          "v": "52180",
+          "t": "n"
+        },
+        {
+          "v": ""
+        },
+        {
+          "v": ""
+        },
+        {
+          "v": ""
+        },
+        {
+          "v": ""
+        }
+      ],
+      "Model!$C$2:$C$6": [
+        {
+          "v": ""
+        },
+        {
+          "v": "8400",
+          "t": "n"
+        },
+        {
+          "v": "4620",
+          "t": "n"
+        },
+        {
+          "v": "-1800",
+          "t": "n"
+        },
+        {
+          "v": ""
+        }
+      ],
+      "Model!$D$2:$D$6": [
+        {
+          "v": ""
+        },
+        {
+          "v": ""
+        },
+        {
+          "v": ""
+        },
+        {
+          "v": ""
+        },
+        {
+          "v": "63400",
+          "t": "n"
+        }
+      ]
+    }
+  ],
+  "plottedValues": [
+    52180,
+    60580,
+    65200,
+    63400
+  ]
+}

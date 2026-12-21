@@ -1,0 +1,110 @@
+name: GlassSheet performance certification
+
+on:
+  workflow_dispatch:
+    inputs:
+      cells:
+        description: Dense occupied cells (minimum 1000000)
+        required: false
+        default: '1000000'
+  schedule:
+    - cron: '23 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: glasssheet-performance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generated-corpus:
+    name: Generated corpus (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    # A cold Windows runner can spend ~85 minutes compiling/linking the full
+    # Tauri test binary before the isolated corpus starts. This limit covers
+    # compilation variance; workload memory and correctness budgets remain
+    # fixed in the reports.
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      GLASSSHEET_PERFORMANCE_CELLS: ${{ inputs.cells || '1000000' }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Free Linux runner disk space
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build desktop frontend assets
+        run: pnpm --dir apps/desktop build
+
+      - name: Install Linux native dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake lld libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libspeechd-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libappindicator3-dev librsvg2-dev speech-dispatcher patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: true
+          cache-workspace-crates: true
+          key: compile-once-v1
+
+      - name: Run exact generated workload lifecycles
+        working-directory: apps/desktop/src-tauri
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: target
+          GLASSSHEET_PERFORMANCE_REPORT: ${{ github.workspace }}/artifacts/glasssheet-performance-{workload}-${{ runner.os }}.json
+        # Compile once, then start the same test harness once per workload.
+        # Separate processes keep peak-RSS evidence independent without
+        # making Cargo rebuild the workspace crate between filters.
+        run: |
+          set -euo pipefail
+          cargo test --release --lib --no-run
+          test_binary="$(find target/release/deps -maxdepth 1 -type f -name 'glasswork_lib-*' -perm -111 -print -quit)"
+          test -n "$test_binary"
+          "$test_binary" certify_generated_m0_small_finance_lifecycle --ignored --nocapture
+          "$test_binary" certify_generated_m0_formula_lifecycle --ignored --nocapture
+          "$test_binary" certify_generated_m0_dense_lifecycle --ignored --nocapture
+          "$test_binary" certify_generated_m0_sparse_lifecycle --ignored --nocapture
+          "$test_binary" certify_generated_m0_style_lifecycle --ignored --nocapture
+          "$test_binary" certify_generated_m0_mixed_lifecycle --ignored --nocapture
+
+      - name: Upload structured performance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: glasssheet-performance-${{ runner.os }}
+          path: |
+            artifacts/glasssheet-performance-*-${{ runner.os }}.json
+            artifacts/glasssheet-performance-*-${{ runner.os }}.md
+          if-no-files-found: error
+          retention-days: 30

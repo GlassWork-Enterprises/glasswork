@@ -1,0 +1,27 @@
+id: pptx-deck-01
+title: "Build a deck from outline and data"
+format: pptx
+category: workflow
+lane: C
+seed:
+  - seed/outline.txt
+  - seed/data.xlsx
+prompt: "Using outline.txt and data.xlsx, build a 4-slide deck saved as review.pptx: slide 1 titled 'Q3 Business Review', then one slide per outline section ('Revenue', 'Costs', 'Outlook'). Put the quarterly revenue table from data.xlsx on the Revenue slide."
+budget:
+  max_tool_calls: 24
+assertions:
+  - kind: file_exists
+    path: "review.pptx"
+  - kind: slide_count
+    equals: 4
+  - kind: slide_title
+    slide: 1
+    equals: "Q3 Business Review"
+  - kind: slide_title
+    slide: 2
+    equals: "Revenue"
+  - kind: slide_has_text
+    slide: 2
+    contains: "Q1"
+  - kind: file_well_formed
+    path: "review.pptx"

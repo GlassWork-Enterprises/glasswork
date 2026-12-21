@@ -1,0 +1,15 @@
+[package]
+name = "glass-tabular"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/glass-tabular"
+description = "Small format-neutral captured table transfer contract"
+keywords = ["office", "documents"]
+categories = ["data-structures"]
+
+[dependencies]
+serde = { workspace = true }

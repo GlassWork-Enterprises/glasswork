@@ -1,0 +1,34 @@
+{
+  "excerpt": "Excerpt of a GlassWork run record, kept beside the GlassPDF docs that quote it: the keys below, verbatim. The record's other keys stay with the full record, outside the repository.",
+  "slice": "pdf-03-ci-real-pdfium-modules",
+  "date": "2026-09-28",
+  "machine": "macOS 15 (Darwin 24.6.0), Apple silicon, debug test profile",
+  "growth_ratios": {
+    "rule": "120 -> 480 pages (4x); linear work bound 8x, work that must not grow bound 2x. One discarded call of the smaller side sizes the repeats per side, ceil(50 ms / that call) capped at 32. Each side's fastest total over up to 3 interleaved rounds is kept. A smaller side under 10 ms prints 'UNVERIFIED growth:', which passes the test and fails the CI step",
+    "single_thread_run": {
+      "20 page reads through one handle": "54.95 ms -> 54.23 ms, 5 repeats (bound 2x)",
+      "PDF descriptor": "50.46 ms -> 198.79 ms, 4 repeats (bound 8x)",
+      "one 1200px page render": "82.50 ms -> 84.61 ms, 2 repeats (bound 2x)",
+      "text census": "75.41 ms -> 308.45 ms, 2 repeats (bound 8x)",
+      "overlay and verify one page": "92.20 ms -> 177.17 ms, 1 repeat (bound 8x)",
+      "rotate every page": "47.34 ms -> 170.06 ms, 1 repeat (bound 8x)"
+    },
+    "overlay_growth_across_single_thread_runs": "1.88x, 2.40x, 2.73x, 2.70x: linear save and source hash, which is why overlay takes the 8x bound, not 2x",
+    "parallel_contention": "after the review fixes, 3 default-thread runs of glass_pdf:: + pdf_handles::tests:: passed ('ok. 84 passed' each); worst ratios: handle reads 1.28x (804.4 ms -> 1.031 s), render 0.85x, overlay 1.95x. Contention inflates the first call, so most sides ran 1 repeat. Before the fixes: 6 runs passed; worst render 1.65x (48.1 -> 79.2 ms), handle reads 1.54x (327.2 -> 503.3 ms), overlay 2.09x (136.2 -> 284.1 ms)",
+    "before_review_fix": {
+      "why_changed": "one call per side left two smaller sides near the 10 ms floor, where the old helper passed without judging and printed nothing the CI grep could see",
+      "20 page reads through one handle": "10.72 ms (this file's earlier run); the reviewer measured 10.08-11.8 ms over 9 runs",
+      "PDF descriptor": "12.23 ms (this file's earlier run); the reviewer measured 11.5-12.2 ms"
+    },
+    "eight_single_thread_runs": {
+      "how": "the test binary run 8 times with --exact on the three growth tests, --nocapture --test-threads=1; all 8 passed",
+      "20 page reads through one handle": "smaller side 51.73-62.11 ms, ratio 0.99-1.12x, repeats 3 or 5",
+      "PDF descriptor": "smaller side 38.42-60.80 ms, ratio 3.41-4.02x, repeats 2, 4 or 5",
+      "one 1200px page render": "smaller side 79.48-84.29 ms, ratio 1.02-1.05x, repeats 2",
+      "text census": "smaller side 72.95-77.70 ms, ratio 4.04-4.11x, repeats 2",
+      "overlay and verify one page": "smaller side 60.66-66.92 ms, ratio 2.73-3.04x, repeats 1",
+      "rotate every page": "smaller side 91.51-98.38 ms, ratio 3.37-3.91x, repeats 2",
+      "lowest_smaller_side": "38.42 ms (descriptor), 3.8x the 10 ms floor. A slow first call sizes fewer repeats, so the 50 ms target is approximate; the floor is the hard line"
+    }
+  }
+}

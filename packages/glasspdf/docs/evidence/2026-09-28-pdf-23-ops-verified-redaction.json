@@ -1,0 +1,117 @@
+{
+  "excerpt": "Excerpt of a GlassWork run record, kept beside the GlassPDF docs that quote it: the keys below, verbatim. The record's other keys stay with the full record, outside the repository.",
+  "slice": "pdf-23-ops-verified-redaction",
+  "measured_on": "2026-09-30, macOS 15.7.7 arm64, rustc 1.98.1",
+  "measurements": {
+    "exports": {
+      "source": "one settlement letter (heading, a paragraph with a bold amount, two justified paragraphs, a 4x3 bordered table, signature and contact lines), 1 Letter page each. Written for this slice in the session scratchpad; not committed (the Word export's metadata names this machine's user).",
+      "libreoffice": {
+        "how": "letter.fodt (sha256 c772877832afe0de384f18343100a5e5681b61e9418535b6f56811e248501876) -> soffice 26.8.0.3 --headless --convert-to pdf, private -env:UserInstallation profile",
+        "sha256": "9e5cc5f203a66602e2197cfeb7735569092e9345710c6aa17b21639a1ffcb05c",
+        "bytes": 46911,
+        "producer": "LibreOffice 26.8.0.3 (AARCH64)",
+        "text_objects": 36,
+        "chars": 1086,
+        "text_storage": "TrueType subsets, custom codes <01><02>... in kerned TJ arrays"
+      },
+      "word": {
+        "how": "the same fodt -> LibreOffice --convert-to docx -> Microsoft Word for Mac opened it and saved as PDF through AppleScript (user-approved native scripting), in Word's container tmp directory; the docx and PDF were then moved out and the container copy deleted",
+        "sha256": "06db0f6704b0771512aa0f540c82c7ad069a60c2cefbf4f89011014441381b96",
+        "bytes": 41584,
+        "producer": "macOS Version 15.7.7 (Build 24G720) Quartz PDFContext",
+        "text_objects": 66,
+        "chars": 1093,
+        "text_storage": "TrueType subsets, custom codes ('!', '\"', '#', ...) in TJ arrays under a 0.24 cm scale with per-block Tc char spacing"
+      },
+      "chromium": {
+        "how": "letter.html (sha256 67d1c28f3ab32ddc4440d76c61bcb4094e06220f8e0816298c6206f57ae915f9) -> GlassWork's headless::print_to_pdf (pinned Chromium 147.0.7693.0, mac_arm-1585606)",
+        "sha256": "55176d82cacfb4005269dfd610800f89a0769e5a7a4307723c6ddd3b8e2a62f9",
+        "bytes": 32187,
+        "producer": "Skia/PDF m147",
+        "text_objects": 1073,
+        "chars": 951,
+        "text_storage": "CIDFontType2 Identity-H, one Tj of one glyph per text object"
+      }
+    },
+    "object_level_straddle_census": {
+      "method": "a throwaway in-crate probe (not committed): every word's glyph box (PDFium positioned chars), padded by 1 or 3 points, as a redaction area; a word is 'clean' when every page object meeting the area (text by its glyph union, others by bounds) lies wholly inside it",
+      "libreoffice": {
+        "words": 161,
+        "clean_pad_1pt": 8,
+        "clean_pad_3pt": 3,
+        "vector_paths_straddling_pad_3pt": 20
+      },
+      "word": {
+        "words": 162,
+        "clean_pad_1pt": 8,
+        "clean_pad_3pt": 3,
+        "vector_paths_straddling_pad_3pt": 29
+      },
+      "chromium": {
+        "words": 161,
+        "clean_pad_1pt": 161,
+        "clean_pad_3pt": 161,
+        "vector_paths_straddling_pad_3pt": 0
+      }
+    },
+    "redaction_census_public_api": {
+      "command": "GLASSPDF_PDFIUM_LIB_DIR=<lane>/resources/pdfium/aarch64-apple-darwin cargo run --locked --release -p glasspdf-core --example redaction_census -- word.pdf letter.pdf chromium.pdf (138 s user, 740 redactions)",
+      "results": {
+        "word": {
+          "file": "word",
+          "pad_points": 1.0,
+          "refuse_policy": {
+            "accepted": 2,
+            "refused": 122
+          },
+          "remove_whole_object_moved_pixels_elsewhere": 124,
+          "remove_whole_object_verdicts": {
+            "failed (extraction failed, raw_bytes incomplete, render failed)": 1,
+            "failed (extraction passed, raw_bytes incomplete, render failed)": 123
+          },
+          "words": 124
+        },
+        "libreoffice": {
+          "file": "libreoffice",
+          "pad_points": 1.0,
+          "refuse_policy": {
+            "accepted": 2,
+            "refused": 121
+          },
+          "remove_whole_object_moved_pixels_elsewhere": 118,
+          "remove_whole_object_verdicts": {
+            "failed (extraction failed, raw_bytes incomplete, render failed)": 1,
+            "failed (extraction passed, raw_bytes incomplete, render failed)": 117,
+            "incomplete (extraction passed, raw_bytes incomplete, render passed)": 5
+          },
+          "words": 123
+        },
+        "chromium": {
+          "file": "chromium",
+          "pad_points": 1.0,
+          "refuse_policy": {
+            "accepted": 110,
+            "refused": 13
+          },
+          "remove_whole_object_moved_pixels_elsewhere": 0,
+          "remove_whole_object_verdicts": {
+            "incomplete (extraction passed, raw_bytes incomplete, render passed)": 123
+          },
+          "words": 123
+        }
+      },
+      "reading": "Default refuse refuses 122/124 (Word) and 121/123 (LibreOffice) single-word redactions: a line is one text object. remove_whole_object then removes the whole line, and the render check fails 124/124 (Word) and 118/123 (LibreOffice) because PDFium rewrites the kept text around it wrongly (next entry). Chromium's one-glyph objects make 110/123 redactions possible under refuse (13 refused where a kerned neighbour's glyph box reaches 0.5 pt into the padded area), and every one is incomplete, never passed: its Identity-H codes are not characters."
+    },
+    "pdfium_content_regeneration": {
+      "unchanged_page_regenerated": "0 pixels moved on all three exports: regenerate_content() rewrites only dirty streams, and none is dirty",
+      "rebuild_only": "0 pixels moved on all three exports (pages copied into a new document unchanged)",
+      "one_object_removed": "marking one object inactive dirties its content stream, and PDFium rewrites the whole stream from its objects: Word 60,641 pixels moved (the rewrite drops the 0.0027 / -0.0024 Tc char spacing, so every other line in the stream shifts); LibreOffice 7,139 pixels including the removed line (the rewrite maps the heading's BAAAAA+LiberationSans-Bold and the body's DAAAAA+LiberationSans-Bold subsets to one resource /FXF1, so the bold amount draws with the wrong subset's glyphs)",
+      "fill_only": "a new fill rectangle goes to a new stream: the diff stays inside the area",
+      "removal_api": "FPDFPage_RemoveObject through pdfium-render 0.9.1 returns an object whose drop destroys it twice (SIGSEGV, measured); set_inactive() is used instead and PDFium's generator leaves inactive objects out",
+      "resources": "regeneration prunes resources nothing draws: a removed image's /XObject entry leaves the page's /Resources"
+    },
+    "rebuild_drops_probe": "a hand-built page with /Info /Title, an XMP stream, an outline, a JavaScript open action and an orphan stream naming the secret: after the rebuild none of them is in the bytes; PDFium writes its own /Info (Creator, Producer, CreationDate)",
+    "form_documents": "copying the representative form's pages into a new document (the rebuild) loses the name field's NeedAppearances rendering: 2,488 pixels on page 1; hence redact refuses form fields and names flatten as the remedy",
+    "raw_search_calibration": "all three exports store the letter's text as codes, not characters, so no removed text there is searchable: raw_bytes is incomplete by design (the not_run entry names the text)"
+  }
+}

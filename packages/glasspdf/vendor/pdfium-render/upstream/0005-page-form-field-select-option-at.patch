@@ -1,0 +1,102 @@
+diff --git a/src/pdf/document/page.rs b/src/pdf/document/page.rs
+index da49dfb..d733e29 100644
+--- a/src/pdf/document/page.rs
++++ b/src/pdf/document/page.rs
+@@ -25,6 +25,9 @@ use crate::bindgen::{
+     FLATTEN_FAIL, FLATTEN_NOTHINGTODO, FLATTEN_SUCCESS, FLAT_PRINT, FPDF_DOCUMENT, FPDF_FORMHANDLE,
+     FPDF_PAGE,
+ };
++use crate::bindgen::{
++    FPDF_FORMFIELD_COMBOBOX, FPDF_FORMFIELD_LISTBOX, FPDF_FORMFLAG_CHOICE_MULTI_SELECT, FS_POINTF,
++};
+ use crate::bindings::PdfiumLibraryBindings;
+ use crate::create_transform_setters;
+ use crate::error::{PdfiumError, PdfiumInternalError};
+@@ -1006,6 +1009,87 @@ impl<'a> PdfPage<'a> {
+     }
+ }
+ 
++impl<'a> PdfPage<'a> {
++    /// Selects option `option_index` (0-based, in the field's `/Opt` order) of
++    /// the combo box or list box under the given page-space point, as an
++    /// interactive viewer would: the widget is focused with a click, the option
++    /// is selected with `FORM_SetIndexSelected`, and the focus is then killed,
++    /// which commits the value to `/V` and regenerates the widget's appearance.
++    /// The crate has no setter for either field type, and every handle that
++    /// call needs is crate-private.
++    ///
++    /// Returns `Ok(false)` when the document has no form-fill environment or no
++    /// single-select combo box or list box lies under the point; nothing is
++    /// clicked then. A multi-select list box (`/Ff` bit 22) is refused that way
++    /// because the focusing click would also toggle the option under the point,
++    /// leaving two values selected. Returns an error when PDFium refuses the
++    /// selection, for example an index past the last option. The form-fill page
++    /// view is opened for the call and closed on every path.
++    pub fn form_field_select_option_at(
++        &mut self,
++        x: PdfPoints,
++        y: PdfPoints,
++        option_index: c_int,
++    ) -> Result<bool, PdfiumError> {
++        let Some(form_handle) = self.form_handle else {
++            return Ok(false);
++        };
++        let bindings = self.bindings();
++        let (x, y) = (x.value as f64, y.value as f64);
++        let selected = unsafe {
++            bindings.FORM_OnAfterLoadPage(self.page_handle, form_handle);
++            let field_type =
++                bindings.FPDFPage_HasFormFieldAtPoint(form_handle, self.page_handle, x, y);
++            let choice = field_type == FPDF_FORMFIELD_COMBOBOX as c_int
++                || field_type == FPDF_FORMFIELD_LISTBOX as c_int;
++            if !choice || self.form_field_is_multi_select_at(form_handle, x, y) {
++                bindings.FORM_OnBeforeClosePage(self.page_handle, form_handle);
++                return Ok(false);
++            }
++            bindings.FORM_OnLButtonDown(form_handle, self.page_handle, 0, x, y);
++            bindings.FORM_OnLButtonUp(form_handle, self.page_handle, 0, x, y);
++            let selected = bindings.FORM_SetIndexSelected(
++                form_handle,
++                self.page_handle,
++                option_index,
++                bindings.TRUE(),
++            );
++            bindings.FORM_ForceToKillFocus(form_handle);
++            bindings.FORM_OnBeforeClosePage(self.page_handle, form_handle);
++            bindings.is_true(selected)
++        };
++        self.is_content_regeneration_required = false;
++        if selected {
++            Ok(true)
++        } else {
++            Err(PdfiumError::PdfiumFunctionReturnValueIndicatedFailure)
++        }
++    }
++
++    /// Whether the form field under the point has the choice multi-select flag.
++    /// The annotation handle is closed before returning.
++    unsafe fn form_field_is_multi_select_at(
++        &self,
++        form_handle: FPDF_FORMHANDLE,
++        x: f64,
++        y: f64,
++    ) -> bool {
++        let bindings = self.bindings();
++        let point = FS_POINTF {
++            x: x as f32,
++            y: y as f32,
++        };
++        let annotation =
++            bindings.FPDFAnnot_GetFormFieldAtPoint(form_handle, self.page_handle, &point);
++        if annotation.is_null() {
++            return false;
++        }
++        let flags = bindings.FPDFAnnot_GetFormFieldFlags(form_handle, annotation) as u32;
++        bindings.FPDFPage_CloseAnnot(annotation);
++        flags & FPDF_FORMFLAG_CHOICE_MULTI_SELECT != 0
++    }
++}
++
+ impl<'a> Drop for PdfPage<'a> {
+     /// Closes this [PdfPage], releasing held memory.
+     #[inline]

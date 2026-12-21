@@ -1,0 +1,1556 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`vegaLiteSpecFromChart > builds the area spec (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": "Q1",
+        "series": "Revenue",
+        "value": 10,
+      },
+      {
+        "category": "Q2",
+        "series": "Revenue",
+        "value": 20,
+      },
+      {
+        "category": "Q3",
+        "series": "Revenue",
+        "value": -5,
+      },
+      {
+        "category": "Q4",
+        "series": "Revenue",
+        "value": 15,
+      },
+      {
+        "category": "Q1",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q2",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q3",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q4",
+        "series": "Costs",
+        "value": 5,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "series",
+      "legend": {
+        "labelColor": "#595959",
+        "orient": "bottom",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "scale": {
+        "domain": [
+          "Revenue",
+          "Costs",
+        ],
+        "range": [
+          "#1F4E79",
+          "#7F7F7F",
+        ],
+      },
+      "type": "nominal",
+    },
+    "x": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": false,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "category",
+      "sort": null,
+      "type": "nominal",
+    },
+    "y": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": true,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "value",
+      "stack": null,
+      "type": "quantitative",
+    },
+  },
+  "height": "container",
+  "mark": {
+    "line": true,
+    "opacity": 0.6,
+    "type": "area",
+  },
+  "title": {
+    "anchor": "start",
+    "color": "#404040",
+    "fontSize": 14,
+    "fontWeight": 600,
+    "text": "area fixture",
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the area_stacked spec (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": "Q1",
+        "series": "Revenue",
+        "value": 10,
+      },
+      {
+        "category": "Q2",
+        "series": "Revenue",
+        "value": 20,
+      },
+      {
+        "category": "Q3",
+        "series": "Revenue",
+        "value": -5,
+      },
+      {
+        "category": "Q4",
+        "series": "Revenue",
+        "value": 15,
+      },
+      {
+        "category": "Q1",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q2",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q3",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q4",
+        "series": "Costs",
+        "value": 5,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "series",
+      "legend": {
+        "labelColor": "#595959",
+        "orient": "bottom",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "scale": {
+        "domain": [
+          "Revenue",
+          "Costs",
+        ],
+        "range": [
+          "#1F4E79",
+          "#7F7F7F",
+        ],
+      },
+      "type": "nominal",
+    },
+    "x": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": false,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "category",
+      "sort": null,
+      "type": "nominal",
+    },
+    "y": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": true,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "value",
+      "type": "quantitative",
+    },
+  },
+  "height": "container",
+  "mark": {
+    "line": true,
+    "type": "area",
+  },
+  "title": {
+    "anchor": "start",
+    "color": "#404040",
+    "fontSize": 14,
+    "fontWeight": 600,
+    "text": "area_stacked fixture",
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the bar spec (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": "Q1",
+        "series": "Revenue",
+        "value": 10,
+      },
+      {
+        "category": "Q2",
+        "series": "Revenue",
+        "value": 20,
+      },
+      {
+        "category": "Q3",
+        "series": "Revenue",
+        "value": -5,
+      },
+      {
+        "category": "Q4",
+        "series": "Revenue",
+        "value": 15,
+      },
+      {
+        "category": "Q1",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q2",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q3",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q4",
+        "series": "Costs",
+        "value": 5,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "series",
+      "legend": {
+        "labelColor": "#595959",
+        "orient": "bottom",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "scale": {
+        "domain": [
+          "Revenue",
+          "Costs",
+        ],
+        "range": [
+          "#1F4E79",
+          "#7F7F7F",
+        ],
+      },
+      "type": "nominal",
+    },
+    "x": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": true,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "value",
+      "type": "quantitative",
+    },
+    "y": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": false,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "category",
+      "sort": null,
+      "type": "nominal",
+    },
+    "yOffset": {
+      "field": "series",
+    },
+  },
+  "height": "container",
+  "mark": "bar",
+  "title": {
+    "anchor": "start",
+    "color": "#404040",
+    "fontSize": 14,
+    "fontWeight": 600,
+    "text": "bar fixture",
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the bar_stacked spec (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": "Q1",
+        "series": "Revenue",
+        "value": 10,
+      },
+      {
+        "category": "Q2",
+        "series": "Revenue",
+        "value": 20,
+      },
+      {
+        "category": "Q3",
+        "series": "Revenue",
+        "value": -5,
+      },
+      {
+        "category": "Q4",
+        "series": "Revenue",
+        "value": 15,
+      },
+      {
+        "category": "Q1",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q2",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q3",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q4",
+        "series": "Costs",
+        "value": 5,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "series",
+      "legend": {
+        "labelColor": "#595959",
+        "orient": "bottom",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "scale": {
+        "domain": [
+          "Revenue",
+          "Costs",
+        ],
+        "range": [
+          "#1F4E79",
+          "#7F7F7F",
+        ],
+      },
+      "type": "nominal",
+    },
+    "x": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": true,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "value",
+      "type": "quantitative",
+    },
+    "y": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": false,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "category",
+      "sort": null,
+      "type": "nominal",
+    },
+  },
+  "height": "container",
+  "mark": "bar",
+  "title": {
+    "anchor": "start",
+    "color": "#404040",
+    "fontSize": 14,
+    "fontWeight": 600,
+    "text": "bar_stacked fixture",
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the column spec (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": "Q1",
+        "series": "Revenue",
+        "value": 10,
+      },
+      {
+        "category": "Q2",
+        "series": "Revenue",
+        "value": 20,
+      },
+      {
+        "category": "Q3",
+        "series": "Revenue",
+        "value": -5,
+      },
+      {
+        "category": "Q4",
+        "series": "Revenue",
+        "value": 15,
+      },
+      {
+        "category": "Q1",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q2",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q3",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q4",
+        "series": "Costs",
+        "value": 5,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "series",
+      "legend": {
+        "labelColor": "#595959",
+        "orient": "bottom",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "scale": {
+        "domain": [
+          "Revenue",
+          "Costs",
+        ],
+        "range": [
+          "#1F4E79",
+          "#7F7F7F",
+        ],
+      },
+      "type": "nominal",
+    },
+    "x": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": false,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "category",
+      "sort": null,
+      "type": "nominal",
+    },
+    "xOffset": {
+      "field": "series",
+    },
+    "y": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": true,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "value",
+      "type": "quantitative",
+    },
+  },
+  "height": "container",
+  "mark": "bar",
+  "title": {
+    "anchor": "start",
+    "color": "#404040",
+    "fontSize": 14,
+    "fontWeight": 600,
+    "text": "column fixture",
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the column_percent_stacked spec (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": "Q1",
+        "series": "Revenue",
+        "value": 10,
+      },
+      {
+        "category": "Q2",
+        "series": "Revenue",
+        "value": 20,
+      },
+      {
+        "category": "Q3",
+        "series": "Revenue",
+        "value": -5,
+      },
+      {
+        "category": "Q4",
+        "series": "Revenue",
+        "value": 15,
+      },
+      {
+        "category": "Q1",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q2",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q3",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q4",
+        "series": "Costs",
+        "value": 5,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "series",
+      "legend": {
+        "labelColor": "#595959",
+        "orient": "bottom",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "scale": {
+        "domain": [
+          "Revenue",
+          "Costs",
+        ],
+        "range": [
+          "#1F4E79",
+          "#7F7F7F",
+        ],
+      },
+      "type": "nominal",
+    },
+    "x": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": false,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "category",
+      "sort": null,
+      "type": "nominal",
+    },
+    "y": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": true,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "value",
+      "stack": "normalize",
+      "type": "quantitative",
+    },
+  },
+  "height": "container",
+  "mark": "bar",
+  "title": {
+    "anchor": "start",
+    "color": "#404040",
+    "fontSize": 14,
+    "fontWeight": 600,
+    "text": "column_percent_stacked fixture",
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the column_stacked spec (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": "Q1",
+        "series": "Revenue",
+        "value": 10,
+      },
+      {
+        "category": "Q2",
+        "series": "Revenue",
+        "value": 20,
+      },
+      {
+        "category": "Q3",
+        "series": "Revenue",
+        "value": -5,
+      },
+      {
+        "category": "Q4",
+        "series": "Revenue",
+        "value": 15,
+      },
+      {
+        "category": "Q1",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q2",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q3",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q4",
+        "series": "Costs",
+        "value": 5,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "series",
+      "legend": {
+        "labelColor": "#595959",
+        "orient": "bottom",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "scale": {
+        "domain": [
+          "Revenue",
+          "Costs",
+        ],
+        "range": [
+          "#1F4E79",
+          "#7F7F7F",
+        ],
+      },
+      "type": "nominal",
+    },
+    "x": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": false,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "category",
+      "sort": null,
+      "type": "nominal",
+    },
+    "y": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": true,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "value",
+      "type": "quantitative",
+    },
+  },
+  "height": "container",
+  "mark": "bar",
+  "title": {
+    "anchor": "start",
+    "color": "#404040",
+    "fontSize": 14,
+    "fontWeight": 600,
+    "text": "column_stacked fixture",
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the combo spec (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "height": "container",
+  "layer": [
+    {
+      "layer": [
+        {
+          "data": {
+            "values": [
+              {
+                "category": "Q1",
+                "series": "Revenue",
+                "value": 10,
+              },
+              {
+                "category": "Q2",
+                "series": "Revenue",
+                "value": 20,
+              },
+              {
+                "category": "Q3",
+                "series": "Revenue",
+                "value": -5,
+              },
+              {
+                "category": "Q4",
+                "series": "Revenue",
+                "value": 15,
+              },
+            ],
+          },
+          "encoding": {
+            "color": {
+              "field": "series",
+              "legend": {
+                "labelColor": "#595959",
+                "orient": "bottom",
+                "title": null,
+                "titleColor": "#595959",
+              },
+              "scale": {
+                "domain": [
+                  "Revenue",
+                  "Margin",
+                ],
+                "range": [
+                  "#1F4E79",
+                  "#7F7F7F",
+                ],
+              },
+              "type": "nominal",
+            },
+            "x": {
+              "axis": {
+                "domainColor": "#D9D9D9",
+                "grid": false,
+                "gridColor": "#D9D9D9",
+                "labelColor": "#595959",
+                "tickColor": "#D9D9D9",
+                "title": null,
+                "titleColor": "#595959",
+              },
+              "field": "category",
+              "sort": null,
+              "type": "nominal",
+            },
+            "y": {
+              "axis": {
+                "domainColor": "#D9D9D9",
+                "grid": true,
+                "gridColor": "#D9D9D9",
+                "labelColor": "#595959",
+                "tickColor": "#D9D9D9",
+                "title": null,
+                "titleColor": "#595959",
+              },
+              "field": "value",
+              "type": "quantitative",
+            },
+          },
+          "mark": "bar",
+        },
+      ],
+    },
+    {
+      "layer": [
+        {
+          "data": {
+            "values": [
+              {
+                "category": "Q1",
+                "series": "Margin",
+                "value": 5,
+              },
+              {
+                "category": "Q2",
+                "series": "Margin",
+                "value": 5,
+              },
+              {
+                "category": "Q3",
+                "series": "Margin",
+                "value": 5,
+              },
+              {
+                "category": "Q4",
+                "series": "Margin",
+                "value": 5,
+              },
+            ],
+          },
+          "encoding": {
+            "color": {
+              "field": "series",
+              "legend": {
+                "labelColor": "#595959",
+                "orient": "bottom",
+                "title": null,
+                "titleColor": "#595959",
+              },
+              "scale": {
+                "domain": [
+                  "Revenue",
+                  "Margin",
+                ],
+                "range": [
+                  "#1F4E79",
+                  "#7F7F7F",
+                ],
+              },
+              "type": "nominal",
+            },
+            "x": {
+              "axis": {
+                "domainColor": "#D9D9D9",
+                "grid": false,
+                "gridColor": "#D9D9D9",
+                "labelColor": "#595959",
+                "tickColor": "#D9D9D9",
+                "title": null,
+                "titleColor": "#595959",
+              },
+              "field": "category",
+              "sort": null,
+              "type": "nominal",
+            },
+            "y": {
+              "axis": {
+                "domainColor": "#D9D9D9",
+                "format": ".0%",
+                "grid": true,
+                "gridColor": "#D9D9D9",
+                "labelColor": "#595959",
+                "orient": "right",
+                "tickColor": "#D9D9D9",
+                "title": "Margin",
+                "titleColor": "#595959",
+              },
+              "field": "value",
+              "type": "quantitative",
+            },
+          },
+          "mark": {
+            "point": true,
+            "type": "line",
+          },
+        },
+      ],
+    },
+  ],
+  "resolve": {
+    "scale": {
+      "y": "independent",
+    },
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the line spec (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": "Q1",
+        "series": "Revenue",
+        "value": 10,
+      },
+      {
+        "category": "Q2",
+        "series": "Revenue",
+        "value": 20,
+      },
+      {
+        "category": "Q3",
+        "series": "Revenue",
+        "value": -5,
+      },
+      {
+        "category": "Q4",
+        "series": "Revenue",
+        "value": 15,
+      },
+      {
+        "category": "Q1",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q2",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q3",
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": "Q4",
+        "series": "Costs",
+        "value": 5,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "series",
+      "legend": {
+        "labelColor": "#595959",
+        "orient": "bottom",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "scale": {
+        "domain": [
+          "Revenue",
+          "Costs",
+        ],
+        "range": [
+          "#1F4E79",
+          "#7F7F7F",
+        ],
+      },
+      "type": "nominal",
+    },
+    "x": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": false,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "category",
+      "sort": null,
+      "type": "nominal",
+    },
+    "y": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": true,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "value",
+      "type": "quantitative",
+    },
+  },
+  "height": "container",
+  "mark": {
+    "point": true,
+    "type": "line",
+  },
+  "title": {
+    "anchor": "start",
+    "color": "#404040",
+    "fontSize": 14,
+    "fontWeight": 600,
+    "text": "line fixture",
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the pie and doughnut specs (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": "Q1",
+        "series": "Series 1",
+        "value": 5,
+      },
+      {
+        "category": "Q2",
+        "series": "Series 1",
+        "value": 5,
+      },
+      {
+        "category": "Q3",
+        "series": "Series 1",
+        "value": 5,
+      },
+      {
+        "category": "Q4",
+        "series": "Series 1",
+        "value": 5,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "category",
+      "legend": {
+        "labelColor": "#595959",
+        "orient": "bottom",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "scale": {
+        "domain": [
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q4",
+        ],
+        "range": [
+          "#1F4E79",
+          "#7F7F7F",
+          "#5B9BD5",
+          "#404040",
+        ],
+      },
+      "type": "nominal",
+    },
+    "theta": {
+      "field": "value",
+      "type": "quantitative",
+    },
+  },
+  "height": "container",
+  "mark": {
+    "type": "arc",
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the pie and doughnut specs (snapshot) 2`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": "Q1",
+        "series": "Series 1",
+        "value": 5,
+      },
+      {
+        "category": "Q2",
+        "series": "Series 1",
+        "value": 5,
+      },
+      {
+        "category": "Q3",
+        "series": "Series 1",
+        "value": 5,
+      },
+      {
+        "category": "Q4",
+        "series": "Series 1",
+        "value": 5,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "category",
+      "legend": {
+        "labelColor": "#595959",
+        "orient": "bottom",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "scale": {
+        "domain": [
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q4",
+        ],
+        "range": [
+          "#1F4E79",
+          "#7F7F7F",
+          "#5B9BD5",
+          "#404040",
+        ],
+      },
+      "type": "nominal",
+    },
+    "theta": {
+      "field": "value",
+      "type": "quantitative",
+    },
+  },
+  "height": "container",
+  "mark": {
+    "innerRadius": 45,
+    "type": "arc",
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the scatter spec (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": 1200,
+        "series": "Revenue",
+        "value": 10,
+      },
+      {
+        "category": 2400,
+        "series": "Revenue",
+        "value": 20,
+      },
+      {
+        "category": 4800,
+        "series": "Revenue",
+        "value": 15,
+      },
+      {
+        "category": 1200,
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": 2400,
+        "series": "Costs",
+        "value": 5,
+      },
+      {
+        "category": 4800,
+        "series": "Costs",
+        "value": 5,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "series",
+      "legend": {
+        "labelColor": "#595959",
+        "orient": "bottom",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "scale": {
+        "domain": [
+          "Revenue",
+          "Costs",
+        ],
+        "range": [
+          "#1F4E79",
+          "#7F7F7F",
+        ],
+      },
+      "type": "nominal",
+    },
+    "x": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": false,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "category",
+      "type": "quantitative",
+    },
+    "y": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": true,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "value",
+      "type": "quantitative",
+    },
+  },
+  "height": "container",
+  "mark": {
+    "filled": true,
+    "type": "point",
+  },
+  "title": {
+    "anchor": "start",
+    "color": "#404040",
+    "fontSize": 14,
+    "fontWeight": 600,
+    "text": "scatter fixture",
+  },
+  "width": "container",
+}
+`;
+
+exports[`vegaLiteSpecFromChart > builds the waterfall spec (snapshot) 1`] = `
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "autosize": {
+    "contains": "padding",
+    "resize": true,
+    "type": "fit",
+  },
+  "background": "#ffffff",
+  "config": {
+    "view": {
+      "stroke": null,
+    },
+  },
+  "data": {
+    "values": [
+      {
+        "category": "Q1",
+        "end": 10,
+        "kind": "total",
+        "start": 0,
+      },
+      {
+        "category": "Q1",
+        "end": 15,
+        "kind": "increase",
+        "start": 10,
+      },
+      {
+        "category": "Q2",
+        "end": 20,
+        "kind": "total",
+        "start": 0,
+      },
+      {
+        "category": "Q2",
+        "end": 25,
+        "kind": "increase",
+        "start": 20,
+      },
+      {
+        "category": "Q3",
+        "end": -5,
+        "kind": "total",
+        "start": 0,
+      },
+      {
+        "category": "Q3",
+        "end": 0,
+        "kind": "increase",
+        "start": -5,
+      },
+      {
+        "category": "Q4",
+        "end": 15,
+        "kind": "total",
+        "start": 0,
+      },
+      {
+        "category": "Q4",
+        "end": 20,
+        "kind": "increase",
+        "start": 15,
+      },
+    ],
+  },
+  "encoding": {
+    "color": {
+      "field": "kind",
+      "legend": null,
+      "scale": {
+        "domain": [
+          "increase",
+          "decrease",
+          "total",
+        ],
+        "range": [
+          "#70AD47",
+          "#C00000",
+          "#4472C4",
+        ],
+      },
+      "type": "nominal",
+    },
+    "x": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": false,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "category",
+      "sort": null,
+      "type": "nominal",
+    },
+    "y": {
+      "axis": {
+        "domainColor": "#D9D9D9",
+        "grid": true,
+        "gridColor": "#D9D9D9",
+        "labelColor": "#595959",
+        "tickColor": "#D9D9D9",
+        "title": null,
+        "titleColor": "#595959",
+      },
+      "field": "start",
+      "type": "quantitative",
+    },
+    "y2": {
+      "field": "end",
+    },
+  },
+  "height": "container",
+  "mark": "bar",
+  "width": "container",
+}
+`;

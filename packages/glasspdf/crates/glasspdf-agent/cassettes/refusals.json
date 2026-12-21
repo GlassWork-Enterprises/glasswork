@@ -1,0 +1,464 @@
+{
+  "name": "refusals",
+  "description": "Every refusal a host with no password, no OCR and an allow-all policy returns the same way: malformed, password_required, invalid_request (a password in tool input among them, never echoed), limit_exceeded, signed_rewrite_refused, encrypted_rewrite_refused, unsupported and verification_failed. None changes a handle.",
+  "session_id": "cassette-refusals",
+  "host": {
+    "sources": {
+      "memory://encrypted-no-changes.pdf": "generated/encrypted-no-changes.pdf",
+      "memory://encrypted-user.pdf": "generated/encrypted-user.pdf",
+      "memory://filled-form.pdf": "generated/filled-form.pdf",
+      "memory://malformed.pdf": "generated/malformed.pdf",
+      "memory://signature-value.pdf": "generated/signature-value.pdf"
+    },
+    "clock_unix_seconds": 1790000000,
+    "annotation_id_prefix": "cassette-"
+  },
+  "steps": [
+    {
+      "tool": "open_pdf",
+      "request": {
+        "source": "memory://malformed.pdf"
+      },
+      "result": {
+        "error": {
+          "code": "malformed",
+          "message": "Could not open PDF bytes: PdfiumLibraryInternalError(\n    FormatError,\n)"
+        }
+      }
+    },
+    {
+      "tool": "open_pdf",
+      "request": {
+        "source": "memory://encrypted-user.pdf"
+      },
+      "result": {
+        "error": {
+          "code": "password_required",
+          "message": "This PDF is encrypted with a user password and the host has none for it. A password is never taken from tool input; the user must give it to the host."
+        }
+      }
+    },
+    {
+      "tool": "open_pdf",
+      "request": {
+        "password": "model-typed-secret",
+        "source": "memory://filled-form.pdf"
+      },
+      "result": {
+        "error": {
+          "code": "invalid_request",
+          "message": "unknown field `password`, expected `source`"
+        }
+      }
+    },
+    {
+      "tool": "open_pdf",
+      "request": {
+        "source": "memory://xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "result": {
+        "error": {
+          "code": "limit_exceeded",
+          "message": "Source, asset and destination references must fit 4096 JSON-encoded bytes"
+        }
+      }
+    },
+    {
+      "tool": "pdf_edit",
+      "request": {
+        "action": "fill_form"
+      },
+      "result": {
+        "error": {
+          "code": "invalid_request",
+          "message": "Unknown GlassPDF tool \"pdf_edit\"; the tools are [\"open_pdf\", \"inspect_pdf\", \"apply_pdf_edits\", \"verify_pdf_edits\", \"save_pdf\"]"
+        }
+      }
+    },
+    {
+      "tool": "open_pdf",
+      "request": {
+        "source": "memory://signature-value.pdf"
+      },
+      "result": {
+        "capabilities": {
+          "annotations": false,
+          "edits": false,
+          "links": true,
+          "ocr": false,
+          "renders_pages": true,
+          "search": true,
+          "stable_citations": true,
+          "text_selection": true
+        },
+        "complete": true,
+        "contract_version": 1,
+        "fidelity_warnings": [],
+        "form_state": {
+          "field_count": 1,
+          "fillable_count": 0
+        },
+        "limits": {
+          "core": {
+            "max_drawn_text_chars": 2000,
+            "max_image_bytes": 8388608,
+            "max_image_pixels": 25000000,
+            "max_inserted_pages": 1000,
+            "max_redact_areas": 1000,
+            "max_render_pixels": 20480000,
+            "max_render_width_px": 3200,
+            "max_search_results": 500,
+            "max_transaction_edits": 128,
+            "min_render_width_px": 160
+          },
+          "tool": {
+            "max_documents": 16,
+            "max_operations": 128,
+            "max_render_bytes": 2097152,
+            "max_render_width_px": 1600,
+            "max_request_bytes": 2097152,
+            "max_result_bytes": 65536,
+            "max_retained_bytes": 536870912
+          }
+        },
+        "next_cursor": null,
+        "page_count": 1,
+        "pdf_id": "pdf-7782ebbb50174aec2fe06488-1",
+        "revision": {
+          "byte_size": 1249,
+          "content_hash": "2152d65e9b88982918e059ce3d4bd2923006379d40471b47d3cf98d59d5bfb43"
+        },
+        "security": {
+          "encrypted": false,
+          "opened_with_host_password": false,
+          "permissions": {
+            "annotate": true,
+            "assemble": true,
+            "encrypted": false,
+            "extract": true,
+            "fill_forms": true,
+            "modify_contents": true,
+            "print": true
+          }
+        },
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "apply_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "5/pdf_id"
+        },
+        "transaction": {
+          "base_revision": {
+            "$ref": "5/revision"
+          },
+          "edits": [
+            {
+              "degrees": 90,
+              "op": "rotate"
+            }
+          ]
+        }
+      },
+      "result": {
+        "error": {
+          "code": "signed_rewrite_refused",
+          "message": "edit 1 of 1: This PDF contains a digital signature value. GlassPDF cannot preserve signatures when rewriting or copying pages, so this edit was refused. Obtain an unsigned original to edit; the signed source remains readable and unchanged."
+        }
+      }
+    },
+    {
+      "tool": "open_pdf",
+      "request": {
+        "source": "memory://encrypted-no-changes.pdf"
+      },
+      "result": {
+        "capabilities": {
+          "annotations": false,
+          "edits": false,
+          "links": true,
+          "ocr": false,
+          "renders_pages": true,
+          "search": true,
+          "stable_citations": true,
+          "text_selection": true
+        },
+        "complete": true,
+        "contract_version": 1,
+        "fidelity_warnings": [],
+        "form_state": {
+          "field_count": 0,
+          "fillable_count": 0
+        },
+        "limits": {
+          "core": {
+            "max_drawn_text_chars": 2000,
+            "max_image_bytes": 8388608,
+            "max_image_pixels": 25000000,
+            "max_inserted_pages": 1000,
+            "max_redact_areas": 1000,
+            "max_render_pixels": 20480000,
+            "max_render_width_px": 3200,
+            "max_search_results": 500,
+            "max_transaction_edits": 128,
+            "min_render_width_px": 160
+          },
+          "tool": {
+            "max_documents": 16,
+            "max_operations": 128,
+            "max_render_bytes": 2097152,
+            "max_render_width_px": 1600,
+            "max_request_bytes": 2097152,
+            "max_result_bytes": 65536,
+            "max_retained_bytes": 536870912
+          }
+        },
+        "next_cursor": null,
+        "page_count": 1,
+        "pdf_id": "pdf-7782ebbb50174aec2fe06488-2",
+        "revision": {
+          "byte_size": 952,
+          "content_hash": "67595d027d4ed10f8e2c1b1d17af04aa35bc118487b651353bee57fa5aa5184b"
+        },
+        "security": {
+          "encrypted": true,
+          "opened_with_host_password": false,
+          "permissions": {
+            "annotate": false,
+            "assemble": false,
+            "encrypted": true,
+            "extract": true,
+            "fill_forms": false,
+            "modify_contents": false,
+            "print": true
+          }
+        },
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "apply_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "7/pdf_id"
+        },
+        "transaction": {
+          "base_revision": {
+            "$ref": "7/revision"
+          },
+          "edits": [
+            {
+              "degrees": 90,
+              "op": "rotate"
+            }
+          ]
+        }
+      },
+      "result": {
+        "error": {
+          "code": "encrypted_rewrite_refused",
+          "message": "edit 1 of 1: PDF write refused by the document's permissions: rotate needs the assemble permission, which this PDF's /P denies. Nothing was written; the source remains readable and unchanged. Ask for a copy without that restriction."
+        }
+      }
+    },
+    {
+      "tool": "open_pdf",
+      "request": {
+        "source": "memory://filled-form.pdf"
+      },
+      "result": {
+        "capabilities": {
+          "annotations": true,
+          "edits": true,
+          "links": true,
+          "ocr": false,
+          "renders_pages": true,
+          "search": true,
+          "stable_citations": true,
+          "text_selection": true
+        },
+        "complete": true,
+        "contract_version": 1,
+        "fidelity_warnings": [],
+        "form_state": {
+          "field_count": 1,
+          "fillable_count": 1
+        },
+        "limits": {
+          "core": {
+            "max_drawn_text_chars": 2000,
+            "max_image_bytes": 8388608,
+            "max_image_pixels": 25000000,
+            "max_inserted_pages": 1000,
+            "max_redact_areas": 1000,
+            "max_render_pixels": 20480000,
+            "max_render_width_px": 3200,
+            "max_search_results": 500,
+            "max_transaction_edits": 128,
+            "min_render_width_px": 160
+          },
+          "tool": {
+            "max_documents": 16,
+            "max_operations": 128,
+            "max_render_bytes": 2097152,
+            "max_render_width_px": 1600,
+            "max_request_bytes": 2097152,
+            "max_result_bytes": 65536,
+            "max_retained_bytes": 536870912
+          }
+        },
+        "next_cursor": null,
+        "page_count": 1,
+        "pdf_id": "pdf-7782ebbb50174aec2fe06488-3",
+        "revision": {
+          "byte_size": 1075,
+          "content_hash": "fb9de9b72c545e743376b0382a9d2a0edf0852d3923269101ddc2d14915430f2"
+        },
+        "security": {
+          "encrypted": false,
+          "opened_with_host_password": false,
+          "permissions": {
+            "annotate": true,
+            "assemble": true,
+            "encrypted": false,
+            "extract": true,
+            "fill_forms": true,
+            "modify_contents": true,
+            "print": true
+          }
+        },
+        "truncated": false,
+        "warnings": []
+      }
+    },
+    {
+      "tool": "inspect_pdf",
+      "request": {
+        "pdf_id": {
+          "$ref": "9/pdf_id"
+        },
+        "query": {
+          "kind": "text",
+          "page": 2
+        },
+        "revision": {
+          "$ref": "9/revision"
+        }
+      },
+      "result": {
+        "error": {
+          "code": "invalid_request",
+          "message": "Page 2 is outside this PDF's pages 1..=1"
+        }
+      }
+    },
+    {
+      "tool": "apply_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "9/pdf_id"
+        },
+        "transaction": {
+          "base_revision": {
+            "$ref": "9/revision"
+          },
+          "edits": [
+            {
+              "op": "overlay",
+              "operations": [
+                {
+                  "kind": "text",
+                  "page": 1,
+                  "size": 12.0,
+                  "text": "合計 total",
+                  "x": 36.0,
+                  "y": 200.0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "result": {
+        "error": {
+          "code": "unsupported",
+          "message": "edit 1 of 1: PDF text refused: the embedded Inter face has no glyph for '合' (U+5408), '計' (U+8A08) in overlay text on page 1. Nothing was written: PDFium would draw those characters as .notdef (nothing, or an empty box). Remove or replace them; a line break needs a separate text op."
+        }
+      }
+    },
+    {
+      "tool": "apply_pdf_edits",
+      "request": {
+        "pdf_id": {
+          "$ref": "9/pdf_id"
+        },
+        "transaction": {
+          "base_revision": {
+            "$ref": "9/revision"
+          },
+          "edits": [
+            {
+              "color": [
+                255,
+                255,
+                255
+              ],
+              "layer": "foreground",
+              "op": "watermark",
+              "opacity": 1.0,
+              "rotation_degrees": 0.0,
+              "size": 36.0,
+              "text": "INVISIBLE"
+            }
+          ]
+        }
+      },
+      "result": {
+        "error": {
+          "code": "verification_failed",
+          "message": "The edit's own checks failed, so nothing was committed: {\"overlay_texts_missing\":[],\"overlay_texts_not_visible\":[],\"overlay_texts_unverified\":[],\"overlay_collisions\":0,\"fields_not_visible\":[],\"fields_unverified\":[],\"fields_not_set\":[],\"annotations_not_visible\":[],\"annotations_unverified\":[],\"annotations_text_clipped\":[],\"annotations_without_appearance\":[],\"annotations_not_removed\":[],\"annotations_not_updated\":[],\"pages_mismatched\":[],\"watermarks_missing\":[],\"stamps_not_visible\":[\"watermark on page 1\"],\"stamps_unverified\":[],\"text_occluded\":[],\"redaction_leaks\":[],\"redaction_unverified\":[],\"form_warnings\":[],\"status\":\"failed\",\"passed\":false}"
+        }
+      }
+    },
+    {
+      "tool": "save_pdf",
+      "request": {
+        "pdf_id": {
+          "$ref": "9/pdf_id"
+        },
+        "revision": {
+          "$ref": "9/revision"
+        }
+      },
+      "result": {
+        "complete": true,
+        "completion": "unedited",
+        "completion_state": "saved",
+        "content_hash": "fb9de9b72c545e743376b0382a9d2a0edf0852d3923269101ddc2d14915430f2",
+        "contract_version": 1,
+        "next_cursor": null,
+        "output": {
+          "reference": "memory://out/1",
+          "revision": {
+            "byte_size": 1075,
+            "content_hash": "fb9de9b72c545e743376b0382a9d2a0edf0852d3923269101ddc2d14915430f2"
+          }
+        },
+        "pdf_id": "pdf-7782ebbb50174aec2fe06488-3",
+        "preservation": null,
+        "revision": {
+          "byte_size": 1075,
+          "content_hash": "fb9de9b72c545e743376b0382a9d2a0edf0852d3923269101ddc2d14915430f2"
+        },
+        "truncated": false,
+        "warnings": [
+          "No edit on this handle to re-verify: this revision is the source as opened."
+        ]
+      }
+    }
+  ]
+}

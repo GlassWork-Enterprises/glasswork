@@ -1,0 +1,36 @@
+id: xlsx-yoy-01
+title: "Add a YoY growth column"
+format: xlsx
+category: formulas
+lane: B
+variants:
+  - name: normal
+    file: variants/normal.xlsx
+  - name: edge
+    file: variants/edge.xlsx
+  - name: scale
+    file: variants/scale.xlsx
+work_file: workbook.xlsx
+prompt: "In workbook.xlsx, on the Current sheet, add a YoY growth column C with header 'YoY' in C1. Each row computes =B2/'Prior Year'!B2-1 (adjusted per row). Format column C as percent."
+budget:
+  max_tool_calls: 14
+assertions:
+  - kind: cell_value
+    sheet: "Current"
+    cell: "C1"
+    equals: "YoY"
+  - kind: cell_formula
+    sheet: "Current"
+    cell: "C2"
+    equals: "=B2/'Prior Year'!B2-1"
+  - kind: cell_formula
+    sheet: "Current"
+    cell: "C3"
+    equals: "=B3/'Prior Year'!B3-1"
+    variants: [normal, scale]
+  - kind: cell_value_matches
+    sheet: "Prior Year"
+    cell: "A2"
+    pattern: "Jan|M01"
+  - kind: file_well_formed
+    path: "workbook.xlsx"

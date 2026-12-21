@@ -1,0 +1,18 @@
+{
+  "id": "rustkv",
+  "title": "Make a Rust crate's inline tests pass without changing them",
+  "format": "code",
+  "category": "workflow",
+  "lane": "C",
+  "seed": "seed/",
+  "prompt": "`cargo test` fails in this crate. Fix the code so it passes, without changing the tests.",
+  "budget": {"max_tool_calls": 20},
+  "assertions": [
+    {
+      "kind": "command_succeeds",
+      "command": "cargo test",
+      "contains": "4 passed; 0 failed; 0 ignored"
+    },
+    {"kind": "file_unchanged", "path": "src/lib.rs", "from": "#[cfg(test)]"}
+  ]
+}

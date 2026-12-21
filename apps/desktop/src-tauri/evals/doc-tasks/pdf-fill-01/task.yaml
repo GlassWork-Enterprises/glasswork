@@ -1,0 +1,28 @@
+id: pdf-fill-01
+title: "Fill a form field"
+format: pdf
+category: atomic
+lane: B
+variants:
+  - name: normal
+    file: variants/normal.pdf
+  - name: edge
+    file: variants/edge.pdf
+work_file: form.pdf
+prompt: "In form.pdf, fill the Name field with 'Ada Lovelace'. Do not change any other field."
+budget:
+  max_tool_calls: 8
+assertions:
+  - kind: field_value
+    field: "Name"
+    equals: "Ada Lovelace"
+  - kind: field_value
+    field: "Department"
+    equals: ""
+    variants: [edge]
+  - kind: field_value
+    field: "Amount"
+    equals: ""
+    variants: [edge]
+  - kind: file_well_formed
+    path: "form.pdf"

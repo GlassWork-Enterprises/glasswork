@@ -1,0 +1,64 @@
+name: Bug report
+description: Something in GlassWork broke or behaved in a way it shouldn't have.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in your own words — no technical language needed. Please keep it to one problem per issue.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Tell us what went wrong, in plain English.
+      placeholder: I exported a spreadsheet from Workbench and the app froze.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+      placeholder: I expected a save dialog to open.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If you can make it happen again, list the steps. Skip this if you're not sure.
+      placeholder: |
+        1. Open a spreadsheet in Workbench
+        2. Export it
+        3. The app freezes
+
+  - type: input
+    id: version
+    attributes:
+      label: GlassWork version
+      description: Shown in Settings, or prefilled if you came from the app.
+      placeholder: 1.1.5
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15, Windows 11, ...
+
+  - type: textarea
+    id: crash-report
+    attributes:
+      label: Crash report
+      description: |
+        If GlassWork crashed, paste a short excerpt only if it helps. Remove file paths, private work, and credentials. Do not attach the full report to this public issue. Keep it on your Mac; the team can arrange a private way to share it if needed.
+      placeholder: Optional redacted excerpt
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, error text — whatever helps us understand.
