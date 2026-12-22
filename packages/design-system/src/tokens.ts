@@ -21,7 +21,8 @@ export const accent = {
   blueHover: '#5b91e8',
   cyan: '#7ad2f5',
   magenta: '#bc8cff',
-  foreground: '#ffffff',
+  // Dark ink: white on these fills is about 2.5:1, below WCAG AA (4.5:1).
+  foreground: '#0d1428',
 };
 
 // ── Status ────────────────────────────────────────────

@@ -215,7 +215,7 @@ export function AdminDashboard() {
               type="button"
               onClick={load}
               disabled={loading}
-              className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-white disabled:opacity-60"
+              className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground disabled:opacity-60"
             >
               {loading ? 'Loading' : 'Refresh'}
             </button>

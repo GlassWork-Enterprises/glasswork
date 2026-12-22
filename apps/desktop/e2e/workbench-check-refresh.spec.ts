@@ -16,7 +16,7 @@ type ChecksWindow = Window & {
 };
 
 async function openTab(page: Page, id: string) {
-  await page.locator(`[data-testid="workbench-title-tab"][data-session-id="${id}"]`).click();
+  await page.locator(`[data-session-id="${id}"] [data-testid="workbench-title-tab"]`).click();
 }
 
 async function holdCheckReads(page: Page) {

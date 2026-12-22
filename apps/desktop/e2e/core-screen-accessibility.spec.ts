@@ -8,6 +8,9 @@ const axe = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 // Candidate UX-08 screen registry. Mock IPC isolates React accessibility;
 // native interaction and required human VoiceOver evidence are separate.
 const screens = ['Workroom', 'Workbench home', 'Spreadsheet', 'DOCX', 'PDF', 'General Chat', 'Settings General', 'Settings Models', 'Settings Connectors', 'Version history'] as const;
+/** Serious or critical violations accepted on purpose, as `screen: rule-id`,
+ * each with a comment saying why. Empty: nothing is deferred. */
+const KNOWN: string[] = [];
 for (const screen of screens) {
   test(`UX-08 candidate core screen: ${screen}`, async ({ page }) => {
     await bypassOnboarding(page);
@@ -55,6 +58,10 @@ for (const screen of screens) {
       return engine.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } });
     });
     await test.info().attach('axe-core-screen', { body: JSON.stringify({ screen, violations: result.violations }, null, 2), contentType: 'application/json' });
-    expect(result.violations.filter((violation) => violation.impact === 'critical')).toEqual([]);
+    const found = result.violations
+      .filter((violation) => violation.impact === 'critical' || violation.impact === 'serious')
+      .map((violation) => `${screen}: ${violation.id}`);
+    // Compared both ways, so an entry whose violation is fixed must be removed.
+    expect(found).toEqual(KNOWN.filter((entry) => entry.startsWith(`${screen}: `)));
   });
 }
