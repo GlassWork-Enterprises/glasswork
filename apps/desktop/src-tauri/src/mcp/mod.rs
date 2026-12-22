@@ -344,6 +344,21 @@ impl ConnectorManager {
         self.sessions.read().get(id).map(|s| s.tools.clone())
     }
 
+    /// A manager that holds one connected server publishing `tools`.
+    #[cfg(test)]
+    pub(crate) fn connected_for_test(id: &str, tools: Vec<McpToolInfo>) -> Self {
+        let manager = Self::new();
+        manager.sessions.write().insert(
+            id.to_string(),
+            Arc::new(Connected {
+                client: Arc::new(McpClient::http("http://127.0.0.1:9".into(), None)),
+                server_name: id.to_string(),
+                tools,
+            }),
+        );
+        manager
+    }
+
     /// Every live session's tool surface — the input to the agent tool's
     /// dynamic manifest. Synchronous so tool construction stays sync.
     pub fn connected_summaries(&self) -> Vec<ConnectorSummary> {

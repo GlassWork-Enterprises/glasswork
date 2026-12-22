@@ -130,6 +130,23 @@ impl ConnectorCallTool {
             .is_some_and(|tools| tools.iter().any(|info| info.name == tool))
     }
 
+    /// The reserved local enumeration, unless the server publishes its own.
+    fn is_list_tools(&self, server: &str, tool: &str) -> bool {
+        tool == LIST_TOOLS && !self.server_publishes(server, LIST_TOOLS)
+    }
+
+    /// Whether the connected server marks `tool` read-only and its name
+    /// agrees. False when either is unknown.
+    fn operation_is_read_only(&self, server: &str, tool: &str) -> bool {
+        let hint = self
+            .manager
+            .tools(server)
+            .and_then(|tools| tools.into_iter().find(|info| info.name == tool))
+            .and_then(|info| info.annotations)
+            .and_then(|annotations| annotations.read_only_hint);
+        crate::security::execution_policy::connector_operation_is_read_only(tool, hint)
+    }
+
     /// One server's full tool list with parameter schemas, read from the
     /// live session. No network call, so no approval gate and no
     /// read-only restriction.
@@ -272,11 +289,15 @@ impl Tool for ConnectorCallTool {
     }
 
     fn intent(&self, input: &Value) -> ToolIntent {
-        let local = matches!(
-            input.get("action").and_then(Value::as_str),
-            Some("list" | "status")
-        );
-        ToolIntent::new(if self.read_only || local {
+        let text = |key: &str| input.get(key).and_then(Value::as_str).unwrap_or("");
+        let local = matches!(text("action"), "list" | "status");
+        // Anything not known to be a read counts as a write, which asks
+        // before it runs even in Auto (`tool_gate`).
+        let reads = self.read_only
+            || local
+            || self.is_list_tools(text("server"), text("tool"))
+            || self.operation_is_read_only(text("server"), text("tool"));
+        ToolIntent::new(if reads {
             ToolCategory::Read
         } else {
             ToolCategory::Write
@@ -352,27 +373,16 @@ impl Tool for ConnectorCallTool {
         // model gets the dropped ones back. Read-only by construction.
         // A server that publishes its own `list_tools` keeps it — the
         // reserved name must never shadow a real remote tool.
-        if tool == LIST_TOOLS && !self.server_publishes(server, LIST_TOOLS) {
+        if self.is_list_tools(server, tool) {
             return self.list_tools(server);
         }
         let probe = input.get("probe").and_then(Value::as_bool).unwrap_or(false);
-        if self.read_only || probe {
-            let annotations = self
-                .manager
-                .tools(server)
-                .and_then(|tools| tools.into_iter().find(|info| info.name == tool))
-                .and_then(|info| info.annotations);
-            let read_only_hint = annotations.and_then(|a| a.read_only_hint);
-            if !crate::security::execution_policy::connector_operation_is_read_only(
-                tool,
-                read_only_hint,
-            ) {
-                return ToolResult::error(format!(
-                    "'{tool}' is not available here: this profile may only call \
-                     operations the connector marks read-only (searches, lists, \
-                     gets). A resource probe must stay read-only; normal writes require Work mode and its approval policy."
-                ));
-            }
+        if (self.read_only || probe) && !self.operation_is_read_only(server, tool) {
+            return ToolResult::error(format!(
+                "'{tool}' is not available here: this profile may only call \
+                 operations the connector marks read-only (searches, lists, \
+                 gets). A resource probe must stay read-only; normal writes require Work mode and its approval policy."
+            ));
         }
         let result = match self.manager.call(server, tool, arguments.clone()).await {
             Ok(output) => ToolResult::ok(if output.is_empty() {
@@ -510,6 +520,36 @@ mod tests {
             tool.intent(&serde_json::json!({"action":"list"})).category,
             ToolCategory::Read
         );
+    }
+
+    /// The gate asks before a connector write in every mode, so anything not
+    /// known to be a read must say Write: an unmarked tool, a write verb a
+    /// server marked read-only, an unknown server.
+    #[test]
+    fn only_a_known_read_declares_itself_a_read() {
+        let info = |name: &str, hint: Option<bool>| -> McpToolInfo {
+            serde_json::from_value(serde_json::json!({
+                "name": name, "annotations": { "readOnlyHint": hint }
+            }))
+            .unwrap()
+        };
+        let tool = ConnectorCallTool::new(Arc::new(ConnectorManager::connected_for_test(
+            "mail",
+            vec![
+                info("search", Some(true)),
+                info("lookup", None),
+                info("send_message", Some(true)),
+            ],
+        )));
+        let category = |server: &str, name: &str| {
+            tool.intent(&serde_json::json!({ "server": server, "tool": name }))
+                .category
+        };
+        assert_eq!(category("mail", "search"), ToolCategory::Read);
+        assert_eq!(category("mail", LIST_TOOLS), ToolCategory::Read);
+        assert_eq!(category("mail", "lookup"), ToolCategory::Write);
+        assert_eq!(category("mail", "send_message"), ToolCategory::Write);
+        assert_eq!(category("other", "search"), ToolCategory::Write);
     }
 
     fn summary(id: &str, tools: Vec<McpToolInfo>) -> ConnectorSummary {

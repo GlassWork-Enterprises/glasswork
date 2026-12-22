@@ -604,8 +604,9 @@ impl ToolGate {
         // Raw code is separately narrowed to explicit consent by decision. Hard denials (bash deny
         // rules, sandbox denials, trust Never, resource deny rules),
         // the trust audit log, and the run-scope binding stay live;
-        // the ONE remaining prompt is a call reaching a workbook
-        // outside the run's earned scope — the prompt-injection guard.
+        // the remaining prompts are a connector call that may write (see
+        // the trust juncture) and a call reaching a workbook outside the
+        // run's earned scope — the prompt-injection guards.
         // Plan mode is promptless by contract (Windows review, round 4):
         // only Read-category tools survive the mode check above, connector
         // calls are built read-only there, and a plan produces no writes —
@@ -719,9 +720,17 @@ impl ToolGate {
             // `pnpm install`, `pip install`, `git commit`, `git push` and
             // `curl -o` run here without a card. The commands that destroy
             // work were already stopped at the bash juncture above.
+            //
+            // A connector call that is not a known read is not promoted. It
+            // can send, publish or delete on a service GlassWork cannot undo,
+            // and the text that asked for it may come from a document the
+            // agent read. Raw execution asks for the same reason. An explicit
+            // trust policy that allows connector_call still holds.
+            let connector_write =
+                tool_name == "connector_call" && !matches!(intent.category, ToolCategory::Read);
+            let promoted = exact_call_approved || ((auto || accept_edits) && !connector_write);
             let trust_allows = matches!(trust_decision, TrustDecision::Allowed)
-                || ((auto || accept_edits || exact_call_approved)
-                    && matches!(trust_decision, TrustDecision::NeedsApproval))
+                || (promoted && matches!(trust_decision, TrustDecision::NeedsApproval))
                 || (matches!(trust_decision, TrustDecision::NeedsApproval)
                     && self.same_run_gr_source_removal(intent));
             if trust_allows {
@@ -1666,8 +1675,8 @@ mod tests {
     }
 
     /// The Glass Box switch's auto position (`PermissionMode::Auto`;
-    /// product decision, 2026-08-12): ledger writes, connector calls, and
-    /// risky/destructive shell run without asking, while explicit denials
+    /// product decision, 2026-08-12): ledger writes and connector reads run
+    /// without asking, while connector writes, raw execution, explicit denials
     /// (bash deny rules, Never policies) and the workbook-scope
     /// prompt-injection guard stay live.
     #[test]
@@ -1691,13 +1700,23 @@ mod tests {
         };
         let tool = |name: &'static str, category: ToolCategory| TestTool { name, category };
 
-        // connector_call (AlwaysAsk trust default) runs without asking.
-        let connector = auto_gate(None, Vec::new()).decision(
-            &tool("connector_call", ToolCategory::Write),
-            &serde_json::json!({ "connector": "gmail", "tool": "send" }),
-            ToolCategory::Write,
-        );
-        assert!(matches!(connector, ToolGateDecision::Allowed));
+        // A connector call that may send or change something asks; one the
+        // tool declares read-only runs.
+        let connector = |category: ToolCategory| {
+            auto_gate(None, Vec::new()).decision(
+                &tool("connector_call", category),
+                &serde_json::json!({ "server": "gmail", "tool": "send" }),
+                category,
+            )
+        };
+        assert!(matches!(
+            connector(ToolCategory::Write),
+            ToolGateDecision::NeedsApproval(reason) if reason.contains("connector")
+        ));
+        assert!(matches!(
+            connector(ToolCategory::Read),
+            ToolGateDecision::Allowed
+        ));
 
         // spreadsheet_edit (AlwaysAsk trust default) runs against the
         // run's own workbook...
@@ -2506,10 +2525,9 @@ mod tests {
         }
     }
 
-    /// Work's Auto-apply description in `WorkToolsMenu.tsx` says the run
-    /// works without approval prompts (POSTURE LOCK). Under `auto` the gate
-    /// runs every class the Code prompts place, deletes and sends included;
-    /// a class that starts asking here makes that description false.
+    /// Work's Auto-apply description in `WorkToolsMenu.tsx` says raw
+    /// execution and connector writes ask and the rest runs (POSTURE LOCK).
+    /// A class that starts or stops asking here makes that description false.
     #[test]
     fn work_auto_apply_asks_for_raw_execution_and_keeps_bounded_work() {
         let _ = crate::storage::db::init_with_connection(
@@ -2521,9 +2539,12 @@ mod tests {
         )
         .expect("WorkToolsMenu.tsx");
         assert!(
-            menu.contains("'GlassWork asks before every shell command or Python script; "),
-            "WorkToolsMenu.tsx's Auto-apply description no longer says Work runs promptless; \
-             update this test to the approvals it states"
+            menu.contains(
+                "'GlassWork asks before every shell command or Python script, and before a \
+                 connector call that may send or change something; "
+            ),
+            "WorkToolsMenu.tsx's Auto-apply description changed; update this test and \
+             `auto_keeps_bounded_permissions_and_raw_execution_consent` to the approvals it states"
         );
         let workspace = tempfile::tempdir().unwrap();
         let elsewhere = tempfile::tempdir().unwrap();

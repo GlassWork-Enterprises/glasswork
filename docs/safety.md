@@ -63,7 +63,7 @@ only use what it carries inline.
 
 ## Auto mode
 
-Auto-apply on is the default outside Code mode. Bounded tools keep their existing Auto permissions, but every raw shell command and Python script still asks. Workbook access outside the run's scope also asks. The protected-file floor remains active.
+Auto-apply on is the default outside Code mode. Bounded tools keep their existing Auto permissions, but every raw shell command and Python script still asks. So does every connector call that may change or send something, such as an email or an issue; a connector's reads run without asking when the server marks them read-only. Workbook access outside the run's scope also asks. The protected-file floor remains active.
 
 Code mode with Auto-apply on keeps edits inside the project folder automatic. Every shell command or Python script asks, and bounded reads or edits outside the project folder still ask.
 
