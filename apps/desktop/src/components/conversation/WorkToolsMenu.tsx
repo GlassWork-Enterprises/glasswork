@@ -80,7 +80,7 @@ export function WorkToolsMenu({
             description={
               autoApplyDescription ??
               (fullAccess
-                ? 'GlassWork asks before every shell command or Python script; other tools follow Auto permissions, and workbook access outside the run scope can still ask. The run ledger shows every action. Edits made through the file editor are recorded and reviewable; changes a shell command makes are not.'
+                ? 'GlassWork asks before every shell command or Python script, and before a connector call that may send or change something; other tools follow Auto permissions, and workbook access outside the run scope can still ask. The run ledger shows every action. Edits made through the file editor are recorded and reviewable; changes a shell command makes are not.'
                 : 'GlassWork asks before spreadsheet writes, connector calls, every shell command or Python script, and reads and edits outside the project folder; it does not ask before edits inside the project folder.')
             }
           />

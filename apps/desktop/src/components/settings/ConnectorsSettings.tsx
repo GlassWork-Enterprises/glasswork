@@ -70,8 +70,8 @@ export function ConnectorsSettings() {
           Connect external services (email, calendars, repositories) through MCP servers.
           A connected connector works in every project; a disconnected one stays off until
           you connect it again. If a server needs sign-in, a browser opens when you connect.
-          Ask-first prompts before connector calls; Auto-apply runs them without prompts
-          while keeping hard denials and the audit trail.
+          Ask-first prompts before every connector call. Auto-apply runs calls the server marks
+          read-only and still asks before one that may send or change something.
         </p>
       </div>
 
