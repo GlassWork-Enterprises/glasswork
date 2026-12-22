@@ -14,6 +14,7 @@ mod artifact_verify_formula_tests;
 pub mod artifact_verify_tool;
 pub mod bash_allowlist;
 pub mod calculator_tool;
+mod capped_output;
 #[cfg(test)]
 mod code_eval_performance;
 #[cfg(test)]

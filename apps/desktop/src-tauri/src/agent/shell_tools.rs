@@ -1,4 +1,5 @@
 use super::bash_allowlist::ShellDialect;
+use super::capped_output::CappedOutput;
 use super::tools::{Tool, ToolIntent, ToolResourceIntent, ToolResult};
 use super::types::ToolCategory;
 use crate::background_process::{
@@ -157,8 +158,8 @@ pub async fn run_shell_command(
     // One task per pipe, running concurrently: draining stdout to EOF before
     // touching stderr would deadlock any child that fills the stderr pipe
     // buffer while we are still waiting on stdout.
-    let stdout_buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
-    let stderr_buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let stdout_buffer = Arc::new(Mutex::new(CappedOutput::default()));
+    let stderr_buffer = Arc::new(Mutex::new(CappedOutput::default()));
     let stdout_reader = child
         .stdout
         .take()
@@ -255,10 +256,11 @@ pub(super) async fn wait_for_cancellation(cancel_flag: Option<Arc<AtomicBool>>) 
     }
 }
 
-/// Read one pipe to EOF, appending each chunk to the shared accumulator.
+/// Read one pipe to EOF, appending each chunk to the shared accumulator,
+/// which bounds what it keeps (`capped_output`).
 /// A read error ends the task: it means the writer is gone, and whatever
 /// was already captured is still worth returning.
-pub(super) async fn drain_pipe<R>(mut pipe: R, sink: Arc<Mutex<Vec<u8>>>)
+pub(super) async fn drain_pipe<R>(mut pipe: R, sink: Arc<Mutex<CappedOutput>>)
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
 {
@@ -270,7 +272,7 @@ where
             Ok(0) | Err(_) => break,
             Ok(read) => read,
         };
-        sink.lock().extend_from_slice(&chunk[..read]);
+        sink.lock().push(&chunk[..read]);
     }
 }
 
@@ -291,8 +293,8 @@ pub(super) async fn finish_reader(task: Option<tokio::task::JoinHandle<()>>) {
     }
 }
 
-pub(super) fn captured_text(buffer: &Arc<Mutex<Vec<u8>>>) -> String {
-    String::from_utf8_lossy(buffer.lock().as_slice()).to_string()
+pub(super) fn captured_text(buffer: &Arc<Mutex<CappedOutput>>) -> String {
+    buffer.lock().text()
 }
 
 /// How a command that ran ended in failure, in the words
@@ -615,8 +617,8 @@ async fn execute_in_container(
             )))
         }
     };
-    let stdout_buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
-    let stderr_buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let stdout_buffer = Arc::new(Mutex::new(CappedOutput::default()));
+    let stderr_buffer = Arc::new(Mutex::new(CappedOutput::default()));
     let stdout_reader = child
         .stdout
         .take()
@@ -692,6 +694,24 @@ async fn execute_in_container(
 
 #[cfg(test)]
 mod tests {
+    /// 64 MiB through a real pipe: the command still finishes, the model is
+    /// told what was dropped, and the result stays near the cap.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_command_that_floods_its_output_is_capped_while_it_runs() {
+        use super::super::capped_output::KEPT_BYTES_PER_END;
+        let command =
+            "echo START; dd if=/dev/zero bs=1048576 count=64 2>/dev/null | tr '\\0' x; echo END";
+        let result = super::run_shell_command(command, None, "host", 60, true, None).await;
+        assert!(result.success, "{:?}", result.error);
+        let output = result.output.unwrap();
+        assert!(output.len() < 2 * KEPT_BYTES_PER_END + 1024);
+        assert!(output.starts_with("START\nx"));
+        assert!(output.contains("xEND\n"));
+        let dropped = 64 * 1024 * 1024 + "START\nEND\n".len() - 2 * KEPT_BYTES_PER_END;
+        assert!(output.contains(&format!("[{dropped} bytes of output were dropped here")));
+    }
+
     use crate::background_process::is_secret_env_name;
 
     #[test]

@@ -39,6 +39,7 @@
 
 #![allow(dead_code)]
 
+use super::capped_output::CappedOutput;
 use super::shell_tools::{captured_text, drain_pipe, finish_reader, wait_for_cancellation};
 use super::tools::{Tool, ToolIntent, ToolResourceIntent, ToolResult};
 use super::types::ToolCategory;
@@ -474,8 +475,8 @@ async fn run_python(
 
     // One draining task per pipe, as `shell` does: output survives a kill,
     // and a full stderr pipe cannot deadlock a wait on stdout.
-    let stdout_buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
-    let stderr_buffer = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let stdout_buffer = Arc::new(Mutex::new(CappedOutput::default()));
+    let stderr_buffer = Arc::new(Mutex::new(CappedOutput::default()));
     let stdout_reader = child
         .stdout
         .take()
@@ -544,16 +545,10 @@ async fn run_python(
         }
     };
     tokio::join!(finish_reader(stdout_reader), finish_reader(stderr_reader));
-    let output = std::process::Output {
-        status,
-        stdout: std::mem::take(&mut *stdout_buffer.lock()),
-        stderr: std::mem::take(&mut *stderr_buffer.lock()),
-    };
+    let stdout = captured_text(&stdout_buffer);
+    let stderr = captured_text(&stderr_buffer);
 
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-    if output.status.success() {
+    if status.success() {
         Ok(ToolResult::ok(if stderr.is_empty() {
             stdout
         } else {
@@ -563,8 +558,7 @@ async fn run_python(
     } else {
         Ok(ToolResult::error(format!(
             "python exited with {}. {}\nstderr:\n{stderr}",
-            output
-                .status
+            status
                 .code()
                 .map(|c| c.to_string())
                 .unwrap_or_else(|| "<signal>".to_string()),
