@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import {
   bypassOnboarding,
   getTauriCalls,
@@ -147,6 +147,11 @@ function tabs(page: Page) {
   return page.locator('header').getByTestId('workbench-title-tab');
 }
 
+/** The tab's visual frame, which also holds its close button. */
+function tabFrame(tab: Locator) {
+  return tab.locator('..');
+}
+
 async function openSessionFromHome(page: Page, title: string) {
   const main = page.locator('main');
   await main
@@ -175,7 +180,7 @@ test.describe('Workbench title-bar tabs', () => {
     await expect(tabs(page).first()).toContainText('Alpha Model.xlsx');
     await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
     // Tooltip carries the full path (slice 4).
-    await expect(tabs(page).first()).toHaveAttribute(
+    await expect(tabFrame(tabs(page).first())).toHaveAttribute(
       'title',
       '/tmp/tabs-project/Alpha Model.xlsx'
     );
@@ -185,11 +190,11 @@ test.describe('Workbench title-bar tabs', () => {
     await openSessionFromHome(page, 'Beta Model.xlsx');
     await expect(tabs(page)).toHaveCount(2);
     const betaTab = tabs(page).nth(1);
-    const betaClose = betaTab.getByRole('button', {
+    const betaClose = tabFrame(betaTab).getByRole('button', {
       name: 'Close tab Beta Model.xlsx',
       exact: true,
     });
-    const [tabBox, closeBox] = await Promise.all([betaTab.boundingBox(), betaClose.boundingBox()]);
+    const [tabBox, closeBox] = await Promise.all([tabFrame(betaTab).boundingBox(), betaClose.boundingBox()]);
     if (!tabBox || !closeBox) throw new Error('Workbench tab close geometry was not measurable');
     expect(tabBox.x + tabBox.width - (closeBox.x + closeBox.width)).toBeLessThanOrEqual(14);
     await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
@@ -206,9 +211,9 @@ test.describe('Workbench title-bar tabs', () => {
     await page.locator('header').getByRole('button', { name: /^Workroom$/ }).click();
     await expect(page.getByRole('button', { name: /New Project/i })).toBeVisible();
     await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
-    await expect(tabs(page).first()).not.toHaveClass(/bg-card/);
+    await expect(tabFrame(tabs(page).first())).not.toHaveClass(/bg-card/);
     await tabs(page).first().click();
-    await expect(tabs(page).first()).toHaveClass(/bg-card/);
+    await expect(tabFrame(tabs(page).first())).toHaveClass(/bg-card/);
   });
 
   test('tabs survive a reload, work from Workroom, close without deleting, and follow deletes', async ({

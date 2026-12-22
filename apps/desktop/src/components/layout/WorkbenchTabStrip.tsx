@@ -278,7 +278,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
     }
   };
 
-  const handleTabPointerDown = (event: ReactPointerEvent<HTMLButtonElement>, id: string) => {
+  const handleTabPointerDown = (event: ReactPointerEvent<HTMLDivElement>, id: string) => {
     if (event.button !== 0) return;
     const target = event.target as HTMLElement;
     if (target.closest('[data-tab-close="true"]') || target.closest('input')) return;
@@ -524,13 +524,13 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
           const isActive = id === visibleSessionId;
           const running = Boolean(agentSessions[workbenchRuntimeIdFor(session)]?.isRunning);
           return (
-            <button
+            // The tab and its close button are siblings: a button may not
+            // contain another control. The wrapper keeps the pointer area,
+            // so a click on its padding or icon still opens the session.
+            <div
               key={id}
-              type="button"
               data-no-window-drag="true"
-              data-testid="workbench-title-tab"
               data-session-id={id}
-              aria-pressed={isActive}
               title={session.sourcePath ?? session.title}
               onClick={() => openSession(session)}
               onPointerDown={(event) => handleTabPointerDown(event, id)}
@@ -571,47 +571,54 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
                   className="w-28 min-w-0 rounded-sm border border-border bg-background/80 px-1 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary"
                 />
               ) : (
-                <span
-                  className="min-w-0 flex-1 truncate"
-                  title={session.sourcePath ? 'Show file location' : session.title}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    // Keep the existing double-click-to-rename gesture:
-                    // defer only the active tab's single-click reveal long
-                    // enough for a second click to cancel it. Inactive tabs
-                    // still activate immediately.
-                    if (event.detail !== 1) return;
-                    if (activeTab !== 'workbench' || session.id !== visibleSessionId) {
-                      openSession(session);
-                      return;
-                    }
-                    revealClickTimerRef.current = window.setTimeout(() => {
-                      revealClickTimerRef.current = null;
-                      revealSessionFile(session);
-                    }, 250);
-                  }}
-                  onDoubleClick={(event) => {
-                    event.stopPropagation();
-                    if (revealClickTimerRef.current !== null) {
-                      window.clearTimeout(revealClickTimerRef.current);
-                      revealClickTimerRef.current = null;
-                    }
-                    setRenaming({ id, draft: session.title });
-                  }}
+                <button
+                  type="button"
+                  data-testid="workbench-title-tab"
+                  aria-pressed={isActive}
+                  className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
                 >
-                  {session.title}
-                </span>
+                  <span
+                    className="min-w-0 flex-1 truncate"
+                    title={session.sourcePath ? 'Show file location' : session.title}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      // Keep the existing double-click-to-rename gesture:
+                      // defer only the active tab's single-click reveal long
+                      // enough for a second click to cancel it. Inactive tabs
+                      // still activate immediately.
+                      if (event.detail !== 1) return;
+                      if (activeTab !== 'workbench' || session.id !== visibleSessionId) {
+                        openSession(session);
+                        return;
+                      }
+                      revealClickTimerRef.current = window.setTimeout(() => {
+                        revealClickTimerRef.current = null;
+                        revealSessionFile(session);
+                      }, 250);
+                    }}
+                    onDoubleClick={(event) => {
+                      event.stopPropagation();
+                      if (revealClickTimerRef.current !== null) {
+                        window.clearTimeout(revealClickTimerRef.current);
+                        revealClickTimerRef.current = null;
+                      }
+                      setRenaming({ id, draft: session.title });
+                    }}
+                  >
+                    {session.title}
+                  </span>
+                  {running && (
+                    <span
+                      data-testid="workbench-tab-running"
+                      role="img"
+                      aria-label="Agent running"
+                      className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+                    />
+                  )}
+                </button>
               )}
-              {running && (
-                <span
-                  data-testid="workbench-tab-running"
-                  aria-label="Agent running"
-                  className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
-                />
-              )}
-              <span
-                role="button"
-                tabIndex={-1}
+              <button
+                type="button"
                 aria-label={`Close tab ${session.title}`}
                 data-no-window-drag="true"
                 data-tab-close="true"
@@ -625,8 +632,8 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
                 )}
               >
                 <X className="h-3 w-3" />
-              </span>
-            </button>
+              </button>
+            </div>
           );
         })}
         </div>

@@ -1901,7 +1901,7 @@ export function PdfReaderWorkspace({
             </div>
           </aside>
         )}
-        <main ref={attachViewport} className="min-w-0 flex-1 overflow-auto bg-[#171d2a]" data-testid="document-page-viewport">
+        <main ref={attachViewport} tabIndex={0} aria-label="Document pages" className="min-w-0 flex-1 overflow-auto bg-[#171d2a]" data-testid="document-page-viewport">
           {viewMode === 'continuous' ? (
             <div className="relative mx-auto" style={{ height: pageVirtualizer.getTotalSize() }}>
               {visiblePages.map((item) => {
@@ -2093,7 +2093,7 @@ function PdfPage({
             />
             {!thumbnail && (
               <>
-                <div className="absolute inset-0" aria-label={`Selectable text for page ${page.pageNumber}`}>
+                <div className="absolute inset-0" role="group" aria-label={`Selectable text for page ${page.pageNumber}`}>
                   {(content?.textSpans ?? []).map((span, index) => {
                     const box = positionPdfBox(span.bbox, page);
                     return (
@@ -2158,6 +2158,7 @@ function PdfPage({
                           height: `${box.heightPercent}%`,
                         }}
                         title={isComment && label ? label : undefined}
+                        role="note"
                         aria-label={label ? `${annotation.kind.replace('_', ' ')} annotation — ${label}` : `${annotation.kind.replace('_', ' ')} annotation`}
                         data-testid="document-annotation"
                         data-annotation-kind={annotation.kind}
