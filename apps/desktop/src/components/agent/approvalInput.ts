@@ -9,10 +9,19 @@
  *  a wall of JSON is skimmed, and a skimmed approval is not an approval. */
 const APPROVAL_PREVIEW_LIMIT = 400;
 
-function clamp(value: string, limit = APPROVAL_PREVIEW_LIMIT): string {
+type Clamp = (value: string, limit?: number) => string;
+
+/** Keeps both ends of a long value: a preview of the start alone lets a
+ *  harmless prefix hide what the command does last. */
+const clampPreview: Clamp = (value, limit = APPROVAL_PREVIEW_LIMIT) => {
   const trimmed = value.trim();
-  return trimmed.length > limit ? `${trimmed.slice(0, limit - 1).trimEnd()}…` : trimmed;
-}
+  if (trimmed.length <= limit) return trimmed;
+  const half = Math.floor(limit / 2);
+  const hidden = trimmed.length - half * 2;
+  return `${trimmed.slice(0, half)}\n… ${hidden} characters hidden …\n${trimmed.slice(-half)}`;
+};
+
+const keepFull: Clamp = (value) => value.trim();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -37,6 +46,18 @@ export function describeApprovalInput(
   toolName: string,
   toolInput: string | undefined
 ): string[] {
+  return describeInput(toolName, toolInput, clampPreview);
+}
+
+/** The same lines with nothing hidden, for the card's "Show full input". */
+export function describeFullApprovalInput(
+  toolName: string,
+  toolInput: string | undefined
+): string[] {
+  return describeInput(toolName, toolInput, keepFull);
+}
+
+function describeInput(toolName: string, toolInput: string | undefined, clamp: Clamp): string[] {
   const raw = (toolInput ?? '').trim();
   if (!raw) return [];
   let parsed: unknown;
@@ -97,4 +118,77 @@ export function describeApprovalInput(
   }
 
   return [clamp(JSON.stringify(parsed))];
+}
+
+/** Text worth a second look before approving. A hint for the reader, not a
+ *  gate: Rust decides what asks and what is refused, and a command can still
+ *  spell any of these another way. */
+const RISKY_INPUT: Array<{ label: string; pattern: RegExp }> = [
+  {
+    label: 'Deletes files',
+    pattern:
+      /\brm\s+(?:-{1,2}[\w-]+\s+)*-{1,2}(?:[a-z]*[rf][a-z]*|recursive|force)\b[^\n;|&]*|\bfind\b[^\n;|]*\s-delete\b|\bRemove-Item\b[^\n;|]*|\bshutil\.rmtree\([^\n)]*\)?/i,
+  },
+  {
+    label: 'Runs a downloaded script',
+    pattern:
+      /\b(?:curl|wget)\b[^\n;]*\|\s*(?:sudo\s+)?(?:\S*\/)?(?:env\s+)?(?:ba|z|da|k|fi)?sh\b|\b(?:curl|wget)\b[^\n;]*\|\s*(?:sudo\s+)?(?:\S*\/)?(?:python|perl|ruby|node)[\d.]*\b|\b(?:ba|z|da)?sh\s+(?:-c\s+)?["']?(?:<\(|\$\()\s*(?:curl|wget)\b[^\n;)]*|\b(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n;]*\|\s*(?:iex|Invoke-Expression)\b/i,
+  },
+  {
+    label: 'Overwrites a disk',
+    pattern: /\bdd\b[^\n;|]*\bof=\S+|\bmkfs(?:\.\w+)?\s[^\n;|]*|>\s*\/dev\/(?:r?disk|sd|nvme)\S*/,
+  },
+  {
+    label: 'Discards git work',
+    pattern:
+      /\bgit\b[^\n;|&]*\s(?:reset\s+[^\n;|&]*--hard|clean\s+[^\n;|&]*-\w*f|push\s+[^\n;|&]*(?:--force\b|\s-f\b))[^\n;|&]*/,
+  },
+  { label: 'Runs as administrator', pattern: /\b(?:sudo|doas)\s+[^\n;|&]*/ },
+  {
+    label: 'Names a credential location',
+    // No open-ended prefix: one long token (base64 in an edit) would make it
+    // quadratic.
+    pattern:
+      /\.(?:ssh|aws|gnupg|kube|netrc|glasswork)\b[^\s"'`)]*|\bid_(?:rsa|dsa|ecdsa|ed25519)\b|(?<![\w)\]])\.env\b(?!\.(?:example|sample|template))(?:\.\w+)?|[\w-]{1,80}\.(?:pem|p12|pfx)\b|\bsecurity\s+(?:find|dump|export)-\S*/i,
+  },
+];
+
+/** Longest matched text a warning quotes. */
+const WARNING_MATCH_LIMIT = 120;
+
+export interface ApprovalWarning {
+  label: string;
+  match: string;
+}
+
+/** Every string inside the input, so a match never spans JSON escaping. */
+function inputStrings(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(inputStrings);
+  return isRecord(value) ? Object.values(value).flatMap(inputStrings) : [];
+}
+
+/** Risky text anywhere in the full input, hidden middle included. */
+export function approvalWarnings(toolInput: string | undefined): ApprovalWarning[] {
+  const raw = (toolInput ?? '').trim();
+  if (!raw) return [];
+  let parsed: unknown = raw;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    // A bare string is scanned as it is.
+  }
+  const texts = inputStrings(parsed);
+  return RISKY_INPUT.flatMap(({ label, pattern }) => {
+    for (const text of texts) {
+      const match = pattern.exec(text)?.[0].trim();
+      if (match) {
+        return [{
+          label,
+          match: match.length > WARNING_MATCH_LIMIT ? `${match.slice(0, WARNING_MATCH_LIMIT)}…` : match,
+        }];
+      }
+    }
+    return [];
+  });
 }
