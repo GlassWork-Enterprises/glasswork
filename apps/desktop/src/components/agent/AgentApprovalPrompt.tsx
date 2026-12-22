@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import { Check, ShieldAlert } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Check, ShieldAlert, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConversationCheckpoint } from '@/components/conversation/ConversationCheckpoint';
 import { showError } from '@/lib/toast';
 import { useAgentStore } from '@/stores/agentStore';
-import { describeApprovalInput } from './approvalInput';
+import { approvalWarnings, describeApprovalInput, describeFullApprovalInput } from './approvalInput';
 
 interface AgentApprovalPromptProps {
   sessionId: string | null | undefined;
@@ -24,6 +24,15 @@ export function AgentApprovalPrompt({
   );
   const approveAction = useAgentStore((state) => state.approveAction);
   const [busy, setBusy] = useState(false);
+  // The request whose full input is open, so the next card starts collapsed.
+  const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
+  const toolName = pendingApproval?.toolName ?? '';
+  const toolInput = pendingApproval?.toolInput;
+  const { preview, full, warnings } = useMemo(() => ({
+    preview: describeApprovalInput(toolName, toolInput).join('\n'),
+    full: describeFullApprovalInput(toolName, toolInput).join('\n'),
+    warnings: approvalWarnings(toolInput),
+  }), [toolName, toolInput]);
 
   if (!sessionId || !pendingApproval) return null;
 
@@ -39,25 +48,49 @@ export function AgentApprovalPrompt({
     }
   };
 
-  const inputLines = describeApprovalInput(
-    pendingApproval.toolName,
-    pendingApproval.toolInput
-  );
+  const { requestId } = pendingApproval;
+  const expanded = expandedRequestId === requestId;
 
   return (
     <ConversationCheckpoint
-      title={`Approval needed: ${pendingApproval.toolName}`}
+      title={`Approval needed: ${toolName}`}
       description={(
         <>
-          {inputLines.length > 0 && (
+          {preview && (
             <pre
-              className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded border border-border/60 bg-background/60 px-1.5 py-1 font-mono text-[10px] leading-4 text-foreground"
+              id={`${testId}-input`}
+              tabIndex={0}
+              aria-label="Action awaiting approval"
+              className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded border border-border/60 bg-background/60 px-1.5 py-1 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               data-testid={`${testId}-input`}
             >
-              {inputLines.join('\n')}
+              {expanded ? full : preview}
             </pre>
           )}
-          <span className="mt-1 block" data-testid={`${testId}-reason`}>
+          {full !== preview && (
+            <button
+              type="button"
+              className="mt-1 text-xs text-primary underline underline-offset-2"
+              aria-expanded={expanded}
+              aria-controls={`${testId}-input`}
+              onClick={() => setExpandedRequestId(expanded ? null : requestId)}
+            >
+              {expanded ? 'Show less' : `Show full input (${full.length.toLocaleString()} characters)`}
+            </button>
+          )}
+          {warnings.length > 0 && (
+            <ul className="mt-1 space-y-0.5 text-xs text-destructive" data-testid={`${testId}-warnings`}>
+              {warnings.map(({ label, match }) => (
+                <li key={label} className="flex items-start gap-1">
+                  <TriangleAlert aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
+                  <span className="min-w-0 break-words">
+                    {label}: <code className="font-mono">{match}</code>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <span className="mt-1 block text-xs" data-testid={`${testId}-reason`}>
             Why it asks: {pendingApproval.reason}
           </span>
         </>
@@ -65,6 +98,11 @@ export function AgentApprovalPrompt({
       icon={<ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />}
       className={className}
       testId={testId}
+      // The Workbench root forwards keydowns to the spreadsheet grid, which
+      // took Enter and Space from the card's buttons and edited a cell.
+      onKeyDown={(event) => {
+        if (!event.metaKey && !event.ctrlKey) event.stopPropagation();
+      }}
       actions={(
         <>
         <Button

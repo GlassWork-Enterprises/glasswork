@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { KeyboardEventHandler, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import type { ConversationCheckpointTone } from './types';
 
@@ -16,6 +16,7 @@ export function ConversationCheckpoint({
   tone = 'attention',
   className,
   testId,
+  onKeyDown,
 }: {
   title: ReactNode;
   description?: ReactNode;
@@ -24,6 +25,7 @@ export function ConversationCheckpoint({
   tone?: ConversationCheckpointTone;
   className?: string;
   testId?: string;
+  onKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
   return (
     <section
@@ -33,6 +35,7 @@ export function ConversationCheckpoint({
         className,
       )}
       data-testid={testId}
+      onKeyDown={onKeyDown}
       aria-live="polite"
     >
       <div className="flex min-w-0 items-center gap-2">

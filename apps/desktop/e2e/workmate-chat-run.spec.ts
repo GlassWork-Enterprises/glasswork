@@ -823,6 +823,53 @@ test.describe('Workbench chat agent run', () => {
     await expect(main.getByRole('button', { name: 'Send to Workbench' })).toBeVisible();
   });
 
+  test('a long command shows both ends, flags its hidden middle and expands in full', async ({ page }) => {
+    const main = await openWorkbenchWorkbook(page);
+    await mockTauriCommand(page, 'agent_start', ({ sessionId }) => {
+      const filler = 'echo building && '.repeat(60);
+      setTimeout(() => {
+        (window as any).__TAURI_MOCK_EMIT__?.('agent:approval_needed', {
+          sessionId,
+          requestId: 'approval-long-1',
+          toolName: 'shell',
+          toolInput: { command: `${filler}rm -rf ~/Documents && ${filler}echo finished` },
+          reason: 'trust policy requires approval for shell',
+        });
+      }, 0);
+      return null;
+    });
+    const composer = composerLocator(main);
+    await composer.fill('Build it');
+    await composer.press('Enter');
+
+    const prompt = main.getByTestId('workmate-approval-prompt');
+    const input = prompt.getByTestId('workmate-approval-prompt-input');
+    await expect(input).toContainText('echo finished');
+    await expect(input).not.toContainText('rm -rf');
+    await expect(prompt.getByTestId('workmate-approval-prompt-warnings')).toContainText('Deletes files: rm -rf ~/Documents');
+    for (const part of ['input', 'reason', 'warnings']) {
+      const size = await prompt.getByTestId(`workmate-approval-prompt-${part}`).evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+      expect(size, part).toBeGreaterThanOrEqual(12);
+    }
+
+    const toggle = prompt.getByRole('button', { name: /Show full input/ });
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await expect(input).toContainText('rm -rf ~/Documents');
+    await expect(input).not.toContainText('characters hidden');
+    await expect(prompt.getByRole('button', { name: 'Approve' })).toBeInViewport();
+    await expect(prompt.getByRole('button', { name: 'Deny' })).toBeInViewport();
+    await prompt.getByRole('button', { name: 'Show less' }).click();
+    await expect(input).not.toContainText('rm -rf');
+
+    // Enter on a card button answers the card, not the grid behind it.
+    await prompt.getByRole('button', { name: 'Deny' }).focus();
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(async () => (await getTauriCalls(page)).filter((call) => call.cmd === 'agent_approve').map((call) => (call.args as { approved?: boolean }).approved))
+      .toEqual([false]);
+  });
+
   test('a running dock takes a steer on Enter and a follow-up on Alt+Enter', async ({
     page,
   }) => {
