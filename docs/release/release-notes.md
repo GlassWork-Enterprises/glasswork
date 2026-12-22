@@ -5,6 +5,33 @@ are cut by `.github/workflows/release.yml`, which ships a fixed `releaseBody`,
 so the entry for the version being cut is the text to paste into the GitHub
 release.
 
+## v0.0.2-beta.1 — unreleased
+
+- **Approvals show the whole action.** A long command shows its start and
+  end, expands in full, and is checked for risky text throughout. In
+  Workbench, Enter and Space now press Approve or Deny.
+- **Auto asks before a connector sends or changes something.** Calls a
+  connector marks as read-only still run. Connectors that mark nothing ask
+  every time.
+- **Workbook queries cannot change the workbook.** `PRAGMA` is refused; use
+  `DESCRIBE` or `SHOW`.
+- **Local MCP servers no longer see your environment.** They get the basics
+  plus the variables you set on the connector. If a server needs
+  `HTTPS_PROXY` or another variable, add it there.
+- The audit log hides API keys and other secrets it recognizes in new
+  entries. Older entries are unchanged.
+- A crash or a damaged file no longer erases API keys saved outside the
+  system keychain. GlassWork keeps the damaged file and logs the problem.
+- Very long command output keeps its first and last 2 MiB and says how much
+  was dropped, so it cannot use up memory.
+- Buttons use dark text on the accent color, which is easier to read.
+- `https` links in messages open in your browser and show the real site name.
+- **Grounded Research follows your app model by default.** Choose **Use my
+  app model** in the research model picker to restore that preference for the
+  open task or, with no task open, for new research tasks. Opening older tasks
+  preserves their saved OpenRouter model selections.
+- Install it by hand, over the last beta.
+
 ## v0.0.1-beta.2 — December 21, 2026
 
 The first public beta, [on GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases/tag/v0.0.1-beta.2). Everything under v0.0.1 below ships in it. It is for Apple Silicon Macs: the universal installer includes Intel and requires macOS 13 or newer, but Intel and Ventura are not yet verified. Windows and Linux will follow in later releases.
@@ -35,10 +62,6 @@ Versions restart at 0.0.1 for the public research preview; 1.0.0 is reserved for
 - **Manage keys in Settings > Models.** Remove a stored key with its trash
   button. After Skip for now, saving a key makes that provider's default
   model your default and says which.
-- **Grounded Research follows your app model by default.** Choose **Use my
-  app model** in the research model picker to restore that preference for the
-  open task or, with no task open, for new research tasks. Opening older tasks
-  preserves their saved OpenRouter model selections.
 - **Clear provider errors.** When a provider refuses a request, GlassWork
   names the one thing to fix (add credit or raise a spend limit, check the
   key, or check the key's access) and does not resend the request.

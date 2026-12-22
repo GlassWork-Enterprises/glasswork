@@ -1,6 +1,6 @@
 {
   "name": "@glasswork/desktop",
-  "version": "0.0.1",
+  "version": "0.0.2-beta.1",
   "private": true,
   "description": "GlassWork desktop app",
   "license": "Apache-2.0",
