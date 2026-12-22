@@ -22,6 +22,9 @@ pub struct CreateSessionRequest {
     /// its source task's explicit pick (absent means unpinned).
     #[serde(default)]
     pub provider_pinned: bool,
+    /// Forks inherit the source task's explicit choice to follow the app model.
+    #[serde(default)]
+    pub provider_follows_app: bool,
 }
 
 #[tauri::command]
@@ -42,6 +45,7 @@ pub async fn create_session(request: CreateSessionRequest) -> Result<Session, St
         working_directory: Some(cwd.clone()),
         provider: request.provider,
         provider_pinned: request.provider_pinned,
+        provider_follows_app: request.provider_follows_app,
         status: SessionStatus::Idle,
         starred: false,
         project_id: request.project_id,
@@ -122,4 +126,55 @@ fn resolve_surface(
     }
 
     SessionSurface::Workroom
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn follow_app_survives_fork_creation_and_ordinary_updates() {
+        let _ = storage::db::init_with_connection(rusqlite::Connection::open_in_memory().unwrap());
+        let mut request = serde_json::json!({
+            "name": "Research fork",
+            "sessionType": "chat",
+            "workingDirectory": ".",
+            "provider": { "type": "ollama", "model": "test-model" },
+            "surface": "workroom",
+        });
+        let legacy: CreateSessionRequest = serde_json::from_value(request.clone()).unwrap();
+        assert!(!legacy.provider_follows_app);
+
+        request["providerFollowsApp"] = true.into();
+        let fork = create_session(serde_json::from_value(request).unwrap())
+            .await
+            .unwrap();
+        let mut restored = storage::sessions::get_session(&fork.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(restored.provider_follows_app);
+        assert!(!restored.provider_pinned);
+        restored.name = "Renamed fork".into();
+        update_session(restored).await.unwrap();
+        let mut renamed = list_sessions()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|s| s.id == fork.id)
+            .unwrap();
+        assert!(renamed.provider_follows_app);
+        assert_eq!(renamed.name, "Renamed fork");
+
+        renamed.provider_pinned = true;
+        assert!(update_session(renamed.clone()).await.is_err());
+        renamed.provider_follows_app = false;
+        update_session(renamed).await.unwrap();
+        let fixed = storage::sessions::get_session(&fork.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(fixed.provider_pinned);
+        assert!(!fixed.provider_follows_app);
+    }
 }

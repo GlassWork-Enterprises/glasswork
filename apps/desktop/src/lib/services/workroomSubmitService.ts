@@ -1,6 +1,6 @@
 import type { AgentConfig } from '@/lib/ipc/agent';
 import type { LlmProvider, Project, Session } from '@/lib/ipc/core';
-import type { GrAnalysis, GrSource } from '@/lib/ipc/research';
+import type { GrSource } from '@/lib/ipc/research';
 import type { AppSettings } from '@/lib/ipc/settings';
 import { showError } from '@/lib/toast';
 import type { Attachment } from '@/lib/workroom/attachments';
@@ -39,6 +39,7 @@ import { useProjectStore } from '@/stores/projectStore';
 import {
   activeWorkroomTask,
   bindWorkroomRunProvider,
+  researchFollowsAppModel,
   useSessionStore,
   workroomComposerKey,
   workroomThreadProvider,
@@ -117,7 +118,7 @@ interface WorkroomSubmissionContext {
     ) => Promise<string>;
     startUrlSourceJob: (projectId: string, url: string, title?: string) => Promise<string>;
     addUrlSource: (projectId: string, url: string, title?: string) => Promise<GrSource>;
-    analyze: (projectId: string, query: string, mode: 'ask') => Promise<GrAnalysis>;
+    analyze: ReturnType<typeof useGrStore.getState>['analyze'];
   };
   runtime: {
     queueAgentRun: (sessionId: string, task: string, config: AgentConfig) => Promise<void>;
@@ -680,8 +681,12 @@ async function submitGroundedResearchTask(
       tokenBudget: conversationContextTokenBudget(contextWindowTokens),
     });
     promptLinkImport = await promptLinkImportPromise;
-    await bindWorkroomRunProvider(session.id, sessionProvider);
-    const analysis = await args.research.analyze(researchProject.id, builtContext.prompt, 'ask');
+    await bindWorkroomRunProvider(session.id, sessionProvider, researchFollowsAppModel(session, args.input.settings));
+    const analysis = await args.research.analyze(researchProject.id, builtContext.prompt, 'ask', {
+      project: researchProject,
+      session,
+      provider: sessionProvider,
+    });
     const answer = analysis.answer.trim();
     if (!answer) {
       throw new Error('Grounded Research returned an empty answer.');

@@ -34,8 +34,8 @@ interface SettingsState {
   setDefaultProvider: (providerType: string, model: string, baseUrl?: string) => Promise<void>;
   /** Persist the project-independent Chat model without changing Workroom. */
   setChatDefaultProvider: (providerType: string, model: string, baseUrl?: string) => Promise<void>;
-  /** Persist the Grounded Research answer model without changing Workroom. */
-  setGroundedResearchDefaultProvider: (providerType: string, model: string, baseUrl?: string) => Promise<void>;
+  /** Omit the override to inherit the app model for new research tasks. */
+  setGroundedResearchDefaultProvider: (provider: AppSettings['defaultProvider']) => Promise<void>;
   /** Persist the Grounded Research retrieval embedder. */
   setGroundedResearchEmbeddingModel: (embeddingModel: string) => Promise<void>;
   /** Persist the Glass Box auto ↔ ask switch (`agent.askBeforeActing`). */
@@ -193,25 +193,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
   },
 
-  setGroundedResearchDefaultProvider: async (providerType, model, baseUrl) => {
+  setGroundedResearchDefaultProvider: async (provider) => {
     const current = get().settings ?? DEFAULT_SETTINGS;
-    const next: AppSettings = {
+    await get().updateSettings({
       ...current,
       groundedResearch: {
-        autoImportPromptUrls:
-          current.groundedResearch?.autoImportPromptUrls ??
-          DEFAULT_SETTINGS.groundedResearch?.autoImportPromptUrls ??
-          true,
-        defaultProvider: { providerType, model, baseUrl },
+        autoImportPromptUrls: current.groundedResearch?.autoImportPromptUrls ?? true,
+        defaultProvider: provider,
       },
-    };
-    try {
-      await api.updateSettings(next);
-      set({ settings: next });
-    } catch (e) {
-      set({ error: String(e) });
-      throw e;
-    }
+    });
   },
 
   setGroundedResearchEmbeddingModel: async (embeddingModel) => {

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import type { AppSettings } from '../src/lib/ipc/settings';
 import {
   bypassOnboarding,
   getTauriCalls,
@@ -833,6 +834,61 @@ test.describe('Workroom sidebar', () => {
     await page.getByTitle('Pick model').click();
     await expect(page.getByRole('menuitem', { name: /^Auto/ })).toHaveCount(0);
   });
+
+  for (const scope of ['an existing task', 'new tasks'] as const) {
+    test(`Grounded Research follows the app model for ${scope}`, async ({ page }) => {
+      await installTauriMock(page, {
+        defaults: {
+          list_projects: listWebsiteProjects,
+          list_sessions: listWebsiteThreads,
+          get_settings: () => ({
+            defaultProvider: { providerType: 'anthropic', model: 'claude-sonnet-4-6' },
+            groundedResearch: {
+              defaultProvider: { providerType: 'moonshot', model: 'kimi-k2.6' },
+              autoImportPromptUrls: false,
+            },
+            gr: { cloudEmbeddings: true, embeddingModel: 'cloud:text-embedding-3-small' },
+            agent: {},
+            extensions: { runTree: true },
+          }),
+        },
+      });
+      await page.goto('/');
+      await page.locator('aside').first().getByRole('button', { name: /Website/i }).click();
+      if (scope === 'an existing task') await page.getByText('Initial thread', { exact: true }).click();
+      await page.locator('main').getByRole('button', { name: /^Agent mode: Work mode$/i }).click();
+      await page.getByRole('menuitem', { name: 'Grounded Research', exact: true }).click();
+      const picker = page.locator('main').getByRole('button', { name: /^Model:/ });
+      await expect(picker).toContainText(/kimi[- ]k2\.6/i);
+      await picker.click();
+      const appModel = page.getByRole('menuitemcheckbox', { name: /Use my app model/i });
+      await expect(appModel).not.toBeChecked();
+      await appModel.click();
+      await expect(picker).toContainText(/Claude Sonnet 4.6/i);
+      await picker.click();
+      await expect(appModel).toBeChecked();
+
+      const calls = await getTauriCalls(page);
+      const settingsWrites = calls.filter((call) => call.cmd === 'update_settings');
+      if (scope === 'an existing task') {
+        expect(settingsWrites).toHaveLength(0);
+        expect(calls.filter((call) => call.cmd === 'update_session').map((call) => call.args.session)).toContainEqual(
+          expect.objectContaining({
+            id: 'thread-1', providerFollowsApp: true, providerPinned: false,
+            provider: expect.objectContaining({ type: 'anthropic', model: 'claude-sonnet-4-6' }),
+          })
+        );
+      } else {
+        const saved = settingsWrites.at(-1)?.args.settings as AppSettings | undefined;
+        expect(saved).toMatchObject({
+          defaultProvider: { providerType: 'anthropic', model: 'claude-sonnet-4-6' },
+          groundedResearch: { autoImportPromptUrls: false },
+          gr: { cloudEmbeddings: true, embeddingModel: 'cloud:text-embedding-3-small' },
+        });
+        expect(saved?.groundedResearch?.defaultProvider).toBeUndefined();
+      }
+    });
+  }
 
   test('a sign-in an earlier build saved does not run the managed default', async ({ page }) => {
     await installTauriMock(page, {

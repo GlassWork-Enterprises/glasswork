@@ -35,6 +35,10 @@ Versions restart at 0.0.1 for the public research preview; 1.0.0 is reserved for
 - **Manage keys in Settings > Models.** Remove a stored key with its trash
   button. After Skip for now, saving a key makes that provider's default
   model your default and says which.
+- **Grounded Research follows your app model by default.** Choose **Use my
+  app model** in the research model picker to restore that preference for the
+  open task or, with no task open, for new research tasks. Opening older tasks
+  preserves their saved OpenRouter model selections.
 - **Clear provider errors.** When a provider refuses a request, GlassWork
   names the one thing to fix (add credit or raise a spend limit, check the
   key, or check the key's access) and does not resend the request.
@@ -578,10 +582,9 @@ out.
 - If the connection drops after the model has started reasoning, the run
   stops and names the provider, model, elapsed time and error. Before,
   GlassWork re-sent the request, and you paid for the same reasoning twice.
-- A task keeps the provider and model of its last run, so continuing or
-  recovering it does not move to a new default. A task you have not run
-  follows the current default, and a model you pick for the task always
-  wins.
+- A task keeps the provider and model of its last run unless it follows the
+  app model. A task you have not run follows the current default, and a model
+  you pick for the task always wins.
 - A curated list of local Ollama chat and embedding models shows install
   status and downloads with progress. Grounded Research can use a local
   embedding model and tells you when it falls back to its built-in one.

@@ -299,10 +299,18 @@ async function rescueUngroundedAnswer(
   return null;
 }
 
+/** Captured by the composer together with the model recorded on the ledger run. */
+export interface SubmittedResearchRun {
+  project: Project;
+  session: Session;
+  provider: WorkroomRunProvider;
+}
+
 export async function runGrAnalysis(args: {
   projectId: string;
   query: string;
   mode: GrMode;
+  submittedRun?: SubmittedResearchRun;
 }, dependencies: {
   awaitCompletion?: AwaitGrCompletion;
 } = {}): Promise<GrAnalysis> {
@@ -315,14 +323,13 @@ export async function runGrAnalysis(args: {
   } catch (error) {
     console.warn('failed to synchronize project documents for Grounded Research', error);
   }
-  const { project, session } = await ensureSurfaceSession({
+  const { project, session } = args.submittedRun ?? await ensureSurfaceSession({
     surface: 'workroom',
     projectId: args.projectId,
     sessionType: 'chat',
     provider: groundedResearchSessionProvider(useSettingsStore.getState().settings),
   });
-  // The same resolver the composer showed and the ledger run recorded.
-  const runProvider = workroomThreadProvider(
+  const runProvider = args.submittedRun?.provider ?? workroomThreadProvider(
     session,
     useSettingsStore.getState().settings,
     'grounded_research'

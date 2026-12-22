@@ -945,6 +945,7 @@ fn setup_trial(
             surface: Some(crate::storage::sessions::SessionSurface::Workroom),
             project_id: Some(project.id),
             provider_pinned: true,
+            provider_follows_app: false,
         },
     ))
     .map_err(std::io::Error::other)?;

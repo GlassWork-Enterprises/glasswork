@@ -17,7 +17,7 @@ import {
   retryRequestForFailedSource,
   type GrIngestionJobRecord,
 } from '@/lib/grImport';
-import { runGrAnalysis } from '@/lib/services/grRunService';
+import { runGrAnalysis, type SubmittedResearchRun } from '@/lib/services/grRunService';
 
 export type GrIngestionJob = GrIngestionJobRecord;
 
@@ -64,7 +64,7 @@ interface GrState {
   deleteSource: (projectId: string, sourceId: string) => Promise<void>;
   deleteSources: (projectId: string, sourceIds: string[]) => Promise<void>;
   saveSourcePolicy: (policy: GrSourcePolicy) => Promise<GrSourcePolicy>;
-  analyze: (projectId: string, query: string, mode: GrMode) => Promise<GrAnalysis>;
+  analyze: (projectId: string, query: string, mode: GrMode, submittedRun?: SubmittedResearchRun) => Promise<GrAnalysis>;
   savePage: (projectId: string, pageId: string | null, title: string, body: string) => Promise<GrPage>;
   selectSource: (sourceId: string | null) => void;
 }
@@ -302,10 +302,10 @@ export const useGrStore = create<GrState>((set, get) => ({
     return saved;
   },
 
-  analyze: async (projectId, query, mode) => {
+  analyze: async (projectId, query, mode, submittedRun) => {
     set({ loading: true, error: null });
     try {
-      const analysis = await runGrAnalysis({ projectId, query, mode });
+      const analysis = await runGrAnalysis({ projectId, query, mode, submittedRun });
       await get().fetchSnapshot(projectId);
       set({ loading: false });
       return analysis;

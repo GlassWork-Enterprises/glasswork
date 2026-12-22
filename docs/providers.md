@@ -112,6 +112,14 @@ the backend is active; it only tells you it is available and how to turn it
 on. Caveat: MLX long-context prefill (40K+ tokens) can be slow — the
 headlines oversell it.
 
+### Grounded Research answer model
+
+Grounded Research uses your app model by default. In the Workroom model picker,
+**Use my app model** follows future changes to your app model. In an open task,
+this choice applies to that task. With no task open, it clears the saved
+research default for new tasks. Selecting a named answer model sets an override
+at the same scope. The retrieval embedder is a separate choice.
+
 ### Local embeddings (Grounded Research)
 
 The semantic index stays on-device unless you choose otherwise: a new install

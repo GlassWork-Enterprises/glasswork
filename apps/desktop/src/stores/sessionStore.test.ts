@@ -1,6 +1,6 @@
 import type { Session } from '@/lib/ipc/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSessionStore, workroomThreadProvider } from './sessionStore';
+import { bindWorkroomRunProvider, researchFollowsAppModel, useSessionStore, workroomThreadProvider } from './sessionStore';
 import { api } from '@/lib/tauri';
 import { forkThread } from '@/lib/services/conversationService';
 
@@ -113,6 +113,7 @@ describe('session store thread forking', () => {
       sourceSession.provider,
       'workroom',
       'project-1',
+      false,
       false
     );
     expect(forkThread).toHaveBeenCalledWith({
@@ -182,6 +183,24 @@ describe('task model persistence', () => {
     useSessionStore.setState({ sessions: [sourceSession, forkedSession], error: null });
   });
 
+  it('preserves a pinned legacy OpenRouter choice on load and lets unpinned research use the app model', async () => {
+    const model = 'google/gemini-2.0-flash-exp:free';
+    const provider = { type: 'openrouter', model };
+    vi.mocked(api.listSessions).mockResolvedValue([
+      { ...sourceSession, provider, providerPinned: true },
+      { ...forkedSession, provider, providerPinned: false },
+    ]);
+    const defaults = { defaultProvider: { providerType: 'openai', model: 'gpt-5.6-sol' } };
+
+    await useSessionStore.getState().fetchSessions();
+    const { getSession } = useSessionStore.getState();
+    expect(workroomThreadProvider(getSession(sourceSession.id), defaults, 'grounded_research'))
+      .toMatchObject({ providerType: 'openrouter', model });
+    expect(workroomThreadProvider(getSession(forkedSession.id), defaults, 'grounded_research'))
+      .toEqual(defaults.defaultProvider);
+    expect(api.updateSession).not.toHaveBeenCalled();
+  });
+
   it('updates the task immediately and persists rapid picks in order', async () => {
     let finishFirst!: (session: Session) => void;
     vi.mocked(api.updateSession)
@@ -198,6 +217,54 @@ describe('task model persistence', () => {
     await Promise.all([first, second]);
     expect(vi.mocked(api.updateSession).mock.calls.map(([session]) => session.provider)).toEqual([kimi, luna]);
     expect(useSessionStore.getState().getSession(sourceSession.id)?.provider).toEqual(luna);
+  });
+
+  it('keeps research following the app across runs, including a changed endpoint and research override', async () => {
+    const save = vi.mocked(api.updateSession).mockImplementation(async (session) => session);
+    const firstApp = { providerType: 'openai', model: 'first', baseUrl: 'https://first.example/v1' };
+    const nextApp = { providerType: 'google', model: 'next', baseUrl: 'https://next.example/v1' };
+    const researchOverride = { providerType: 'anthropic', model: 'research' };
+    const run = async (settings: Parameters<typeof workroomThreadProvider>[1]) => {
+      const task = useSessionStore.getState().getSession(sourceSession.id);
+      const provider = workroomThreadProvider(task, settings, 'grounded_research');
+      await bindWorkroomRunProvider(sourceSession.id, provider, researchFollowsAppModel(task, settings));
+      return provider;
+    };
+    expect(await run({ defaultProvider: firstApp })).toEqual(firstApp);
+    const persisted = save.mock.calls[0][0];
+    expect(persisted).toMatchObject({ providerPinned: false, providerFollowsApp: true, provider: { model: 'first' } });
+    vi.mocked(api.listSessions).mockResolvedValue([persisted]);
+    await useSessionStore.getState().fetchSessions();
+
+    const settings = { defaultProvider: nextApp, groundedResearch: { defaultProvider: researchOverride, autoImportPromptUrls: true } };
+    expect(await run(settings)).toEqual(nextApp);
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({
+      providerPinned: false, providerFollowsApp: true,
+      provider: { type: 'google', model: 'next', baseUrl: nextApp.baseUrl, apiKeyId: 'google' },
+    }));
+    const following = useSessionStore.getState().getSession(sourceSession.id)!;
+    await useSessionStore.getState().updateSessionProvider(sourceSession.id, following.provider);
+    const pinned = useSessionStore.getState().getSession(sourceSession.id)!;
+    expect(pinned).toMatchObject({ providerPinned: true, providerFollowsApp: false });
+    expect(researchFollowsAppModel(pinned, settings)).toBe(false);
+    expect(await run({ defaultProvider: firstApp })).toEqual(nextApp);
+  });
+
+  it('restores the last saved model preference when changing between pinning and following fails', async () => {
+    const provider = sourceSession.provider;
+    const { updateSessionProvider, getSession } = useSessionStore.getState();
+    useSessionStore.setState({ sessions: [{ ...sourceSession, providerPinned: true, providerFollowsApp: false }] });
+    const save = vi.mocked(api.updateSession);
+    save.mockRejectedValueOnce(new Error('write failed'));
+    await expect(updateSessionProvider(sourceSession.id, provider, true)).rejects.toThrow('write failed');
+    expect(getSession(sourceSession.id)).toMatchObject({ provider, providerPinned: true, providerFollowsApp: false });
+
+    save.mockImplementationOnce(async (session) => session).mockRejectedValueOnce(new Error('write failed'));
+    const follow = updateSessionProvider(sourceSession.id, provider, true);
+    const pin = updateSessionProvider(sourceSession.id, provider);
+    await follow;
+    await expect(pin).rejects.toThrow('write failed');
+    expect(getSession(sourceSession.id)).toMatchObject({ provider, providerPinned: false, providerFollowsApp: true });
   });
 
   it('rolls back a failed pick to the last saved model and surfaces the error', async () => {
@@ -248,16 +315,22 @@ describe('task creation never pins a model', () => {
     });
   });
 
-  it('creates a task unpinned, and a fork inherits only an explicit pick', async () => {
+  it('creates a task unpinned and preserves the source model preference in either kind of fork', async () => {
     vi.mocked(api.createSession).mockResolvedValue(forkedSession);
     await useSessionStore.getState().createSession('New task', 'chat', null, sourceSession.provider, 'workroom', 'project-1');
     expect(vi.mocked(api.createSession).mock.calls[0][6]).toBeFalsy();
 
     await useSessionStore.getState().forkAgentSession(sourceSession.id);
-    expect(vi.mocked(api.createSession).mock.calls[1][6]).toBe(false);
+    expect(vi.mocked(api.createSession).mock.calls[1].slice(6)).toEqual([false, false]);
 
     useSessionStore.setState({ sessions: [{ ...sourceSession, providerPinned: true }] });
     await useSessionStore.getState().forkAgentSessionAt(sourceSession.id, 4);
-    expect(vi.mocked(api.createSession).mock.calls[2][6]).toBe(true);
+    expect(vi.mocked(api.createSession).mock.calls[2].slice(6)).toEqual([true, false]);
+
+    useSessionStore.setState({ sessions: [{ ...sourceSession, providerFollowsApp: true }] });
+    await useSessionStore.getState().forkAgentSession(sourceSession.id);
+    await useSessionStore.getState().forkAgentSessionAt(sourceSession.id, 4);
+    expect(vi.mocked(api.createSession).mock.calls.slice(3).map((args) => args.slice(6)))
+      .toEqual([[false, true], [false, true]]);
   });
 });

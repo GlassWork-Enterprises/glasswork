@@ -106,7 +106,7 @@ describe('settings store API key cache', () => {
     expect(api.updateSettings).toHaveBeenCalledWith(settings);
   });
 
-  it('persists a Grounded Research answer model without changing the app default', async () => {
+  it('sets and clears the research answer override independently of the app model and retrieval settings', async () => {
     vi.mocked(api.updateSettings).mockResolvedValue();
     const appDefault = useSettingsStore.getState().settings?.defaultProvider;
     useSettingsStore.setState((state) => ({
@@ -115,12 +115,13 @@ describe('settings store API key cache', () => {
         groundedResearch: {
           autoImportPromptUrls: false,
         },
+        gr: { cloudEmbeddings: true, embeddingModel: OPENAI_GR_EMBEDDING_MODEL },
       } as never,
     }));
 
     await useSettingsStore
       .getState()
-      .setGroundedResearchDefaultProvider('google', 'gemini-2.5-flash');
+      .setGroundedResearchDefaultProvider({ providerType: 'google', model: 'gemini-2.5-flash' });
 
     const settings = useSettingsStore.getState().settings;
     expect(settings?.defaultProvider).toEqual(appDefault);
@@ -133,6 +134,16 @@ describe('settings store API key cache', () => {
       },
     });
     expect(api.updateSettings).toHaveBeenCalledWith(settings);
+
+    await useSettingsStore.getState().setGroundedResearchDefaultProvider(undefined);
+    const saved = vi.mocked(api.updateSettings).mock.lastCall![0];
+    expect(saved.defaultProvider).toEqual(appDefault);
+    expect(saved.groundedResearch?.defaultProvider).toBeUndefined();
+    expect(saved.groundedResearch?.autoImportPromptUrls).toBe(false);
+    expect(saved.gr).toEqual({ cloudEmbeddings: true, embeddingModel: OPENAI_GR_EMBEDDING_MODEL });
+    vi.mocked(api.getSettings).mockResolvedValue(saved);
+    await useSettingsStore.getState().fetchSettings();
+    expect(useSettingsStore.getState().settings?.groundedResearch?.defaultProvider).toBeUndefined();
   });
 
   it('persists the Grounded Research embedder and keeps the legacy cloud flag in sync', async () => {

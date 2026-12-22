@@ -39,7 +39,7 @@ import { RoutinesDialog } from '@/components/workroom/RoutinesDialog';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { useSessionStore, workroomThreadProvider } from '@/stores/sessionStore';
+import { researchFollowsAppModel, useSessionStore, workroomThreadProvider } from '@/stores/sessionStore';
 import { useAgentStore } from '@/stores/agentStore';
 import { useGrStore } from '@/stores/grStore';
 import { managedProviderRuns } from '@/lib/modelReadiness';
@@ -47,7 +47,7 @@ import { api, MANAGED_PROVIDER_IDS } from '@/lib/tauri';
 import { modelLacksVision, pathAttachment } from '@/lib/workroom/attachments';
 import { showError } from '@/lib/toast';
 import { ensureDefaultResearchWorkspace } from '@/lib/researchWorkspace';
-import { ensureWorkroomToolsLoaded } from '@/lib/services/workroomRunService';
+import { ensureWorkroomToolsLoaded, type WorkroomRunProvider } from '@/lib/services/workroomRunService';
 import { launchForRunMode } from '@/lib/workroom/runModes';
 import {
   persistWorkroomThreadMode,
@@ -140,6 +140,22 @@ export function WorkroomInput() {
   }, [activeSessionId.workroom, getSession, project]);
   const activeComposerSession = activeChatSession();
   const selectedModelProvider = workroomThreadProvider(activeComposerSession, settings, runMode);
+  const saveAnswerModel = async (choice?: WorkroomRunProvider) => {
+    const target = choice ?? workroomThreadProvider(undefined, settings, 'work');
+    try {
+      if (activeComposerSession) {
+        await updateSessionProvider(activeComposerSession.id, {
+          type: target.providerType, model: target.model, baseUrl: target.baseUrl, apiKeyId: target.providerType,
+        }, choice === undefined);
+      } else if (groundedResearchActive) {
+        await setGroundedResearchDefaultProvider(choice);
+      } else {
+        await setDefaultProvider(target.providerType, target.model, target.baseUrl);
+      }
+    } catch (error) {
+      showError(error, 'Could not save model preference', { force: true });
+    }
+  };
   // One derivation for both halves of the surface: WorkPanel hands an edit
   // to this draft by the same key, so they must not drift apart.
   const activeThreadKey = workroomTurnKey(project?.id, activeComposerSession?.id);
@@ -641,20 +657,15 @@ export function WorkroomInput() {
                   model={selectedModelProvider.model}
                   baseUrl={selectedModelProvider.baseUrl}
                   className="h-9 max-w-[240px] bg-control px-2.5 py-0 text-xs hover:bg-control-hover"
-                  onChange={(provider, model) => {
-                    const baseUrl = provider === selectedModelProvider.providerType
-                      ? selectedModelProvider.baseUrl
-                      : undefined;
-                    // The one explicit pick: it pins this task's model.
-                    const save = activeComposerSession
-                      ? updateSessionProvider(activeComposerSession.id, {
-                          type: provider, model, baseUrl, apiKeyId: provider,
-                        })
-                      : groundedResearchActive
-                        ? setGroundedResearchDefaultProvider(provider, model, baseUrl)
-                        : setDefaultProvider(provider, model, baseUrl);
-                    void save.catch((error) => showError(error instanceof Error ? error : new Error(String(error)), 'Could not save task model'));
-                  }}
+                  onChange={(providerType, model) => void saveAnswerModel({
+                    providerType, model,
+                    baseUrl: providerType === selectedModelProvider.providerType ? selectedModelProvider.baseUrl : undefined,
+                  })}
+                  appModelChoice={groundedResearchActive ? {
+                    selected: researchFollowsAppModel(activeComposerSession, settings),
+                    scope: activeComposerSession ? 'task' : 'research',
+                    onSelect: () => void saveAnswerModel(),
+                  } : undefined}
                   groundedResearchEmbedder={groundedResearchActive
                     ? {
                         value: selectedGrEmbedder,

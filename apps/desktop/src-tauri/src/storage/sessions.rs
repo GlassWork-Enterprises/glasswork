@@ -23,11 +23,12 @@ pub struct Session {
     pub surface: SessionSurface,
     pub working_directory: Option<String>,
     pub provider: LlmProvider,
-    /// True after an explicit model pick or a submitted run. False:
-    /// `provider` merely records the default at creation, and an unrun task
-    /// follows the current default. Absent on the wire means unpinned.
+    /// The task has a fixed model. Absent on the wire means unpinned.
     #[serde(default)]
     pub provider_pinned: bool,
+    /// Explicitly follow the app-wide model, including after the next run.
+    #[serde(default)]
+    pub provider_follows_app: bool,
     pub status: SessionStatus,
     pub starred: bool,
     pub project_id: Option<String>,
@@ -93,8 +94,8 @@ pub async fn save_session(
                 id, name, session_type, working_directory,
                 provider_type, provider_model, provider_api_key_id, provider_base_url,
                 status, starred, project_id, sort_order, pinned, surface, created_at, last_activity_at,
-                provider_pinned
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                provider_pinned, provider_follows_app
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 session_type = excluded.session_type,
@@ -111,7 +112,8 @@ pub async fn save_session(
                 surface = excluded.surface,
                 created_at = excluded.created_at,
                 last_activity_at = excluded.last_activity_at,
-                provider_pinned = excluded.provider_pinned",
+                provider_pinned = excluded.provider_pinned,
+                provider_follows_app = excluded.provider_follows_app",
             rusqlite::params![
                 session.id,
                 session.name,
@@ -130,6 +132,7 @@ pub async fn save_session(
                 session.created_at.to_rfc3339(),
                 session.last_activity_at.to_rfc3339(),
                 session.provider_pinned as i32,
+                session.provider_follows_app as i32,
             ],
         )?;
         Ok(())
@@ -139,7 +142,7 @@ pub async fn save_session(
 const SESSION_COLUMNS: &str = "id, name, session_type, working_directory,
     provider_type, provider_model, provider_api_key_id, provider_base_url,
     status, starred, project_id, sort_order, pinned, surface, created_at, last_activity_at,
-    provider_pinned";
+    provider_pinned, provider_follows_app";
 
 fn row_to_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Session> {
     let session_type_str: String = row.get(2)?;
@@ -161,6 +164,7 @@ fn row_to_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Session> {
             base_url: row.get(7)?,
         },
         provider_pinned: row.get::<_, i32>(16)? != 0,
+        provider_follows_app: row.get(17)?,
         status: serde_json::from_str(&status_str).unwrap_or(SessionStatus::Idle),
         starred: row.get::<_, i32>(9)? != 0,
         project_id: row.get(10)?,
@@ -290,6 +294,7 @@ mod tests {
                 base_url: None,
             },
             provider_pinned,
+            provider_follows_app: false,
             status: SessionStatus::Idle,
             starred: false,
             project_id: None,
@@ -325,11 +330,10 @@ mod tests {
 
         let mut wire = serde_json::to_value(task("wire-task", true)).unwrap();
         wire.as_object_mut().unwrap().remove("providerPinned");
-        assert!(
-            !serde_json::from_value::<Session>(wire)
-                .unwrap()
-                .provider_pinned
-        );
+        wire.as_object_mut().unwrap().remove("providerFollowsApp");
+        let legacy: Session = serde_json::from_value(wire).unwrap();
+        assert!(!legacy.provider_pinned);
+        assert!(!legacy.provider_follows_app);
     }
 
     #[test]

@@ -3806,7 +3806,7 @@ fn session_fields_agree_across_the_boundary() {
         .collect();
     let ts: HashSet<String> = ts_interface_fields(&core, "Session").into_iter().collect();
     assert!(
-        rust.contains("providerPinned"),
+        rust.contains("providerPinned") && rust.contains("providerFollowsApp"),
         "parsed only {rust:?}; the Session shape changed"
     );
     assert_eq!(

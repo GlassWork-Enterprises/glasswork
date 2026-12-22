@@ -262,7 +262,8 @@ export const api = {
     surface: BackendSurfaceId,
     projectId?: string | null,
     /** Forks only: carry the source task's explicit model pick. */
-    providerPinned = false
+    providerPinned = false,
+    providerFollowsApp = false
   ) => tauriInvoke<Session>('create_session', {
     request: {
       name,
@@ -272,6 +273,7 @@ export const api = {
       surface,
       projectId: projectId ?? null,
       providerPinned,
+      providerFollowsApp,
     },
   }),
 

@@ -372,6 +372,22 @@ describe('grRunService', () => {
     );
   });
 
+  it('dispatches the submitted thread and provider when the active selection has since changed', async () => {
+    const otherSession = { ...baseSession, id: 'another-task' };
+    useSessionStore.setState({ sessions: [baseSession, otherSession] });
+    useNavigationStore.getState().setActiveSession('workroom', otherSession.id);
+    const provider = { providerType: 'ollama', model: 'gemma4:e2b', baseUrl: 'http://localhost:11434' };
+    queueAgentRun.mockResolvedValue(undefined);
+    await runGrAnalysis({
+      projectId: project.id, query: 'Summarize the sources.', mode: 'ask',
+      submittedRun: { project, session: baseSession, provider },
+    }, { awaitCompletion: awaitCompletion('A grounded answer.') });
+    expect(queueAgentRun).toHaveBeenCalledWith(
+      baseSession.id, expect.any(String), expect.objectContaining(provider)
+    );
+    expect(useNavigationStore.getState().activeSessionId.workroom).toBe(otherSession.id);
+  });
+
   it('maps a full-access project to auto mode, like Workroom and Workbench', async () => {
     // GR rides the same permissionModeForRun helper: the auto position is
     // the typed 'auto' mode (scope guard live), never legacy bypass.

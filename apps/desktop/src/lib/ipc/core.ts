@@ -15,10 +15,10 @@ export interface Session {
   surface: SurfaceId;
   workingDirectory?: string;
   provider: LlmProvider;
-  /** True after an explicit model pick or a submitted run. Absent or false:
-   *  `provider` merely records the default at creation and an unrun task
-   *  follows the current default. */
+  /** The task has a fixed model. Absent means unpinned. */
   providerPinned?: boolean;
+  /** Explicitly follow the app-wide model across runs and forks. */
+  providerFollowsApp?: boolean;
   status: 'running' | 'waiting' | 'idle' | 'done' | 'error';
   starred: boolean;
   projectId?: string | null;

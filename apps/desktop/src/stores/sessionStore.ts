@@ -10,23 +10,32 @@ import { useNavigationStore } from '@/stores/navigationStore';
 import { DEFAULT_PROVIDER } from '@/stores/settingsStore';
 import { workroomTurnKey, type WorkroomRunMode } from '@/stores/surfaceSessionStore';
 
+type ModelSettings = Pick<AppSettings, 'defaultProvider' | 'groundedResearch'>;
+
+export function researchFollowsAppModel(
+  session: Session | null | undefined,
+  settings: ModelSettings | null | undefined,
+): boolean {
+  return session?.providerFollowsApp === true
+    || (!session?.providerPinned && !settings?.groundedResearch?.defaultProvider);
+}
+
 /**
  * The one owner of "which model does this task run on". The composer's
  * picker, submission, and Grounded Research all ask here.
  *
- * A task's stored provider counts after an explicit pick or a submitted run
- * (`providerPinned`). An unrun task follows today's defaults:
- * Grounded Research's own default in that mode, the app default otherwise.
+ * A concrete pick pins the task. Following the app model keeps resolving
+ * the current app default, including after a submitted research run.
  */
 export function workroomThreadProvider(
   session: Session | null | undefined,
-  settings: Pick<AppSettings, 'defaultProvider' | 'groundedResearch'> | null | undefined,
+  settings: ModelSettings | null | undefined,
   mode: WorkroomRunMode,
 ): WorkroomRunProvider {
-  if (session?.providerPinned && session.provider.type.trim() && session.provider.model.trim()) {
+  if (session?.providerPinned && !session.providerFollowsApp && session.provider.type.trim() && session.provider.model.trim()) {
     return { providerType: session.provider.type, model: session.provider.model, baseUrl: session.provider.baseUrl };
   }
-  const configured = mode === 'grounded_research'
+  const configured = mode === 'grounded_research' && !researchFollowsAppModel(session, settings)
     ? settings?.groundedResearch?.defaultProvider ?? settings?.defaultProvider
     : settings?.defaultProvider;
   if (configured?.providerType?.trim() && configured.model?.trim()) {
@@ -38,21 +47,32 @@ export function workroomThreadProvider(
 /** Call after local launch preparation, immediately before dispatch. A
  * submitted run retains its visible model for recovery; a later picker
  * choice uses the same serialized persistence path and remains authoritative. */
-export async function bindWorkroomRunProvider(sessionId: string, provider: WorkroomRunProvider): Promise<void> {
+export async function bindWorkroomRunProvider(
+  sessionId: string,
+  provider: WorkroomRunProvider,
+  inheritAppModel = false,
+): Promise<void> {
   const store = useSessionStore.getState();
   const session = store.getSession(sessionId);
   if (!session) throw new Error('Task was not found.');
   if (session.providerPinned) return;
+  const followsApp = session.providerFollowsApp === true || inheritAppModel;
+  if (
+    session.providerFollowsApp &&
+    session.provider.type === provider.providerType &&
+    session.provider.model === provider.model &&
+    session.provider.baseUrl === provider.baseUrl
+  ) return;
   await store.updateSessionProvider(sessionId, {
     type: provider.providerType,
     model: provider.model,
     baseUrl: provider.baseUrl,
     apiKeyId: provider.providerType,
-  });
+  }, followsApp);
 }
 
 /** A task's model as last persisted: what a failed pick rolls back to. */
-type SavedProviderPick = Pick<Session, 'provider' | 'providerPinned'>;
+type SavedProviderPick = Pick<Session, 'provider' | 'providerPinned' | 'providerFollowsApp'>;
 
 interface SessionState {
   sessions: Session[];
@@ -83,7 +103,7 @@ interface SessionState {
   ) => Promise<Session>;
   deleteSession: (sessionId: string, thread?: 'archive' | 'purge') => Promise<void>;
   updateSession: (session: Session) => Promise<void>;
-  updateSessionProvider: (sessionId: string, provider: LlmProvider) => Promise<void>;
+  updateSessionProvider: (sessionId: string, provider: LlmProvider, followsApp?: boolean) => Promise<void>;
   updateSessionStatus: (sessionId: string, status: Session['status']) => void;
   getSession: (sessionId: string) => Session | undefined;
   renameSession: (sessionId: string, newName: string) => Promise<void>;
@@ -102,37 +122,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const sessions = await api.listSessions();
-
-      // Fix stale or broken OpenRouter model IDs
-      const DEAD_OPENROUTER_MODELS = [
-        'google/gemini-2.0-flash-exp:free',
-        'deepseek/deepseek-chat-v3-0324:free',
-        'google/gemini-2.0-flash-001',
-        'deepseek/deepseek-r1-0528:free',        // no tool support
-        'meta-llama/llama-3.3-70b-instruct:free', // unreliable tool support
-        'mistralai/devstral-2512:free',           // free period ended
-        'moonshotai/kimi-k2:free',                // no endpoints found
-        'google/gemma-3-27b-it:free',             // superseded by gemma-4
-        'mistralai/devstral-2512',                // paid period — removed
-        'moonshotai/kimi-k2.5',                   // no free tier
-        'google/gemini-2.5-flash',                // OpenRouter duplicate — use native Google
-        'qwen/qwen3-coder:free',                  // replaced by current GlassRouter catalog models
-        'minimax/minimax-m2.5:free',              // superseded by MiniMax M2.7
-        'openai/gpt-4o',                          // stale picker default
-        'anthropic/claude-sonnet-4.5',            // superseded by Claude Sonnet 4.6
-      ];
-      const OR_DEFAULT = 'moonshotai/kimi-k2.6';
-
-      for (const session of sessions) {
-        if (
-          session.provider.type === 'openrouter' &&
-          DEAD_OPENROUTER_MODELS.includes(session.provider.model)
-        ) {
-          session.provider.model = OR_DEFAULT;
-          session.provider.apiKeyId = 'openrouter';
-          await api.updateSession(session);
-        }
-      }
 
       // Ensure defaults for sessions created before migrations
       set({ sessions: sessions.map((s) => ({
@@ -186,9 +175,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         source.provider,
         toBackendSurfaceId(source.surface),
         source.projectId ?? null,
-        // A fork continues the source task: it keeps an explicit pick, and
-        // an unpinned source's stored model stays a mere record.
-        source.providerPinned === true
+        source.providerPinned === true,
+        source.providerFollowsApp === true
       );
       await forkConversationThread({
         threadId: source.id,
@@ -229,7 +217,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         source.provider,
         toBackendSurfaceId(source.surface),
         source.projectId ?? null,
-        source.providerPinned === true
+        source.providerPinned === true,
+        source.providerFollowsApp === true
       );
       await forkConversationThread({
         threadId: source.id,
@@ -287,13 +276,16 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
   },
 
-  updateSessionProvider: async (sessionId, provider) => {
+  updateSessionProvider: async (sessionId, provider, followsApp = false) => {
     const session = get().getSession(sessionId);
     if (!session) throw new Error('Task was not found.');
-    // One serialized pin path for a picker change or the first submitted run.
-    const pick = { provider, providerPinned: true };
+    const pick = { provider, providerPinned: !followsApp, providerFollowsApp: followsApp };
     const lastSaved = get().providerSaves[sessionId]
-      ?? Promise.resolve({ provider: session.provider, providerPinned: session.providerPinned });
+      ?? Promise.resolve({
+        provider: session.provider,
+        providerPinned: session.providerPinned,
+        providerFollowsApp: session.providerFollowsApp,
+      });
     set((state) => ({ sessions: state.sessions.map((entry) => entry.id === sessionId ? { ...entry, ...pick } : entry) }));
     const outcome = lastSaved.then(async (saved) => {
       const current = get().getSession(sessionId);
@@ -312,16 +304,16 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       set((state) => {
         const providerSaves = { ...state.providerSaves };
         delete providerSaves[sessionId];
-        return { providerSaves };
+        if (!failed) return { providerSaves };
+        return {
+          providerSaves,
+          sessions: state.sessions.map((entry) =>
+            entry.id === sessionId && entry.provider === provider ? { ...entry, ...saved } : entry),
+          error: String(error),
+        };
       });
     }
-    if (!failed) return;
-    set((state) => ({
-      // A later pick owns the task's display; only undo this pick.
-      sessions: state.sessions.map((entry) => entry.id === sessionId && entry.provider === provider ? { ...entry, ...saved } : entry),
-      error: String(error),
-    }));
-    throw error;
+    if (failed) throw error;
   },
 
   updateSessionStatus: (sessionId, status) => {

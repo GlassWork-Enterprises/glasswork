@@ -616,7 +616,7 @@ fn pid_alive(_pid: u32) -> bool {
 /// database still has a migration ahead of it. A unit test pins it to
 /// the real sequence, so forgetting the bump fails `cargo test` instead
 /// of silently skipping the pre-migration backup.
-const LATEST_MIGRATION_ID: i64 = 77;
+const LATEST_MIGRATION_ID: i64 = 78;
 
 fn backup_database_before_migrations(
     db_path: &Path,
@@ -2544,6 +2544,16 @@ pub fn run_migrations(conn: &Connection) -> Result<(), Box<dyn std::error::Error
         77,
         "drop_project_connectors",
         &["DROP TABLE IF EXISTS project_connectors"],
+    )?;
+
+    // Existing tasks retain their pin or mode-specific default. Following the
+    // app's model is a separate, explicit choice that survives a run or fork.
+    apply_migration_multi(
+        conn,
+        78,
+        "add_provider_follows_app_to_sessions",
+        &["ALTER TABLE sessions ADD COLUMN provider_follows_app INTEGER NOT NULL DEFAULT 0
+           CHECK (provider_follows_app IN (0, 1) AND (provider_follows_app = 0 OR provider_pinned = 0))"],
     )?;
 
     tracing::info!("Database migrations complete");

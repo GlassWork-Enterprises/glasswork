@@ -1360,15 +1360,19 @@ fn migration_75_leaves_legacy_sessions_unpinned() {
 
     glasswork_lib::storage::db::run_migrations(&conn).expect("migration 75 failed");
 
-    let (pinned, provider_type, model): (i64, String, String) = conn
+    let (pinned, follows_app, provider_type, model): (i64, bool, String, String) = conn
         .query_row(
-            "SELECT provider_pinned, provider_type, provider_model
+            "SELECT provider_pinned, provider_follows_app, provider_type, provider_model
              FROM sessions WHERE id = 'legacy-task'",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .expect("legacy task must carry the explicit-pick marker");
     assert_eq!(pinned, 0, "a legacy task's stored model was never picked");
+    assert!(
+        !follows_app,
+        "migration 78 preserves the legacy task's mode default"
+    );
     assert_eq!(
         (provider_type.as_str(), model.as_str()),
         ("openai", "gpt-4o"),

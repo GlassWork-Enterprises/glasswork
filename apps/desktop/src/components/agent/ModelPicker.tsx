@@ -42,6 +42,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -66,6 +67,11 @@ interface ModelPickerProps {
    *  balance. Keeps live status one click away without a second
    *  composer row. */
   statusFooter?: React.ReactNode;
+  appModelChoice?: {
+    selected: boolean;
+    scope: 'task' | 'research';
+    onSelect: () => void;
+  };
   groundedResearchEmbedder?: {
     value?: string | null;
     onChange: (value: string) => void;
@@ -90,6 +96,7 @@ export function ModelPicker({
   className,
   triggerVariant = 'default',
   statusFooter,
+  appModelChoice,
   groundedResearchEmbedder,
 }: ModelPickerProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -531,7 +538,7 @@ export function ModelPicker({
       e.preventDefault();
       e.stopPropagation();
       const items = contentRef.current?.querySelectorAll<HTMLElement>(
-        '[role="menuitem"]:not([data-disabled])'
+        '[role="menuitem"]:not([data-disabled]), [role="menuitemcheckbox"]:not([data-disabled])'
       );
       if (items?.length) (e.key === 'ArrowDown' ? items[0] : items[items.length - 1]).focus();
       return;
@@ -541,7 +548,7 @@ export function ModelPicker({
   };
 
   const renderLocalItem = (entry: LocalModelCatalogEntry) => {
-    const selected = providerType === entry.providerType && model === entry.model;
+    const selected = !appModelChoice?.selected && providerType === entry.providerType && model === entry.model;
     const recommended = localCatalog?.recommendedModelId === entry.id;
     const installed = localRuntime?.installedModels.includes(entry.model) === true;
     const progress = pullProgress[entry.model];
@@ -631,7 +638,7 @@ export function ModelPicker({
               className={cn(
                 'pl-7',
                 !hasKey && 'text-muted-foreground',
-                group.providerType === providerType && entry.model === model && hasKey && 'bg-accent/10 text-accent'
+                !appModelChoice?.selected && group.providerType === providerType && entry.model === model && hasKey && 'bg-accent/10 text-accent'
               )}
             >
               <span className="truncate">{entry.label}</span>
@@ -874,6 +881,18 @@ export function ModelPicker({
               </div>
             )}
 
+            {appModelChoice && 'use my app model'.includes(trimmedQuery) && (
+              <DropdownMenuCheckboxItem
+                checked={appModelChoice.selected}
+                onSelect={appModelChoice.onSelect}
+                aria-label="Use my app model"
+              >
+                Use my app model
+                <span className="ml-auto pl-2 text-xs text-muted-foreground">
+                  {appModelChoice.scope === 'task' ? 'This task' : 'New research tasks'}
+                </span>
+              </DropdownMenuCheckboxItem>
+            )}
             {(!trimmedQuery || visibleKeyProviderGroups.length > 0) && (
               <>
                 <DropdownMenuLabel className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-muted-foreground">
