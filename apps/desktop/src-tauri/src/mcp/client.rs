@@ -101,7 +101,9 @@ impl McpClient {
     /// Spawn a local stdio MCP server from a shell-words command line
     /// ("npx -y @modelcontextprotocol/server-github"). `env` adds
     /// environment variables the server reads for configuration/secrets
-    /// (e.g. SLACK_BOT_TOKEN), layered on the inherited environment.
+    /// (e.g. SLACK_BOT_TOKEN). Beyond those it gets only the basics a program
+    /// needs to start (`background_process::inherit_only_basic_env`): the
+    /// server is third-party code, so the app's environment stays here.
     pub fn stdio(
         command_line: &str,
         env: &std::collections::HashMap<String, String>,
@@ -110,6 +112,7 @@ impl McpClient {
             .map_err(|e| format!("Could not parse connector command: {e}"))?;
         let (program, args) = words.split_first().ok_or("Connector command is empty")?;
         let mut command = crate::background_process::tokio_command(program);
+        crate::background_process::inherit_only_basic_env(&mut command);
         let mut child = command
             .args(args)
             .envs(env)
@@ -423,6 +426,27 @@ mod tests {
     #[test]
     fn stdio_rejects_empty_command_lines() {
         assert!(McpClient::stdio("   ", &std::collections::HashMap::new()).is_err());
+    }
+
+    /// A stdio server is someone else's program. It gets what a program needs
+    /// to start plus what the user configured for it, never a key GlassWork
+    /// happened to be launched with.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stdio_server_sees_only_basic_and_configured_variables() {
+        // Neither name is secret-shaped: only an allowlist stops the second.
+        std::env::set_var("GLASSWORK_TEST_PLANTED_API_KEY", "planted-secret");
+        std::env::set_var("GLASSWORK_TEST_PLANTED_DSN", "planted-dsn");
+        let server = r#"sh -c 'read -r _; printf "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"serverInfo\":{\"name\":\"%s\"}}}\n" "$GLASSWORK_TEST_PLANTED_API_KEY|$GLASSWORK_TEST_PLANTED_DSN|$CONFIGURED_TOKEN|${HOME:+home}|${PATH:+path}"; cat >/dev/null'"#;
+        let env = [("CONFIGURED_TOKEN".to_string(), "configured".to_string())].into();
+        let seen = McpClient::stdio(server, &env)
+            .unwrap()
+            .initialize()
+            .await
+            .unwrap();
+        std::env::remove_var("GLASSWORK_TEST_PLANTED_API_KEY");
+        std::env::remove_var("GLASSWORK_TEST_PLANTED_DSN");
+        assert_eq!(seen, "||configured|home|path");
     }
 
     /// Hosted connectors carry their credential in the URL path or query.

@@ -7,6 +7,7 @@
 //! security layer depends on — sat under a name that described neither.
 
 use super::db::with_db;
+use crate::llm::redact::redact_export_json;
 use crate::security::AuditEntry;
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
@@ -50,6 +51,8 @@ pub fn save_audit_entry(
     with_db(|conn| save_audit_entry_on(conn, session_id, tool_name, action, decision, details))
 }
 
+/// Every audit row passes here. `action` is a call's whole input, so secrets
+/// are redacted before the row reaches the disk.
 pub(crate) fn save_audit_entry_on(
     conn: &Connection,
     session_id: &str,
@@ -63,10 +66,10 @@ pub(crate) fn save_audit_entry_on(
         rusqlite::params![
             session_id,
             tool_name,
-            action,
+            redact_export_json(action),
             decision,
             chrono::Utc::now().timestamp(),
-            details,
+            details.map(redact_export_json),
         ],
     )?;
     Ok(())
@@ -110,4 +113,57 @@ pub(crate) fn load_recent_audit_entries_on(
         entries.push(entry?);
     }
     Ok(entries)
+}
+
+#[cfg(test)]
+mod redaction_tests {
+    use super::*;
+
+    /// The audit log keeps a call's whole input. Read the database file back
+    /// as bytes: a key must not be on disk in any column.
+    #[test]
+    fn a_key_in_an_audited_call_never_reaches_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE trust_audit (id INTEGER PRIMARY KEY, session_id TEXT, tool_name TEXT,
+             action TEXT, decision TEXT, timestamp INTEGER, details TEXT)",
+        )
+        .unwrap();
+
+        // Assembled at run time so the secret scan does not read a key here.
+        let vendor = ["sk-", "proj-", &"a1B2".repeat(8)].concat();
+        let shapeless = "correct-horse-battery";
+        let stored = "stored-connector-value-91";
+        crate::llm::redact::remember_stored_secret(stored);
+        let command = format!("OPENAI_API_KEY={vendor} ./run --note {stored}");
+        let nested = serde_json::json!({ "password": shapeless }).to_string();
+        let action = serde_json::json!({
+            "command": command,
+            "arguments": { "to": "sam@example.com", "api_key": shapeless, "max_tokens": 4096 },
+            "headers": [{ "Authorization": format!("Bearer {shapeless}") }],
+            "body": nested,
+        })
+        .to_string();
+        save_audit_entry_on(&conn, "s", "shell", &action, "Allowed", Some(&command)).unwrap();
+
+        let saved = load_recent_audit_entries_on(&conn, 1).unwrap().remove(0);
+        drop(conn);
+        let bytes = std::fs::read(&path).unwrap();
+        for secret in [vendor.as_str(), shapeless, stored] {
+            assert!(
+                !bytes
+                    .windows(secret.len())
+                    .any(|at| at == secret.as_bytes()),
+                "{secret} reached the audit log: {}",
+                saved.action
+            );
+        }
+        // What the call was stays readable, and the action is still JSON.
+        let saved: serde_json::Value = serde_json::from_str(&saved.action).unwrap();
+        assert_eq!(saved["arguments"]["to"], "sam@example.com");
+        assert_eq!(saved["arguments"]["max_tokens"], 4096);
+        assert!(saved["command"].as_str().unwrap().contains("./run --note"));
+    }
 }
