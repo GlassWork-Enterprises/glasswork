@@ -10,6 +10,9 @@ on:
   pull_request:
     branches: ["**"]
 
+permissions:
+  contents: read
+
 concurrency:
   group: gitleaks-${{ github.ref }}
   cancel-in-progress: true

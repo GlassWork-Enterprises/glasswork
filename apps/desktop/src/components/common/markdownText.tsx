@@ -4,6 +4,8 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { FileText, Loader2, Presentation, Table2, type LucideIcon } from 'lucide-react';
 import { CopyableBlock } from '@/components/common/CopyableBlock';
 import { fileBasename } from '@/lib/fileOpen';
+import { openInBrowser } from '@/lib/shell';
+import { showError } from '@/lib/toast';
 import { workbenchModeForPath, type WorkbenchMode } from '@/lib/workbench';
 import { cn } from '@/lib/utils';
 
@@ -349,6 +351,36 @@ export function WorkbenchHandoffChip({
   );
 }
 
+/** The host of an https link, or null for anything else a model can write. */
+function httpsHost(target: string): string | null {
+  try {
+    const url = new URL(target);
+    return url.protocol === 'https:' ? url.host : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A web link in model text. The model chose the label and the address, so
+ *  the host is always shown beside the label, and nothing loads before the
+ *  click. */
+function WebLink({ label, target, host }: { label: string; target: string; host: string }) {
+  return (
+    <button
+      type="button"
+      className="text-left text-primary underline underline-offset-2 [overflow-wrap:anywhere] hover:bg-primary/10"
+      title={`Open ${target} in your browser`}
+      onClick={() => {
+        void openInBrowser(target).catch((cause) => {
+          showError(cause instanceof Error ? cause : new Error(String(cause)), 'Could not open link');
+        });
+      }}
+    >
+      {label} <span className="text-muted-foreground">({host})</span>
+    </button>
+  );
+}
+
 export function renderInlineMarkdown(
   text: string,
   onOpenFile?: (path: string) => void,
@@ -417,12 +449,16 @@ export function renderInlineMarkdown(
       const link = /^\[((?:`[^`\n]+`|[^\]\n])+)\]\((.+)\)$/.exec(token)!;
       const target = link[2].replace(/^<|>$/g, '');
       const path = localFileTarget(target);
-      if (onOpenFile && looksLikeFilePath(path)) {
+      const label = link[1].replace(/^`([^`]+)`$/, '$1');
+      const host = httpsHost(target);
+      if (host) {
+        nodes.push(<WebLink key={key} label={label} target={target} host={host} />);
+      } else if (onOpenFile && looksLikeFilePath(path)) {
         nodes.push(
           <button key={key} type="button"
             className="text-primary underline decoration-dotted underline-offset-2 [overflow-wrap:anywhere] hover:bg-primary/10"
             title={`Open ${target}`} aria-label={`Open ${target}`} onClick={() => onOpenFile(path)}>
-            {link[1].replace(/^`([^`]+)`$/, '$1')}
+            {label}
           </button>
         );
       } else {
