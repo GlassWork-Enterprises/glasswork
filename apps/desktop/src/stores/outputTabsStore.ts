@@ -10,7 +10,6 @@ export type OutputTabKind =
   | 'source'
   | 'document'
   | 'pdf'
-  | 'browser'
   | 'terminal'
   | 'visual_plan'
   | 'notebook'
@@ -61,10 +60,6 @@ export type OutputTab =
   | (OutputTabBase & {
       kind: 'document' | 'pdf' | 'notebook' | 'deck' | 'infographic';
       artifact: ArtifactContent;
-    })
-  | (OutputTabBase & {
-      kind: 'browser';
-      url: string;
     })
   | (OutputTabBase & {
       kind: 'terminal';

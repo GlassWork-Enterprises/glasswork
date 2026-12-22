@@ -20,8 +20,7 @@
  * Not covered: script execution inside the plan frame (e2e
  * visual-plan-bridge.spec.ts checks it in a real engine under the app's
  * CSP), and the Workbench's DOCX and slide previews, which draw files
- * rather than agent text. The Browser output tab loads `output.url` into a frame,
- * but nothing in this build produces a browser or website output.
+ * rather than agent text. No output tab frames a URL (outputTabRegistry.test.ts).
  */
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';

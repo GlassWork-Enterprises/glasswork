@@ -155,17 +155,6 @@ function conversationOutputToTab(
     };
   }
 
-  const url = stringField(content, 'url') ?? output.path;
-  if ((output.kind === 'website' || output.kind === 'browser') && url) {
-    return {
-      ...base,
-      id: outputTabId('browser', output.id),
-      kind: 'browser',
-      title: output.title || 'Browser',
-      url,
-    };
-  }
-
   return null;
 }
 
