@@ -88,9 +88,17 @@ jobs:
         # making Cargo rebuild the workspace crate between filters.
         run: |
           set -euo pipefail
-          cargo test --release --lib --no-run
-          test_binary="$(find target/release/deps -maxdepth 1 -type f -name 'glasswork_lib-*' -perm -111 -print -quit)"
-          test -n "$test_binary"
+          # Cargo reports where it put the binary; its folder layout is not
+          # stable. On Windows, bash needs forward slashes and no CR from jq.
+          test_binary="$(
+            cargo test --release --lib --no-run --message-format=json-render-diagnostics |
+              jq -rs '
+                [.[] | select(.reason == "compiler-artifact" and .target.name == "glasswork_lib" and .profile.test) | .executable]
+                | if length == 1 and .[0] != null then .[0] | gsub("\\\\"; "/")
+                  else "Expected exactly one glasswork_lib test binary from Cargo, got \(length): \(.)\n" | halt_error(1) end
+              ' | tr -d '\r'
+          )"
+          echo "Test binary: $test_binary"
           "$test_binary" certify_generated_m0_small_finance_lifecycle --ignored --nocapture
           "$test_binary" certify_generated_m0_formula_lifecycle --ignored --nocapture
           "$test_binary" certify_generated_m0_dense_lifecycle --ignored --nocapture
