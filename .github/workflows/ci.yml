@@ -102,6 +102,9 @@ jobs:
       - name: Test the release updater signature checks
         run: node --test .github/scripts/verify-updater-signatures.test.mjs
 
+      - name: Test the release version check
+        run: node --test scripts/check-desktop-version.test.mjs
+
       - name: Test Mac preview release scope
         run: node --test .github/scripts/verify-mac-preview.test.mjs
 

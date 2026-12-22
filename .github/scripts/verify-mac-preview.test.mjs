@@ -11,7 +11,7 @@ const prefix = 'https://github.com/example/glasswork/releases/download/v0.0.1/';
 const archive = 'GlassWork_universal.app.tar.gz';
 const entry = () => ({ url: prefix + archive, signature: 'fixture' });
 
-function check(t, change = () => {}) {
+function check(t, change = () => {}, version = '0.0.1') {
   const dir = mkdtempSync(join(tmpdir(), 'glasswork-mac-preview-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const manifest = {
@@ -28,10 +28,16 @@ function check(t, change = () => {}) {
   const draftPath = join(dir, 'draft.json');
   writeFileSync(manifestPath, JSON.stringify(manifest));
   writeFileSync(draftPath, JSON.stringify({ assets }));
-  return spawnSync(process.execPath, [script, manifestPath, draftPath, '0.0.1', prefix], {
+  return spawnSync(process.execPath, [script, manifestPath, draftPath, version, prefix], {
     encoding: 'utf8',
   });
 }
+
+test('rejects a beta tag whose app still carries the final version', (t) => {
+  assert.equal(check(t, () => {}, '0.0.1-beta.2').status, 1);
+  const stamped = check(t, (m) => { m.version = '0.0.2-beta.1'; }, '0.0.2-beta.1');
+  assert.equal(stamped.status, 0, stamped.stderr);
+});
 
 test('accepts the Tauri universal manifest and Mac-only draft', (t) => {
   const result = check(t);

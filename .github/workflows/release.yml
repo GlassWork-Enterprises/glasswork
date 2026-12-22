@@ -113,6 +113,9 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      - name: Test the release version check
+        run: node --test scripts/check-desktop-version.test.mjs
+
       - name: Test Mac preview release scope
         run: node --test .github/scripts/verify-mac-preview.test.mjs
 

@@ -8,6 +8,9 @@ if (expectedFlagIndex !== -1 && !expectedVersion) {
   process.exit(1);
 }
 
+const rootPackage = JSON.parse(
+  fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+);
 const desktopPackage = JSON.parse(
   fs.readFileSync(new URL('../apps/desktop/package.json', import.meta.url), 'utf8'),
 );
@@ -32,6 +35,7 @@ const cargoLockVersion = cargoLock.match(
 )?.[1];
 
 const versions = {
+  'package.json': rootPackage.version,
   'apps/desktop/package.json': desktopPackage.version,
   'apps/desktop/src-tauri/tauri.conf.json': tauriConfig.version,
   'apps/desktop/src-tauri/Cargo.toml': cargoVersion,
@@ -46,10 +50,15 @@ if (unique.size !== 1 || unique.has(undefined)) {
   process.exit(1);
 }
 
+// The app must carry the whole tag, pre-release part included: the updater
+// orders builds by this version and bug reports quote it, so two betas that
+// both say 0.0.2 cannot be told apart.
 if (expectedVersion && desktopPackage.version !== expectedVersion) {
   console.error(
-    `Requested release version ${expectedVersion} does not match desktop version ${desktopPackage.version}.`,
+    `Requested release version ${expectedVersion} does not match desktop version ${desktopPackage.version}. ` +
+      `To release v${expectedVersion}, first set the version to ${expectedVersion} in:`,
   );
+  for (const file of Object.keys(versions)) console.error(`- ${file}`);
   process.exit(1);
 }
 

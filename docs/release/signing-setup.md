@@ -204,11 +204,15 @@ enrollment review begins.
     - Check that the version has no release yet. 0.0.1, the current one,
       has none. A version whose draft came from another commit needs a bump,
       because `release-secrets` refuses to reuse that draft.
-      `apps/desktop/package.json`,
+      `package.json`, `apps/desktop/package.json`,
       `apps/desktop/src-tauri/tauri.conf.json`,
       `apps/desktop/src-tauri/Cargo.toml` and the `glasswork` entry in
       `apps/desktop/src-tauri/Cargo.lock` must all carry the new version
       (`node scripts/check-desktop-version.mjs` checks them).
+    - A beta carries its whole version: to tag `v0.0.2-beta.1`, set those
+      files to `0.0.2-beta.1`, or preflight fails. v0.0.1-beta.2 was built
+      by hand, outside the workflow, and its app says 0.0.1. The updater
+      orders 0.0.1 above every 0.0.1 beta, so number the next beta 0.0.2.
     - Delete the twelve old unsigned drafts (v1.1.0 to v1.1.13); none of
       them may ever be published. List them, then delete each one. The
       delete keeps the git tag
