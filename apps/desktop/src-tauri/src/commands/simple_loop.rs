@@ -381,6 +381,7 @@ async fn end_run(
             Ok(answer.content)
         }
         Err(failure) => {
+            event_sink.flush().await;
             // Not left to the frontend: its agent:error listener is mounted
             // only while the Workroom panel is, and a missed event strands
             // the run row 'running', which pins a zombie "Working" lane
@@ -781,6 +782,8 @@ async fn run_body(
             event_sink.emit(AgentEvent::Progress {session_id:session_id.clone(),phase:"spending_allowance".into(),iteration:0,content:format!("Conversation allowance ${:.9}: conservative settled usage ${:.9}, uncertain reservations ${:.9}, available ${:.9}. Continuation shares this allowance.",snapshot.limit_nano as f64/1e9,snapshot.settled_nano as f64/1e9,snapshot.reserved_nano as f64/1e9,snapshot.remaining_nano() as f64/1e9)}).await;
         }
     }
+
+    event_sink.flush().await;
 
     // Read the classification off the VARIANT before splitting into the
     // host's two paths. This used to be recovered by grepping the error text

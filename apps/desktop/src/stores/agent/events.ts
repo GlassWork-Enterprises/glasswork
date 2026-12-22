@@ -588,6 +588,7 @@ export function installAgentEventListeners(set: SetState): () => void {
                   : {
                       type: 'error',
                       content: 'Model returned an empty response.',
+                      errorCode: 'empty_response',
                       timestamp: Date.now(),
                     },
               ],

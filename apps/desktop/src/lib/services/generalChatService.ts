@@ -144,18 +144,20 @@ async function resolveThread(threadId: string | null, content: string) {
   return selection.thread;
 }
 
-async function persistFailedRun(
+async function persistChatError(
   runId: string,
   error: unknown,
   errorCode: string,
 ) {
-  const message = friendlyRunError(error instanceof Error ? error.message : String(error));
+  const detail = error instanceof Error ? error.message : String(error);
+  const stopped = errorCode === 'user_stop';
+  const message = friendlyRunError(detail);
   await finalizeRun({
     runId,
-    status: 'failed',
-    message: { content: `I could not complete that response: ${message}` },
+    status: stopped ? 'cancelled' : 'failed',
+    message: stopped ? null : { content: `I could not complete that response: ${message}` },
     errorCode,
-    errorMessage: message,
+    errorMessage: detail,
   }).catch(() => undefined);
 }
 
@@ -233,7 +235,7 @@ export async function startGeneralChatTurn(args: {
     await useAgentStore.getState().queueAgentRun(agentSessionId, builtContext.prompt, config);
   } catch (error) {
     useGeneralChatStore.getState().clearActiveRun(thread.id);
-    await persistFailedRun(run.id, error, 'start_failed');
+    await persistChatError(run.id, error, 'start_failed');
     throw error;
   }
 
@@ -284,7 +286,7 @@ async function handleChatDone(payload: {
 
   const answer = payload.content.trim();
   if (!answer) {
-    await persistFailedRun(
+    await persistChatError(
       run.id,
       new Error('The selected model returned an empty response.'),
       'empty_response',
@@ -312,11 +314,17 @@ async function handleChatDone(payload: {
   useGeneralChatStore.getState().clearActiveRun(threadId);
 }
 
-async function handleChatError(payload: { sessionId: string; error: string }) {
+interface ChatErrorEvent {
+  sessionId: string;
+  error: string;
+  errorCode?: string | null;
+}
+
+async function handleChatError(payload: ChatErrorEvent) {
   const threadId = threadIdFromAgentSession(payload.sessionId);
   if (!threadId) return;
   const run = await activeLedgerRun(threadId);
-  if (run) await persistFailedRun(run.id, payload.error, 'agent_failed');
+  if (run) await persistChatError(run.id, payload.error, payload.errorCode ?? 'agent_failed');
   useGeneralChatStore.getState().clearActiveRun(threadId);
 }
 
@@ -331,7 +339,7 @@ export function initGeneralChatRunListeners(): () => void {
     }>('agent:done', (payload) => {
       void handleChatDone(payload);
     }),
-    tauriListen<{ sessionId: string; error: string }>('agent:error', (payload) => {
+    tauriListen<ChatErrorEvent>('agent:error', (payload) => {
       void handleChatError(payload);
     }),
   ];

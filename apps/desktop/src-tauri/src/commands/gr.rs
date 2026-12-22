@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::document_extract::url_fetch_text;
 use crate::gr::answer::{
     build_grounded_answer_messages_for_provider, claims_for_citations,
-    deterministic_grounded_answer, is_valid_grounded_answer, local_evidence_rerank,
-    rerank_evidence, resolve_gr_provider, verify_grounded_answer,
+    deterministic_grounded_answer, local_evidence_rerank, rerank_evidence, resolve_gr_provider,
+    verified_candidate,
 };
 use crate::gr::embed::{query_embedding_if_indexed_with_policy, EmbeddingPolicy};
 use crate::gr::source_policy::validate_source_policy;
@@ -322,6 +322,8 @@ fn decode_xml(s: &str) -> String {
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GrAnalyzeRequest {
+    #[serde(default)]
+    pub origin_node_id: Option<String>,
     pub session_id: String,
     pub project_id: String,
     pub query: String,
@@ -371,7 +373,6 @@ async fn run_gr_analysis(
     let project_id = request.project_id.as_str();
     let query = request.query.as_str();
     let mode = request.mode.as_str();
-    let run_provider = request.provider;
     let embedding_policy = if spending.is_some() {
         EmbeddingPolicy::LocalOnly
     } else {
@@ -395,49 +396,42 @@ async fn run_gr_analysis(
         );
     }
     let trimmed_query = query.trim();
-    let active_instructions =
-        crate::storage::work_tree::active_instructions(crate::storage::work_tree::WorkTreeScope {
-            surface: "workroom".to_string(),
-            project_id: Some(project_id.to_string()),
-            session_id: None,
-        })
-        .unwrap_or_default();
-    let guided_query = query_with_tree_instructions(trimmed_query, &active_instructions);
-    let retrieval_query = guided_query.as_str();
+    // Rescue is scoped to the original question and project in the request.
+    // The project's active branch can change while the originating run is working.
     let mut analysis = if let Some(source_scope) = source_scope {
-        gr::analyze_source_ids(project_id, retrieval_query, mode, source_scope)
+        gr::analyze_source_ids(project_id, trimmed_query, mode, source_scope)
             .map_err(|e| format!("Failed to run Grounded Research analysis: {e}"))?
     } else if synced.indexed > 0 {
         // Newly discovered documents do not have embeddings yet. Use the
         // lexical index for this turn so the first question can retrieve
         // them immediately while embedding refresh runs in the background.
-        gr::analyze(project_id, retrieval_query, mode)
+        gr::analyze(project_id, trimmed_query, mode)
             .map_err(|e| format!("Failed to run Grounded Research analysis: {e}"))?
     } else if let Some((embedding_model, query_embedding)) =
-        query_embedding_if_indexed_with_policy(app, project_id, retrieval_query, embedding_policy)
+        query_embedding_if_indexed_with_policy(app, project_id, trimmed_query, embedding_policy)
             .await
     {
         gr::analyze_with_embedding(
             project_id,
-            retrieval_query,
+            trimmed_query,
             mode,
             &embedding_model,
             &query_embedding,
         )
-        .or_else(|_| gr::analyze(project_id, retrieval_query, mode))
+        .or_else(|_| gr::analyze(project_id, trimmed_query, mode))
         .map_err(|e| format!("Failed to run Grounded Research analysis: {e}"))?
     } else {
-        gr::analyze(project_id, retrieval_query, mode)
+        gr::analyze(project_id, trimmed_query, mode)
             .map_err(|e| format!("Failed to run Grounded Research analysis: {e}"))?
     };
     analysis.query = trimmed_query.to_string();
 
     if analysis.unsupported || analysis.citations.is_empty() {
-        record_gr_work_tree(project_id, trimmed_query, mode, &analysis);
+        record_gr_work_tree(&request, &analysis);
         return Ok(analysis);
     }
 
-    let provider = resolve_gr_provider(run_provider);
+    let provider = resolve_gr_provider(request.provider.clone());
 
     let raw_manager = llm_manager.lock().clone();
     let manager: Arc<dyn ChatClient> = match spending {
@@ -450,7 +444,7 @@ async fn run_gr_analysis(
     let verified_citations = rerank_evidence(
         manager.as_ref(),
         &provider,
-        retrieval_query,
+        trimmed_query,
         mode,
         &analysis.citations,
     )
@@ -464,24 +458,24 @@ async fn run_gr_analysis(
         analysis.claims = Vec::new();
         analysis.answer = "Not found in sources.".to_string();
         gr::retain_analysis_evidence_for_citations(&mut analysis);
-        record_gr_work_tree(project_id, trimmed_query, mode, &analysis);
+        record_gr_work_tree(&request, &analysis);
         return Ok(analysis);
     }
 
     analysis.citations = verified_citations;
     gr::retain_analysis_evidence_for_citations(&mut analysis);
-    analysis.claims = claims_for_citations(&analysis.citations, retrieval_query);
+    analysis.claims = claims_for_citations(&analysis.citations, trimmed_query);
     analysis.unsupported = false;
     analysis.answer = deterministic_grounded_answer(mode, &analysis.citations);
 
     let messages = build_grounded_answer_messages_for_provider(
-        retrieval_query,
+        trimmed_query,
         mode,
         &analysis.citations,
         &provider,
     );
     let response = manager
-        .chat(
+        .chat_one_shot(
             ModelTarget::new(
                 &provider.provider_type,
                 &provider.model,
@@ -503,56 +497,43 @@ async fn run_gr_analysis(
             return Err(error.to_string())
         }
         Err(_) => {
-            record_gr_work_tree(project_id, trimmed_query, mode, &analysis);
+            record_gr_work_tree(&request, &analysis);
             return Ok(analysis);
         }
     };
 
-    let answer = response.content.trim();
-    if is_valid_grounded_answer(answer, &analysis.citations)
-        && verify_grounded_answer(
-            manager.as_ref(),
-            &provider,
-            retrieval_query,
-            answer,
-            &analysis.citations,
-        )
-        .await
-        .map_err(|error| error.to_string())?
-        .unwrap_or(true)
+    if let Some(answer) = verified_candidate(
+        manager.as_ref(),
+        &provider,
+        trimmed_query,
+        &response,
+        &analysis.citations,
+    )
+    .await
+    .map_err(|error| error.to_string())?
     {
-        analysis.answer = answer.to_string();
-        // The run's own model, never a substitute. Unset when the
-        // deterministic answer stands.
-        analysis.answered_by = Some(format!("{}/{}", provider.provider_type, provider.model));
+        analysis.answer = answer.to_owned();
+        analysis.answered_by = Some(format!("{}/{}", provider.provider_type, response.model));
     }
 
-    record_gr_work_tree(project_id, trimmed_query, mode, &analysis);
+    record_gr_work_tree(&request, &analysis);
     Ok(analysis)
 }
 
-fn query_with_tree_instructions(query: &str, instructions: &[String]) -> String {
-    if instructions.is_empty() {
-        return query.to_string();
-    }
-    format!(
-        "{query}\n\nActive Run Tree instructions:\n{}",
-        instructions
-            .iter()
-            .map(|instruction| format!("- {instruction}"))
-            .collect::<Vec<_>>()
-            .join("\n")
-    )
-}
+fn record_gr_work_tree(request: &GrAnalyzeRequest, analysis: &GrAnalysis) {
+    use crate::storage::work_tree::{
+        record_child_if_parent_active, record_node, record_node_on_session_branch,
+        WorkTreeNodeInput,
+    };
+    let project_id = &request.project_id;
+    let query = request.query.trim();
+    let mode = &request.mode;
 
-fn record_gr_work_tree(project_id: &str, query: &str, mode: &str, analysis: &GrAnalysis) {
-    use crate::storage::work_tree::{record_node, WorkTreeNodeInput};
-
-    let prompt = record_node(WorkTreeNodeInput {
+    let prompt = record_node_on_session_branch(WorkTreeNodeInput {
         surface: "workroom".to_string(),
         project_id: Some(project_id.to_string()),
-        session_id: None,
-        parent_id: None,
+        session_id: Some(request.session_id.clone()),
+        parent_id: request.origin_node_id.clone(),
         kind: "user_prompt".to_string(),
         title: Some("Grounded Research question".to_string()),
         summary: Some(query.to_string()),
@@ -583,10 +564,10 @@ fn record_gr_work_tree(project_id: &str, query: &str, mode: &str, analysis: &GrA
             }
         )
     };
-    let evidence = record_node(WorkTreeNodeInput {
+    let evidence = record_child_if_parent_active(WorkTreeNodeInput {
         surface: "workroom".to_string(),
         project_id: Some(project_id.to_string()),
-        session_id: None,
+        session_id: Some(request.session_id.clone()),
         parent_id: Some(prompt.id.clone()),
         kind: "evidence_step".to_string(),
         title: Some("Evidence selection".to_string()),
@@ -630,7 +611,7 @@ fn record_gr_work_tree(project_id: &str, query: &str, mode: &str, analysis: &GrA
             let _ = record_node(WorkTreeNodeInput {
                 surface: "workroom".to_string(),
                 project_id: Some(project_id.to_string()),
-                session_id: None,
+                session_id: Some(request.session_id.clone()),
                 parent_id: Some(evidence_node.id.clone()),
                 kind: "citation".to_string(),
                 title: Some(citation.source_title.clone()),
@@ -649,10 +630,10 @@ fn record_gr_work_tree(project_id: &str, query: &str, mode: &str, analysis: &GrA
         }
     }
 
-    let _ = record_node(WorkTreeNodeInput {
+    let _ = record_child_if_parent_active(WorkTreeNodeInput {
         surface: "workroom".to_string(),
         project_id: Some(project_id.to_string()),
-        session_id: None,
+        session_id: Some(request.session_id.clone()),
         parent_id: evidence_parent.or(Some(prompt.id)),
         kind: "answer".to_string(),
         title: Some("Grounded Research answer".to_string()),
@@ -733,4 +714,102 @@ pub async fn gr_generate_artifact(
         artifact_type.trim().if_empty("memo"),
     )
     .map_err(|e| format!("Failed to generate research document: {e}"))
+}
+
+#[cfg(test)]
+mod rescue_tree_tests {
+    use super::*;
+    use crate::storage::work_tree::{load_tree, record_node, WorkTreeNodeInput, WorkTreeScope};
+
+    #[test]
+    fn delayed_research_attaches_its_question_evidence_and_answer_to_the_origin_branch() {
+        let _ = crate::storage::db::init_with_connection(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
+        let project_id = uuid::Uuid::new_v4().to_string();
+        let record = |session: &str| {
+            record_node(WorkTreeNodeInput {
+                project_id: Some(project_id.clone()),
+                session_id: Some(session.into()),
+                surface: "workroom".into(),
+                parent_id: None,
+                kind: "user_prompt".into(),
+                title: None,
+                summary: Some(session.into()),
+                body: None,
+                label: None,
+                status: None,
+                external_id: None,
+                metadata: serde_json::json!({}),
+                make_active: true,
+            })
+            .unwrap()
+        };
+        let origin = record("research");
+        let request = GrAnalyzeRequest {
+            origin_node_id: Some(origin.id.clone()),
+            session_id: "research".into(),
+            project_id: project_id.clone(),
+            query: "What was billed?".into(),
+            mode: "ask".into(),
+            provider: ProviderSettings {
+                provider_type: "ollama".into(),
+                model: "fixture".into(),
+                base_url: None,
+            },
+        };
+        let foreign = record("different-session");
+        let analysis = GrAnalysis {
+            answer: "The invoice total is 125 [1].".into(),
+            citations: vec![gr::ConversationCitation {
+                id: "kc_1".into(),
+                source_title: "Invoice".into(),
+                excerpt: "Total 125.".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        record_gr_work_tree(&request, &analysis);
+        let tree = load_tree(WorkTreeScope {
+            surface: "workroom".into(),
+            project_id: Some(project_id),
+            session_id: None,
+        })
+        .unwrap();
+        assert_eq!(tree.active_node_id.as_deref(), Some(foreign.id.as_str()));
+        let children = &tree.nodes[0].children;
+        assert!(children
+            .iter()
+            .find(|n| n.id == foreign.id)
+            .unwrap()
+            .children
+            .is_empty());
+        let prompt = children.iter().find(|n| n.id != foreign.id).unwrap();
+        assert_eq!(prompt.parent_id.as_ref(), Some(&origin.id));
+        assert_eq!(prompt.body, request.query);
+        let evidence = &prompt.children[0];
+        assert_eq!(evidence.kind, "evidence_step");
+        assert_eq!(
+            evidence
+                .children
+                .iter()
+                .find(|n| n.kind == "answer")
+                .unwrap()
+                .body,
+            analysis.answer
+        );
+        assert_eq!(
+            evidence
+                .children
+                .iter()
+                .find(|n| n.kind == "citation")
+                .unwrap()
+                .body,
+            "Total 125."
+        );
+        assert!([prompt, evidence]
+            .into_iter()
+            .chain(evidence.children.iter())
+            .all(|node| node.session_id.as_deref() == Some("research")));
+    }
 }

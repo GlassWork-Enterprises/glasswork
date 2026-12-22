@@ -1,4 +1,5 @@
 import type { GrAnalysis } from '@/lib/ipc/research';
+import { unfinishedRunEnding } from '@/lib/runPresentation';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -174,6 +175,21 @@ describe('saved artifact transcript recovery', () => {
       return [];
     });
   }
+
+  it.each(['grounded_research', 'chat'])('reopens a %s pause with its handoff and a quiet user stop', async (mode) => {
+    const paused = { ...run(`${mode}-pause`, 'failed', 'no_progress', 1), mode };
+    const stopped = { ...run(`${mode}-stop`, 'cancelled', 'user_stop', 2), mode };
+    const handoff = message({ id: `handoff-${mode}`, mode, runId: paused.id, status: 'failed',
+      content: 'Run incomplete. Partial finding: a second source is needed.', createdAt: paused.finishedAt });
+    mockPage([paused, stopped], [handoff]);
+    mocks.artifactVersionLatestForRuns.mockResolvedValue([]);
+    const { turns } = await loadTranscriptWindow({ threadId: 'thread_1', threadKey: `fixture:${mode}` });
+    const pauseTurn = turns.find((turn) => turn.id === `run:${paused.id}`)!;
+    const stopTurn = turns.find((turn) => turn.id === `run:${stopped.id}`)!;
+    expect(unfinishedRunEnding(pauseTurn)).toBe('paused');
+    expect(unfinishedRunEnding(stopTurn)).toBe('stopped');
+    expect(turns).toContainEqual(expect.objectContaining({ id: handoff.id, role: 'agent', content: handoff.content }));
+  });
 
   it('looks up every run on a reloaded page in one batched query', async () => {
     mocks.tauriInvoke.mockReset();
@@ -586,6 +602,12 @@ describe('citationPersistenceEntries', () => {
 
 
 describe('plan transcript recovery', () => {
+  it.each(['failed', 'cancelled'])('keeps a %s handoff with a proposed plan as readable partial work', (status) => {
+    const content = 'Run incomplete.\n\n<proposed_plan># Draft plan\n\n1. Read the remaining source.</proposed_plan>';
+    const [turn] = messagesToWorkroomTurns([message({ mode: 'plan', status, content })], 'thread-plan');
+    expect(turn.content).toBe(content);
+    expect(turn.result).toBeUndefined();
+  });
   it('restores an explicit plan from the backend message without frontend metadata', () => {
     const [turn] = messagesToWorkroomTurns([message({ mode: 'plan', content: '<proposed_plan># GlassMate\n\n1. Build memory</proposed_plan>' })], 'thread-plan');
     expect(turn.threadKey).toBe('thread-plan');

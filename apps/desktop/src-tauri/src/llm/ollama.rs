@@ -126,11 +126,15 @@ impl From<&ToolDefinition> for OllamaTool {
 /// where the rest of the codebase carries them as a string.
 #[derive(Serialize, Deserialize)]
 struct OllamaToolCall {
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
     function: OllamaToolCallFunction,
 }
 
 #[derive(Serialize, Deserialize)]
 struct OllamaToolCallFunction {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    index: Option<usize>,
     name: String,
     #[serde(default)]
     arguments: Value,
@@ -140,6 +144,8 @@ struct OllamaToolCallFunction {
 struct OllamaMessage {
     role: String,
     content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tool_name: Option<String>,
     /// Present on assistant turns that called tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tool_calls: Option<Vec<OllamaToolCall>>,
@@ -159,6 +165,8 @@ fn convert_images(message: &Message) -> Option<Vec<String>> {
 
 #[derive(Deserialize)]
 struct OllamaResponse {
+    #[serde(default)]
+    done: bool,
     #[serde(default)]
     done_reason: Option<String>,
     message: OllamaMessage,
@@ -200,6 +208,72 @@ impl OllamaAdapter {
         }
     }
 
+    fn convert_history(history: &[Message]) -> Vec<OllamaMessage> {
+        let mut messages = Vec::with_capacity(history.len());
+        let mut preceding_calls: &[ToolCall] = &[];
+        for message in history {
+            let mut native = OllamaMessage {
+                role: Self::convert_role(&message.role).to_string(),
+                content: message.content.clone(),
+                images: convert_images(message),
+                tool_name: None,
+                tool_calls: None,
+            };
+            match message.role {
+                MessageRole::Assistant => {
+                    preceding_calls = message.tool_calls.as_deref().unwrap_or_default();
+                    let mut calls = Vec::with_capacity(preceding_calls.len());
+                    for (index, call) in preceding_calls.iter().enumerate() {
+                        let name = &call.function.name;
+                        let arguments = super::parse_tool_arguments(&call.function.arguments);
+                        // Native history only accepts objects. Preserve the model's
+                        // original malformed input alongside its result so a later
+                        // turn can correct it. This is replay, never execution.
+                        let arguments = if arguments.is_object() {
+                            arguments
+                        } else {
+                            native.content.push_str(&format!(
+                                "\n[Prior {name} call, index {index}: invalid arguments. The empty object in the replay stands for the original input below.]\n{}",
+                                call.function.arguments
+                            ));
+                            serde_json::json!({})
+                        };
+                        calls.push(OllamaToolCall {
+                            kind: Some("function".into()),
+                            function: OllamaToolCallFunction {
+                                index: Some(index),
+                                name: name.clone(),
+                                arguments,
+                            },
+                        });
+                    }
+                    if !calls.is_empty() {
+                        native.tool_calls = Some(calls);
+                    }
+                }
+                MessageRole::Tool => {
+                    // Older saved results may carry only an id. Ollama's ids
+                    // can repeat on later turns, so resolve within this batch.
+                    native.tool_name = message
+                        .name
+                        .as_ref()
+                        .filter(|name| !name.is_empty())
+                        .cloned()
+                        .or_else(|| {
+                            let id = message.tool_call_id.as_ref()?;
+                            preceding_calls
+                                .iter()
+                                .find(|call| &call.id == id)
+                                .map(|call| call.function.name.clone())
+                        });
+                }
+                MessageRole::User | MessageRole::System => preceding_calls = &[],
+            }
+            messages.push(native);
+        }
+        messages
+    }
+
     pub async fn chat(
         &self,
         model: &str,
@@ -210,19 +284,9 @@ impl OllamaAdapter {
     ) -> Result<ChatResponse, Box<dyn std::error::Error + Send + Sync>> {
         let base_url = base_url.map(str::to_string).unwrap_or_else(ollama_base_url);
 
-        let ollama_messages: Vec<OllamaMessage> = messages
-            .iter()
-            .map(|m| OllamaMessage {
-                role: Self::convert_role(&m.role).to_string(),
-                content: m.content.clone(),
-                images: convert_images(m),
-                tool_calls: None,
-            })
-            .collect();
-
         let request = OllamaRequest {
             model: model.to_string(),
-            messages: ollama_messages,
+            messages: Self::convert_history(&messages),
             stream: false,
             tools: tools
                 .filter(|definitions| !definitions.is_empty())
@@ -242,6 +306,24 @@ impl OllamaAdapter {
 
         let ollama_response: OllamaResponse = response.json().await?;
 
+        if !ollama_response.done {
+            return Err(super::IncompleteReply::new(
+                "Ollama",
+                "server did not finish the turn",
+                ollama_response.message.content,
+            )
+            .into());
+        }
+        if let Some(reason) = ollama_response.done_reason.as_deref() {
+            if !matches!(reason, "stop" | "length") {
+                return Err(super::IncompleteReply::new(
+                    "Ollama",
+                    &format!("done_reason={}", super::redact::bounded(reason, None, 96)),
+                    ollama_response.message.content,
+                )
+                .into());
+            }
+        }
         let prompt_tokens = ollama_response.prompt_eval_count;
         let completion_tokens = ollama_response.eval_count;
 
@@ -417,12 +499,7 @@ mod tests {
             }]);
         let request = OllamaRequest {
             model: "llava".to_string(),
-            messages: vec![OllamaMessage {
-                role: "user".to_string(),
-                content: message.content.clone(),
-                images: convert_images(&message),
-                tool_calls: None,
-            }],
+            messages: OllamaAdapter::convert_history(&[message]),
             stream: false,
             tools: None,
         };

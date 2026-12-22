@@ -201,6 +201,18 @@ pub fn with_conversation_savepoint<T>(
     conn: &rusqlite::Connection,
     operation: impl FnOnce() -> LedgerResult<T>,
 ) -> LedgerResult<T> {
+    // A top-level SAVEPOINT starts a deferred transaction. Reading a branch
+    // before writing can then fail to upgrade its WAL snapshot without ever
+    // invoking SQLite's busy handler. Reserve the writer at the outer boundary
+    // while retaining nested savepoints and their independent rollback.
+    if conn.is_autocommit() {
+        let tx =
+            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute("PRAGMA defer_foreign_keys = ON", [])?;
+        let result = operation()?;
+        tx.commit()?;
+        return Ok(result);
+    }
     let name = format!("gw_conversation_{}", Uuid::new_v4().simple());
     conn.execute_batch(&format!("SAVEPOINT {name}"))?;
     conn.execute("PRAGMA defer_foreign_keys = ON", [])?;

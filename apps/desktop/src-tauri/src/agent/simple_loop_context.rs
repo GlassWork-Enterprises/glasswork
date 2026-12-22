@@ -137,6 +137,8 @@ struct ContextLedgerCompactionStrategy {
     project_id: Option<String>,
     surface: String,
     work_tree_enabled: bool,
+    origin_branch_context: Option<String>,
+    boundary_parent: parking_lot::Mutex<Option<String>>,
 }
 
 impl ContextLedgerCompactionStrategy {
@@ -148,6 +150,18 @@ impl ContextLedgerCompactionStrategy {
         surface: String,
         work_tree_enabled: bool,
     ) -> Self {
+        // The project's active leaf can change in a concurrent session. Only the
+        // branch the run started on belongs in its later compaction requests.
+        let (branch_parent, origin_branch_context) = if work_tree_enabled {
+            Self::branch_context(crate::storage::work_tree::WorkTreeScope {
+                surface: surface.clone(),
+                project_id: project_id.clone(),
+                session_id: Some(session_id.clone()),
+            })
+        } else {
+            None
+        }
+        .unzip();
         Self {
             llm,
             config,
@@ -155,6 +169,8 @@ impl ContextLedgerCompactionStrategy {
             project_id,
             surface,
             work_tree_enabled,
+            origin_branch_context,
+            boundary_parent: parking_lot::Mutex::new(branch_parent),
         }
     }
 }
@@ -183,7 +199,7 @@ impl CompactionStrategy for ContextLedgerCompactionStrategy {
             }),
         );
 
-        let branch_context = self.active_branch_context();
+        let branch_context = self.origin_branch_context.as_deref();
         let compactor = Compactor::new(
             self.llm.clone(),
             &self.config.provider_type,
@@ -192,7 +208,7 @@ impl CompactionStrategy for ContextLedgerCompactionStrategy {
             self.config.base_url.as_deref(),
             self.config.context_window_tokens,
         )
-        .with_context_header(branch_context.clone());
+        .with_context_header(branch_context.map(str::to_owned));
         let mut invocations = Vec::new();
         let result = compactor.compact(history, &mut invocations).await;
         if result.compacted {
@@ -212,8 +228,8 @@ impl CompactionStrategy for ContextLedgerCompactionStrategy {
                     "afterTokens": result.after_tokens,
                 }),
             );
-            self.record_conversation_compaction(&result, branch_context.as_deref(), None);
-            self.record_work_tree_boundary(&result, branch_context.as_deref());
+            self.record_conversation_compaction(&result, branch_context, None);
+            self.record_work_tree_boundary(&result, branch_context);
         }
         Ok(CompactionOutcome {
             changed: result.compacted,
@@ -312,19 +328,9 @@ impl ContextLedgerCompactionStrategy {
         CompactionOutcome { changed: true }
     }
 
-    fn active_branch_context(&self) -> Option<String> {
-        if !self.work_tree_enabled {
-            return None;
-        }
-        let scope = crate::storage::work_tree::WorkTreeScope {
-            surface: self.surface.clone(),
-            project_id: self.project_id.clone(),
-            session_id: Some(self.session_id.clone()),
-        };
+    fn branch_context(scope: crate::storage::work_tree::WorkTreeScope) -> Option<(String, String)> {
         let summaries = crate::storage::work_tree::active_branch_summaries(scope, 12).ok()?;
-        if summaries.is_empty() {
-            return None;
-        }
+        let leaf = summaries.last()?.id.clone();
         let rows = summaries
             .into_iter()
             .map(|node| {
@@ -341,9 +347,12 @@ impl ContextLedgerCompactionStrategy {
                 )
             })
             .collect::<Vec<_>>();
-        Some(format!(
-            "Active work-tree branch to preserve while compacting:\n{}",
-            rows.join("\n")
+        Some((
+            leaf,
+            format!(
+                "Active work-tree branch to preserve while compacting:\n{}",
+                rows.join("\n")
+            ),
         ))
     }
 
@@ -362,12 +371,13 @@ impl ContextLedgerCompactionStrategy {
         let body = branch_context
             .map(|context| format!("{summary}\n\n{context}"))
             .unwrap_or_else(|| summary.clone());
-        if let Err(error) =
-            crate::storage::work_tree::record_node(crate::storage::work_tree::WorkTreeNodeInput {
+        let mut parent = self.boundary_parent.lock();
+        match crate::storage::work_tree::record_node_on_session_branch(
+            crate::storage::work_tree::WorkTreeNodeInput {
                 surface: self.surface.clone(),
                 project_id: self.project_id.clone(),
                 session_id: Some(self.session_id.clone()),
-                parent_id: None,
+                parent_id: parent.clone(),
                 kind: "context_boundary".to_string(),
                 title: Some("Context compacted".to_string()),
                 summary: Some(summary),
@@ -383,9 +393,12 @@ impl ContextLedgerCompactionStrategy {
                     "source": "context-mode",
                 }),
                 make_active: true,
-            })
-        {
-            tracing::debug!("failed to record context boundary work-tree node: {error}");
+            },
+        ) {
+            Ok(node) => *parent = Some(node.id),
+            Err(error) => {
+                tracing::debug!("failed to record context boundary work-tree node: {error}")
+            }
         }
     }
 
@@ -664,6 +677,96 @@ mod tests {
             // 60k window → 36k-token compaction trigger, 18k squash line.
             context_window_tokens: Some(60_000),
             ..AgentConfig::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn compaction_uses_the_branch_captured_before_another_session_advances() {
+        use crate::storage::work_tree::{load_tree, record_node, WorkTreeNodeInput, WorkTreeScope};
+        let _ = crate::storage::db::init_with_connection(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
+        let project_id = format!("ctx-project-{}", uuid::Uuid::new_v4());
+        let record = |session: &str, summary: &str| {
+            record_node(WorkTreeNodeInput {
+                surface: "workroom".into(),
+                project_id: Some(project_id.clone()),
+                session_id: Some(session.into()),
+                kind: "user_prompt".into(),
+                parent_id: None,
+                title: None,
+                summary: Some(summary.into()),
+                body: None,
+                label: None,
+                status: None,
+                external_id: None,
+                metadata: serde_json::json!({}),
+                make_active: true,
+            })
+            .unwrap()
+        };
+        let origin = record("origin", "Keep the quarterly comparison");
+        let llm = Arc::new(RecordingSummarizer {
+            calls: Mutex::new(Vec::new()),
+        });
+        let mut config = test_config();
+        config.context_window_tokens = Some(4_000);
+        let strategy = ContextLedgerCompactionStrategy::new(
+            llm.clone(),
+            config,
+            "origin".into(),
+            Some(project_id.clone()),
+            "workroom".into(),
+            true,
+        );
+        let load = || {
+            load_tree(WorkTreeScope {
+                surface: "workroom".into(),
+                project_id: Some(project_id.clone()),
+                session_id: None,
+            })
+            .unwrap()
+        };
+        let history = || {
+            (0..40)
+                .map(|i| Message::user(format!("turn {i} {}", "quarter ".repeat(140))))
+                .collect::<Vec<_>>()
+        };
+
+        let own_step = record("origin", "Original run continued");
+        assert!(strategy.compact(&mut history()).await.unwrap().changed);
+        let snapshot = load();
+        let first = &snapshot.nodes[0].children[0].children[0];
+        assert_eq!(first.kind, "context_boundary");
+        assert_eq!(first.parent_id.as_deref(), Some(own_step.id.as_str()));
+        assert_eq!(snapshot.active_node_id.as_deref(), Some(first.id.as_str()));
+
+        let foreign = record("other", "UNRELATED_BRANCH_SENTINEL");
+        assert!(strategy.compact(&mut history()).await.unwrap().changed);
+        let tree = load();
+        assert_eq!(tree.nodes[0].id, origin.id);
+        assert_eq!(tree.active_node_id.as_deref(), Some(foreign.id.as_str()));
+        let children = &tree.nodes[0].children[0].children[0].children;
+        let second = children
+            .iter()
+            .find(|node| node.kind == "context_boundary")
+            .unwrap();
+        assert_eq!(second.parent_id.as_deref(), Some(first.id.as_str()));
+        assert_eq!(second.session_id.as_deref(), Some("origin"));
+        assert!(second.body.contains("Keep the quarterly comparison"));
+        assert!(!second.body.contains("UNRELATED_BRANCH_SENTINEL"));
+        assert!(children
+            .iter()
+            .find(|node| node.id == foreign.id)
+            .unwrap()
+            .children
+            .is_empty());
+
+        let calls = llm.calls.lock();
+        assert_eq!(calls.len(), 2);
+        for call in calls.iter() {
+            assert!(call[1].content.contains("Keep the quarterly comparison"));
+            assert!(!call[1].content.contains("UNRELATED_BRANCH_SENTINEL"));
         }
     }
 

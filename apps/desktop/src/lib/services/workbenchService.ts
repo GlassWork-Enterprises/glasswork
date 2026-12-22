@@ -44,6 +44,7 @@ import { useSurfaceSessionStore, type WorkroomTurn } from '@/stores/surfaceSessi
 import { permissionModeForRun } from '@/lib/permissionMode';
 import { buildDurableRunLog } from '@/lib/services/workroomRunService';
 import { presentAgentRun, runCompletionText } from '@/lib/runPresentation';
+import { recoverableRunStopLabel } from '@/lib/runStopReason';
 import {
   agentRunPresentationUnchanged,
   friendlyRunError,
@@ -438,7 +439,8 @@ async function finishWorkbenchRun(active: ActiveWorkbenchRun, agent: AgentSessio
   const store = useSurfaceSessionStore.getState();
   const response = [...agent.steps].reverse().find((step) => step.type === 'response');
   const error = [...agent.steps].reverse().find((step) => step.type === 'error');
-  const stopped = !response && agent.steps.some((step) => step.type === 'run_stopped' && step.reason === 'user_stop');
+  const stopped = !response && (error?.errorCode === 'user_stop'
+    || agent.steps.some((step) => step.type === 'run_stopped' && step.reason === 'user_stop'));
   const failed = !response && !stopped && Boolean(error);
   const completedAt = Date.now();
   if (response?.content?.trim()) {
@@ -470,26 +472,31 @@ async function finishWorkbenchRun(active: ActiveWorkbenchRun, agent: AgentSessio
       }).catch(() => store.updateTurn(turnId, { anchorsPending: false }));
     }
   }
+  const errorCode = stopped ? 'user_stop' : error?.errorCode ?? 'agent_error';
+  const reason = failed ? friendlyRunError(error?.content ?? '') : '';
+  const detail = reason ? `${recoverableRunStopLabel(errorCode) ?? 'Run failed'}: ${reason}` : '';
+  let handoff: ConversationMessage | null | undefined;
   if ((failed || stopped) && lane.ledgerRunId) {
-    await finalizeRun({
+    const finalized = await finalizeRun({
       runId: lane.ledgerRunId,
       status: stopped ? 'cancelled' : 'failed',
-      errorCode: stopped ? 'user_stop' : 'agent_error',
+      message: detail ? { content: detail } : null,
+      errorCode,
       errorMessage: stopped ? 'Run stopped by user.' : error?.content ?? 'Run failed.',
     });
+    handoff = finalized.message;
   }
   const runLog = stopped
     ? presentAgentRun({ session: agent, lane, status: 'done', completedAt, stopped: true }).runLog
     : await buildDurableRunLog(agent, lane, failed ? 'failed' : 'done', completedAt);
-  const reason = failed ? friendlyRunError(error?.content ?? '') : '';
+  if (runLog && (failed || stopped)) runLog.stopReason = errorCode;
   if (lane.statusTurnId) store.updateTurn(lane.statusTurnId, {
-    content: failed ? reason || 'Run failed.' : runCompletionText('done', completedAt - lane.startedAt, stopped),
+    content: runCompletionText(failed ? 'failed' : 'done', completedAt - lane.startedAt, stopped, false, errorCode),
     status: failed ? 'failed' : 'done',
     runLog,
   });
-  // The status turn renders its run log, whose headline carries no reason;
-  // say it in one line under the run, as the Workroom does.
-  if (reason) store.appendTurn({ role: 'system', content: `Run failed: ${reason}`, threadKey });
+  if (handoff) store.appendTurn({ id: handoff.id, role: 'agent', content: handoff.content, threadKey });
+  else if (detail) store.appendTurn({ role: 'system', content: detail, threadKey });
   // The run's saved files, whatever its outcome, as the Workroom shows them
   // (appendArtifactVersionTurn): a failed or stopped run can still have
   // written work. A failed lookup shows nothing now; the next transcript

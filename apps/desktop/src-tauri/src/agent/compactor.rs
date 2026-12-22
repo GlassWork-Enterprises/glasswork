@@ -143,6 +143,20 @@ impl Compactor {
         let before_count = history.len();
         let before_tokens = context_window::estimate_tokens(history);
 
+        // Commit the candidate only after a valid summary or a successful clear-only
+        // pass. A failed partial summary must leave even the original tool text intact.
+        let mut candidate = history.clone();
+        let unchanged = CompactionResult {
+            before_count,
+            after_count: before_count,
+            before_tokens,
+            after_tokens: before_tokens,
+            compacted: false,
+            cleared_tool_results: 0,
+            summarized_messages: 0,
+            summary: None,
+        };
+
         // Tier 1 — clear stale tool results first (restorable stubs keep
         // the locator). If that alone brings us back under the trigger,
         // skip summarisation entirely: clearing is cheaper, lossless-by-
@@ -152,17 +166,18 @@ impl Compactor {
             .or_else(|| context_window::context_window_tokens(&self.provider_type, &self.model))
             .unwrap_or(context_window::DEFAULT_CONTEXT_WINDOW_TOKENS);
         let cleared = context_window::clear_stale_tool_results_with_budget(
-            history,
+            &mut candidate,
             context_window::tool_evidence_budget_tokens(window, None),
         );
         if cleared > 0
             && !context_window::should_compact_with_window(
-                history,
+                &candidate,
                 &self.provider_type,
                 &self.model,
                 self.context_window_tokens,
             )
         {
+            *history = candidate;
             let after_tokens = context_window::estimate_tokens(history);
             return CompactionResult {
                 before_count,
@@ -176,33 +191,17 @@ impl Compactor {
             };
         }
 
-        let window = self
-            .context_window_tokens
-            .or_else(|| context_window::context_window_tokens(&self.provider_type, &self.model))
-            .unwrap_or(context_window::DEFAULT_CONTEXT_WINDOW_TOKENS);
-        let (head, middle, tail) = context_window::split_for_compaction(
-            history,
+        let (head, middle, _) = context_window::split_for_compaction(
+            &candidate,
             context_window::preserve_head_tokens(window),
             context_window::preserve_tail_tokens(window),
         );
         if middle.is_empty() {
-            return CompactionResult {
-                before_count,
-                after_count: before_count,
-                before_tokens,
-                after_tokens: before_tokens,
-                compacted: false,
-                cleared_tool_results: cleared,
-                summarized_messages: 0,
-                summary: None,
-            };
+            return unchanged;
         }
-
-        let head_owned = head.to_vec();
-        let middle_owned = middle.to_vec();
-        let tail_owned = tail.to_vec();
-
-        let summary_prompt = build_summary_prompt(&middle_owned, self.context_header.as_deref());
+        let summarized_messages = middle.len();
+        let replace = head.len()..head.len() + summarized_messages;
+        let summary_prompt = build_summary_prompt(middle, self.context_header.as_deref());
 
         let started = Utc::now();
         let summary_messages = vec![
@@ -228,7 +227,11 @@ impl Compactor {
         // The cheap tier may not be enabled on this key; the run's own
         // model always is. Failing compaction outright would leave the
         // history to overflow the window.
-        if summary_call.is_err() && summary_model != self.model {
+        if summary_model != self.model
+            && summary_call
+                .as_ref()
+                .is_err_and(|error| !crate::llm::blocks_model_fallback(error.as_ref()))
+        {
             tracing::warn!(
                 target: "agent::compactor",
                 "summariser model {summary_model} failed; retrying on the run model {}",
@@ -267,19 +270,10 @@ impl Compactor {
                     started,
                     completed,
                 ));
-                return CompactionResult {
-                    before_count,
-                    after_count: before_count,
-                    before_tokens,
-                    after_tokens: before_tokens,
-                    compacted: false,
-                    cleared_tool_results: cleared,
-                    summarized_messages: 0,
-                    summary: None,
-                };
+                return unchanged;
             }
         };
-        let summary_msg = summary_response.content.trim().to_string();
+        let summary = summary_response.complete_text();
         let completed = Utc::now();
 
         // Bill against the model that actually answered — the cheap tier,
@@ -294,9 +288,11 @@ impl Compactor {
             "compactor",
             self.provider_type.clone(),
             billed_model.clone(),
-            format!("compacted {} messages into a summary", middle_owned.len()),
-            true,
-            None,
+            format!("summarize {summarized_messages} history messages"),
+            summary.is_some(),
+            summary
+                .is_none()
+                .then(|| "No complete text summary returned".into()),
             started,
             completed,
         );
@@ -309,14 +305,12 @@ impl Compactor {
         }
         trace_invocations.push(invocation);
 
-        let summary_message = summary_message(middle_owned.len(), &summary_msg);
-
-        let mut new_history = Vec::with_capacity(head_owned.len() + 1 + tail_owned.len());
-        new_history.extend(head_owned);
-        new_history.push(summary_message);
-        new_history.extend(tail_owned);
-
-        *history = new_history;
+        let Some(summary) = summary else {
+            tracing::warn!(target: "agent::compactor", "incomplete summary; keeping original history");
+            return unchanged;
+        };
+        candidate.splice(replace, [summary_message(summarized_messages, summary)]);
+        *history = candidate;
         let after_count = history.len();
         let after_tokens = context_window::estimate_tokens(history);
 
@@ -336,8 +330,8 @@ impl Compactor {
             after_tokens,
             compacted: true,
             cleared_tool_results: cleared,
-            summarized_messages: middle_owned.len(),
-            summary: Some(summary_msg),
+            summarized_messages,
+            summary: Some(summary.to_owned()),
         }
     }
 }
@@ -391,6 +385,81 @@ fn build_summary_prompt(messages: &[Message], context_header: Option<&str>) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_terminal_summary_error_never_dispatches_the_fallback_model() {
+        use crate::llm::{ChatResponse, ToolDefinition};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Refused(AtomicUsize);
+        #[async_trait::async_trait]
+        impl ChatClient for Refused {
+            async fn chat(
+                &self,
+                target: ModelTarget<'_>,
+                _: Vec<Message>,
+                _: Option<&[ToolDefinition]>,
+            ) -> Result<ChatResponse, Box<dyn std::error::Error + Send + Sync>> {
+                assert_eq!(target.model, "gpt-5.4-mini");
+                self.0.fetch_add(1, Ordering::Relaxed);
+                Err(Box::new(crate::spending::SpendingDenied(
+                    "test allowance".into(),
+                )))
+            }
+        }
+        let client = Arc::new(Refused(AtomicUsize::new(0)));
+        let compactor =
+            Compactor::new(client.clone(), "openai", "gpt-5.4", None, None, Some(4_000));
+        let mut history: Vec<_> = (0..40)
+            .map(|i| Message::user(format!("{i} {}", "data ".repeat(200))))
+            .collect();
+        let result = compactor.compact(&mut history, &mut Vec::new()).await;
+        assert_eq!(client.0.load(Ordering::Relaxed), 1);
+        assert!(!result.compacted);
+        assert_eq!(history.len(), 40);
+    }
+
+    #[tokio::test]
+    async fn incomplete_summaries_preserve_every_original_message() {
+        use crate::agent::transcript::ReplayChatClient;
+        use serde_json::json;
+        for (content, limited, calls) in [
+            ("  ", false, json!(null)),
+            ("partial", true, json!(null)),
+            (
+                "try this instead",
+                false,
+                json!([{"id":"c1","function":{"name":"inspect","arguments":"{}"}}]),
+            ),
+        ] {
+            let reply = serde_json::from_value(json!({
+                "model": "fixture", "content": content, "outputLimitReached": limited,
+                "toolCalls": calls, "usage":{"promptTokens":20,"completionTokens":3,"totalTokens":23}
+            })).unwrap();
+            let client = Arc::new(ReplayChatClient::new(vec![reply], Default::default()));
+            let compactor =
+                Compactor::new(client.clone(), "ollama", "fixture", None, None, Some(4_000));
+            let mut history = vec![Message::system("Original system")];
+            for turn in 0..40 {
+                history.push(Message::assistant(format!(
+                    "turn {turn}: {}",
+                    "facts ".repeat(220)
+                )));
+                history.push(Message::tool_result(
+                    format!("tool-{turn}"),
+                    "evidence ".repeat(200),
+                ));
+            }
+            let original = serde_json::to_value(&history).unwrap();
+            let mut calls = Vec::new();
+            let result = compactor.compact(&mut history, &mut calls).await;
+            assert!(!result.compacted);
+            assert_eq!(result.cleared_tool_results, 0);
+            assert_eq!(client.unserved(), 0);
+            assert_eq!(serde_json::to_value(history).unwrap(), original);
+            assert!(!calls[0].success);
+            assert_eq!(calls[0].tokens_output, Some(3));
+        }
+    }
 
     #[test]
     fn user_text_cannot_masquerade_as_compacted_history() {

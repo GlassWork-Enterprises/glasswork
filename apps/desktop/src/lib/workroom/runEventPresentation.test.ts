@@ -1755,6 +1755,11 @@ describe('run event presentation', () => {
     }
   });
 
+  it('keeps provider interruption handoffs even when the partial answer mentions another error', () => {
+    const handoff = 'Ollama response incomplete: stream ended.\n\nPartial answer:\nThe source recorded 503 requests with no response.';
+    expect(friendlyRunError(handoff)).toBe(handoff);
+  });
+
   it('never rewrites a failure GlassWork did not retry into one it retried', () => {
     // A stream cut mid-reasoning can carry the provider's overloaded error;
     // the host did not retry, so the copy must not claim it did.

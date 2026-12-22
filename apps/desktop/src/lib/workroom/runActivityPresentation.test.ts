@@ -114,6 +114,18 @@ describe('typed run activity presentation', () => {
     }
   });
 
+  it('shows an unsaved history warning without presenting it as a model retry', () => {
+    const label = "GlassWork could not save part of this run's activity.";
+    const log = agentSessionToRunLog({
+      ...emptyAgentSession(), steps: [{
+        type: 'progress', phase: 'ledger_write_failed', content: label, timestamp: 1_100,
+      }],
+    }, lane, 'running');
+    const row = presentRunActivity(log?.events ?? [], { running: true }).rows[0];
+    expect(row).toMatchObject({ label, state: 'warning' });
+    expect(row.technicalDetails.some(detail => detail.kind === 'retry')).toBe(false);
+  });
+
   it('shows budget notices as visible cautions in live and replayed activity without retry framing', () => {
     // Presentation depends on the typed phase, not the wording or numbers.
     const notice = 'The configured turn limit is approaching.\nPreserve the requested scope and finish the remaining work.';

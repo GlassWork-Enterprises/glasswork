@@ -256,7 +256,6 @@ impl OpenAiCompatibleAdapter {
             status.as_deref(),
             incomplete_reason.as_deref(),
         )
-        .map_err(Into::into)
     }
 
     /// Streaming Responses chat with full tool-call support, mirroring
@@ -413,22 +412,40 @@ impl OpenAiCompatibleAdapter {
                     break;
                 };
                 let chunk = chunk_result.map_err(|error| {
-                    super::transport_error::describe(
+                    let detail = super::transport_error::describe(
                         &self.config.name,
                         "Responses stream",
                         error,
                         api_key,
+                    );
+                    super::IncompleteReply::stream_read_error(
+                        &self.config.name,
+                        detail,
+                        &mut state.content,
                     )
                 })?;
                 lines.push(&chunk);
                 while let Some(data) = lines.next_data(&self.config.name) {
-                    let data = data?;
+                    let data = data.map_err(|detail| {
+                        super::IncompleteReply::stream_read_error(
+                            &self.config.name,
+                            detail,
+                            &mut state.content,
+                        )
+                    })?;
+                    if data.trim().is_empty() {
+                        continue;
+                    }
                     if data.trim() == "[DONE]" {
                         break 'outer;
                     }
-                    let Ok(event) = serde_json::from_str::<Value>(&data) else {
-                        continue;
-                    };
+                    let event = serde_json::from_str::<Value>(&data).map_err(|_| {
+                        super::IncompleteReply::new(
+                            &self.config.name,
+                            "invalid Responses stream event",
+                            std::mem::take(&mut state.content),
+                        )
+                    })?;
                     apply_responses_event(&event, &mut state, on_delta);
                     if state.terminal {
                         break 'outer;
@@ -448,6 +465,15 @@ impl OpenAiCompatibleAdapter {
                 }
             }
             if let Some(error) = state.error.take() {
+                if !state.content.is_empty() {
+                    let detail = super::redact::bounded(&error, api_key, MAX_ERROR_DETAIL_CHARS);
+                    return Err(super::IncompleteReply::new(
+                        &self.config.name,
+                        &detail,
+                        state.content,
+                    )
+                    .into());
+                }
                 if let Some(reason) = state.automatic_replay_stop_reason() {
                     return Err(ProviderRetryStopped::new(
                         &self.config.name,
@@ -476,10 +502,19 @@ impl OpenAiCompatibleAdapter {
                 )
                 .into());
             }
+            if !state.terminal {
+                return Err(super::IncompleteReply::new(
+                    &self.config.name,
+                    "stream ended before its terminal response",
+                    state.content,
+                )
+                .into());
+            }
             return finalize_chat_response(
                 &self.config.name,
                 state.response_model,
                 ParsedOutput {
+                    refused: state.refused,
                     content: state.content,
                     tool_calls: state.tool_calls,
                     reasoning_details: state.reasoning_details,
@@ -487,8 +522,7 @@ impl OpenAiCompatibleAdapter {
                 state.usage,
                 state.status.as_deref(),
                 state.incomplete_reason.as_deref(),
-            )
-            .map_err(Into::into);
+            );
         }
     }
 }
@@ -688,6 +722,7 @@ fn is_reasoning_summary_rejection(error_text: &str) -> bool {
 
 #[derive(Default)]
 struct ParsedOutput {
+    refused: bool,
     content: String,
     tool_calls: Vec<ToolCall>,
     reasoning_details: Vec<Value>,
@@ -729,6 +764,7 @@ fn parse_output_items(output: &[Value], model: &str) -> ParsedOutput {
                             }
                         }
                         Some("refusal") => {
+                            parsed.refused = true;
                             if let Some(refusal) = part.get("refusal").and_then(Value::as_str) {
                                 text.push_str(refusal);
                             }
@@ -816,7 +852,27 @@ fn finalize_chat_response(
     usage: Option<Usage>,
     status: Option<&str>,
     incomplete_reason: Option<&str>,
-) -> Result<ChatResponse, String> {
+) -> Result<ChatResponse, Box<dyn std::error::Error + Send + Sync>> {
+    if parsed.refused {
+        return Err(super::IncompleteReply::new(
+            provider_name,
+            "provider refused the request",
+            parsed.content,
+        )
+        .into());
+    }
+    let limited = status == Some("incomplete") && incomplete_reason == Some("max_output_tokens");
+    if !limited && (status != Some("completed") || incomplete_reason.is_some()) {
+        let reason = incomplete_reason
+            .or(status)
+            .unwrap_or("missing response status");
+        return Err(super::IncompleteReply::new(
+            provider_name,
+            &super::redact::bounded(reason, None, 96),
+            parsed.content,
+        )
+        .into());
+    }
     let tool_calls: Vec<ToolCall> = parsed
         .tool_calls
         .into_iter()
@@ -836,7 +892,8 @@ fn finalize_chat_response(
             &response_model,
             finish_reason,
             None,
-        ));
+        )
+        .into());
     }
     Ok(ChatResponse {
         output_limit_reached: incomplete_reason == Some("max_output_tokens"),
@@ -858,6 +915,7 @@ fn finalize_chat_response(
 }
 
 struct ResponsesStreamState {
+    refused: bool,
     content: String,
     tool_calls: Vec<ToolCall>,
     reasoning_details: Vec<Value>,
@@ -888,6 +946,7 @@ struct ResponsesStreamState {
 impl ResponsesStreamState {
     fn new(model: &str) -> Self {
         Self {
+            refused: false,
             content: String::new(),
             tool_calls: Vec::new(),
             reasoning_details: Vec::new(),
@@ -952,6 +1011,7 @@ fn apply_responses_event(
             }
         }
         "response.output_text.delta" | "response.refusal.delta" => {
+            state.refused |= event_type == "response.refusal.delta";
             if let Some(text) = event
                 .get("delta")
                 .and_then(Value::as_str)
@@ -961,6 +1021,7 @@ fn apply_responses_event(
             }
         }
         "response.output_text.done" | "response.refusal.done" => {
+            state.refused |= event_type == "response.refusal.done";
             let key = stream_item_key(event);
             // The done event repeats text its deltas already carried.
             let already_streamed = match &key {
@@ -1101,6 +1162,9 @@ fn apply_responses_event(
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .or_else(|| Some(event_type.trim_start_matches("response.").to_string()));
+            if event_type == "response.incomplete" {
+                state.status = Some("incomplete".into());
+            }
             state.incomplete_reason = response
                 .get("incomplete_details")
                 .and_then(|details| details.get("reason"))
@@ -1132,6 +1196,7 @@ fn apply_responses_event(
             // assembled state where the payload is silent.
             if let Some(output) = response.get("output").and_then(Value::as_array) {
                 let parsed = parse_output_items(output, &state.requested_model);
+                state.refused |= parsed.refused;
                 if !parsed.content.is_empty() {
                     state.content = parsed.content;
                 }
@@ -1587,6 +1652,7 @@ mod tests {
             "OpenAI",
             state.response_model.clone(),
             ParsedOutput {
+                refused: state.refused,
                 content: state.content.clone(),
                 tool_calls: state.tool_calls.clone(),
                 reasoning_details: state.reasoning_details.clone(),

@@ -1,6 +1,10 @@
 import type { Project, Session } from '@/lib/ipc/core';
 import * as readiness from '@/lib/modelReadiness';
 import { useNavigationStore } from '@/stores/navigationStore';
+import { useGrStore } from '@/stores/grStore';
+import { unfinishedRunEnding } from '@/lib/runPresentation';
+import * as completionSound from '@/lib/completionSound';
+import { AgentRunError } from './threadRuntime';
 import { useSurfaceSessionStore, workroomTurnKey } from '@/stores/surfaceSessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import * as conversation from './conversationService';
@@ -298,7 +302,7 @@ describe('task model and mode selection', () => {
   });
 });
 
-describe('typed retry phrases', () => {
+describe('interactive Workroom submission', () => {
   const project: Project = {
     id: 'meta', name: 'Meta', workingDirectory: '/tmp/meta', additionalDirectories: [],
     pinned: false, sortOrder: 0, collapsed: false, permissionLevel: 'standard', projectType: 'folder',
@@ -317,6 +321,72 @@ describe('typed retry phrases', () => {
     useNavigationStore.getState().setActiveSession('workroom', 'a');
   });
   afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each([
+    ['no_progress', 'failed', 'paused', false],
+    ['max_output_tokens', 'failed', 'paused', false],
+    ['user_stop', 'cancelled', 'stopped', false],
+    ['empty_response', 'failed', 'failed', false],
+    ['no_progress', 'failed', 'paused', true],
+  ] as const)('keeps Grounded Research %s / %s / %s when already terminal is %s', async (code, status, ending, alreadyTerminal) => {
+    const prompt = 'Summarize the evidence';
+    const detail = 'Run incomplete: the source review stopped.\n\nPartial answer:\nFixture finding.';
+    const thread = { id: task.id, title: task.name, mode: 'grounded_research', pinned: false, sortOrder: 0, createdAt: '', updatedAt: '' };
+    const user = { id: 'ask', threadId: task.id, role: 'user', mode: thread.mode, content: prompt,
+      contentFormat: 'markdown', status: 'complete', source: 'user', createdAt: '' };
+    const run = { id: 'run', threadId: task.id, userMessageId: user.id, mode: thread.mode, status: 'running', startedAt: '' };
+    useSurfaceSessionStore.getState().setRunMode(workroomTurnKey(project.id, task.id), 'grounded_research');
+    vi.spyOn(readiness, 'guideToUsableModel').mockResolvedValue(false);
+    vi.spyOn(api, 'llmModelContextLength').mockResolvedValue(8192);
+    vi.spyOn(api, 'updateSession').mockImplementation(async (updated) => updated);
+    vi.spyOn(conversation, 'ensureThreadForSession').mockResolvedValue(thread);
+    vi.spyOn(conversation, 'appendUserMessage').mockResolvedValue(user);
+    vi.spyOn(conversation, 'startRun').mockResolvedValue(run);
+    vi.spyOn(conversation, 'buildContextForRun').mockResolvedValue({
+      prompt, snapshot: { id: 'context', threadId: task.id, runId: run.id, createdAt: '', strategy: 'fixture', messages: {}, sources: [], omitted: [] },
+    });
+    const analyze = vi.spyOn(useGrStore.getState(), 'analyze');
+    const chime = vi.spyOn(completionSound, 'playCompletionChime');
+    if (code === 'empty_response' || alreadyTerminal) {
+      analyze.mockResolvedValue({ query: prompt, mode: 'ask', answer: alreadyTerminal ? 'Late answer.' : '   ',
+        citations: [], claims: [], contradictions: [], unsupported: false });
+    } else {
+      analyze.mockRejectedValue(new AgentRunError(detail, code));
+    }
+    const finalize = vi.spyOn(conversation, 'finalizeRun').mockImplementation(async (args) => ({
+      run: { ...run, status: args.status, errorCode: args.errorCode },
+      message: args.message ? { ...user, id: 'handoff', role: 'assistant', content: args.message.content, status: args.status } : null,
+      citations: [],
+    }));
+    if (alreadyTerminal) {
+      vi.spyOn(conversation, 'appendRunEvent').mockImplementation(async (args) => ({
+        ...args, id: 'event', sequence: 1, status: 'complete', startedAt: '',
+      }));
+      vi.spyOn(runService, 'buildDurableRunLog').mockResolvedValue(undefined);
+      finalize.mockResolvedValueOnce({ run: { ...run, status, errorCode: code, errorMessage: detail },
+        message: { ...user, id: 'handoff', role: 'assistant', content: detail, status }, citations: [] });
+    }
+
+    await submitWorkroomTask({ source: 'interactive', task: prompt, project, createResearchWorkspace: async () => null,
+      setComposerText: vi.fn(), setSubmitting: vi.fn() });
+
+    const { turns } = useSurfaceSessionStore.getState();
+    const statusTurn = turns.find((turn) => turn.runId === run.id);
+    expect(statusTurn?.runLog?.stopReason).toBe(code);
+    expect(unfinishedRunEnding(statusTurn!)).toBe(ending);
+    expect(chime).not.toHaveBeenCalled();
+    expect(finalize).toHaveBeenCalledTimes(alreadyTerminal ? 2 : 1);
+    const args = finalize.mock.calls.at(-1)![0];
+    expect(args).toMatchObject({ runId: run.id, status, errorCode: code });
+    if (code === 'user_stop') {
+      expect(args.message).toBeNull();
+      expect(turns).toHaveLength(2);
+    } else {
+      const message = code === 'empty_response' ? 'Grounded Research returned an empty answer.' : detail;
+      expect(args.message?.content).toBe(message);
+      expect(turns).toContainEqual(expect.objectContaining({ id: 'handoff', role: 'agent', content: message }));
+    }
+  });
 
   it.each(['a', 'New thread'])('sends an ordinary message and preserves or initializes the title: %s', async (name) => {
     useSessionStore.setState({ sessions: [{ ...task, name }] });

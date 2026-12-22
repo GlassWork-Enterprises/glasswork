@@ -56,6 +56,10 @@ impl EventSink for TimedSink {
             .push((self.started.elapsed().as_millis() as u64, event.clone()));
         self.inner.emit(event).await;
     }
+
+    async fn flush(&self) {
+        self.inner.flush().await;
+    }
 }
 
 fn is_validation(command: &str) -> bool {

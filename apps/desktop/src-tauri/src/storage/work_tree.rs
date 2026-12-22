@@ -98,6 +98,35 @@ pub struct WorkTreeBranchSummary {
 pub fn record_node(
     input: WorkTreeNodeInput,
 ) -> Result<WorkTreeNode, Box<dyn std::error::Error + Send + Sync>> {
+    insert_node(input, ParentSelection::ActiveOrExplicit)
+}
+
+/// Add delayed evidence under its run's saved parent. Advance an active
+/// descendant only when every intervening node belongs to this same session.
+pub(crate) fn record_node_on_session_branch(
+    input: WorkTreeNodeInput,
+) -> Result<WorkTreeNode, Box<dyn std::error::Error + Send + Sync>> {
+    insert_node(input, ParentSelection::SessionBranch)
+}
+
+/// Attach a direct child to an established evidence node, even when the
+/// same session has moved on. Make it active only if its parent still is.
+pub(crate) fn record_child_if_parent_active(
+    input: WorkTreeNodeInput,
+) -> Result<WorkTreeNode, Box<dyn std::error::Error + Send + Sync>> {
+    insert_node(input, ParentSelection::ExactBranchParent)
+}
+
+enum ParentSelection {
+    ActiveOrExplicit,
+    SessionBranch,
+    ExactBranchParent,
+}
+
+fn insert_node(
+    input: WorkTreeNodeInput,
+    selection: ParentSelection,
+) -> Result<WorkTreeNode, Box<dyn std::error::Error + Send + Sync>> {
     let now = Utc::now().timestamp();
     let surface = normalize_surface(input.surface);
     let scope = WorkTreeScope {
@@ -110,11 +139,54 @@ pub fn record_node(
     let metadata_json = serde_json::to_string(&input.metadata)?;
 
     crate::storage::db::with_db(|conn| {
-        let parent_id = match input.parent_id.as_deref() {
-            Some(parent) if !parent.trim().is_empty() => Some(parent.trim().to_string()),
+        let tx = conn.unchecked_transaction()?;
+        let conn = &*tx;
+        let explicit = input
+            .parent_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
+        let active = match selection {
+            ParentSelection::ActiveOrExplicit if explicit.is_some() => None,
             _ => active_node_id_with_conn(conn, &scope_key)?,
         };
-        let root_id = match parent_id.as_deref() {
+        let (parent_id, make_active) = match selection {
+            ParentSelection::ActiveOrExplicit => {
+                (explicit.or(active.as_deref()), input.make_active)
+            }
+            ParentSelection::SessionBranch | ParentSelection::ExactBranchParent => {
+                // A caller may supply a snapshot from the frontend. Resolve its
+                // parent only inside this surface/project, including when inactive.
+                if let Some(parent) = explicit {
+                    let belongs: bool = conn.query_row(
+                        "SELECT EXISTS(
+                            SELECT 1 FROM work_tree_nodes WHERE id = ?1 AND scope_key = ?2
+                         )",
+                        params![parent, scope_key],
+                        |row| row.get(0),
+                    )?;
+                    if !belongs {
+                        return Err(
+                            "Saved work-tree parent is outside this scope or no longer exists"
+                                .into(),
+                        );
+                    }
+                }
+                let same_branch = active.as_deref() == explicit
+                    || match (selection, active.as_deref(), input.session_id.as_deref()) {
+                        (ParentSelection::SessionBranch, Some(leaf), Some(session)) => {
+                            session_branch_contains(conn, &scope_key, leaf, explicit, session)?
+                        }
+                        _ => false,
+                    };
+                if same_branch {
+                    (active.as_deref(), input.make_active)
+                } else {
+                    (explicit, false)
+                }
+            }
+        };
+        let root_id = match parent_id {
             Some(parent) => node_root_with_conn(conn, parent)?.unwrap_or_else(|| id.clone()),
             None => id.clone(),
         };
@@ -148,11 +220,37 @@ pub fn record_node(
                 now,
             ],
         )?;
-        if input.make_active {
+        if make_active {
             set_active_with_conn(conn, &scope_key, &scope, &id, now)?;
         }
-        load_node_with_conn(conn, &id, &mut HashSet::new())
+        let node = load_node_with_conn(conn, &id, &mut HashSet::new())?;
+        tx.commit()?;
+        Ok(node)
     })
+}
+
+fn session_branch_contains(
+    conn: &rusqlite::Connection,
+    scope: &str,
+    active_leaf: &str,
+    saved_parent: Option<&str>,
+    session: &str,
+) -> rusqlite::Result<bool> {
+    // Walk back through this session's own additions. A foreign node ends the
+    // walk unless that node itself is the leaf the run captured at startup.
+    conn.query_row(
+        "WITH RECURSIVE path(id, parent_id, session_id) AS (
+            SELECT id, parent_id, session_id FROM work_tree_nodes WHERE id = ?1 AND scope_key = ?2
+            UNION
+            SELECT n.id, n.parent_id, n.session_id FROM work_tree_nodes n JOIN path p ON n.id = p.parent_id
+            WHERE n.scope_key = ?2 AND p.session_id = ?3 AND p.id IS NOT ?4
+         )
+         SELECT EXISTS(
+            SELECT 1 FROM path WHERE id = ?4 OR (?4 IS NULL AND parent_id IS NULL AND session_id = ?3)
+         )",
+        params![active_leaf, scope, session, saved_parent],
+        |row| row.get(0),
+    )
 }
 
 pub fn load_tree(
@@ -349,7 +447,7 @@ pub fn active_branch_summaries(
         };
         let mut chain = Vec::new();
         let mut seen = HashSet::new();
-        loop {
+        while max_nodes == 0 || chain.len() < max_nodes {
             if !seen.insert(node_id.clone()) {
                 break;
             }
@@ -389,11 +487,7 @@ pub fn active_branch_summaries(
             node_id = parent;
         }
         chain.reverse();
-        if max_nodes > 0 && chain.len() > max_nodes {
-            Ok(chain.split_off(chain.len() - max_nodes))
-        } else {
-            Ok(chain)
-        }
+        Ok(chain)
     })
 }
 
@@ -712,6 +806,67 @@ mod tests {
         assert_eq!(tree.active_node_id.as_deref(), Some(second.id.as_str()));
         assert_eq!(tree.nodes.len(), 1);
         assert_eq!(tree.nodes[0].children.len(), 1);
+    }
+
+    #[test]
+    fn delayed_writes_to_an_initially_empty_tree_respect_scope_and_session() {
+        init_test_db();
+        let scope = WorkTreeScope {
+            surface: "workroom".into(),
+            project_id: Some(uuid::Uuid::new_v4().to_string()),
+            session_id: None,
+        };
+        let input = WorkTreeNodeInput {
+            surface: scope.surface.clone(),
+            project_id: scope.project_id.clone(),
+            session_id: Some("first-session".into()),
+            parent_id: None,
+            kind: "step".into(),
+            title: None,
+            summary: None,
+            body: None,
+            label: None,
+            status: None,
+            external_id: None,
+            metadata: serde_json::Value::Null,
+            make_active: true,
+        };
+        let root = record_node(input.clone()).unwrap();
+        let first = record_node_on_session_branch(input.clone()).unwrap();
+        assert_eq!(first.parent_id.as_ref(), Some(&root.id));
+        let direct = record_child_if_parent_active(WorkTreeNodeInput {
+            parent_id: Some(root.id.clone()),
+            ..input.clone()
+        })
+        .unwrap();
+        assert_eq!(direct.parent_id.as_ref(), Some(&root.id));
+        assert_eq!(
+            load_tree(scope.clone()).unwrap().active_node_id.as_ref(),
+            Some(&first.id)
+        );
+
+        let sibling = record_node_on_session_branch(WorkTreeNodeInput {
+            session_id: Some("other-session".into()),
+            ..input.clone()
+        })
+        .unwrap();
+        assert!(sibling.parent_id.is_none());
+        assert_eq!(
+            load_tree(scope.clone()).unwrap().active_node_id,
+            Some(first.id)
+        );
+
+        let other = record_node(WorkTreeNodeInput {
+            project_id: Some(uuid::Uuid::new_v4().to_string()),
+            ..input.clone()
+        })
+        .unwrap();
+        let invalid = record_node_on_session_branch(WorkTreeNodeInput {
+            parent_id: Some(other.id),
+            ..input
+        });
+        assert!(invalid.is_err());
+        assert_eq!(load_tree(scope).unwrap().nodes.len(), 2);
     }
 
     #[test]

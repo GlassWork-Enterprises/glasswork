@@ -23,7 +23,7 @@ describe('editableUserTurn', () => {
       status(runCompletionText('done', 1_000, true), 'done'),
       status(runCompletionText('failed', 1_000), 'failed'),
       status(RUN_INTERRUPTED_TEXT, 'done'),
-      status('Stopped.', 'failed'), // Grounded Research closes a stop as failed.
+      status('Stopped.', 'failed'), // Older Grounded Research status turns.
     ];
     for (const ending of endings) {
       expect(editableUserTurn([user('u1'), ending], false)).toEqual({ id: 'u1', prominent: true });

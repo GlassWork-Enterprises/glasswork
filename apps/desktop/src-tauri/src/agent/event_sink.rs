@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use tokio::sync::{mpsc, oneshot};
 
 /// The stop reason a user's Stop carries: the loop's `RunStopped` reason and
 /// the host's terminal `Error` code (`RunOutcome::error_code`).
@@ -494,6 +495,9 @@ impl AgentEvent {
 #[async_trait]
 pub trait EventSink: Send + Sync {
     async fn emit(&self, event: AgentEvent);
+
+    /// Finish earlier activity writes before the host finalizes this run.
+    async fn flush(&self) {}
 }
 
 pub struct TauriEventSink {
@@ -517,26 +521,106 @@ impl EventSink for TauriEventSink {
 pub const QUEUED_MESSAGE_SOURCE: &str = "run_queue";
 
 pub struct LedgerEventSink {
+    ledger: Arc<RunLedger>,
+    writer: OnceLock<mpsc::Sender<LedgerWrite>>,
+}
+
+enum LedgerWrite {
+    Event(Arc<AgentEvent>, Option<oneshot::Sender<()>>),
+    Flush(oneshot::Sender<()>),
+}
+
+struct RunLedger {
     inner: Arc<dyn EventSink>,
     thread_id: String,
     run_id: String,
-    tool_call_ids: Arc<Mutex<HashMap<String, String>>>,
+    tool_call_ids: Mutex<HashMap<String, String>>,
     /// Preserve failed execution outcomes when the later result updates the same row.
     /// Pre-execution rejections also carry their own typed error outcome.
-    failed_tool_calls: Arc<Mutex<HashSet<String>>>,
-    reasoning_by_iteration: Arc<Mutex<HashMap<u32, String>>>,
+    failed_tool_calls: Mutex<HashSet<String>>,
+    reasoning_by_iteration: Mutex<HashMap<u32, String>>,
+    warned_about_history: std::sync::atomic::AtomicBool,
 }
 
 impl LedgerEventSink {
     pub fn new(inner: Arc<dyn EventSink>, thread_id: String, run_id: String) -> Self {
         Self {
-            inner,
-            thread_id,
-            run_id,
-            tool_call_ids: Arc::new(Mutex::new(HashMap::new())),
-            failed_tool_calls: Arc::new(Mutex::new(HashSet::new())),
-            reasoning_by_iteration: Arc::new(Mutex::new(HashMap::new())),
+            ledger: Arc::new(RunLedger {
+                inner,
+                thread_id,
+                run_id,
+                tool_call_ids: Mutex::new(HashMap::new()),
+                failed_tool_calls: Mutex::new(HashSet::new()),
+                reasoning_by_iteration: Mutex::new(HashMap::new()),
+                warned_about_history: false.into(),
+            }),
+            writer: OnceLock::new(),
         }
+    }
+
+    fn writer(&self) -> &mpsc::Sender<LedgerWrite> {
+        self.writer.get_or_init(|| {
+            // One ordered queue per run. Slow storage can apply backpressure
+            // without building an unbounded list of pending activities.
+            let (tx, mut rx) = mpsc::channel(32);
+            let ledger = self.ledger.clone();
+            tokio::spawn(async move {
+                while let Some(write) = rx.recv().await {
+                    match write {
+                        LedgerWrite::Flush(done) => {
+                            let _ = done.send(());
+                        }
+                        LedgerWrite::Event(event, done) => {
+                            let db_event = event.clone();
+                            let run = ledger.clone();
+                            // SQLite may wait for the connection or for another writer.
+                            let notices =
+                                match tokio::task::spawn_blocking(move || run.persist(&db_event))
+                                    .await
+                                {
+                                    Ok(notices) => notices,
+                                    Err(error) => ledger
+                                        .history_warning(&event, "write activity", error)
+                                        .into_iter()
+                                        .collect(),
+                                };
+                            drop(event);
+                            for notice in notices {
+                                ledger.inner.emit(notice).await;
+                            }
+                            if let Some(done) = done {
+                                let _ = done.send(());
+                            }
+                        }
+                    }
+                }
+            });
+            tx
+        })
+    }
+}
+
+impl RunLedger {
+    fn history_warning(
+        &self,
+        event: &AgentEvent,
+        operation: &str,
+        error: impl std::fmt::Display,
+    ) -> Option<AgentEvent> {
+        tracing::warn!(target: "agent::event_sink", run_id = %self.run_id, %operation, %error, "run history write failed");
+        if self
+            .warned_about_history
+            .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            return None;
+        }
+        let payload = event.payload();
+        Some(AgentEvent::Progress {
+            session_id: payload["sessionId"].as_str()?.into(),
+            phase: "ledger_write_failed".into(),
+            iteration: payload["iteration"].as_u64().unwrap_or(0) as u32,
+            content: "GlassWork could not save part of this run's activity. Its history may be incomplete after reopening.".into(),
+        })
     }
 
     fn capture_reasoning_delta(&self, iteration: u32, delta: &str) {
@@ -576,42 +660,42 @@ impl LedgerEventSink {
     /// The next run's context and a reloaded transcript both read that
     /// branch, so without this row the turn existed only in the loop's
     /// memory. Returns the message id for the run event to point at.
-    fn persist_queued_message(&self, mode: &str, prompt: &str) -> Option<String> {
-        let appended = store::get_thread(&self.thread_id).and_then(|thread| {
-            let thread =
-                thread.ok_or_else(|| format!("thread {} does not exist", self.thread_id))?;
-            store::append_message(store::AppendMessageInput {
-                id: None,
-                thread_id: thread.id,
-                project_id: thread.project_id,
-                parent_message_id: None,
-                use_active_leaf_parent: true,
-                role: "user".to_string(),
-                mode: thread.mode,
-                content: prompt.to_string(),
-                content_format: None,
-                status: None,
-                source: QUEUED_MESSAGE_SOURCE.to_string(),
-                created_at: None,
-                run_id: Some(self.run_id.clone()),
-                retry_of_message_id: None,
-                metadata: json!({ "queueMode": mode }),
+    fn persist_queued_message(
+        &self,
+        mode: &str,
+        prompt: &str,
+    ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+        store::get_thread(&self.thread_id)
+            .and_then(|thread| {
+                let thread =
+                    thread.ok_or_else(|| format!("thread {} does not exist", self.thread_id))?;
+                store::append_message(store::AppendMessageInput {
+                    id: None,
+                    thread_id: thread.id,
+                    project_id: thread.project_id,
+                    parent_message_id: None,
+                    use_active_leaf_parent: true,
+                    role: "user".to_string(),
+                    mode: thread.mode,
+                    content: prompt.to_string(),
+                    content_format: None,
+                    status: None,
+                    source: QUEUED_MESSAGE_SOURCE.to_string(),
+                    created_at: None,
+                    run_id: Some(self.run_id.clone()),
+                    retry_of_message_id: None,
+                    metadata: json!({ "queueMode": mode }),
+                })
             })
-        });
-        match appended {
-            Ok(message) => Some(message.id),
-            Err(error) => {
-                tracing::warn!(
-                    target: "agent::event_sink",
-                    run_id = %self.run_id,
-                    "failed to persist queued message: {error}"
-                );
-                None
-            }
-        }
+            .map(|message| message.id)
     }
 
-    async fn persist_reasoning_summary(&self, iteration: u32) {
+    fn persist_reasoning_summary(
+        &self,
+        iteration: u32,
+        event: &AgentEvent,
+        notices: &mut Vec<AgentEvent>,
+    ) {
         let Some((reasoning, summary)) = self.take_reasoning(iteration) else {
             return;
         };
@@ -634,23 +718,9 @@ impl LedgerEventSink {
             status: Some("complete".to_string()),
         };
         match store::append_run_event(input) {
-            Ok(run_event) => {
-                self.inner
-                    .emit(AgentEvent::ConversationLedgerEventAppended {
-                        thread_id: run_event.thread_id,
-                        run_id: Some(run_event.run_id),
-                        event_type: run_event.event_type,
-                        sequence: run_event.sequence,
-                    })
-                    .await;
-            }
+            Ok(saved) => notices.push(ledger_notice(saved)),
             Err(error) => {
-                tracing::warn!(
-                    target: "agent::event_sink",
-                    run_id = %self.run_id,
-                    iteration,
-                    "failed to persist reasoning summary: {error}"
-                );
+                notices.extend(self.history_warning(event, "save reasoning summary", error))
             }
         }
     }
@@ -1170,78 +1240,112 @@ impl LedgerEventSink {
     }
 }
 
-#[async_trait]
-impl EventSink for LedgerEventSink {
-    async fn emit(&self, event: AgentEvent) {
-        // Raw answer deltas are preview-only. Raw reasoning is also kept out
-        // of the ledger, but accumulated long enough to persist one bounded,
-        // privacy-filtered summary when the model turn closes.
-        if let AgentEvent::ReasoningDelta {
-            iteration, delta, ..
-        } = &event
-        {
-            self.capture_reasoning_delta(*iteration, delta);
-            self.inner.emit(event).await;
-            return;
-        }
-        if matches!(
-            event,
-            AgentEvent::ConversationLedgerEventAppended { .. } | AgentEvent::AnswerDelta { .. }
-        ) {
-            self.inner.emit(event).await;
-            return;
-        }
+impl RunLedger {
+    fn persist(&self, event: &AgentEvent) -> Vec<AgentEvent> {
+        let mut notices = Vec::new();
         // A user stop has one durable row: the loop's `RunStopped`
         // ("Run stopped", cancelled). The host's terminal Error for the
         // same stop still goes out live, because `agent:error` is what ends
         // the Workroom lane, but a second row rehydrated every user stop as
         // "Run failed".
         if matches!(
-            &event,
+            event,
             AgentEvent::Error { error_code: Some(code), .. }
                 if LOOP_RECORDED_STOP_CODES.contains(&code.as_str())
         ) {
-            self.inner.emit(event).await;
-            return;
+            return notices;
         }
-        if let AgentEvent::TurnEnd { iteration, .. } = &event {
-            self.persist_reasoning_summary(*iteration).await;
+        if let AgentEvent::TurnEnd { iteration, .. } = event {
+            self.persist_reasoning_summary(*iteration, event, &mut notices);
         }
-        let mut run_event = self.to_run_event(&event);
-        if let AgentEvent::QueuedMessage { mode, prompt, .. } = &event {
-            if let Some(message_id) = self.persist_queued_message(mode, prompt) {
-                run_event.detail["messageId"] = json!(message_id);
+        let mut run_event = self.to_run_event(event);
+        if let AgentEvent::QueuedMessage { mode, prompt, .. } = event {
+            match self.persist_queued_message(mode, prompt) {
+                Ok(message_id) => run_event.detail["messageId"] = json!(message_id),
+                Err(error) => {
+                    notices.extend(self.history_warning(event, "save queued message", error))
+                }
             }
         }
         match store::append_run_event(run_event) {
             Ok(run_event) => {
-                if let Some(input) = self.to_tool_call(&event, &run_event) {
+                if let Some(input) = self.to_tool_call(event, &run_event) {
                     if let Err(error) = store::record_tool_call(input) {
-                        tracing::warn!(
-                            target: "agent::event_sink",
-                            run_id = %self.run_id,
-                            "failed to persist tool call: {error}"
-                        );
+                        notices.extend(self.history_warning(event, "record tool evidence", error));
                     }
                 }
-                self.inner
-                    .emit(AgentEvent::ConversationLedgerEventAppended {
-                        thread_id: run_event.thread_id.clone(),
-                        run_id: Some(run_event.run_id.clone()),
-                        event_type: run_event.event_type.clone(),
-                        sequence: run_event.sequence,
-                    })
-                    .await;
+                notices.push(ledger_notice(run_event));
             }
             Err(error) => {
-                tracing::warn!(
-                    target: "agent::event_sink",
-                    run_id = %self.run_id,
-                    "failed to persist run event: {error}"
-                );
+                notices.extend(self.history_warning(event, "save run activity", error));
             }
         }
-        self.inner.emit(event).await;
+        notices
+    }
+}
+
+fn ledger_notice(event: RunEvent) -> AgentEvent {
+    AgentEvent::ConversationLedgerEventAppended {
+        thread_id: event.thread_id,
+        run_id: Some(event.run_id),
+        event_type: event.event_type,
+        sequence: event.sequence,
+    }
+}
+
+#[async_trait]
+impl EventSink for LedgerEventSink {
+    async fn emit(&self, event: AgentEvent) {
+        match &event {
+            AgentEvent::ReasoningDelta {
+                iteration, delta, ..
+            } => {
+                self.ledger.capture_reasoning_delta(*iteration, delta);
+                self.ledger.inner.emit(event).await;
+                return;
+            }
+            AgentEvent::AnswerDelta { .. } | AgentEvent::ConversationLedgerEventAppended { .. } => {
+                self.ledger.inner.emit(event).await;
+                return;
+            }
+            _ => {}
+        }
+        // Only progress is a live status that may be shown before persistence.
+        // Approvals, tool evidence and terminal events keep their write acknowledgement.
+        let event = Arc::new(event);
+        let acknowledgement = if matches!(&*event, AgentEvent::Progress { .. }) {
+            None
+        } else {
+            Some(oneshot::channel())
+        };
+        let (done, wait) = acknowledgement.unzip();
+        let queued = self
+            .writer()
+            .send(LedgerWrite::Event(event.clone(), done))
+            .await
+            .is_ok();
+        let acknowledged = match wait {
+            Some(wait) if queued => wait.await.is_ok(),
+            _ => queued,
+        };
+        if !acknowledged {
+            if let Some(warning) =
+                self.ledger
+                    .history_warning(&event, "write run activity", "writer closed")
+            {
+                self.ledger.inner.emit(warning).await;
+            }
+        }
+        self.ledger.inner.emit(Arc::unwrap_or_clone(event)).await;
+    }
+
+    async fn flush(&self) {
+        if let Some(writer) = self.writer.get() {
+            let (done, wait) = oneshot::channel();
+            if writer.send(LedgerWrite::Flush(done)).await.is_ok() {
+                let _ = wait.await;
+            }
+        }
     }
 }
 
@@ -1518,8 +1622,16 @@ fn status_needs_finish(status: &str) -> Option<chrono::DateTime<chrono::Utc>> {
 }
 
 #[cfg(test)]
+#[path = "ledger_delivery_tests.rs"]
+mod ledger_delivery_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_ledger() -> Arc<RunLedger> {
+        LedgerEventSink::new(Arc::new(NoopEventSink), "thread-1".into(), "run-1".into()).ledger
+    }
 
     #[test]
     fn a_finished_run_does_not_attest_task_verification() {
@@ -1553,7 +1665,7 @@ mod tests {
             tool_result_preview("inspect", &result, 320).chars().count(),
             320
         );
-        let sink = LedgerEventSink::new(Arc::new(NoopEventSink), "thread-1".into(), "run-1".into());
+        let sink = test_ledger();
         let input = json!({"command": format!("cargo test {}", "long_argument ".repeat(40)), "cwd": "/repo/src-tauri"}).to_string();
         let start = sink.to_run_event(&AgentEvent::ToolExecutionStart {
             session_id: "session-1".into(),
@@ -1597,11 +1709,7 @@ mod tests {
     /// result outcome must not overwrite an already-recorded failure.
     #[test]
     fn a_tool_result_phase_does_not_overwrite_a_failed_status() {
-        let sink = LedgerEventSink::new(
-            Arc::new(NoopEventSink),
-            "thread-1".to_string(),
-            "run-1".to_string(),
-        );
+        let sink = test_ledger();
         let started = sink
             .to_tool_call(
                 &AgentEvent::ToolExecutionStart {
@@ -1655,11 +1763,7 @@ mod tests {
     /// every result phase pessimistic.
     #[test]
     fn a_tool_result_phase_reports_a_successful_call_as_complete() {
-        let sink = LedgerEventSink::new(
-            Arc::new(NoopEventSink),
-            "thread-1".to_string(),
-            "run-1".to_string(),
-        );
+        let sink = test_ledger();
         sink.to_tool_call(
             &AgentEvent::ToolExecutionEnd {
                 session_id: "session-1".to_string(),
@@ -1691,11 +1795,7 @@ mod tests {
 
     #[test]
     fn result_outcome_records_rejections_without_execution_or_text_inference() {
-        let sink = LedgerEventSink::new(
-            Arc::new(NoopEventSink),
-            "thread-1".to_string(),
-            "run-1".to_string(),
-        );
+        let sink = test_ledger();
         // A successful read can quote an error. A rejection can contain no
         // conventional error prefix. Only the typed outcome decides status.
         for (index, (result, is_error)) in [
@@ -1745,11 +1845,7 @@ mod tests {
     /// this row used to say "failed", so a stopped run could rehydrate red.
     #[test]
     fn a_user_stop_is_recorded_as_cancelled_not_failed() {
-        let sink = LedgerEventSink::new(
-            Arc::new(NoopEventSink),
-            "thread-1".to_string(),
-            "run-1".to_string(),
-        );
+        let sink = test_ledger();
         let recorded = sink.to_run_event(&AgentEvent::RunStopped {
             session_id: "session-1".to_string(),
             reason: "user_stop".to_string(),
@@ -1985,11 +2081,7 @@ mod tests {
 
     #[test]
     fn tool_lifecycle_uses_one_stable_tool_call_id() {
-        let sink = LedgerEventSink::new(
-            Arc::new(NoopEventSink),
-            "thread-1".to_string(),
-            "run-1".to_string(),
-        );
+        let sink = test_ledger();
         let prepared = sink
             .to_tool_call(
                 &AgentEvent::ToolCall {
@@ -2038,11 +2130,7 @@ mod tests {
 
     #[test]
     fn metrics_and_approvals_use_first_class_run_event_types() {
-        let sink = LedgerEventSink::new(
-            Arc::new(NoopEventSink),
-            "thread-1".to_string(),
-            "run-1".to_string(),
-        );
+        let sink = test_ledger();
 
         let usage = sink.to_run_event(&AgentEvent::Metrics {
             session_id: "session-1".to_string(),
@@ -2079,11 +2167,7 @@ mod tests {
 
     #[test]
     fn completed_model_turn_records_provider_latency() {
-        let sink = LedgerEventSink::new(
-            Arc::new(NoopEventSink),
-            "thread-1".to_string(),
-            "run-1".to_string(),
-        );
+        let sink = test_ledger();
 
         let turn = sink.to_run_event(&AgentEvent::TurnEnd {
             session_id: "session-1".to_string(),
@@ -2113,11 +2197,7 @@ mod tests {
 
     #[test]
     fn ledger_sink_coalesces_reasoning_fragments_by_model_turn() {
-        let sink = LedgerEventSink::new(
-            Arc::new(NoopEventSink),
-            "thread-1".to_string(),
-            "run-1".to_string(),
-        );
+        let sink = test_ledger();
 
         sink.capture_reasoning_delta(2, "I need to inspect ");
         sink.capture_reasoning_delta(2, "the matching rows.");
@@ -2133,11 +2213,7 @@ mod tests {
 
     #[test]
     fn model_fallback_uses_first_class_run_event_type() {
-        let sink = LedgerEventSink::new(
-            Arc::new(NoopEventSink),
-            "thread-1".to_string(),
-            "run-1".to_string(),
-        );
+        let sink = test_ledger();
 
         let fallback = sink.to_run_event(&AgentEvent::ModelFallback {
             session_id: "session-1".to_string(),
@@ -2158,11 +2234,7 @@ mod tests {
 
     #[test]
     fn progress_uses_first_class_run_event_type() {
-        let sink = LedgerEventSink::new(
-            Arc::new(NoopEventSink),
-            "thread-1".to_string(),
-            "run-1".to_string(),
-        );
+        let sink = test_ledger();
 
         let progress = sink.to_run_event(&AgentEvent::Progress {
             session_id: "session-1".to_string(),
@@ -2180,7 +2252,7 @@ mod tests {
     }
     #[test]
     fn service_usage_retains_the_same_receipt_live_and_durable_without_model_metrics() {
-        let sink = LedgerEventSink::new(Arc::new(NoopEventSink), "thread-1".into(), "run-1".into());
+        let sink = test_ledger();
         for status in ["estimated", "knownNoCharge", "unknown"] {
             let usage=serde_json::from_value(json!({
                 "provider":"kimi", "service":"search_pro", "requestId":"request-1",

@@ -81,6 +81,7 @@ class Failure(Exception):
 class Run:
     """What graders share within one grade: the readers and what they read."""
     glassslides_cli: str | None = None
+    variant_input: Path | None = None
     inspections: dict[Path, dict] = field(default_factory=dict)
     documents: dict[tuple[str, Path], object] = field(default_factory=dict)
 
@@ -416,9 +417,65 @@ def rendered_value(value) -> str:
     return "" if value is None else str(value)
 
 
+def seed_workbook(run: Run):
+    if run.variant_input is None:
+        raise GradeError("this assertion needs a variant workbook")
+    return read_document(run, run.variant_input, "xlsx")
+
+
+def is_percent_format(number_format: str) -> bool:
+    # Quoted text, escapes, bracket conditions/colors and spacing directives
+    # can contain a literal percent sign without scaling the displayed value.
+    tokens = re.sub(r'"[^"]*"|\\.|\[[^\]]*\]|[_*].', '', number_format)
+    sections = tokens.split(';')[:3]  # A fourth section, if present, formats text.
+    numeric = [part for part in sections if re.search(r'[0#?]', part)]
+    return bool(numeric) and all('%' in part for part in numeric)
+
+
+def check_filled_column(run: Run, sheet, assertion: dict) -> tuple[str, str]:
+    from openpyxl.formula.translate import Translator
+
+    first = sheet[assertion["first_cell"]]
+    seed = seed_workbook(run)[sheet.title]
+    key = assertion["seed_key_column"]
+    rows = [row for row in range(first.row, seed.max_row + 1) if seed[f"{key}{row}"].value is not None]
+    if not rows:
+        raise GradeError(f"no expected data rows for {sheet.title}!{key}")
+    mismatches = []
+    translator = Translator(assertion["formula"], origin=first.coordinate) if "formula" in assertion else None
+    for row in rows:
+        cell = sheet.cell(row, first.column)
+        if translator:
+            valid = cell.data_type == "f" and cell.value == translator.translate_formula(cell.coordinate)
+        else:
+            fmt = cell.number_format
+            if not cell.has_style:
+                column = next((c for c in sheet.column_dimensions.values()
+                               if c.min is not None and c.min <= cell.column <= c.max), None)
+                if column:
+                    fmt = column.number_format
+            valid = is_percent_format(fmt)
+        if not valid:
+            mismatches.append(cell.coordinate)
+    detail = f"{len(rows) - len(mismatches)}/{len(rows)} seed rows match"
+    if mismatches:
+        return FAIL, f"{detail}; first mismatches: {', '.join(mismatches[:10])}"
+    return PASS, detail
+
+
 def xlsx_assertion(run: Run, assertion: dict, document: Path) -> tuple[str, str]:
     kind = assertion["kind"]
     book = read_document(run, document, "xlsx")
+    if kind == "seed_values_preserved":
+        for seed_sheet in seed_workbook(run).worksheets:
+            if seed_sheet.title not in book:
+                return FAIL, f"missing seed sheet {seed_sheet.title}"
+            saved = book[seed_sheet.title]
+            for row in seed_sheet.iter_rows():
+                for cell in row:
+                    if cell.value is not None and saved[cell.coordinate].value != cell.value:
+                        return FAIL, f"changed seed value in {saved.title}!{cell.coordinate}"
+        return PASS, "all populated seed cells preserved"
     if kind == "sheet_count":
         actual = len(book.sheetnames)
     elif kind == "sheet_exists":
@@ -428,6 +485,8 @@ def xlsx_assertion(run: Run, assertion: dict, document: Path) -> tuple[str, str]
         name = assertion["sheet"]
         if name not in book.sheetnames:
             raise Failure(f"no sheet {name!r}; found {book.sheetnames!r}")
+        if kind in ("filled_formula", "percentage_column"):
+            return check_filled_column(run, book[name], assertion)
         if kind == "number_format":
             selection = book[name][assertion["range"]]
             cells = [cell for row in selection for cell in row] if isinstance(selection, tuple) else [selection]
@@ -538,7 +597,8 @@ def pdf_assertion(run: Run, assertion: dict, document: Path) -> tuple[str, str]:
 COMMON_GRADERS = {"file_exists": grade_file_exists}
 GRADERS = {
     "xlsx": {kind: xlsx_assertion for kind in (
-        "cell_value", "cell_value_matches", "cell_formula", "number_format", "sheet_exists", "sheet_count")},
+        "cell_value", "cell_value_matches", "cell_formula", "number_format", "sheet_exists", "sheet_count",
+        "filled_formula", "percentage_column", "seed_values_preserved")},
     "docx": {kind: docx_assertion for kind in (
         "paragraph_text", "paragraph_count", "paragraph_style", "table_row_count", "table_cell", "table_col_alignment")},
     "pdf": {kind: pdf_assertion for kind in ("page_count", "field_value", "has_annotation")},
@@ -658,7 +718,8 @@ def grade(task_dir: Path, output_dir: Path, variant: str | None = None,
                          f"got {task_dir} and {output_dir}")
     spec = yaml.safe_load((task_dir / "task.yaml").read_text(encoding="utf-8"))
     check_variant(spec, variant)
-    run = Run(glassslides_cli)
+    variant_input = next((task_dir / v["file"] for v in spec.get("variants") or [] if v["name"] == variant), None)
+    run = Run(glassslides_cli, variant_input=variant_input)
     fmt = spec["format"]
     staged = staged_inputs(spec)
     artifacts = {} if artifacts is None else artifacts

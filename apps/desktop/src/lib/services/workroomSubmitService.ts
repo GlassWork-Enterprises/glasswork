@@ -7,7 +7,7 @@ import type { Attachment } from '@/lib/workroom/attachments';
 import { extractPromptSourceUrls, promptSourceAlreadyIndexed } from '@/lib/workroom/promptLinks';
 import { persistComposerAttachments } from '@/lib/workroom/attachmentStore';
 import { asWorkroomRunMode } from '@/lib/workroom/runModes';
-import { isUserStopError } from './threadRuntime';
+import { AgentRunError } from './threadRuntime';
 import {
   appendRunEvent,
   appendUserMessage,
@@ -689,7 +689,7 @@ async function submitGroundedResearchTask(
     });
     const answer = analysis.answer.trim();
     if (!answer) {
-      throw new Error('Grounded Research returned an empty answer.');
+      throw new AgentRunError('Grounded Research returned an empty answer.', 'empty_response');
     }
     const synced = analysis.projectDocumentSync;
     if (synced?.discovered) {
@@ -764,13 +764,6 @@ async function submitGroundedResearchTask(
       args.input.settings,
       completedAt,
     );
-    args.thread.updateTurn(statusTurnId, {
-      content: runCompletionText('done', completedAt - researchStartedAt),
-      status: 'done',
-      runLog: finalLog,
-    });
-    args.runtime.removeLane(session.id, statusTurnId);
-    playCompletionChime();
     const finalized = await finalizeRun({
       runId: ledgerRunId,
       status: 'complete',
@@ -787,9 +780,23 @@ async function submitGroundedResearchTask(
       citationSourceType: 'knowledge',
     });
     const persistedAssistant = finalized.message;
+    if (finalized.run.status !== 'complete') {
+      throw new AgentRunError(
+        finalized.run.errorMessage ?? 'Grounded Research did not complete.',
+        finalized.run.errorCode ?? null,
+      );
+    }
     if (!persistedAssistant) {
       throw new Error('Grounded Research completed without a durable assistant message.');
     }
+    args.thread.updateTurn(statusTurnId, {
+      runId: ledgerRunId,
+      content: runCompletionText('done', completedAt - researchStartedAt),
+      status: 'done',
+      runLog: finalLog,
+    });
+    args.runtime.removeLane(session.id, statusTurnId);
+    playCompletionChime();
     args.thread.appendTurn({
       id: persistedAssistant.id,
       role: 'agent',
@@ -804,34 +811,34 @@ async function submitGroundedResearchTask(
       },
     });
   } catch (error) {
-    // Errors surface in the chat ledger (failed status turn + system turn),
-    // never as a toast. A user-initiated stop is not a failure at all.
     const message = error instanceof Error ? error.message : String(error);
-    const stoppedByUser = isUserStopError(error);
-    if (ledgerRunId) {
-      await finalizeRun({
-        runId: ledgerRunId,
-        status: stoppedByUser ? 'cancelled' : 'failed',
-        errorCode: stoppedByUser ? 'user_stop' : 'grounded_research_failed',
-        errorMessage: message,
-      }).catch(() => undefined);
-    }
+    const errorCode = (error instanceof AgentRunError && error.errorCode) || 'grounded_research_failed';
+    const stopped = errorCode === 'user_stop';
+    const status = stopped ? 'done' : 'failed';
+    const completedAt = Date.now();
+    const runLog = groundedResearchRunLog(researchStartedAt, status, promptLinkImport, completedAt, sessionProvider);
+    runLog.stopReason = errorCode;
+    // GR owns the ledger for this run. Keep the handoff on the transcript so
+    // its partial findings survive a reload and can inform a follow-up.
+    const finalized = ledgerRunId ? await finalizeRun({
+      runId: ledgerRunId,
+      status: stopped ? 'cancelled' : 'failed',
+      errorCode,
+      errorMessage: message,
+      message: stopped ? null : { content: message },
+    }).catch(() => undefined) : undefined;
     args.thread.updateTurn(statusTurnId, {
-      content: stoppedByUser ? 'Stopped.' : 'Grounded Research failed.',
-      status: 'failed',
-      runLog: groundedResearchRunLog(
-        researchStartedAt,
-        'failed',
-        promptLinkImport,
-        Date.now(),
-        sessionProvider,
-      ),
+      runId: ledgerRunId ?? undefined,
+      content: runCompletionText(status, completedAt - researchStartedAt, stopped, false, errorCode),
+      status,
+      runLog,
     });
     args.runtime.removeLane(session.id, statusTurnId);
-    if (!stoppedByUser) {
+    if (!stopped) {
       args.thread.appendTurn({
-        role: 'system',
-        content: message,
+        id: finalized?.message?.id,
+        role: finalized?.message ? 'agent' : 'system',
+        content: finalized?.message?.content ?? message,
         threadKey,
       });
     }

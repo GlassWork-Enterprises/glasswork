@@ -177,6 +177,10 @@ impl EventSink for CaptureSink {
         }
         self.inner.emit(event).await;
     }
+
+    async fn flush(&self) {
+        self.inner.flush().await;
+    }
 }
 
 pub(crate) fn decorate(inner: Arc<dyn EventSink>) -> Arc<dyn EventSink> {

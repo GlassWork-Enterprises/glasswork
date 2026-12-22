@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use crate::agent::grounding::{contains_raw_citation_id, display_citation_numbers};
-use crate::llm::{ChatClient, Message, ModelTarget};
+use crate::llm::{ChatClient, ChatResponse, Message, ModelTarget};
 use crate::storage::gr::{ConversationCitation, GrClaim};
 use crate::storage::gr_packing::{
     capabilities_for, pack_evidence, EvidenceHeader, GrModelCapabilities, PackableEvidence,
@@ -169,7 +169,7 @@ pub(crate) async fn rerank_evidence(
 ) -> Result<Option<Vec<ConversationCitation>>, Box<dyn std::error::Error + Send + Sync>> {
     let messages = build_evidence_rerank_messages(query, mode, citations);
     let response = manager
-        .chat(
+        .chat_one_shot(
             ModelTarget::new(
                 &provider.provider_type,
                 &provider.model,
@@ -191,7 +191,10 @@ pub(crate) async fn rerank_evidence(
         }
         Err(_) => return Ok(None),
     };
-    let Some(assessments) = parse_evidence_assessments(response.content.trim()) else {
+    let Some(assessments) = response
+        .complete_text()
+        .and_then(parse_evidence_assessments)
+    else {
         return Ok(None);
     };
     Ok(Some(apply_evidence_assessments(citations, &assessments)))
@@ -376,6 +379,25 @@ pub(crate) fn claims_for_citations(
         .collect()
 }
 
+/// A model-written rescue can replace the evidence-derived answer only when a
+/// complete candidate passes both the citation check and an affirmative verdict.
+pub(crate) async fn verified_candidate<'a>(
+    manager: &dyn ChatClient,
+    provider: &GrProvider,
+    question: &str,
+    response: &'a ChatResponse,
+    citations: &[ConversationCitation],
+) -> Result<Option<&'a str>, Box<dyn std::error::Error + Send + Sync>> {
+    let Some(answer) = response
+        .complete_text()
+        .filter(|answer| is_valid_grounded_answer(answer, citations))
+    else {
+        return Ok(None);
+    };
+    let verdict = verify_grounded_answer(manager, provider, question, answer, citations).await?;
+    Ok((verdict == Some(true)).then_some(answer))
+}
+
 pub(crate) async fn verify_grounded_answer(
     manager: &dyn ChatClient,
     provider: &GrProvider,
@@ -383,13 +405,9 @@ pub(crate) async fn verify_grounded_answer(
     answer: &str,
     citations: &[ConversationCitation],
 ) -> Result<Option<bool>, Box<dyn std::error::Error + Send + Sync>> {
-    if answer.trim().eq_ignore_ascii_case("not found in sources.") {
-        return Ok(Some(true));
-    }
-
     let messages = build_answer_verification_messages(query, answer, citations);
     let response = manager
-        .chat(
+        .chat_one_shot(
             ModelTarget::new(
                 &provider.provider_type,
                 &provider.model,
@@ -411,7 +429,7 @@ pub(crate) async fn verify_grounded_answer(
         }
         Err(_) => return Ok(None),
     };
-    Ok(parse_answer_verification(response.content.trim()))
+    Ok(response.complete_text().and_then(parse_answer_verification))
 }
 
 fn build_answer_verification_messages(
@@ -638,6 +656,77 @@ mod tests {
             passage_text: None,
             excerpt: excerpt.to_string(),
             support_strength: "medium".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_complete_affirmative_verdict_promotes_a_rescue_candidate() {
+        use crate::agent::transcript::ReplayChatClient;
+        let provider = GrProvider {
+            provider_type: "ollama".into(),
+            model: "fixture".into(),
+            api_key: None,
+            base_url: None,
+        };
+        let citations = [test_citation("invoice", "The invoice total is 125.")];
+        let reply = |text: &str, limited: bool| {
+            serde_json::from_value::<ChatResponse>(serde_json::json!({
+                "model": "fixture", "content": text, "outputLimitReached": limited
+            }))
+            .unwrap()
+        };
+
+        for (candidate, verdict, accepted, remaining) in [
+            (reply("Not found in sources.", false), None, false, 0),
+            (
+                reply("The invoice total is 125 [1].", false),
+                Some(reply(r#"{"supported":true}"#, false)),
+                true,
+                0,
+            ),
+            (
+                reply("The invoice total is 999 [1].", false),
+                Some(reply(r#"{"supported":false}"#, false)),
+                false,
+                0,
+            ),
+            (
+                reply("The invoice total is 999 [1].", false),
+                Some(reply("malformed", false)),
+                false,
+                0,
+            ),
+            (
+                reply("The invoice total is 999 [1].", false),
+                None,
+                false,
+                0,
+            ),
+            (
+                reply("The invoice total is 999 [1].", false),
+                Some(reply(r#"{"supported":true}"#, true)),
+                false,
+                0,
+            ),
+            (
+                reply("The invoice total is 999 [1].", true),
+                Some(reply(r#"{"supported":true}"#, false)),
+                false,
+                1,
+            ),
+        ] {
+            let client = ReplayChatClient::new(verdict.into_iter().collect(), Default::default());
+            let answer = verified_candidate(
+                &client,
+                &provider,
+                "What is the invoice total?",
+                &candidate,
+                &citations,
+            )
+            .await
+            .unwrap();
+            assert_eq!(answer.is_some(), accepted);
+            assert_eq!(client.unserved(), remaining);
         }
     }
 

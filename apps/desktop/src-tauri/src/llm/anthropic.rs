@@ -35,6 +35,37 @@ fn output_cut_short(stop_reason: Option<&str>) -> bool {
     )
 }
 
+fn check_stop_reason(
+    reason: Option<&str>,
+    content: &str,
+    calls: &[ToolCall],
+) -> Result<(), super::IncompleteReply> {
+    if let Some(reason) = reason {
+        if reason == "tool_use"
+            && (calls.is_empty()
+                || calls
+                    .iter()
+                    .any(|call| call.id.trim().is_empty() || call.function.name.trim().is_empty()))
+        {
+            return Err(super::IncompleteReply::new(
+                PROVIDER_NAME,
+                "tool-use stop without a complete, identifiable call batch",
+                content.to_owned(),
+            ));
+        }
+        if !output_cut_short(Some(reason))
+            && !matches!(reason, "end_turn" | "tool_use" | "stop_sequence")
+        {
+            return Err(super::IncompleteReply::new(
+                PROVIDER_NAME,
+                &format!("stop_reason={}", super::redact::bounded(reason, None, 96)),
+                content.to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub struct AnthropicAdapter {
     client: Client,
@@ -270,6 +301,7 @@ fn usage_from_parts(
 
 #[derive(Deserialize)]
 struct AnthropicStreamEvent {
+    error: Option<serde_json::Value>,
     #[serde(rename = "type")]
     event_type: String,
     delta: Option<AnthropicStreamDelta>,
@@ -589,6 +621,11 @@ impl AnthropicAdapter {
             }
         }
 
+        check_stop_reason(
+            anthropic_response.stop_reason.as_deref(),
+            &content,
+            &tool_calls,
+        )?;
         let usage = &anthropic_response.usage;
         Ok(ChatResponse {
             output_limit_reached: output_cut_short(anthropic_response.stop_reason.as_deref()),
@@ -673,19 +710,37 @@ impl AnthropicAdapter {
         let mut lines = super::sse::SseLines::default();
         let mut content = String::new();
         let mut tool_calls: Vec<ToolCall> = Vec::new();
-        let mut output_limit_reached = false;
+        let mut stop_reason = None;
+        let mut message_stopped = false;
         let mut current_tool: Option<usize> = None;
         let mut response_model = model.to_string();
         let mut usage = AnthropicStreamUsage::default();
 
-        while let Some(chunk_result) = byte_stream.next().await {
-            let chunk = chunk_result?;
+        'stream: while let Some(chunk_result) = byte_stream.next().await {
+            let chunk = chunk_result.map_err(|error| {
+                let detail = super::transport_error::describe(
+                    PROVIDER_NAME,
+                    "chat stream",
+                    error,
+                    Some(api_key),
+                );
+                super::IncompleteReply::stream_read_error(PROVIDER_NAME, detail, &mut content)
+            })?;
             lines.push(&chunk);
             while let Some(data) = lines.next_data("Anthropic") {
-                let data = data?;
-                let Ok(event) = serde_json::from_str::<AnthropicStreamEvent>(&data) else {
+                let data = data.map_err(|detail| {
+                    super::IncompleteReply::stream_read_error(PROVIDER_NAME, detail, &mut content)
+                })?;
+                if data.trim().is_empty() {
                     continue;
-                };
+                }
+                let event = serde_json::from_str::<AnthropicStreamEvent>(&data).map_err(|_| {
+                    super::IncompleteReply::new(
+                        PROVIDER_NAME,
+                        "invalid message stream event",
+                        std::mem::take(&mut content),
+                    )
+                })?;
                 match event.event_type.as_str() {
                     "message_start" => {
                         if let Some(message) = &event.message {
@@ -734,20 +789,46 @@ impl AnthropicAdapter {
                         }
                     }
                     "message_delta" => {
-                        output_limit_reached |= output_cut_short(
-                            event
-                                .delta
-                                .as_ref()
-                                .and_then(|delta| delta.stop_reason.as_deref()),
-                        );
+                        if let Some(reason) = event.delta.and_then(|delta| delta.stop_reason) {
+                            stop_reason = Some(reason);
+                        }
                         if let Some(delta_usage) = &event.usage {
                             usage.update(delta_usage);
                         }
+                    }
+                    "message_stop" => {
+                        message_stopped = true;
+                        break 'stream;
+                    }
+                    "error" => {
+                        let reason = event
+                            .error
+                            .as_ref()
+                            .and_then(|err| err.get("type"))
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("provider stream error");
+                        return Err(super::IncompleteReply::new(
+                            PROVIDER_NAME,
+                            &super::redact::bounded(reason, Some(api_key), 96),
+                            content,
+                        )
+                        .into());
                     }
                     _ => {}
                 }
             }
         }
+
+        if !message_stopped {
+            return Err(super::IncompleteReply::new(
+                PROVIDER_NAME,
+                "stream ended before message_stop",
+                content,
+            )
+            .into());
+        }
+        check_stop_reason(stop_reason.as_deref(), &content, &tool_calls)?;
+        let output_limit_reached = output_cut_short(stop_reason.as_deref());
 
         // Anthropic sends no input_json_delta for tools invoked with empty
         // input — normalize to a valid empty object.
@@ -1054,11 +1135,12 @@ mod tests {
     }
 
     /// A canned Anthropic SSE body: one `event:`/`data:` pair per event.
-    fn sse(events: &[(&str, &str)]) -> Vec<u8> {
-        let body: String = events
+    fn complete_sse(events: &[(&str, &str)]) -> Vec<u8> {
+        let mut body: String = events
             .iter()
             .map(|(name, data)| format!("event: {name}\ndata: {data}\n\n"))
             .collect();
+        body.push_str("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
         crate::llm::test_http::response(
             "200 OK",
             &[("Content-Type", "text/event-stream")],
@@ -1070,7 +1152,7 @@ mod tests {
     /// clock sees a long tool call being written.
     #[tokio::test]
     async fn tool_argument_fragments_are_forwarded_as_they_stream() {
-        let (address, _requests) = crate::llm::test_http::serve(vec![sse(&[
+        let (address, _requests) = crate::llm::test_http::serve(vec![complete_sse(&[
             (
                 "message_start",
                 r#"{"type":"message_start","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":4}}}"#,
@@ -1175,7 +1257,7 @@ mod tests {
     /// counts it leaves out are kept.
     #[tokio::test]
     async fn streamed_usage_counts_the_cached_prefix_and_keeps_the_latest_totals() {
-        let (address, _requests) = crate::llm::test_http::serve(vec![sse(&[
+        let (address, _requests) = crate::llm::test_http::serve(vec![complete_sse(&[
             (
                 "message_start",
                 r#"{"type":"message_start","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":4,"cache_read_input_tokens":900,"cache_creation_input_tokens":96,"output_tokens":1}}}"#,
@@ -1219,7 +1301,7 @@ mod tests {
     #[tokio::test]
     async fn a_refused_connect_is_announced_and_resent_after_the_backoff() {
         let address = crate::llm::test_http::refused_address();
-        let reply = sse(&[
+        let reply = complete_sse(&[
             (
                 "message_start",
                 r#"{"type":"message_start","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":4}}}"#,

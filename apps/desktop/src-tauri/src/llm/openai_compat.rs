@@ -318,6 +318,7 @@ struct OaiChoice {
 
 #[derive(Deserialize, Debug)]
 struct OaiResponseMessage {
+    refusal: Option<String>,
     content: Option<OaiMessageContent>,
     tool_calls: Option<Vec<OaiToolCall>>,
     #[serde(default)]
@@ -484,6 +485,7 @@ fn vision_support_from_oai(model: &OaiModel) -> Option<bool> {
 
 #[derive(Deserialize)]
 struct OaiStreamChunk {
+    error: Option<serde_json::Value>,
     #[serde(default)]
     choices: Vec<OaiStreamChoice>,
     #[serde(default)]
@@ -503,6 +505,7 @@ struct OaiStreamChoice {
 
 #[derive(Deserialize)]
 struct OaiStreamDelta {
+    refusal: Option<String>,
     content: Option<String>,
     /// Reasoning-model thinking text, Z.ai/DeepSeek dialect.
     #[serde(default)]
@@ -1102,7 +1105,7 @@ impl OpenAiCompatibleAdapter {
         request_model: &str,
         replay_reasoning: bool,
         oai_response: OaiResponse,
-    ) -> Result<ChatResponse, String> {
+    ) -> Result<ChatResponse, Box<dyn std::error::Error + Send + Sync>> {
         let choice = oai_response
             .choices
             .first()
@@ -1115,6 +1118,14 @@ impl OpenAiCompatibleAdapter {
             .map(OaiMessageContent::to_text)
             .unwrap_or_default();
 
+        if let Some(refusal) = choice.message.refusal.as_deref().filter(|s| !s.is_empty()) {
+            return Err(super::IncompleteReply::new(
+                provider_name,
+                "provider refused the request",
+                refusal.to_owned(),
+            )
+            .into());
+        }
         let tool_calls = choice
             .message
             .tool_calls
@@ -1135,15 +1146,23 @@ impl OpenAiCompatibleAdapter {
         if content.trim().is_empty()
             && tool_calls.is_none()
             && !output_limit_reached(choice.finish_reason.as_deref())
+            && !is_tool_finish(choice.finish_reason.as_deref())
         {
             return Err(Self::empty_assistant_text_error(
                 provider_name,
                 &oai_response.model,
                 choice.finish_reason.as_deref(),
                 choice.finish_message.as_deref(),
-            ));
+            )
+            .into());
         }
 
+        check_chat_finish(
+            provider_name,
+            choice.finish_reason.as_deref(),
+            &content,
+            choice.message.tool_calls.as_deref().unwrap_or_default(),
+        )?;
         Ok(ChatResponse {
             output_limit_reached: output_limit_reached(choice.finish_reason.as_deref()),
             content,
@@ -1375,7 +1394,6 @@ impl OpenAiCompatibleAdapter {
             self.config.reasoning_replay != ReasoningReplay::None,
             oai_response,
         )
-        .map_err(Into::into)
     }
 
     /// Streaming chat that keeps full tool-call support: kind-tagged deltas
@@ -1455,21 +1473,53 @@ impl OpenAiCompatibleAdapter {
         let mut usage: Option<Usage> = None;
         let mut done = false;
         let mut finish_reason: Option<String> = None;
+        let mut refusal = String::new();
 
         while let Some(chunk_result) = byte_stream.next().await {
             let chunk = chunk_result.map_err(|error| {
-                super::transport_error::describe(&self.config.name, "chat stream", error, api_key)
+                let detail = super::transport_error::describe(
+                    &self.config.name,
+                    "chat stream",
+                    error,
+                    api_key,
+                );
+                super::IncompleteReply::stream_read_error(&self.config.name, detail, &mut content)
             })?;
             lines.push(&chunk);
             while let Some(data) = lines.next_data(&self.config.name) {
-                let data = data?;
+                let data = data.map_err(|detail| {
+                    super::IncompleteReply::stream_read_error(
+                        &self.config.name,
+                        detail,
+                        &mut content,
+                    )
+                })?;
+                if data.trim().is_empty() {
+                    continue;
+                }
                 if data.trim() == "[DONE]" {
                     done = true;
                     break;
                 }
-                let Ok(parsed) = serde_json::from_str::<OaiStreamChunk>(&data) else {
-                    continue;
-                };
+                let parsed = serde_json::from_str::<OaiStreamChunk>(&data).map_err(|_| {
+                    super::IncompleteReply::new(
+                        &self.config.name,
+                        "invalid chat stream event",
+                        std::mem::take(&mut content),
+                    )
+                })?;
+                if let Some(error) = parsed.error {
+                    let detail = error
+                        .get("message")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("provider stream error");
+                    return Err(super::IncompleteReply::new(
+                        &self.config.name,
+                        &super::redact::bounded(detail, api_key, MAX_ERROR_DETAIL_CHARS),
+                        content,
+                    )
+                    .into());
+                }
                 if let Some(streamed_model) = parsed.model.filter(|value| !value.is_empty()) {
                     response_model = streamed_model;
                 }
@@ -1479,6 +1529,9 @@ impl OpenAiCompatibleAdapter {
                 let Some(choice) = parsed.choices.first() else {
                     continue;
                 };
+                if let Some(text) = &choice.delta.refusal {
+                    refusal.push_str(text);
+                }
                 if choice.finish_reason.is_some() {
                     finish_reason.clone_from(&choice.finish_reason);
                 }
@@ -1495,6 +1548,32 @@ impl OpenAiCompatibleAdapter {
             }
         }
 
+        if !refusal.is_empty() {
+            return Err(super::IncompleteReply::new(
+                &self.config.name,
+                "provider refused the request",
+                refusal,
+            )
+            .into());
+        }
+        if !done
+            && finish_reason
+                .as_deref()
+                .is_none_or(|reason| reason.trim().is_empty())
+        {
+            return Err(super::IncompleteReply::new(
+                &self.config.name,
+                "stream ended before its finish signal",
+                content,
+            )
+            .into());
+        }
+        check_chat_finish(
+            &self.config.name,
+            finish_reason.as_deref(),
+            &content,
+            &tool_calls,
+        )?;
         let reasoning_details = response_details(
             &self.config.id,
             model,
@@ -1522,7 +1601,7 @@ impl OpenAiCompatibleAdapter {
             return Err(Self::empty_assistant_text_error(
                 &self.config.name,
                 &response_model,
-                None,
+                finish_reason.as_deref(),
                 None,
             )
             .into());
@@ -1607,6 +1686,49 @@ impl Default for OpenAiCompatibleAdapter {
     }
 }
 
+fn is_tool_finish(reason: Option<&str>) -> bool {
+    reason.is_some_and(|value| {
+        value.eq_ignore_ascii_case("tool_calls") || value.eq_ignore_ascii_case("function_call")
+    })
+}
+
+fn check_chat_finish(
+    provider: &str,
+    reason: Option<&str>,
+    content: &str,
+    calls: &[OaiToolCall],
+) -> Result<(), super::IncompleteReply> {
+    if let Some(reason) = reason {
+        let normalized = reason.to_ascii_lowercase();
+        if is_tool_finish(Some(reason))
+            && (calls.is_empty()
+                || calls
+                    .iter()
+                    .any(|call| call.id.trim().is_empty() || call.function.name.trim().is_empty()))
+        {
+            return Err(super::IncompleteReply::new(
+                provider,
+                "tool-call finish without a complete, identifiable call batch",
+                content.to_owned(),
+            ));
+        }
+        if !output_limit_reached(Some(reason))
+            && !matches!(
+                normalized.as_str(),
+                "stop" | "end_turn" | "eos" | "tool_calls" | "function_call"
+            )
+        {
+            let reason = super::redact::bounded(reason, None, 96);
+            return Err(super::IncompleteReply::new(
+                provider,
+                &format!("finish_reason={reason}"),
+                content.to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Normalize the compatible providers' output-cap spellings at the adapter.
 fn output_limit_reached(reason: Option<&str>) -> bool {
     reason.is_some_and(|reason| {
@@ -1666,6 +1788,7 @@ mod tests {
     fn choice(content: Option<OaiMessageContent>) -> OaiChoice {
         OaiChoice {
             message: OaiResponseMessage {
+                refusal: None,
                 content,
                 tool_calls: None,
                 reasoning_content: None,
@@ -1893,7 +2016,8 @@ mod tests {
             false,
             response_with_choice(choice),
         )
-        .expect_err("blank assistant text should fail");
+        .expect_err("blank assistant text should fail")
+        .to_string();
 
         assert!(error.contains("Google AI returned no assistant text"));
         assert!(error.contains("for gemini-2.5-flash"));
@@ -1964,7 +2088,7 @@ mod tests {
         )
         .expect_err("missing choices should fail");
 
-        assert_eq!(error, "Google AI returned no response choices.");
+        assert_eq!(error.to_string(), "Google AI returned no response choices.");
     }
 
     #[test]

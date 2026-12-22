@@ -109,6 +109,7 @@ function groundedResearchSessionProvider(settings?: AppSettings | null): LlmProv
  * citation records the run's ledger resolved for that answer's markers
  * (emitted by the backend as `agent:citations_resolved` just before done). */
 export interface GroundedRunResult {
+  originNodeId?: string | null;
   content: string;
   citations: ConversationCitation[];
 }
@@ -211,6 +212,7 @@ async function runGrLoop(
     projectId: project.id,
     sessionId: session.id,
   });
+  const originNodeId = sharedContext.workTree?.activeNodeId ?? null;
   const spreadsheetBinding = await loadProjectSpreadsheetSourceBinding(project.id);
   const config: AgentConfig = {
     providerType: runProvider.providerType,
@@ -233,7 +235,7 @@ async function runGrLoop(
   // must not also append/persist the final assistant message.
   const releaseCompletionSuppression = suppressAgentCompletionHandling(session.id);
   try {
-    return await awaitCompletion(session.id, async () => {
+    const run = await awaitCompletion(session.id, async () => {
       await useAgentStore.getState().queueAgentRun(
         session.id,
         withSharedContext(
@@ -245,6 +247,7 @@ async function runGrLoop(
         config
       );
     });
+    return { ...run, originNodeId };
   } finally {
     releaseCompletionSuppression();
   }
@@ -287,15 +290,22 @@ async function rescueUngroundedAnswer(
   const trimmed = run.content.trim();
   if (trimmed && !outputSuggestsPendingImport(trimmed)) return null;
   // A failed rescue cannot promote the original pending status to an answer.
-  const fallback = await api.grAnalyze({ sessionId, projectId, query, mode, provider });
-    const answer = chooseGroundedAnswer(run.content, fallback.answer);
-    if (answer !== run.content.trim()) {
-      return {
-        ...fallback,
-        answer,
-        unsupported: fallback.unsupported || outputSuggestsUnsupported(answer),
-      };
-    }
+  const fallback = await api.grAnalyze({
+    sessionId,
+    projectId,
+    query,
+    mode,
+    provider,
+    originNodeId: run.originNodeId,
+  });
+  const answer = chooseGroundedAnswer(run.content, fallback.answer);
+  if (answer !== trimmed) {
+    return {
+      ...fallback,
+      answer,
+      unsupported: fallback.unsupported || outputSuggestsUnsupported(answer),
+    };
+  }
   return null;
 }
 

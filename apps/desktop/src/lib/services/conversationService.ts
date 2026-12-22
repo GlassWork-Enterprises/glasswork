@@ -1012,19 +1012,20 @@ export function messagesToWorkroomTurns(
           ? 'failed'
           : undefined;
     const metadata = message.metadata ?? {};
+    const completedAnswer = role === 'agent' && message.status === 'complete' && metadata.incomplete !== true;
     const groundedAnalysis =
-      metadata.outputKind === 'grounded_answer' && isRecord(metadata.analysis)
+      completedAnswer && metadata.outputKind === 'grounded_answer' && isRecord(metadata.analysis)
         ? (metadata.analysis as unknown as GrAnalysis)
         : null;
     const visualPlan =
-      role === 'agent'
+      completedAnswer
         ? parseProposedPlan(content) ?? (metadata.outputKind === 'visual_plan' ? createVisualPlanArtifact(content) : null)
         : null;
     // Study artifacts persist the raw fenced answer; re-parse on hydration so
     // reloads render the same viewer as the live run. A null parse falls back
     // to the plain text turn, mirroring parseStudyArtifact's contract.
     const studyArtifact =
-      metadata.outputKind === 'study_artifact' && role === 'agent'
+      completedAnswer && metadata.outputKind === 'study_artifact'
         ? parseStudyArtifact(content)
         : null;
     return [{

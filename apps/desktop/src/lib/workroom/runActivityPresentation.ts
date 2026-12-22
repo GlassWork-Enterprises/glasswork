@@ -7,7 +7,7 @@ import {
   presentRunTechnicalEvidence,
   type RunTechnicalEvidence,
 } from '@/lib/workroom/runTechnicalEvidence';
-import { ITERATION_BUDGET_NOTICE_PHASE, spreadsheetConflictPresentation } from './runEventPresentation';
+import { isRunNotice, spreadsheetConflictPresentation } from './runEventPresentation';
 
 export type RunActivityRowKind = 'milestone' | 'reasoning' | 'status';
 export type RunActivityRowState = 'active' | 'success' | 'warning' | 'error';
@@ -222,7 +222,7 @@ function shouldShowMilestone(event: WorkroomRunActivityEvent, running: boolean):
 function eventToPresentationRow(event: WorkroomRunActivityEvent): RunActivityPresentationRow {
   const sourceEventIds = uniqueStrings(event.sourceEventIds ?? []);
   const internalWarning = !isServiceUsage(event) &&
-    event.progressPhase !== ITERATION_BUDGET_NOTICE_PHASE && event.tone === 'warning' && (
+    !isRunNotice(event.progressPhase) && event.tone === 'warning' && (
     event.category === 'progress' || event.category === 'model'
   );
   const technicalDetails = [
@@ -347,7 +347,7 @@ function firstSentence(value: string): string | undefined {
 }
 
 function primaryLabel(event: WorkroomRunActivityEvent): string {
-  if (isServiceUsage(event) || event.progressPhase === ITERATION_BUDGET_NOTICE_PHASE) return event.label;
+  if (isServiceUsage(event) || isRunNotice(event.progressPhase)) return event.label;
   if (event.category === 'model' && event.tone === 'warning') return 'Switched models to continue';
   if (event.category === 'progress' && event.tone === 'warning') {
     return 'Recovered from a temporary model issue';

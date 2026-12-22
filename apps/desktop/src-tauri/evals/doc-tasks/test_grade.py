@@ -563,6 +563,35 @@ class IndependentFormatTests(TempDir):
         (task / "task.yaml").write_text(yaml.safe_dump(spec))
         return grade.grade(task, self.dir, **kwargs)
 
+    def test_percentage_format_requires_scaling_for_numeric_sections(self):
+        for fmt in ['0%', '0.0%;[Red](0.0%);"-"', '0.00%;(0.00%);0.00%;@']:
+            self.assertTrue(grade.is_percent_format(fmt), fmt)
+        for fmt in ['0"%"', r'0\%', '0%;(0.0);0%', 'General', '"%"']:
+            self.assertFalse(grade.is_percent_format(fmt), fmt)
+
+    def test_yoy_checks_every_seed_row_and_preserves_inputs(self):
+        from openpyxl import load_workbook
+
+        for variant in ("normal", "edge", "scale"):
+            with self.subTest(variant=variant):
+                book = load_workbook(HERE / "xlsx-yoy-01" / "variants" / f"{variant}.xlsx")
+                saved = self.dir / "workbook_v02.xlsx"
+                current = book["Current"]
+                current["C1"] = "YoY"
+                last = current.max_row
+                for row in range(2, last + 1):
+                    current[f"C{row}"] = f"=B{row}/'Prior Year'!B{row}-1"
+                    current[f"C{row}"].number_format = "0.00%"
+                book.save(saved)
+                self.assertEqual(failing(self.grade("xlsx-yoy-01", variant)), set())
+                current[f"C{last}"] = "=B2/'Prior Year'!B2-1"
+                current[f"C{last}"].number_format = '0"%"'
+                book.save(saved)
+                self.assertEqual(failing(self.grade("xlsx-yoy-01", variant)), {1, 2})
+                current.delete_rows(last)
+                book.save(saved)
+                self.assertEqual(failing(self.grade("xlsx-yoy-01", variant)), {1, 2, 3})
+
     def test_xlsx_values_formulas_dates_formats_and_missing_formula_caches(self):
         import openpyxl
         path = self.dir / "saved.xlsx"

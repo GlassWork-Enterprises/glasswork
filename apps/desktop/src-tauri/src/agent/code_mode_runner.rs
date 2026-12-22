@@ -598,6 +598,7 @@ async fn run_once() {
 
     let started = std::time::Instant::now();
     let outcome = loop_.run(run_prompt.clone()).await;
+    sink.flush().await;
     let terminal_status = outcome.terminal_status();
     let error_code = outcome.error_code();
     let result = outcome.into_result();

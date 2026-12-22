@@ -213,6 +213,9 @@ Common: `file_exists`, `file_well_formed`.
 | `cell_value` | `sheet`, `cell`, `equals` |
 | `cell_value_matches` | `sheet`, `cell`, `pattern` |
 | `cell_formula` | `sheet`, `cell`, `equals` / `matches` / `not_contains` |
+| `filled_formula` | `sheet`, `first_cell`, `seed_key_column`, `formula` (translated for each populated seed row) |
+| `percentage_column` | `sheet`, `first_cell`, `seed_key_column` (percent display for each expected row) |
+| `seed_values_preserved` | checks all populated cells in the selected variant workbook |
 | `number_format` | `sheet`, `range`, `equals` |
 | `sheet_exists` | `name` |
 | `sheet_count` | `equals` |

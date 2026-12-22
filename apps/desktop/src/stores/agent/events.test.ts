@@ -258,6 +258,12 @@ describe('agent event listeners', () => {
     expect(state.sessions.s1.steps.at(-1)?.assistantMessageId).toBe('message-answer');
   });
 
+  it('records a blank legacy completion as a typed failure', () => {
+    emit('agent:done', { sessionId: 'empty', content: '  \n' });
+    expect(state.sessions.empty.isRunning).toBe(false);
+    expect(state.sessions.empty.steps.at(-1)).toMatchObject({ type: 'error', errorCode: 'empty_response' });
+  });
+
   it('keeps reasoning independent of the answer stream and clears both on error', () => {
     emit('agent:reasoning_delta', { sessionId: 's1', iteration: 1, delta: 'thinking' });
     emit('agent:answer_delta', { sessionId: 's1', iteration: 1, delta: 'Answer text' });

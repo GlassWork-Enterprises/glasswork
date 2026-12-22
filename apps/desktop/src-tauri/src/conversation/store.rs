@@ -527,8 +527,17 @@ pub fn get_run(run_id: &str) -> StoreResult<Option<ThreadRun>> {
     with_db(|conn| get_run_conn(conn, run_id))
 }
 
+// Reserve the writer before reading the run and its next activity sequence.
+// Otherwise concurrent writers could choose the same position before either
+// starts the nested ledger/projection savepoints.
+fn with_activity_write<T>(
+    operation: impl FnOnce(&rusqlite::Connection) -> StoreResult<T>,
+) -> StoreResult<T> {
+    with_db(|conn| ledger::with_conversation_savepoint(conn, || operation(conn)))
+}
+
 pub fn append_run_event(input: AppendRunEventInput) -> StoreResult<RunEvent> {
-    with_db(|conn| append_run_event_conn(conn, input))
+    with_activity_write(|conn| append_run_event_conn(conn, input))
 }
 
 pub fn load_run_events(run_id: &str) -> StoreResult<Vec<RunEvent>> {
@@ -548,7 +557,7 @@ pub fn list_thread_outputs(thread_id: &str) -> StoreResult<Vec<ThreadOutput>> {
 }
 
 pub fn record_tool_call(input: RecordToolCallInput) -> StoreResult<ToolCallRecord> {
-    with_db(|conn| record_tool_call_conn(conn, input))
+    with_activity_write(|conn| record_tool_call_conn(conn, input))
 }
 
 pub fn list_tool_calls(run_id: &str) -> StoreResult<Vec<ToolCallRecord>> {

@@ -39,7 +39,10 @@ vi.mock('@/lib/services/conversationService', () => ({
 
 let cleanup: (() => void) | undefined;
 // vitest.config.ts sets mockReset: true, which strips hoisted implementations.
-beforeEach(() => mocks.runFiles.mockResolvedValue({ status: 'loaded', turns: [] }));
+beforeEach(() => {
+  mocks.runFiles.mockResolvedValue({ status: 'loaded', turns: [] });
+  mocks.finalized.mockResolvedValue({});
+});
 afterEach(() => cleanup?.());
 
 function workbookOutput(path: string, modelId: string | null): ArtifactVersionRecord {
@@ -198,9 +201,11 @@ describe('Workbench run ownership', () => {
     ['fails', { type: 'error', content: 'SimpleLoop run failed: provider exploded' }],
     ['hits its turn limit', {
       type: 'error',
+      errorCode: 'max_iterations',
       content: 'SimpleLoop run failed: The run reached its 30-turn limit before it finished. Send a follow-up in this thread to continue.',
     }],
     ['is stopped', { type: 'run_stopped', reason: 'user_stop', content: 'Run stopped by user.' }],
+    ['receives only a stop error', { type: 'error', errorCode: 'user_stop', content: 'The user ended this run.' }],
   ] as const)('shows the files a run saved as a chip row when it %s', async (label, last) => {
     const session = newWorkbenchSession({ id: `memo-${label}`, kind: 'word', sourcePath: '/tmp/memo.docx' });
     const threadKey = `workmate:workmate-run:${session.id}`;
@@ -221,6 +226,16 @@ describe('Workbench run ownership', () => {
     await startWorkbenchAgentRun({ session, command: 'Save the memo', presentation: { statusTurnId, startedAt: Date.now() } });
     await vi.waitFor(() => expect(useSurfaceSessionStore.getState().turns.find((turn) => turn.id === 'artifacts:run' && turn.threadKey === threadKey)?.result?.kind).toBe('artifact_versions'));
     expect(mocks.runFiles).toHaveBeenCalledWith(threadKey, [expect.objectContaining({ runId: 'run' })]);
+    if (label === 'hits its turn limit') {
+      expect(mocks.finalized).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'failed', errorCode: 'max_iterations', message: { content: expect.stringContaining('Send a follow-up') },
+      }));
+      expect(useSurfaceSessionStore.getState().turns.find((turn) => turn.id === statusTurnId)?.content).toContain('turn limit reached');
+    }
+    if (label === 'receives only a stop error') {
+      expect(mocks.finalized).toHaveBeenCalledWith(expect.objectContaining({ status: 'cancelled', errorCode: 'user_stop', message: null }));
+      expect(useSurfaceSessionStore.getState().turns.find((turn) => turn.id === statusTurnId)?.content).toBe('Stopped.');
+    }
   });
 
   it('a failed run says why in one system line', async () => {

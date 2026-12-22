@@ -280,6 +280,7 @@ export interface ContextLedgerEvent {
 export interface GrAnalyzeRequest {
   sessionId: string;
   projectId: string;
+  originNodeId?: string | null;
   query: string;
   mode: GrMode;
   provider: { providerType: string; model: string; baseUrl?: string };

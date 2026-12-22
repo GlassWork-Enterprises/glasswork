@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
     'url_fetch',
   ]),
   tauriInvoke: vi.fn(),
-  tauriListen: vi.fn(async () => () => undefined),
+  tauriListen: vi.fn(async (_name: string, _callback: (payload: Record<string, unknown>) => void) => () => undefined),
   settings: {
     defaultProvider: { providerType: 'openai', model: 'workroom-model' },
     chat: {
@@ -212,6 +212,7 @@ import {
   generalChatAgentSessionId,
   generalChatTitle,
   deleteGeneralChatThread,
+  initGeneralChatRunListeners,
   isGeneralChatAgentSession,
   listGeneralChatThreads,
   renameGeneralChatThread,
@@ -221,6 +222,7 @@ import {
 
 describe('generalChatService', () => {
   beforeEach(() => {
+    mocks.tauriListen.mockResolvedValue(() => undefined);
     mocks.queueAgentRun.mockResolvedValue(undefined);
     mocks.stopAgent.mockResolvedValue(undefined);
     mocks.workroomToolsForProduct.mockResolvedValue([
@@ -407,6 +409,28 @@ describe('generalChatService', () => {
       errorCode: 'user_stop',
     });
     expect(useGeneralChatStore.getState().activeRuns).toEqual({});
+  });
+
+  it.each([
+    ['no_progress', 'failed', 'no_progress'],
+    ['user_stop', 'cancelled', 'user_stop'],
+    [undefined, 'failed', 'agent_failed'],
+  ])('persists a Chat error event with cause %s', async (errorCode, status, expectedCode) => {
+    mocks.tauriInvoke.mockImplementation(async (command: string, payload?: Record<string, unknown>) =>
+      command === 'conversation_list_thread_runs'
+        ? [{ id: 'run-1', status: 'running' }]
+        : ledgerImplementation()(command, payload));
+    const cleanup = initGeneralChatRunListeners();
+    const onError = mocks.tauriListen.mock.calls.find(([name]) => name === 'agent:error')?.[1];
+    expect(onError).toBeDefined();
+    const error = 'Run incomplete: the review stopped.\n\nPartial answer:\nFixture finding.';
+    onError!({ sessionId: 'general-chat:chat-thread-1', errorCode, error });
+    await vi.waitFor(() => expect(requestsFor('conversation_finalize_run')).toHaveLength(1));
+    const [request] = requestsFor('conversation_finalize_run');
+    expect(request).toMatchObject({ runId: 'run-1', status, errorCode: expectedCode, errorMessage: error });
+    if (status === 'cancelled') expect(request.message).toBeNull();
+    else expect(request.message).toMatchObject({ content: expect.stringContaining(error) });
+    cleanup();
   });
 
   it('stops and permanently deletes a Chat thread and clears its UI state', async () => {

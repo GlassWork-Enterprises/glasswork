@@ -6,6 +6,8 @@ pub mod native_embeddings;
 mod ollama;
 pub mod openai_compat;
 pub mod openai_responses;
+#[cfg(test)]
+mod provider_contract_tests;
 pub mod providers;
 pub mod redact;
 pub(crate) mod request_tokens;
@@ -34,6 +36,65 @@ pub use traits::{
 use std::collections::HashMap;
 
 use serde_json::Value;
+
+/// Parse a tool call's arguments. Providers return arguments as a JSON
+/// object, as unparseable text (kept as a string for the tool's error
+/// path), or double-encoded — a JSON string whose CONTENTS are the JSON
+/// object. Unwrap that one level, or `.get("param")` returns None forever
+/// and the tool fails every retry identically.
+pub(crate) fn parse_tool_arguments(raw: &str) -> serde_json::Value {
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(serde_json::Value::String(inner)) => {
+            match serde_json::from_str::<serde_json::Value>(&inner) {
+                Ok(object @ serde_json::Value::Object(_)) => object,
+                _ => serde_json::Value::String(inner),
+            }
+        }
+        Ok(value) => value,
+        Err(_) => serde_json::Value::String(raw.to_string()),
+    }
+}
+
+/// A provider stopped before producing a usable final turn. Keep any draft
+/// separately, so ordinary diagnostics never log assistant text and the host
+/// can retain a labelled handoff without running tools or replaying the turn.
+#[derive(Debug, thiserror::Error)]
+#[error("{reason}")]
+pub(crate) struct IncompleteReply {
+    reason: String,
+    pub(crate) partial: String,
+}
+
+impl IncompleteReply {
+    /// Keep a displayed draft on a transport failure. Before any answer
+    /// arrived the normal bounded transport recovery still applies.
+    fn stream_read_error(
+        provider: &str,
+        detail: String,
+        partial: &mut String,
+    ) -> Box<dyn std::error::Error + Send + Sync> {
+        if partial.is_empty() {
+            detail.into()
+        } else {
+            Self::new(provider, &detail, std::mem::take(partial)).into()
+        }
+    }
+
+    fn new(provider: &str, reason: &str, partial: String) -> Self {
+        Self {
+            reason: format!("{provider} response incomplete: {reason}."),
+            partial,
+        }
+    }
+}
+
+/// Provider terminal decisions and the run's spending boundary also apply to
+/// alternate-model retries by standalone callers such as history compaction.
+pub(crate) fn blocks_model_fallback(error: &(dyn std::error::Error + 'static)) -> bool {
+    error.is::<IncompleteReply>()
+        || error.is::<openai_compat::ProviderRetryStopped>()
+        || error.is::<crate::spending::SpendingDenied>()
+}
 
 /// Extract a human-readable message from a provider error body. Most
 /// providers use {"error":{"message":"..."}}; Google wraps it in an array.
@@ -1853,7 +1914,7 @@ impl LlmManager {
                         Ok(response) => Ok(response),
                         Err(error) => {
                             let original_error = error.to_string();
-                            if error.is::<openai_compat::ProviderRetryStopped>()
+                            if blocks_model_fallback(error.as_ref())
                                 || !is_transient_provider_overload(&original_error)
                             {
                                 return Err(error);
@@ -1895,8 +1956,7 @@ impl LlmManager {
                                     }
                                     Err(fallback_error) => {
                                         last_error = fallback_error.to_string();
-                                        if fallback_error
-                                            .is::<openai_compat::ProviderRetryStopped>()
+                                        if blocks_model_fallback(fallback_error.as_ref())
                                             || !is_transient_provider_overload(&last_error)
                                         {
                                             return Err(fallback_error);
@@ -2013,9 +2073,11 @@ impl ChatClient for LlmManager {
                     .chat_streamed(model, api_key, base_url, messages, tools, on_delta)
                     .await
             }
-            // Ollama has no streamed-with-tools path yet; plain chat keeps
-            // identical semantics minus the deltas.
+            // The native route buffers the complete reply, including tool calls.
             "ollama" => {
+                on_delta(StreamDelta::Progress(
+                    "Waiting for Ollama. The answer will appear when the response is complete.",
+                ));
                 self.ollama
                     .chat(model, api_key, base_url, messages, tools)
                     .await

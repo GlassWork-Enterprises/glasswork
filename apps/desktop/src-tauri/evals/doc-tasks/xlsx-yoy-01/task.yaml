@@ -19,18 +19,15 @@ assertions:
     sheet: "Current"
     cell: "C1"
     equals: "YoY"
-  - kind: cell_formula
+  - kind: filled_formula
     sheet: "Current"
-    cell: "C2"
-    equals: "=B2/'Prior Year'!B2-1"
-  - kind: cell_formula
+    first_cell: "C2"
+    seed_key_column: "A"
+    formula: "=B2/'Prior Year'!B2-1"
+  - kind: percentage_column
     sheet: "Current"
-    cell: "C3"
-    equals: "=B3/'Prior Year'!B3-1"
-    variants: [normal, scale]
-  - kind: cell_value_matches
-    sheet: "Prior Year"
-    cell: "A2"
-    pattern: "Jan|M01"
+    first_cell: "C2"
+    seed_key_column: "A"
+  - kind: seed_values_preserved
   - kind: file_well_formed
     path: "workbook.xlsx"

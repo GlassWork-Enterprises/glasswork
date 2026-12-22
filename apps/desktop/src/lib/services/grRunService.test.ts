@@ -430,9 +430,12 @@ describe('grRunService', () => {
         citations: [citation],
       })
     );
+    const snapshot = { ...buildEmptyWorkTreeView(), activeNodeId: 'origin-branch' };
+    vi.mocked(api.workTreeLoad).mockResolvedValueOnce(snapshot);
     let runConfig: AgentConfig | undefined;
     queueAgentRun.mockImplementation(async (_sessionId: string, _prompt: string, config: AgentConfig) => {
       runConfig = config;
+      snapshot.activeNodeId = 'different-branch';
     });
 
     const analysis = await runGrAnalysis({
@@ -451,6 +454,7 @@ describe('grRunService', () => {
     // The rescue answers on the run's own provider (POL-03), not the app default.
     expect(runConfig).toMatchObject({ providerType: 'ollama', model: 'gemma4:e4b' });
     expect(api.grAnalyze).toHaveBeenCalledWith({
+      originNodeId: 'origin-branch',
       sessionId: localSession.id,
       projectId: project.id,
       query: 'What else should I know?',

@@ -801,23 +801,7 @@ fn first_error_line(error_text: &str) -> String {
     capped
 }
 
-/// Parse a tool call's arguments. Providers return arguments as a JSON
-/// object, as unparseable text (kept as a string for the tool's error
-/// path), or double-encoded — a JSON string whose CONTENTS are the JSON
-/// object. Unwrap that one level, or `.get("param")` returns None forever
-/// and the tool fails every retry identically.
-fn parse_tool_arguments(raw: &str) -> serde_json::Value {
-    match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(serde_json::Value::String(inner)) => {
-            match serde_json::from_str::<serde_json::Value>(&inner) {
-                Ok(object @ serde_json::Value::Object(_)) => object,
-                _ => serde_json::Value::String(inner),
-            }
-        }
-        Ok(value) => value,
-        Err(_) => serde_json::Value::String(raw.to_string()),
-    }
-}
+use crate::llm::parse_tool_arguments;
 use crate::security::sandbox::FileSandbox;
 use crate::security::TrustManager;
 use async_trait::async_trait;
@@ -4569,9 +4553,13 @@ impl SimpleLoop {
         // now" is billed for without a response to carry its usage.
         let output_chars = AtomicUsize::new(0);
         let stream_started = std::time::Instant::now();
+        // The host can stop polling before the adapter returns its accumulated
+        // answer (stall, Stop, or provider timeout). Keep only answer text.
+        let mut visible_answer = String::new();
         let mut on_delta = |delta: StreamDelta<'_>| {
             let streamed = match delta {
                 StreamDelta::Answer(text) => {
+                    visible_answer.push_str(text);
                     *stall_clock.lock().expect("stall clock poisoned") =
                         tokio::time::Instant::now();
                     output_shown.store(true, Ordering::Relaxed);
@@ -4596,6 +4584,9 @@ impl SimpleLoop {
                 StreamDelta::ToolCallArguments(fragment) => {
                     *stall_clock.lock().expect("stall clock poisoned") =
                         tokio::time::Instant::now();
+                    if !fragment.is_empty() {
+                        output_shown.store(true, Ordering::Relaxed);
+                    }
                     output_chars.fetch_add(fragment.chars().count(), Ordering::Relaxed);
                     return;
                 }
@@ -4628,12 +4619,16 @@ impl SimpleLoop {
         let streamed = match streamed {
             Ok(value) => value,
             Err(ModelWaitAbort::Stalled) => {
-                return Err(failed(model_turn_timeout_message(
+                let outcome = failed(model_turn_timeout_message(
                     &self.config.provider_type,
                     &self.config.model,
-                )))
+                ));
+                return Err(self.retain_stream_draft(outcome, &visible_answer));
             }
-            Err(ModelWaitAbort::Cancelled) => return Err(stopped(self.emit_user_stop().await)),
+            Err(ModelWaitAbort::Cancelled) => {
+                let outcome = stopped(self.emit_user_stop().await);
+                return Err(self.retain_stream_draft(outcome, &visible_answer));
+            }
             Err(ModelWaitAbort::SteerInterrupt) => {
                 return Ok(ModelTurn::Dropped {
                     output_chars: output_chars.load(Ordering::Relaxed),
@@ -4646,7 +4641,18 @@ impl SimpleLoop {
                 // A Stop pressed while the streamed attempt was failing
                 // must not launch the multi-minute plain retry.
                 if self.cancel_requested() {
-                    return Err(stopped(self.emit_user_stop().await));
+                    let outcome = stopped(self.emit_user_stop().await);
+                    return Err(self.retain_stream_draft(outcome, &visible_answer));
+                }
+                if let Some(reply) = error.downcast_ref::<crate::llm::IncompleteReply>() {
+                    return Err(self.retain_stream_draft(
+                        failed(reply.to_string()),
+                        if reply.partial.is_empty() {
+                            &visible_answer
+                        } else {
+                            &reply.partial
+                        },
+                    ));
                 }
                 let error_text = error.to_string();
                 if error
@@ -4667,7 +4673,7 @@ impl SimpleLoop {
                         .downcast_ref::<crate::llm::openai_compat::ProviderRetryStopped>()
                         .is_some()
                 {
-                    return Err(failed(error_text));
+                    return Err(self.retain_stream_draft(failed(error_text), &visible_answer));
                 }
                 // Billing failures are TERMINAL: the plain-request retry
                 // below cannot fund the account, so end the run now with a
@@ -4684,7 +4690,10 @@ impl SimpleLoop {
                 // output a second time and replace text the user already
                 // read. Fail loudly; the streamed part stays in the trace.
                 if output_shown.load(Ordering::Relaxed) {
-                    return Err(failed(interrupted_stream_message(&error_text)));
+                    return Err(self.retain_stream_draft(
+                        failed(interrupted_stream_message(&error_text)),
+                        &visible_answer,
+                    ));
                 }
                 if reasoning_shown.load(Ordering::Relaxed) {
                     return Err(failed(interrupted_reasoning_message(
@@ -4754,6 +4763,9 @@ impl SimpleLoop {
         plain
             .map(|response| ModelTurn::Answered(Box::new(response)))
             .map_err(|e| {
+                if let Some(reply) = e.downcast_ref::<crate::llm::IncompleteReply>() {
+                    return self.retain_stream_draft(failed(reply.to_string()), &reply.partial);
+                }
                 let error_text = e.to_string();
                 if e.downcast_ref::<crate::spending::SpendingDenied>()
                     .is_some()
@@ -4768,6 +4780,15 @@ impl SimpleLoop {
                     format!("llm.chat failed at iteration {iteration}: {e}")
                 })
             })
+    }
+
+    fn retain_stream_draft(&mut self, outcome: RunOutcome, partial: &str) -> RunOutcome {
+        if partial.trim().is_empty() {
+            return outcome;
+        }
+        let message = format!("{}\n\nPartial answer:\n{partial}", outcome.message());
+        self.history.push(Message::assistant(message.clone()));
+        outcome.with_message(message)
     }
 
     async fn compact_history(&mut self) -> Result<CompactionOutcome, String> {
@@ -13856,17 +13877,20 @@ mod tests {
     /// Streams one tool call whose arguments arrive as slowly as a long
     /// `spreadsheet_edit` batch: a fragment every 120 s, 20 minutes in all,
     /// with nothing else on the wire.
-    struct SlowArgumentStreamClient;
+    enum SlowStreamClient {
+        ActiveToolCall,
+        StalledAnswer,
+    }
 
     #[async_trait]
-    impl ChatClient for SlowArgumentStreamClient {
+    impl ChatClient for SlowStreamClient {
         async fn chat(
             &self,
             _target: crate::llm::ModelTarget<'_>,
             _messages: Vec<Message>,
             _tools: Option<&[ToolDefinition]>,
         ) -> Result<ChatResponse, Box<dyn std::error::Error + Send + Sync>> {
-            panic!("an argument stream that keeps arriving must not stall into a plain retry");
+            panic!("a slow stream with visible output must not be replayed");
         }
 
         async fn chat_streamed(
@@ -13876,6 +13900,11 @@ mod tests {
             _tools: Option<&[ToolDefinition]>,
             on_delta: &mut (dyn for<'a> FnMut(StreamDelta<'a>) + Send),
         ) -> Result<ChatResponse, Box<dyn std::error::Error + Send + Sync>> {
+            if matches!(self, Self::StalledAnswer) {
+                on_delta(StreamDelta::Reasoning("internal reasoning"));
+                on_delta(StreamDelta::Answer("Visible draft"));
+                return std::future::pending().await;
+            }
             on_delta(StreamDelta::ToolCallPending("spreadsheet_edit"));
             for _ in 0..10 {
                 tokio::time::sleep(std::time::Duration::from_secs(120)).await;
@@ -13883,6 +13912,31 @@ mod tests {
             }
             Ok(make_response("Done.", None))
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_answer_retains_its_visible_draft_without_reasoning_or_replay() {
+        let mut agent = SimpleLoop::builder_for_test()
+            .llm(Arc::new(SlowStreamClient::StalledAnswer))
+            .config(AgentConfig {
+                provider_type: "kimi".into(),
+                ..AgentConfig::default()
+            })
+            .session_id("stalled-answer".into())
+            .tools(Vec::new())
+            .build()
+            .unwrap();
+        let outcome = agent.run("Answer the question".into()).await;
+        assert!(matches!(outcome, RunOutcome::Failed { .. }));
+        assert!(
+            outcome.message().contains("Partial answer:\nVisible draft"),
+            "{outcome:?}"
+        );
+        assert!(!outcome.message().contains("internal reasoning"));
+        assert!(agent
+            .history()
+            .iter()
+            .any(|m| m.content == outcome.message()));
     }
 
     /// A3 (R07): two kimi-k3 runs died "Model turn stalled" 240 s after a
@@ -13894,7 +13948,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_tool_argument_stream_longer_than_the_stall_limit_survives() {
         let mut agent = SimpleLoop::builder_for_test()
-            .llm(Arc::new(SlowArgumentStreamClient) as Arc<dyn ChatClient>)
+            .llm(Arc::new(SlowStreamClient::ActiveToolCall) as Arc<dyn ChatClient>)
             .config(AgentConfig {
                 max_iterations: 2,
                 provider_type: "kimi".to_string(),
@@ -14002,6 +14056,11 @@ mod tests {
         assert_eq!(chat_calls.load(Ordering::SeqCst), 0, "no plain retry");
         assert!(error.contains("interrupted"), "{error}");
         assert!(error.contains("connection reset"), "{error}");
+        assert!(
+            error.contains("Partial answer:\nThe quarterly revenue grew by"),
+            "{error}"
+        );
+        assert!(agent.history().iter().any(|m| m.content == error));
         let events = events.lock();
         assert!(
             events.iter().any(|event| matches!(event,

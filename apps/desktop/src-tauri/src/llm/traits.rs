@@ -210,6 +210,23 @@ pub struct ChatResponse {
     pub reasoning_details: Option<Vec<serde_json::Value>>,
 }
 
+impl ChatResponse {
+    /// A standalone text operation cannot publish partial output or execute tools.
+    pub(crate) fn complete_text(&self) -> Option<&str> {
+        let text = self.content.trim();
+        if self.output_limit_reached
+            || self
+                .tool_calls
+                .as_ref()
+                .is_some_and(|calls| !calls.is_empty())
+            || text.is_empty()
+        {
+            return None;
+        }
+        Some(text)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {

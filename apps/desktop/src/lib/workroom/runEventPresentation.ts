@@ -70,8 +70,12 @@ function findLast<T>(items: readonly T[], predicate: (item: T) => boolean): T | 
   return index >= 0 ? items[index] : undefined;
 }
 
+export function isRunNotice(phase: unknown): boolean {
+  return phase === 'ledger_write_failed' || phase === ITERATION_BUDGET_NOTICE_PHASE;
+}
+
 function progressIsWarning(phase: unknown): boolean {
-  return phase === 'provider_retry' || phase === ITERATION_BUDGET_NOTICE_PHASE;
+  return phase === 'provider_retry' || isRunNotice(phase);
 }
 
 function eventCategory(event: ConversationRunEvent): WorkroomRunActivityEvent['category'] {
@@ -992,7 +996,7 @@ export function friendlyRunError(error: string): string {
     .replace(/^[A-Za-z0-9 ._-]+ API error:\s*/i, '')
     .trim();
   // Limit handoffs are host-classified outcomes, not provider failures.
-  if (stripped.startsWith('Run incomplete:')) return stripped;
+  if (stripped.startsWith('Run incomplete:') || stripped.includes('\n\nPartial answer:\n')) return stripped;
   // The host already wrote this failure's copy, including why it did not
   // retry. The rewrites below claim a retry, so they must not replace it.
   if (/GlassWork did not retry/i.test(stripped)) return stripped;
