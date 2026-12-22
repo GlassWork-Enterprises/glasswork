@@ -1553,12 +1553,13 @@ fn every_invoke_names_the_parameters_its_command_takes() {
 /// The substrate command modules: every command named for a substrate
 /// (`glass_docx_*`, `glass_pdf_*`, `glass_slides_*`, `spreadsheet_*`,
 /// `artifact_mode_*`) lives in one of them.
-const SUBSTRATE_COMMAND_FILES: [&str; 5] = [
+const SUBSTRATE_COMMAND_FILES: [&str; 6] = [
     "glass_docx.rs",
     "glass_docx_pdf.rs",
     "glass_pdf.rs",
     "glass_slides.rs",
     "artifact_modes.rs",
+    "spreadsheet_clipboard.rs",
 ];
 
 /// LATENCY LOCKS, the span: every substrate command carries the timing span

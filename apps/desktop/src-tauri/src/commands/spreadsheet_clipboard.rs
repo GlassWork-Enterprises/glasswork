@@ -27,6 +27,7 @@ async fn appkit<T: Send + 'static>(
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
+#[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub async fn spreadsheet_clipboard_generation(
     window: tauri::WebviewWindow,
 ) -> Result<String, String> {
@@ -40,6 +41,7 @@ pub async fn spreadsheet_clipboard_generation(
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
+#[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub async fn spreadsheet_clipboard_write(
     window: tauri::WebviewWindow,
     text: String,
@@ -70,6 +72,7 @@ pub async fn spreadsheet_clipboard_write(
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
+#[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub async fn spreadsheet_clipboard_read(
     window: tauri::WebviewWindow,
     owned_generation: Option<String>,
@@ -98,18 +101,21 @@ pub async fn spreadsheet_clipboard_read(
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
+#[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub fn spreadsheet_clipboard_generation() -> Option<String> {
     None
 }
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
+#[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub fn spreadsheet_clipboard_write() -> Option<String> {
     None
 }
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
+#[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub fn spreadsheet_clipboard_read() -> ClipboardRead {
     ClipboardRead {
         owned: false,
