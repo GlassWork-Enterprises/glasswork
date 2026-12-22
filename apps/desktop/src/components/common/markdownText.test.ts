@@ -279,7 +279,9 @@ describe('artifact path links', () => {
     for (const path of ['https://example.com/file.md', 'javascript:alert.md', 'data:text/file.md', 'file:///tmp/file.md', '//example.com/file.md']) {
       expect(looksLikeFilePath(path)).toBe(false);
       const markup = renderToStaticMarkup(createElement(MarkdownText, { content: `[link](${path})`, onOpenFile: () => { throw new Error('unexpected open'); } }));
-      expect(markup).not.toContain('<button');
+      // An https link is a button too, but it opens the browser.
+      if (path.startsWith('https:')) expect(markup).toContain('in your browser');
+      else expect(markup).not.toContain('<button');
     }
   });
 
@@ -394,4 +396,28 @@ it('renders nested mixed lists and preserves inline formatting', () => {
   expect(html).toContain('storage</strong>');
   expect(html).toContain('scope</code>');
   expect(html).toContain('</ul></div></li>');
+});
+
+describe('web links in model text', () => {
+  const html = (text: string) =>
+    renderToStaticMarkup(createElement(MarkdownText, { content: text, onOpenFile: () => {} }));
+
+  it('opens an https link on click and shows the real host beside the label', () => {
+    const markup = html('See [the report](https://example.com/q3).');
+    expect(markup).toContain('<button');
+    expect(markup).toContain('(example.com)');
+    // Nothing the webview could fetch or navigate to by itself.
+    expect(markup).not.toMatch(/href|src=/);
+  });
+
+  it('names the host a disguised address really goes to', () => {
+    expect(html('[bank.com](https://bank.com@evil.example/login)')).toContain('(evil.example)');
+  });
+
+  it.each(['http://example.com', 'javascript:alert`1`', 'data:text/html,x', 'file:///etc/passwd'])(
+    'leaves %s as text',
+    (target) => {
+      expect(html(`[open](${target})`)).not.toContain('<button');
+    },
+  );
 });

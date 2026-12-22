@@ -19,6 +19,16 @@ const WorkroomSurface = lazy(() =>
   import('@/components/workroom').then((m) => ({ default: m.WorkroomSurface }))
 );
 
+/** Holds the surface's place while its code loads. */
+function SurfaceSkeleton() {
+  return (
+    <div role="status" aria-label="Loading" className="flex h-full gap-4 p-4">
+      <div className="h-full w-60 animate-pulse rounded-lg bg-background-secondary motion-reduce:animate-none" />
+      <div className="h-full flex-1 animate-pulse rounded-lg bg-background-secondary motion-reduce:animate-none" />
+    </div>
+  );
+}
+
 export function MainLayout() {
   const {
     activeTab,
@@ -74,7 +84,7 @@ export function MainLayout() {
       {/* Main Content Area */}
       <div className="relative flex flex-1 overflow-hidden">
         <main className="flex-1 overflow-hidden transition-all duration-200">
-          <Suspense fallback={null}>
+          <Suspense fallback={<SurfaceSkeleton />}>
             {currentSurface === 'workbench' ? <WorkbenchSurface /> : <WorkroomSurface />}
           </Suspense>
         </main>
