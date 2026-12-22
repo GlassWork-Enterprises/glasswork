@@ -43,6 +43,22 @@ pub fn write_file_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map_err(|error| format!("Could not place output: {error}"))
 }
 
+/// `write_file_atomically` for a private store: owner-only (0600) from the
+/// first byte, whatever mode the file it replaces had.
+pub(crate) fn write_private_file_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let destination = absolute_destination(path)?;
+    let parent = destination
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Output path has no parent"))?;
+    // tempfile creates 0600 files unless told otherwise.
+    let mut temp = tempfile::Builder::new()
+        .prefix(".glasswork-")
+        .tempfile_in(parent)?;
+    temp.write_all(bytes)?;
+    temp.as_file().sync_all()?;
+    commit_sibling_temp_file(&temp.into_temp_path(), &destination)
+}
+
 /// Atomically create a new file without replacing an existing destination.
 /// The complete payload is staged beside the destination, then published
 /// with `persist_noclobber`, so a failed or cancelled producer cannot leave a

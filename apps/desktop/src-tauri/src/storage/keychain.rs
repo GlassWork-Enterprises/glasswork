@@ -1,11 +1,15 @@
+use crate::utils::atomic_file::write_private_file_atomically;
 use aes_gcm::{
     aead::{rand_core::RngCore, Aead, KeyInit, OsRng},
     Aes256Gcm, Nonce,
 };
+use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// The OS-vault service every GlassWork secret is filed under. The file
 /// sandbox refuses agent commands that name it (`security::sandbox`).
@@ -551,109 +555,124 @@ fn storage_dir() -> Result<PathBuf, Box<dyn std::error::Error + Send + Sync>> {
     Ok(dir)
 }
 
-fn key_file_path() -> Result<PathBuf, Box<dyn std::error::Error + Send + Sync>> {
-    Ok(storage_dir()?.join(".encryption_key"))
+/// Serializes every read-modify-write of the fallback store. Without it two
+/// saves read the same map and the second write drops the first one's key.
+static FALLBACK_STORE: Mutex<()> = Mutex::new(());
+
+type Secrets = HashMap<String, String>;
+
+/// Runs `body` on the decrypted fallback store and writes it back if the
+/// store changed, all under one lock.
+fn with_fallback_store<T>(body: impl FnOnce(&mut Secrets) -> T) -> StoreResult<T> {
+    with_fallback_store_in(&storage_dir()?, body)
 }
 
-fn store_file_path() -> Result<PathBuf, Box<dyn std::error::Error + Send + Sync>> {
-    Ok(storage_dir()?.join("api_keys.enc"))
-}
-
-fn get_or_create_encryption_key() -> Result<[u8; 32], Box<dyn std::error::Error + Send + Sync>> {
-    let path = key_file_path()?;
-
-    if path.exists() {
-        let data = fs::read(&path)?;
-        if data.len() == 32 {
-            let mut key = [0u8; 32];
-            key.copy_from_slice(&data);
-            return Ok(key);
-        }
-        // Key file is corrupted — regenerate
-        tracing::warn!("Encryption key file has invalid length, regenerating");
+fn with_fallback_store_in<T>(dir: &Path, body: impl FnOnce(&mut Secrets) -> T) -> StoreResult<T> {
+    let _guard = FALLBACK_STORE.lock();
+    let before = read_encrypted_store(dir)?;
+    let mut store = before.clone();
+    let value = body(&mut store);
+    if store != before {
+        write_encrypted_store(dir, &store)?;
     }
+    Ok(value)
+}
 
-    // Generate a new random key
+fn key_file_path(dir: &Path) -> PathBuf {
+    dir.join(".encryption_key")
+}
+
+fn store_file_path(dir: &Path) -> PathBuf {
+    dir.join("api_keys.enc")
+}
+
+/// Moves an unreadable file aside so the next write cannot destroy what may
+/// still be recoverable (with a backup of the other file, for instance).
+/// Fails rather than let the caller overwrite it.
+fn quarantine(path: &Path, reason: &str) -> StoreResult<()> {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".corrupt-{}", uuid::Uuid::new_v4()));
+    let kept = path.with_file_name(name);
+    fs::rename(path, &kept)
+        .map_err(|error| format!("{reason}, and it could not be moved aside: {error}"))?;
+    tracing::error!("{reason}. Kept it at {}", kept.display());
+    Ok(())
+}
+
+fn read_encryption_key(dir: &Path) -> StoreResult<Option<[u8; 32]>> {
+    let path = key_file_path(dir);
+    if !path.exists() {
+        return Ok(None);
+    }
+    match fs::read(&path)?.try_into() {
+        Ok(key) => Ok(Some(key)),
+        Err(_) => {
+            quarantine(&path, "The credential encryption key has the wrong length")?;
+            Ok(None)
+        }
+    }
+}
+
+fn get_or_create_encryption_key(dir: &Path) -> StoreResult<[u8; 32]> {
+    if let Some(key) = read_encryption_key(dir)? {
+        return Ok(key);
+    }
     let mut key = [0u8; 32];
     OsRng.fill_bytes(&mut key);
-
-    fs::write(&path, key)?;
-
-    // Set file permissions to owner-only (0600)
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-    }
-
+    write_private_file_atomically(&key_file_path(dir), &key)?;
     tracing::info!("Generated new encryption key");
     Ok(key)
 }
 
-fn read_encrypted_store(
-) -> Result<HashMap<String, String>, Box<dyn std::error::Error + Send + Sync>> {
-    let path = store_file_path()?;
-
+/// A store that cannot be decrypted is quarantined and read as empty: the
+/// user can save keys again, and the old file is still there. A failed read
+/// is an error, since the file itself may be fine.
+fn read_encrypted_store(dir: &Path) -> StoreResult<Secrets> {
+    let path = store_file_path(dir);
     if !path.exists() {
-        return Ok(HashMap::new());
+        return Ok(Secrets::new());
     }
-
     let data = fs::read(&path)?;
-
-    // Minimum size: 12 (nonce) + 16 (auth tag) = 28 bytes
-    if data.len() < 28 {
-        tracing::warn!("Encrypted store file too small, starting fresh");
-        return Ok(HashMap::new());
+    let opened = match read_encryption_key(dir)? {
+        Some(key) => decrypt_store(&key, &data),
+        None => Err("its encryption key is missing or damaged"),
+    };
+    match opened {
+        Ok(store) => Ok(store),
+        Err(reason) => {
+            quarantine(
+                &path,
+                &format!("The encrypted API key store is unreadable: {reason}"),
+            )?;
+            Ok(Secrets::new())
+        }
     }
-
-    let key_bytes = get_or_create_encryption_key()?;
-    let cipher = Aes256Gcm::new_from_slice(&key_bytes)
-        .map_err(|e| format!("Failed to create cipher: {}", e))?;
-
-    let (nonce_bytes, ciphertext) = data.split_at(12);
-    let nonce = Nonce::from_slice(nonce_bytes);
-
-    let plaintext = cipher
-        .decrypt(nonce, ciphertext)
-        .map_err(|_| "Failed to decrypt API key store — encryption key may have changed")?;
-
-    let json_str = String::from_utf8(plaintext)?;
-    let store: HashMap<String, String> = serde_json::from_str(&json_str)?;
-
-    Ok(store)
 }
 
-fn write_encrypted_store(
-    store: &HashMap<String, String>,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let key_bytes = get_or_create_encryption_key()?;
-    let cipher = Aes256Gcm::new_from_slice(&key_bytes)
-        .map_err(|e| format!("Failed to create cipher: {}", e))?;
-
-    let json_str = serde_json::to_string(store)?;
-
-    let mut nonce_bytes = [0u8; 12];
-    OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = Nonce::from_slice(&nonce_bytes);
-
-    let ciphertext = cipher
-        .encrypt(nonce, json_str.as_bytes())
-        .map_err(|e| format!("Failed to encrypt API key store: {}", e))?;
-
-    // Write nonce + ciphertext
-    let mut output = Vec::with_capacity(12 + ciphertext.len());
-    output.extend_from_slice(&nonce_bytes);
-    output.extend_from_slice(&ciphertext);
-
-    let path = store_file_path()?;
-    fs::write(&path, &output)?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+fn decrypt_store(key: &[u8; 32], data: &[u8]) -> Result<Secrets, &'static str> {
+    // 12 (nonce) + 16 (auth tag)
+    if data.len() < 28 {
+        return Err("the file is truncated");
     }
+    let (nonce, ciphertext) = data.split_at(12);
+    let plaintext = Aes256Gcm::new(key.into())
+        .decrypt(Nonce::from_slice(nonce), ciphertext)
+        .map_err(|_| "it does not decrypt with the current key")?;
+    serde_json::from_slice(&plaintext).map_err(|_| "its contents are not valid")
+}
 
+fn write_encrypted_store(dir: &Path, store: &Secrets) -> StoreResult<()> {
+    let key = get_or_create_encryption_key(dir)?;
+    let mut nonce = [0u8; 12];
+    OsRng.fill_bytes(&mut nonce);
+    let ciphertext = Aes256Gcm::new(&key.into())
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            serde_json::to_string(store)?.as_bytes(),
+        )
+        .map_err(|e| format!("Failed to encrypt API key store: {}", e))?;
+    let output = [nonce.as_slice(), &ciphertext].concat();
+    write_private_file_atomically(&store_file_path(dir), &output)?;
     Ok(())
 }
 
@@ -674,7 +693,7 @@ fn read_api_key(
     provider: &str,
 ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
     if smoke_storage_dir()?.is_some() {
-        return Ok(read_encrypted_store()?.get(provider).cloned());
+        return with_fallback_store(|store| store.get(provider).cloned());
     }
     #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     match get_os_keychain_secret(provider) {
@@ -685,15 +704,20 @@ fn read_api_key(
         }
     }
 
-    let mut store = read_encrypted_store()?;
-    let fallback = store.get(provider).cloned();
+    let fallback = with_fallback_store(|store| store.get(provider).cloned())?;
 
     #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     if let Some(secret) = fallback.as_deref() {
         match set_os_keychain_secret(provider, secret) {
             Ok(()) => {
-                store.remove(provider);
-                if let Err(error) = write_encrypted_store(&store) {
+                // A save may have replaced the value since it was read; only
+                // the copy that reached the vault may go.
+                let pruned = with_fallback_store(|store| {
+                    if store.get(provider).is_some_and(|kept| kept == secret) {
+                        store.remove(provider);
+                    }
+                });
+                if let Err(error) = pruned {
                     tracing::warn!(
                         "Migrated API key for {provider} to OS keychain but failed to prune fallback store: {error}"
                     );
@@ -719,11 +743,7 @@ pub fn set_api_key(
     if smoke_storage_dir()?.is_none() {
         match set_os_keychain_secret(provider, api_key) {
             Ok(()) => {
-                if let Ok(mut store) = read_encrypted_store() {
-                    if store.remove(provider).is_some() {
-                        let _ = write_encrypted_store(&store);
-                    }
-                }
+                let _ = with_fallback_store(|store| store.remove(provider));
                 tracing::info!("Stored API key for provider in OS keychain: {}", provider);
                 return Ok(());
             }
@@ -742,9 +762,7 @@ pub fn set_api_key(
         }
     }
 
-    let mut store = read_encrypted_store()?;
-    store.insert(provider.to_string(), api_key.to_string());
-    write_encrypted_store(&store)?;
+    with_fallback_store(|store| store.insert(provider.to_string(), api_key.to_string()))?;
     tracing::info!(
         "Stored API key for provider in encrypted local fallback: {}",
         provider
@@ -763,12 +781,10 @@ pub fn delete_api_key(provider: &str) -> Result<(), Box<dyn std::error::Error + 
 
     // The fallback is pruned even when the vault failed, so a failed delete
     // never leaves a second copy behind.
-    let fallback = read_encrypted_store().and_then(|mut store| {
+    let fallback = with_fallback_store(|store| {
         if store.remove(provider).is_some() {
-            write_encrypted_store(&store)?;
-            tracing::info!("Deleted API key for provider: {}", provider);
+            tracing::info!("Deleting API key for provider: {}", provider);
         }
-        Ok(())
     });
     deletion_outcome(provider, vault, fallback)
 }
@@ -858,6 +874,129 @@ mod connector_secret_tests {
         assert!(slot.starts_with("connector::"));
         assert_ne!(slot, "openai");
         assert_ne!(slot, "access_token");
+    }
+}
+
+#[cfg(test)]
+mod fallback_store_tests {
+    use super::*;
+
+    fn save(dir: &Path, provider: &str, key: &str) {
+        with_fallback_store_in(dir, |store| store.insert(provider.into(), key.into())).unwrap();
+    }
+
+    fn stored(dir: &Path, provider: &str) -> Option<String> {
+        with_fallback_store_in(dir, |store| store.get(provider).cloned()).unwrap()
+    }
+
+    /// The one file in `dir` set aside for `name`.
+    fn quarantined(dir: &Path, name: &str) -> Vec<u8> {
+        let kept: Vec<PathBuf> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                let file = path.file_name().unwrap().to_string_lossy();
+                file.starts_with(&format!("{name}.corrupt-"))
+            })
+            .collect();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        fs::read(&kept[0]).unwrap()
+    }
+
+    /// A write that dies part way used to leave a truncated store in place.
+    #[cfg(unix)]
+    #[test]
+    fn a_write_that_never_finishes_leaves_the_saved_keys_readable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), "openai", "first");
+
+        // The crash: a half-written staging file nobody renamed.
+        let whole = fs::read(store_file_path(dir.path())).unwrap();
+        fs::write(
+            dir.path().join(".glasswork-crash"),
+            &whole[..whole.len() / 2],
+        )
+        .unwrap();
+        assert_eq!(stored(dir.path(), "openai").as_deref(), Some("first"));
+
+        // The failure: the write cannot complete, and says so.
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
+        let failed = with_fallback_store_in(dir.path(), |store| {
+            store.insert("anthropic".into(), "second".into())
+        });
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(failed.is_err());
+        assert_eq!(stored(dir.path(), "openai").as_deref(), Some("first"));
+        assert_eq!(fs::read(store_file_path(dir.path())).unwrap(), whole);
+    }
+
+    /// A damaged store used to be read as empty, then overwritten.
+    #[test]
+    fn a_corrupt_store_is_set_aside_and_new_keys_can_be_saved() {
+        for damage in ["truncated", "flipped"] {
+            let dir = tempfile::tempdir().unwrap();
+            save(dir.path(), "openai", "first");
+            let mut bytes = fs::read(store_file_path(dir.path())).unwrap();
+            match damage {
+                "truncated" => bytes.truncate(10),
+                _ => bytes[20] ^= 1,
+            }
+            fs::write(store_file_path(dir.path()), &bytes).unwrap();
+
+            assert_eq!(stored(dir.path(), "openai"), None);
+            save(dir.path(), "openai", "second");
+            assert_eq!(stored(dir.path(), "openai").as_deref(), Some("second"));
+            assert_eq!(quarantined(dir.path(), "api_keys.enc"), bytes);
+        }
+    }
+
+    /// A damaged key used to be regenerated over, losing every secret. Both
+    /// files are kept, so restoring the key restores the store.
+    #[test]
+    fn a_corrupt_encryption_key_never_costs_the_store_it_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), "openai", "first");
+        let key = fs::read(key_file_path(dir.path())).unwrap();
+        fs::write(key_file_path(dir.path()), &key[..7]).unwrap();
+
+        save(dir.path(), "openai", "second");
+        assert_eq!(stored(dir.path(), "openai").as_deref(), Some("second"));
+
+        assert_eq!(quarantined(dir.path(), ".encryption_key"), &key[..7]);
+        let recovered = quarantined(dir.path(), "api_keys.enc");
+        let recovered = decrypt_store(&key.try_into().unwrap(), &recovered).unwrap();
+        assert_eq!(recovered["openai"], "first");
+    }
+
+    #[test]
+    fn concurrent_saves_all_survive() {
+        let dir = tempfile::tempdir().unwrap();
+        std::thread::scope(|scope| {
+            for index in 0..16 {
+                let dir = dir.path();
+                scope.spawn(move || save(dir, &format!("provider-{index}"), "key"));
+            }
+        });
+        let count = with_fallback_store_in(dir.path(), |store| store.len()).unwrap();
+        assert_eq!(count, 16);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_store_and_its_key_are_owner_only_even_over_a_looser_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), "openai", "first");
+        let paths = [store_file_path(dir.path()), key_file_path(dir.path())];
+        fs::set_permissions(&paths[0], fs::Permissions::from_mode(0o644)).unwrap();
+        save(dir.path(), "openai", "second");
+        for path in paths {
+            assert_eq!(
+                fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
     }
 }
 
