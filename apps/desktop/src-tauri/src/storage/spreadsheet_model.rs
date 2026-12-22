@@ -24,6 +24,7 @@ use duckdb::types::ValueRef;
 use duckdb::{params as duck_params, Connection as DuckConnection, OptionalExt as DuckOptionalExt};
 use once_cell::sync::Lazy;
 use parking_lot::{Mutex, MutexGuard};
+use regex::Regex;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -2555,6 +2556,45 @@ pub fn query_model(
     // remains alive, and DuckDB's cached prepared statements are not safe
     // across that schema/data reconstruction boundary.
     let conn = conn.read_lock();
+    in_read_only_transaction(&conn, || run_model_query(&conn, &record, cleaned, max_rows))
+}
+
+/// Runs `body` in a transaction DuckDB itself refuses to write in, and always
+/// closes it. The parser check in `require_query_expression` is the first
+/// lock; this one does not depend on how the statement is spelled.
+fn in_read_only_transaction<T>(
+    conn: &DuckConnection,
+    body: impl FnOnce() -> StorageResult<T>,
+) -> StorageResult<T> {
+    conn.execute_batch("BEGIN TRANSACTION READ ONLY")?;
+    let result = body();
+    // Nothing was written, so there is nothing to commit. An open transaction
+    // would block every later query, so failing to close it is an error too.
+    let closed = conn.execute_batch("ROLLBACK");
+    let value = result?;
+    closed?;
+    Ok(value)
+}
+
+/// Accepts only what DuckDB's own grammar allows inside `FROM (...)`: a
+/// SELECT, WITH ... SELECT, VALUES, SHOW, DESCRIBE or SUMMARIZE. Every write,
+/// ATTACH, INSTALL, COPY, SET and PRAGMA is a syntax error there, however it
+/// is spaced or prefixed. Preparing binds the statement without running it.
+fn require_query_expression(conn: &DuckConnection, sql: &str) -> StorageResult<()> {
+    conn.prepare(&format!("SELECT * FROM (\n{sql}\n) glasswork_query"))
+        .map(drop)
+        .map_err(|error| {
+            format!("Spreadsheet model queries must be one read-only query: {error}").into()
+        })
+}
+
+fn run_model_query(
+    conn: &DuckConnection,
+    record: &SpreadsheetModelRecord,
+    cleaned: &str,
+    max_rows: usize,
+) -> StorageResult<SpreadsheetModelQueryResult> {
+    require_query_expression(conn, cleaned)?;
     let mut stmt = conn.prepare(cleaned)?;
     let mut rows = stmt.query([])?;
     let statement = rows.as_ref().ok_or("Query did not return a statement")?;
@@ -2581,7 +2621,7 @@ pub fn query_model(
     // actually cut; a failed count degrades to None, never fails the query.
     let total_matched = if truncated {
         conn.prepare(&format!(
-            "SELECT COUNT(*) FROM ({cleaned}) glasswork_total_count"
+            "SELECT COUNT(*) FROM (\n{cleaned}\n) glasswork_total_count"
         ))
         .and_then(|mut count_stmt| count_stmt.query_row([], |row| row.get::<_, i64>(0)))
         .ok()
@@ -2590,12 +2630,12 @@ pub fn query_model(
         Some(result_rows.len() as u64)
     };
 
-    let ledger_seq = served_ledger_sequence(&conn, &record.model_id).ok();
+    let ledger_seq = served_ledger_sequence(conn, &record.model_id).ok();
     Ok(SpreadsheetModelQueryResult {
         complete: Some(!truncated),
         snapshot_id: record.active_snapshot_id.clone(),
         ledger_seq,
-        model_id: record.model_id,
+        model_id: record.model_id.clone(),
         columns,
         row_count: result_rows.len(),
         rows: result_rows,
@@ -8704,18 +8744,13 @@ pub(crate) fn open_duckdb(path: &str) -> StorageResult<SharedDuckConnection> {
     let conn = DuckConnection::open(path)?;
     // Confine the connection itself. A projection connection exists to
     // answer questions about ONE workbook; it has no business reading host
-    // files, fetching URLs or installing extensions. Turning this off here
-    // means the read_only_sql denylist is a second lock rather than the only
-    // one, which matters because a denylist over statement text will always
-    // be one syntax away from a bypass.
-    if let Err(error) = conn.execute_batch(
+    // files, fetching URLs or installing extensions. This is the lock that
+    // holds; the function list in read_only_sql only words the refusal. So a
+    // connection that cannot be confined must not open.
+    conn.execute_batch(
         "SET enable_external_access = false; SET autoinstall_known_extensions = false; \
          SET autoload_known_extensions = false;",
-    ) {
-        // Older DuckDB builds may not expose every setting; losing one must
-        // not make the workbook unopenable, and the SQL guard still applies.
-        tracing::warn!("could not confine DuckDB projection connection: {error}");
-    }
+    )?;
     apply_duckdb_schema(&conn)?;
     // The hot write paths (import materialization + batch post-state) keep
     // ~20 distinct prepare_cached statements in rotation; the default LRU
@@ -9557,15 +9592,10 @@ mod connection_registry_tests {
     }
 }
 
-/// DuckDB table functions that read the host filesystem or network.
-///
-/// The guard below is a denylist over statement text, which is weak, but the
-/// hole it left was not subtle: `read_csv_auto('~/.ssh/id_rsa')` starts with
-/// `select`, contains none of the forbidden keywords, and returns the file.
-/// That bypassed the file sandbox completely. `enable_external_access` is
-/// also disabled on every projection connection (see `open_duckdb`), so this
-/// list is the second of two locks rather than the only one.
-const FILESYSTEM_TABLE_FUNCTIONS: &[&str] = &[
+/// DuckDB functions that read the host filesystem, the network or stored
+/// credentials. `open_duckdb` disables external access, which is what stops
+/// them; naming them here gives the model a refusal it can act on.
+const HOST_FUNCTIONS: &[&str] = &[
     "read_csv",
     "read_parquet",
     "read_json",
@@ -9581,6 +9611,8 @@ const FILESYSTEM_TABLE_FUNCTIONS: &[&str] = &[
     "postgres_scan",
     "sqlite_scan",
     "mysql_scan",
+    "duckdb_secrets",
+    "which_secret",
 ];
 
 fn read_only_sql(sql: &str) -> Result<&str, Box<dyn std::error::Error + Send + Sync>> {
@@ -9593,56 +9625,20 @@ fn read_only_sql(sql: &str) -> Result<&str, Box<dyn std::error::Error + Send + S
         return Err("Only one read-only SQL statement is allowed.".into());
     }
     let lowered = without_final_semicolon.to_ascii_lowercase();
-    let first = lowered
-        .split_whitespace()
-        .next()
-        .ok_or("SQL is required.")?;
-    if !matches!(first, "select" | "with" | "show" | "describe" | "pragma") {
-        return Err("Only read-only SELECT/WITH/SHOW/DESCRIBE/PRAGMA queries are allowed.".into());
-    }
-    for forbidden in [
-        " insert ",
-        " update ",
-        " delete ",
-        " create ",
-        " drop ",
-        " alter ",
-        " copy ",
-        " attach ",
-        " detach ",
-        " install ",
-        " load ",
-        " call ",
-    ] {
-        if lowered.contains(forbidden) {
-            return Err("Spreadsheet model queries must be read-only.".into());
-        }
-    }
-    // Read-only is not the same as confined. These functions read the host
-    // filesystem, and a query using one is not asking about the workbook.
-    //
-    // Match the CALLED identifier rather than a literal `name(`, because the
-    // variants matter: `read_csv_auto` is not `read_csv`.
-    let mut identifier = String::new();
-    for ch in lowered.chars() {
-        if ch.is_alphanumeric() || ch == '_' {
-            identifier.push(ch);
-            continue;
-        }
-        if ch == '(' && !identifier.is_empty() {
-            if let Some(blocked) = FILESYSTEM_TABLE_FUNCTIONS
-                .iter()
-                .find(|function| identifier.starts_with(*function))
-            {
-                return Err(format!(
-                    "Spreadsheet model queries may not read outside the workbook \
-                     ('{blocked}' reads host files). Use the file tools instead, \
-                     which apply the file sandbox."
-                )
-                .into());
-            }
-        }
-        identifier.clear();
+    // Whether the statement is a query at all is DuckDB's call, not a keyword
+    // list's: see `require_query_expression`. Read-only is not the same as
+    // confined, so a query that reaches outside the workbook is refused here.
+    // Quotes are dropped because `"read_csv"(...)` is the same call.
+    // `\w*` catches variants such as `read_csv_auto`.
+    let host_call = Regex::new(&format!(r"\b({})\w*\s*\(", HOST_FUNCTIONS.join("|")))?;
+    if let Some(blocked) = host_call.captures(&lowered.replace('"', "")) {
+        return Err(format!(
+            "Spreadsheet model queries may not read outside the workbook \
+             ('{}' reads host files or credentials). Use the file tools instead, \
+             which apply the file sandbox.",
+            &blocked[1]
+        )
+        .into());
     }
     // `SELECT * FROM 'file.csv'` reads a path without naming a function.
     if lowered.contains("from '") || lowered.contains("from \"") {
@@ -9755,6 +9751,28 @@ mod tests {
     use crate::storage::db::init_with_connection;
     use rusqlite::Connection;
     use tempfile::tempdir;
+
+    /// The transaction refuses writes by itself, without the parser check in
+    /// front of it, and a refusal leaves the connection usable.
+    #[test]
+    fn the_read_only_transaction_refuses_writes_on_its_own() {
+        let dir = tempdir().unwrap();
+        let shared = open_duckdb(dir.path().join("projection.duckdb").to_str().unwrap()).unwrap();
+        let conn = shared.read_lock();
+        let copied = dir.path().join("copied.csv");
+        for sql in [
+            "DELETE FROM cells".to_string(),
+            "CREATE TABLE stolen AS SELECT 1".into(),
+            // COPY TO is a read to the transaction; the external-access lock
+            // is what stops it.
+            format!("COPY cells TO '{}'", copied.display()),
+        ] {
+            let refused = in_read_only_transaction(&conn, || Ok(conn.execute_batch(&sql)?));
+            assert!(refused.is_err(), "must refuse: {sql}");
+        }
+        assert!(!copied.exists());
+        in_read_only_transaction(&conn, || Ok(conn.execute_batch("SELECT * FROM cells")?)).unwrap();
+    }
 
     #[test]
     fn source_file_hash_matches_stored_sha256_for_empty_and_multichunk_files() {

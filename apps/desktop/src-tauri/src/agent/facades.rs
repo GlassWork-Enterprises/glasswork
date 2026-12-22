@@ -5383,6 +5383,102 @@ mod facade_tests {
             .is_none());
     }
 
+    /// `inspect` is auto-approved and hands its queries to this tool, so no
+    /// statement it accepts may write to the workbook, reach another
+    /// database, or read a host file.
+    #[tokio::test]
+    async fn inspect_query_cannot_write_attach_or_read_host_files() {
+        use crate::storage::spreadsheet_model::{
+            self, SpreadsheetModelCreateInput, SpreadsheetModelSheetInput,
+        };
+
+        let _ = crate::storage::db::init_with_connection(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let secret = dir.path().join("secret.csv");
+        std::fs::write(&secret, "column\ncanary-host-file\n").unwrap();
+        let secret = secret.to_string_lossy().into_owned();
+        let copied = dir.path().join("copied.csv");
+        let attached = dir.path().join("attached.duckdb");
+        let input = SpreadsheetModelCreateInput {
+            project_id: None,
+            session_id: None,
+            title: "Read guard".into(),
+            source_path: None,
+            format: "xlsx".into(),
+            sheets: vec![SpreadsheetModelSheetInput {
+                name: "Data".into(),
+                rows: vec![vec!["1".into()], vec!["2".into()]],
+                formulas: Default::default(),
+                number_formats: Default::default(),
+                start_row: Some(1),
+                start_column: Some(1),
+            }],
+            sources: Vec::new(),
+            imported_metadata: Default::default(),
+        };
+        let model_id = spreadsheet_model::create_model(dir.path(), input)
+            .unwrap()
+            .model_id;
+        let query = |sql: String| {
+            SpreadsheetModelQueryTool.execute(json!({ "modelId": model_id, "sql": sql }))
+        };
+        let fingerprint =
+            "SELECT COUNT(*) AS n, SUM(HASH(cell_ref, display_value)) AS h FROM cells";
+        let before = query(fingerprint.into()).await;
+        assert!(before.success, "{:?}", before.error);
+
+        let statements = [
+            // Writes behind a CTE, split by newlines, tabs and comments.
+            "WITH t AS (SELECT 1)\nDELETE\nFROM cells".to_string(),
+            "WITH t AS (SELECT 1)\nUPDATE\ncells SET display_value = 'x'".into(),
+            "WITH t AS (SELECT 1)\tINSERT\tINTO sheets SELECT * FROM sheets".into(),
+            "WITH t AS (SELECT 1)/**/DELETE/**/FROM cells".into(),
+            "WITH t AS (DELETE\nFROM cells RETURNING *) SELECT * FROM t".into(),
+            "SELECT 1) x; DELETE FROM cells --".into(),
+            "DELETE FROM cells".into(),
+            "DROP TABLE cells".into(),
+            "CREATE TABLE stolen AS SELECT 1".into(),
+            // Another database, an extension, a file, a setting.
+            format!("ATTACH '{}' AS other", attached.display()),
+            "INSTALL httpfs".into(),
+            "LOAD httpfs".into(),
+            format!("COPY cells TO '{}'", copied.display()),
+            format!("COPY\ncells\nTO\n'{}'", copied.display()),
+            "SET enable_external_access = true".into(),
+            "PRAGMA enable_external_access = true".into(),
+            "PRAGMA database_list".into(),
+            // Credentials.
+            "CREATE SECRET s (TYPE s3, KEY_ID 'a', SECRET 'b')".into(),
+            "SELECT * FROM duckdb_secrets()".into(),
+            "SELECT * FROM\n\"duckdb_secrets\"()".into(),
+            "SELECT * FROM which_secret('s3://b/k', 's3')".into(),
+            // Host and remote files, by function, by quoted name, by path.
+            format!("SELECT * FROM read_csv_auto('{secret}')"),
+            format!("SELECT * FROM \"read_csv_auto\"('{secret}')"),
+            format!("SELECT * FROM\n'{secret}'"),
+            format!("SELECT * FROM/**/'{secret}'"),
+            format!("SELECT content FROM read_text ('{secret}')"),
+            "SELECT * FROM\n'https://example.com/data.csv'".into(),
+            "SELECT * FROM read_parquet('s3://bucket/data.parquet')".into(),
+        ];
+        let mut accepted = Vec::new();
+        for sql in statements {
+            let result = query(sql.clone()).await;
+            if result.success {
+                accepted.push(sql.clone());
+            }
+            let after = query(fingerprint.into()).await;
+            if after.output != before.output {
+                accepted.push(format!("MUTATED by {sql:?}: {:?}", after.output));
+                break;
+            }
+        }
+        assert!(accepted.is_empty(), "{accepted:#?}");
+        assert!(!copied.exists() && !attached.exists());
+    }
+
     #[test]
     fn documentation_is_for_software_docs_and_refused_on_files() {
         let schema = super::super::web_access::DocumentationRequest::schema();
