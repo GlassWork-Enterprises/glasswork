@@ -5,8 +5,6 @@ import { Header } from '@/components/Header';
 import { detectPlatform } from '@/lib/platform';
 import { getLatestRelease } from '@/lib/release';
 
-// Temporarily hidden — flip to true to restore the download CTA.
-const SHOW_DOWNLOAD_CTA = false;
 // Temporarily hidden — flip to true to restore the Research Preview line.
 const SHOW_RESEARCH_PREVIEW_NOTE = false;
 
@@ -69,20 +67,18 @@ export default async function Home() {
         </div>
       </section>
 
-      {SHOW_DOWNLOAD_CTA && (
-        <section id="download">
-          <div className="mx-auto max-w-page px-5 pb-8 pt-8 sm:px-6">
-            <div className="flex justify-center">
-              <DownloadCTA
-                platform={platform}
-                downloads={release.downloads}
-                fallbackHref={release.htmlUrl}
-                version={release.version}
-              />
-            </div>
+      <section id="download">
+        <div className="mx-auto max-w-page px-5 pb-8 pt-8 sm:px-6">
+          <div className="flex justify-center">
+            <DownloadCTA
+              platform={platform}
+              downloads={release.downloads}
+              fallbackHref={release.htmlUrl}
+              version={release.version}
+            />
           </div>
-        </section>
-      )}
+        </div>
+      </section>
       <Footer />
     </main>
   );

@@ -1,6 +1,8 @@
 /**
- * Fetches the latest GlassWork release from GitHub and maps the binary
- * assets to a per-platform map. Cached for 10 minutes via Next.js
+ * Fetches the newest published GlassWork release that has a Mac installer
+ * and maps its binary assets to a per-platform map. It reads the release
+ * list because GitHub's `releases/latest` never returns a pre-release, and
+ * every beta is one. Cached for 10 minutes via Next.js
  * `revalidate` so we don't hammer the API on every visit and stay well
  * under the 60/hour unauthenticated rate limit.
  *
@@ -12,7 +14,7 @@
  *   GlassWork-x64.rpm
  */
 const REPO = 'GlassWork-Enterprises/glasswork';
-const RELEASES_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
+const RELEASES_URL = `https://api.github.com/repos/${REPO}/releases?per_page=20`;
 const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
 
 export type Downloads = {
@@ -53,6 +55,7 @@ interface GhRelease {
   tag_name: string;
   published_at: string | null;
   html_url: string;
+  draft: boolean;
   assets: GhAsset[];
 }
 
@@ -63,9 +66,14 @@ export async function getLatestRelease(): Promise<LatestRelease> {
       next: { revalidate: 600 },
     });
     if (!res.ok) return fallback();
-    const json: GhRelease = await res.json();
+    const releases: GhRelease[] = await res.json();
+    const json = releases.find(
+      (release) =>
+        !release.draft && release.assets.some((asset) => asset.name.toLowerCase().endsWith('.dmg')),
+    );
+    if (!json) return fallback();
     const downloads: Downloads = {};
-    for (const asset of json.assets ?? []) {
+    for (const asset of json.assets) {
       const n = asset.name.toLowerCase();
       const url = asset.browser_download_url;
       if (n.endsWith('.dmg')) downloads.mac = url;

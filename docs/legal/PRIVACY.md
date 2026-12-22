@@ -1,6 +1,6 @@
 # GlassWork Privacy Policy
 
-_Last updated: October 25, 2026. Effective date of first public release._
+_Last updated: December 21, 2026. Effective December 21, 2026, the date of the first public beta._
 
 GlassWork is a desktop AI command center. The current release needs no account: you use your own model-provider API keys or local models. This policy describes the data the current product handles. We do not sell personal data.
 
@@ -26,7 +26,7 @@ Charts and PDF printing need a pinned Chromium build, about 180 MB, from Google'
 
 ## Telemetry, updates, and crash reports
 
-The desktop app sends no analytics, usage events, or crash reports. It makes one automatic request, which carries no account, prompt, or file content: an update check against GitHub Releases (`github.com`) at launch and every four hours. When a newer version exists, the app downloads and installs it. The first-run screen says so. GitHub sees ordinary request metadata, such as your IP address and the app version.
+The desktop app sends no analytics, usage events, or crash reports. It makes one automatic request, which carries no account, prompt, or file content: an update check against GitHub Releases (`github.com`) at launch and every four hours. During the beta, that check finds nothing to install: you download new beta versions from GitHub yourself. Once GlassWork publishes a full release, the app will download and install newer versions. GitHub sees ordinary request metadata, such as your IP address and the app version.
 
 The model picker uses the model catalog bundled with the app. The current release does not download a catalog from `api.glasswork.app`.
 

@@ -4,9 +4,10 @@
 
 Security fixes go into the latest release on
 [GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases).
-The app updates itself; update before you report. The GlassDocx, GlassPDF
-and GlassSlides packages under `packages/` follow the same rule: fixes land
-on the current `main`. Windows and Linux builds are beta.
+During the beta, updates are manual: install the newest version before you
+report. The only released build is the macOS beta; there are no Windows or
+Linux releases yet. The GlassDocx, GlassPDF and GlassSlides packages under
+`packages/` follow the same rule: fixes land on the current `main`.
 
 ## Report a vulnerability privately
 

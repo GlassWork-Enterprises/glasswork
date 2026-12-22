@@ -5,11 +5,19 @@ are cut by `.github/workflows/release.yml`, which ships a fixed `releaseBody`,
 so the entry for the version being cut is the text to paste into the GitHub
 release.
 
-## v0.0.1 — research preview, unreleased
+## v0.0.1-beta.2 — December 21, 2026
 
-The first public beta is for Apple Silicon Macs. The universal installer includes Intel and targets macOS 13 or newer, but Intel and Ventura runtime support are not yet verified. Windows and Linux will follow in later releases.
+The first public beta, [on GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases/tag/v0.0.1-beta.2). Everything under v0.0.1 below ships in it. It is for Apple Silicon Macs: the universal installer includes Intel and requires macOS 13 or newer, but Intel and Ventura are not yet verified. Windows and Linux will follow in later releases.
 
-Versions restart at 0.0.1 for the public research preview; 1.0.0 is reserved for a stable product. Builds numbered 1.1.x were private test drafts and were never published. An installed 1.1.x build does not update to 0.0.1 (the updater only moves forward): install 0.0.1 over it by hand.
+- Text copied from other Mac apps pastes into GlassWork.
+- Pasting after a spreadsheet Cut that is no longer current does not move
+  the old source cells.
+- Install it by hand. During the beta the app does not install new
+  versions: download each one and replace the app in Applications.
+
+## v0.0.1 — research preview
+
+Versions restart at 0.0.1 for the public research preview; 1.0.0 is reserved for a stable product. Builds numbered 1.1.x were private test drafts and were never published. Install 0.0.1 over a 1.1.x build by hand.
 
 ### Bring your own model
 

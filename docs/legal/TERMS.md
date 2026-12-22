@@ -1,6 +1,6 @@
 # GlassWork Terms of Service
 
-_Last updated: October 18, 2026. Effective date of first public release._
+_Last updated: October 18, 2026. Effective December 21, 2026, the date of the first public beta._
 
 These Terms govern use of the GlassWork desktop application and, where offered, a GlassWork account and hosted services. By using them, you accept these Terms.
 

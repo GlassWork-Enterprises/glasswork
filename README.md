@@ -37,15 +37,15 @@ GlassWork protects you with approvals, traces and audit logs, not a sandbox; see
 
 ## Installation
 
-No release is published yet. Until [GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases) lists one, build from source. The first public preview ships a universal Mac installer:
+Download the public beta for Mac from [GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases): open the `.dmg` and drag GlassWork to Applications. You need no account. Connect your own provider key, or use local models through [Ollama](https://ollama.com/download). This is beta software, so keep backups of the files you work on.
 
 | Platform | Package | Status |
 | --- | --- | --- |
-| Apple Silicon Mac | Signed, notarized universal `.dmg` | Public beta. The installer targets macOS 13+, but Intel and Ventura runtime support are not yet verified. |
-| Windows x64 | — | Not in the first preview. |
-| Linux x64 | — | Not in the first preview. |
+| Apple Silicon Mac | Signed, notarized universal `.dmg` | Public beta. Requires macOS 13+; Apple Silicon recommended. Intel and Ventura are not yet verified. |
+| Windows x64 | — | Not in the beta. |
+| Linux x64 | — | Not in the beta. |
 
-A released build updates itself from GitHub Releases.
+Updates are manual during the beta: the app does not install new beta versions. Download each one from GitHub Releases and replace the app in Applications.
 
 ### Build from source
 
