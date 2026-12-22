@@ -127,16 +127,20 @@ export function runHeadline(input: {
     : runCompletionText(input.status, input.elapsedMs, input.stopped, input.interrupted, input.stopReason);
   const quietClosure = input.stopped || input.interrupted;
   if (input.status === 'done' && !quietClosure) {
-    const activity = completedRunActivitySummary(input.events ?? [], input.runMode);
+    const events = input.events ?? [];
+    const activity = completedRunActivitySummary(events, input.runMode);
     // The activity label augments the completion line. Raw tool counts and
     // per-call durations belong in Technical details, not the headline.
-    if (activity) {
-      return withModelName(
-        `${activity} · ${formatRunDuration(input.elapsedMs)}`,
-        input.providerType,
-        input.model,
-      );
-    }
+    const completion = activity ? `${activity} · ${formatRunDuration(input.elapsedMs)}` : base;
+    // The summary names only steps that worked, so a denied or failed step
+    // would stay hidden behind the model's own report. No count: one denial
+    // records two failed events, and repeated failures can merge into one.
+    const failed = events.some((event) => event.tone === 'error');
+    return withModelName(
+      failed ? `${completion} · not every step succeeded` : completion,
+      input.providerType,
+      input.model,
+    );
   }
   return withModelName(base, input.providerType, input.model);
 }

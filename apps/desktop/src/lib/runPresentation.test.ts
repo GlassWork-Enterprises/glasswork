@@ -150,6 +150,20 @@ describe('shared run presentation', () => {
     })).toBe('Reviewed codebase & implemented changes · 38s');
   });
 
+  it('admits failed steps in the headline of a completed run', () => {
+    const run = { status: 'done' as const, elapsedMs: 11_000, toolUseCount: 3 };
+    const read = { id: 'read-1', label: 'Reviewed calc.py', category: 'read' as const, timestamp: 1_000, tone: 'success' as const };
+    const edit = { id: 'edit-1', label: "Couldn't update calc.py", category: 'review' as const, timestamp: 2_000, tone: 'error' as const };
+    const denied = { id: 'shell-1', label: "Couldn't run python3 -m unittest", category: 'command' as const, timestamp: 3_000, tone: 'error' as const };
+
+    expect(runHeadline({ ...run, events: [read, edit, denied] })).toBe('Reviewed codebase · 11s · not every step succeeded');
+    expect(runHeadline({ ...run, events: [denied] })).toBe('Worked for 11s · not every step succeeded');
+    expect(runHeadline({ ...run, events: [read] })).toBe('Reviewed codebase · 11s');
+    // A stopped or failed run already says it did not finish.
+    expect(runHeadline({ ...run, status: 'failed', events: [denied] })).not.toContain('not every step');
+    expect(runHeadline({ ...run, stopped: true, events: [denied] })).not.toContain('not every step');
+  });
+
   it('explains a direct answer rebuilt from ledger events', () => {
     const presentation = presentLedgerRun({
       events: [
