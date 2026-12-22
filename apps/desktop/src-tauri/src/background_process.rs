@@ -313,6 +313,52 @@ pub(crate) fn scrub_secret_env(command: &mut tokio::process::Command) {
     }
 }
 
+/// What a program needs to start: who the user is, where their files and
+/// programs are, the locale and the temp folder. The MCP SDKs pass a stdio
+/// server much the same list.
+const BASIC_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TERM",
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "TMPDIR",
+    // Windows
+    "APPDATA",
+    "COMSPEC",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "LOCALAPPDATA",
+    "PATHEXT",
+    "PROCESSOR_ARCHITECTURE",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "SYSTEMDRIVE",
+    "SYSTEMROOT",
+    "TEMP",
+    "TMP",
+    "USERNAME",
+    "USERPROFILE",
+    "WINDIR",
+];
+
+/// Pass a third-party child only [`BASIC_ENV`] and `LC_*` from this
+/// process's environment. Stricter than [`scrub_secret_env`], which guesses
+/// from the name: a `DATABASE_URL` holding a password passes that one. Call
+/// it before `envs`, which adds what the user configured.
+pub(crate) fn inherit_only_basic_env(command: &mut tokio::process::Command) {
+    for (name, _) in std::env::vars_os() {
+        let upper = name.to_string_lossy().to_ascii_uppercase();
+        if !BASIC_ENV.contains(&upper.as_str()) && !upper.starts_with("LC_") {
+            command.env_remove(name);
+        }
+    }
+}
+
 /// Start the child as the leader of a process group of its own, so
 /// [`kill_process_group`] reaches everything it starts. Unix only; a no-op
 /// elsewhere.

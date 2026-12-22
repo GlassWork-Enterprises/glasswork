@@ -39,6 +39,7 @@ This checks what a command says. It is not process isolation:
 
 - A program can still read files its own code opens: `ssh` reads your key during `git push`, and `aws` reads `~/.aws`.
 - Commands inherit your environment variables, except that the shell removes secret-shaped names (such as `OPENAI_API_KEY`) in every run. A script that reads a key from the environment fails in the shell; scripts the `python` tool runs still inherit them.
+- A local MCP connector does not inherit your environment. It gets the basics a program needs to start (`PATH`, `HOME`, user, shell, locale and temp folder) and the variables you set on the connector. A server that needs another one, such as `HTTPS_PROXY`, must have it set there.
 - An obfuscated command, such as one that builds a path at run time, can evade the check.
 
 [Safety](safety.md) covers what else asks first, the web policy's private-address guard, and the known limits.
