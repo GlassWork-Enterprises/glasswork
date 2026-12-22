@@ -3,12 +3,12 @@ import { outputProjectKey, useOutputTabsStore, type OutputTabInput } from './out
 
 const projectKey = outputProjectKey('workroom', 'project-1');
 
-const browserTab: OutputTabInput = {
+const previewTab: OutputTabInput = {
   surfaceId: 'workroom',
   projectId: 'project-1',
-  kind: 'browser',
+  kind: 'terminal',
   title: 'Preview',
-  url: 'https://glasswork.app',
+  sessionId: 'terminal-1',
 };
 
 describe('outputTabsStore', () => {
@@ -21,13 +21,13 @@ describe('outputTabsStore', () => {
   });
 
   it('opens the output panel for newly created tabs by default', () => {
-    useOutputTabsStore.getState().openTab(projectKey, browserTab);
+    useOutputTabsStore.getState().openTab(projectKey, previewTab);
 
     expect(useOutputTabsStore.getState().panelOpenByProject[projectKey]).toBe(true);
   });
 
   it('can hydrate tabs without opening the output panel', () => {
-    useOutputTabsStore.getState().openTab(projectKey, browserTab, { openPanel: false });
+    useOutputTabsStore.getState().openTab(projectKey, previewTab, { openPanel: false });
 
     expect(useOutputTabsStore.getState().tabsByProject[projectKey]).toHaveLength(1);
     expect(useOutputTabsStore.getState().panelOpenByProject[projectKey]).toBe(false);
@@ -35,12 +35,12 @@ describe('outputTabsStore', () => {
 
   it('keeps fresh passive output available without reopening a dismissed panel', () => {
     const store = useOutputTabsStore.getState();
-    store.openTab(projectKey, browserTab);
+    store.openTab(projectKey, previewTab);
     store.setPanelOpen(projectKey, false);
-    store.openTab(projectKey, { ...browserTab, id: 'new-output' }, { openPanel: false });
+    store.openTab(projectKey, { ...previewTab, id: 'new-output' }, { openPanel: false });
     expect(useOutputTabsStore.getState().panelOpenByProject[projectKey]).toBe(false);
     expect(useOutputTabsStore.getState().tabsByProject[projectKey]).toHaveLength(2);
-    store.openTab(projectKey, { ...browserTab, id: 'new-output' }, { openPanel: true });
+    store.openTab(projectKey, { ...previewTab, id: 'new-output' }, { openPanel: true });
     expect(useOutputTabsStore.getState().panelOpenByProject[projectKey]).toBe(true);
   });
 });

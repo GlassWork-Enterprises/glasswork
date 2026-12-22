@@ -4,7 +4,6 @@ import {
   ClipboardList,
   FileSpreadsheet,
   FileText,
-  Globe2,
   Image,
   MapPin,
   Presentation,
@@ -83,23 +82,6 @@ const OUTPUT_TAB_RENDERERS: Record<OutputTabKind, OutputTabRenderer> = {
         renderOutputPlaceholder('Plan')
       ),
   },
-  // The app CSP's frame-src is 'self' (POL-11, evals/safety), so this tab
-  // shows no https page; nothing in this build opens one.
-  browser: {
-    label: 'Browser',
-    icon: <Globe2 className="h-3.5 w-3.5" />,
-    render: (tab) =>
-      tab.kind === 'browser' ? (
-        <iframe
-          title={tab.title}
-          src={tab.url}
-          className="h-full min-h-[30rem] w-full rounded-md border border-border bg-background"
-          sandbox="allow-forms allow-popups allow-same-origin allow-scripts"
-        />
-      ) : (
-        renderOutputPlaceholder('Browser')
-      ),
-  },
   terminal: {
     label: 'Terminal',
     icon: <TerminalSquare className="h-3.5 w-3.5" />,
@@ -159,9 +141,10 @@ const OUTPUT_TAB_RENDERERS: Record<OutputTabKind, OutputTabRenderer> = {
   },
 };
 
-// Persisted 'artifact_versions' tabs from before the checkpoints tab was
-// removed (checkpoint files now open from transcript FileChips) hydrate
-// from localStorage with no renderer here — this guard hides them.
+// Persisted tabs of removed kinds hydrate from localStorage with no renderer
+// here, and this guard hides them: 'artifact_versions' (checkpoint files now
+// open from transcript FileChips) and 'browser' (an iframe on an agent-written
+// URL).
 export function hasOutputTabRenderer(kind: string): kind is OutputTabKind {
   if (kind === 'grounded_answer') return false;
   return Object.prototype.hasOwnProperty.call(OUTPUT_TAB_RENDERERS, kind);
