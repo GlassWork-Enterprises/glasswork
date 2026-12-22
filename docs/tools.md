@@ -120,6 +120,14 @@ Grounded Research sources; `scope:"files"` is file-content search in the project
 profiles get which scopes is `SearchMask::for_profile` in `agent/facades.rs`; each
 profile's schema, description and refusals name only its own scopes.
 
+A `files` search reads plain text only. When it skips anything, the result ends with a
+`[not searched: …]` line: skipped files counted by kind (Word, Excel, PowerPoint, PDF, other
+binary, too large, unreadable, links), skipped folders by name (`.git`, `node_modules` and
+similar), and up to five skipped files to open with `inspect`. With an `include` glob, only
+files that match it are counted. Files the sandbox blocks are never named or counted; a
+search that finds nothing says only that protected files are not searched. A search that
+finds nothing is never recorded as evidence.
+
 `text_edit` creates or modifies plain-text/code/data files with exactly one of
 `content` (create/overwrite), `replace` (`{old_text,new_text,replace_all?}`), or
 `source_url`. `source_url` explicitly performs one policy-checked HTTP(S) GET and saves
