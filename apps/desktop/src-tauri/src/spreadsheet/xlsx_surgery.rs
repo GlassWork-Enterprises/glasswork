@@ -122,6 +122,13 @@ pub use notes::UnwrittenNote;
 
 type SurgeryResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+#[derive(Debug, thiserror::Error)]
+#[error("Export blocked to preserve the Excel table header at {sheet}!{cell}. Undo the header edit or rename the column in Excel so its table definition and structured references update together.")]
+pub(crate) struct TableHeaderEdit {
+    sheet: String,
+    cell: String,
+}
+
 /// Rebuilding from the calculation model would silently discard this
 /// retained feature, so callers must not treat this as a rebuild fallback.
 #[derive(Debug)]
@@ -796,6 +803,15 @@ pub fn export_model_with_surgery(
                         },
                     )?
                 };
+                // Structural remapping above already refuses a move through a
+                // retained table. Its remaining header coordinates are stable.
+                if !entry.cell_write_ranges.is_empty() && original_xml.contains("tableParts") {
+                    for (_, kind, part) in sheet_relationships(&parts, &package_sheet.part_name)? {
+                        if kind.ends_with("/table") {
+                            check_table_header_edits(&part_text(&part)?, entry, sheet)?;
+                        }
+                    }
+                }
                 kept_anchors.extend(remapped.warnings);
                 for (part_name, xml) in remapped.parts {
                     replacements.insert(part_name, xml.into_bytes());
@@ -2139,6 +2155,71 @@ struct ModelCell {
     borders: Option<Box<SpreadsheetBorders>>,
     align_h: Option<String>,
     align_v: Option<String>,
+}
+
+/// A retained Excel table owns its column names. Rewriting a worksheet
+/// header alone makes the package disagree with itself and breaks formulas
+/// using those names. A write that restored the same text is safe.
+fn check_table_header_edits(
+    xml: &str,
+    entry: &TrackedSheet,
+    sheet: &ModelSheet,
+) -> SurgeryResult<()> {
+    let root = qualified::root(xml, "table")?.ok_or("Expected an Excel table definition")?;
+    let attrs = start_tag_attributes(&xml[root.open])?;
+    if attribute(&attrs, "headerRowCount")
+        .map(str::parse::<u32>)
+        .transpose()?
+        == Some(0)
+    {
+        return Ok(());
+    }
+    let ((first_col, row), (last_col, last_row)) = attribute(&attrs, "ref")
+        .and_then(|range| parse_a1_range(&range.replace('$', "")))
+        .ok_or("The Excel table has no readable range")?;
+    if first_col > last_col
+        || row > last_row
+        || last_col > crate::spreadsheet::a1::EXCEL_MAX_COLUMN
+        || last_row > crate::spreadsheet::a1::EXCEL_MAX_ROW
+    {
+        return Err("The Excel table range is outside the worksheet or reversed".into());
+    }
+    if !entry
+        .cell_write_ranges
+        .iter()
+        .any(|&(c1, r1, c2, r2)| r1 <= row && row <= r2 && first_col <= c2 && c1 <= last_col)
+    {
+        return Ok(());
+    }
+    let columns = qualified::root_grandchildren(xml, "tableColumn")?;
+    if columns.len() != last_col - first_col + 1 {
+        return Err("The Excel table range and column count disagree".into());
+    }
+    for (offset, header) in columns.into_iter().enumerate() {
+        let col = first_col + offset;
+        if !entry.wrote_position(col, row) {
+            continue;
+        }
+        let attrs = start_tag_attributes(&xml[header.open])?;
+        let expected = unescape_xstring(
+            attribute(&attrs, "name").ok_or("The Excel table column has no name")?,
+        );
+        let actual = sheet
+            .cells
+            .binary_search_by_key(&(row as u32, col as u32), |c| (c.row, c.col))
+            .ok()
+            .map(|i| &sheet.cells[i])
+            .filter(|c| c.formula.is_none() && c.value_type.as_deref() != Some("e"))
+            .and_then(|c| c.value_json.as_ref()?.as_str());
+        if actual != Some(expected.as_ref()) {
+            return Err(TableHeaderEdit {
+                sheet: sheet.name.clone(),
+                cell: cell_reference(col as u32, row as u32),
+            }
+            .into());
+        }
+    }
+    Ok(())
 }
 
 impl ModelCell {
