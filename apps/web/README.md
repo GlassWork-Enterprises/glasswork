@@ -19,7 +19,7 @@ corepack pnpm dev
 
 ## Release Honesty
 
-The download UI must not fabricate direct asset URLs. If GitHub has no latest release or an asset is missing, the site should point users to release status rather than linking to a dead direct download.
+The download UI must not fabricate direct asset URLs. The site links the newest published release that has a Mac installer, pre-releases included. If GitHub has none, or cannot be reached, the site should point users to release status rather than linking to a dead direct download.
 
 Canonical releases live at:
 

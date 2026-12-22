@@ -4,7 +4,14 @@ GlassWork is a desktop app centered on Workroom for delegated work, project dept
 
 ## Install
 
-Use an Apple Silicon Mac for the first GlassWork public beta. The signed, notarized universal installer targets macOS 13 or newer; Intel and Ventura runtime support are not yet verified. Download it from [GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases) once the release is listed there. Windows and Linux installers are planned for later. For development, see [Build from source](../README.md#build-from-source).
+1. Download the `.dmg` of the newest beta from [GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases).
+2. Open it and drag GlassWork to Applications.
+
+The signed, notarized universal installer requires macOS 13 or newer. Use an Apple Silicon Mac: Intel and Ventura are not yet verified. Windows and Linux installers are planned for later.
+
+GlassWork is beta software. Keep backups of the files you work on. Updates are manual during the beta: download each new version and replace the app in Applications.
+
+To work on GlassWork itself, see [Build from source](../README.md#build-from-source).
 
 ## First Run
 

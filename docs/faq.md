@@ -37,7 +37,11 @@ Settings covers model provider API keys, connectors, and local storage maintenan
 
 ## Which platforms are supported?
 
-Use an Apple Silicon Mac for the first beta. The signed, notarized universal installer targets macOS 13 or newer; Intel and Ventura runtime support are not yet verified. Windows and Linux installers are planned for later. For development, see [Build from source](../README.md#build-from-source).
+macOS 13 or newer, on an Apple Silicon Mac. The universal installer on [GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases) includes Intel, but Intel and Ventura are not yet verified. Windows and Linux installers are planned for later.
+
+## How do I update GlassWork?
+
+By hand during the beta. Download the new `.dmg` from [GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases) and replace the app in Applications. Your projects, history and keys stay where they are.
 
 ## How do I report a bug?
 

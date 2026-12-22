@@ -39,13 +39,15 @@ export function DownloadCTA({ platform, downloads, fallbackHref, version }: Down
               });
             }
           }}
-          className="inline-flex min-h-20 min-w-52 items-center justify-center rounded-lg bg-accent px-10 text-lg font-semibold text-white shadow-lg shadow-accent/20 hover:bg-accent-hover"
+          className="inline-flex min-h-20 min-w-52 items-center justify-center rounded-lg bg-accent px-10 text-lg font-semibold text-background shadow-lg shadow-accent/20 hover:bg-accent-hover"
         >
-          Download for Mac
+          Download for Mac (beta)
         </a>
       )}
-      {!isComingSoon && version !== 'latest' && (
-        <span className="text-xs text-foreground-muted">{version}</span>
+      {!isComingSoon && (
+        <span className="text-xs text-foreground-secondary">
+          {version !== 'latest' && `${version} · `}macOS 13 or newer, Apple Silicon recommended
+        </span>
       )}
     </div>
   );
