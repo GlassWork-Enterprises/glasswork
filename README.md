@@ -2,7 +2,7 @@
 
 # GlassWork
 
-### A model-agnostic desktop command center for serious AI work
+### A model-agnostic desktop workstation for non-engineering AI work
 
 **Open source. Bring your own model keys or run models locally.**
 
