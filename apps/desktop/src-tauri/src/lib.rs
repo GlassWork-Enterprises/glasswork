@@ -203,6 +203,8 @@ pub(crate) fn invoke_handler(
         commands::pty::pty_write,
         commands::pty::pty_resize,
         commands::pty::pty_reconnect,
+        commands::pty::pty_ack,
+        commands::pty::pty_detach,
         // LLM commands
         commands::llm::llm_provider_catalog,
         commands::llm::llm_check_api_key,

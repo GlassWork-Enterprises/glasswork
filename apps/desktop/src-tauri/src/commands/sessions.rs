@@ -1,5 +1,4 @@
 use chrono::Utc;
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::State;
@@ -77,7 +76,7 @@ pub async fn delete_session(
     thread: Option<storage::sessions::ThreadRemoval>,
     app: tauri::AppHandle,
     agent_state: State<'_, Arc<crate::commands::agent::AgentState>>,
-    pty_manager: State<'_, Arc<Mutex<PtyManager>>>,
+    pty_manager: State<'_, PtyManager>,
 ) -> Result<(), String> {
     use storage::sessions::ThreadRemoval;
     if thread.is_some() {
@@ -85,7 +84,7 @@ pub async fn delete_session(
     }
     storage::sessions::remove_session(&session_id, thread)
         .map_err(|e| format!("Failed to delete session: {e}"))?;
-    let _ = pty_manager.lock().close_session(&session_id);
+    pty_manager.close_session(&session_id);
     if let Some(removal) = thread {
         let event = match removal {
             ThreadRemoval::Archive => "thread.archived",

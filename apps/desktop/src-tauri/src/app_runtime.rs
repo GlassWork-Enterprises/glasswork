@@ -150,8 +150,7 @@ pub fn setup(
     crate::document_extract::configure_pdfium(app.path().resource_dir().ok());
 
     // Initialize PTY manager
-    let pty_manager = pty::PtyManager::new();
-    app.manage(std::sync::Arc::new(parking_lot::Mutex::new(pty_manager)));
+    app.manage(pty::PtyManager::default());
 
     // Initialize LLM manager
     let llm_manager = llm::LlmManager::new();

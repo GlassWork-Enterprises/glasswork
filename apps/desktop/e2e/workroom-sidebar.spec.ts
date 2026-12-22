@@ -1105,6 +1105,38 @@ test.describe('Workroom sidebar', () => {
     await expect(page.getByTitle(/Minimize/i)).toBeVisible();
   });
 
+  test('the terminal joins a character split across messages, acknowledges it and detaches', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /Open work tools and capabilities/i }).click();
+    await page.getByText('Open terminal', { exact: true }).click();
+    const named = async (cmd: string) => (await getTauriCalls(page)).filter((call) => call.cmd === cmd);
+
+    // StrictMode mounts twice; only one view may attach.
+    await expect.poll(async () => (await named('pty_reconnect')).length).toBe(1);
+    const { sessionId, viewId } = (await named('pty_reconnect'))[0].args.request as Record<string, string>;
+    await page.evaluate(() => {
+      const calls = (window as unknown as {
+        __TAURI_MOCK_CALLS__: Array<{ cmd: string; args: { output: { onmessage: (message: ArrayBuffer) => void } } }>;
+      }).__TAURI_MOCK_CALLS__;
+      const { output } = calls.find((call) => call.cmd === 'pty_reconnect')!.args;
+      const bytes = new TextEncoder().encode('端末');
+      output.onmessage(bytes.slice(0, 4).buffer);
+      output.onmessage(bytes.slice(4).buffer);
+    });
+    await expect.poll(async () => (await named('pty_ack')).map((call) => call.args)).toEqual([
+      { sessionId, viewId, bytes: 4 },
+      { sessionId, viewId, bytes: 2 },
+    ]);
+    await page.getByTitle(/Search scrollback/).click();
+    await page.getByPlaceholder('Search scrollback').fill('端末');
+    await expect(page.getByText('1 / 1', { exact: true })).toBeVisible();
+
+    await page.getByTitle('Close terminal').click();
+    await expect.poll(async () => (await named('pty_detach')).map((call) => call.args)).toEqual([
+      { sessionId, viewId },
+    ]);
+  });
+
   test('composer plus menu does not expose the retired output review rail', async ({ page }) => {
     await installTauriMock(page, {
       defaults: {

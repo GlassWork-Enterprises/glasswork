@@ -1,49 +1,91 @@
-use parking_lot::Mutex;
-use std::sync::Arc;
-use tauri::{AppHandle, State};
+use serde::{Deserialize, Serialize};
+use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, Emitter, State};
 
-use crate::pty::PtyManager;
+use crate::pty::{OutputView, PtyManager, PtyStatus, ShellRequest};
 
-/// Ensure a PTY exists for a session.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PtyStatusEvent {
+    session_id: String,
+    status: PtyStatus,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PtyReconnectRequest {
+    session_id: String,
+    /// Made by the web view, which acknowledges and detaches with it.
+    view_id: String,
+    working_directory: Option<String>,
+    cols: Option<u16>,
+    rows: Option<u16>,
+}
+
+/// Ensure a PTY exists for a session, and send its output to `output`.
 /// Returns "existing" if the PTY was already alive, "created" if a new one was spawned.
 #[tauri::command]
 pub async fn pty_reconnect(
     app: AppHandle,
-    session_id: String,
-    working_directory: Option<String>,
-    cols: Option<u16>,
-    rows: Option<u16>,
-    pty_manager: State<'_, Arc<Mutex<PtyManager>>>,
+    request: PtyReconnectRequest,
+    output: Channel<InvokeResponseBody>,
+    pty_manager: State<'_, PtyManager>,
 ) -> Result<String, String> {
-    let mut manager = pty_manager.lock();
+    let view = OutputView {
+        id: request.view_id,
+        channel: output,
+    };
+    let session_id = request.session_id.clone();
+    let created = pty_manager
+        .reconnect(&request.session_id, view, || {
+            let cwd = crate::pty::resolve_working_directory(request.working_directory.as_deref())?;
+            Ok(ShellRequest {
+                command: crate::pty::shell_command(&cwd),
+                cols: request.cols.unwrap_or(80),
+                rows: request.rows.unwrap_or(24),
+                on_status: Box::new(move |status| {
+                    let session_id = session_id.clone();
+                    let _ = app.emit("pty:status", PtyStatusEvent { session_id, status });
+                }),
+            })
+        })
+        .map_err(|e| format!("Failed to reconnect PTY: {}", e))?;
+    Ok(if created { "created" } else { "existing" }.to_string())
+}
 
-    if manager.has_live_session(&session_id) {
-        return Ok("existing".to_string());
-    }
+/// The view has parsed `bytes` more bytes of output.
+#[tauri::command]
+pub async fn pty_ack(
+    session_id: String,
+    view_id: String,
+    bytes: usize,
+    pty_manager: State<'_, PtyManager>,
+) -> Result<(), String> {
+    pty_manager.acknowledge(&session_id, &view_id, bytes);
+    Ok(())
+}
 
-    let cwd = crate::pty::resolve_working_directory(working_directory.as_deref())?;
-
-    manager
-        .create_session(
-            &session_id,
-            &cwd,
-            cols.unwrap_or(80),
-            rows.unwrap_or(24),
-            app,
-        )
-        .map(|_| "created".to_string())
-        .map_err(|e| format!("Failed to reconnect PTY: {}", e))
+/// The view is gone. Its shell keeps running, unread.
+#[tauri::command]
+pub async fn pty_detach(
+    session_id: String,
+    view_id: String,
+    pty_manager: State<'_, PtyManager>,
+) -> Result<(), String> {
+    pty_manager.detach(&session_id, &view_id);
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn pty_write(
     session_id: String,
     data: String,
-    pty_manager: State<'_, Arc<Mutex<PtyManager>>>,
+    pty_manager: State<'_, PtyManager>,
 ) -> Result<(), String> {
-    let manager = pty_manager.lock();
-    manager
-        .write(&session_id, data.as_bytes())
+    // A program that ignores its input blocks the write, and each key typed at
+    // it blocks another. Left on the async workers, those would stop every
+    // command in the app.
+    tokio::task::block_in_place(|| pty_manager.write(&session_id, data.as_bytes()))
         .map_err(|e| format!("Failed to write to PTY: {}", e))
 }
 
@@ -52,10 +94,9 @@ pub async fn pty_resize(
     session_id: String,
     cols: u16,
     rows: u16,
-    pty_manager: State<'_, Arc<Mutex<PtyManager>>>,
+    pty_manager: State<'_, PtyManager>,
 ) -> Result<(), String> {
-    let manager = pty_manager.lock();
-    manager
+    pty_manager
         .resize(&session_id, cols, rows)
         .map_err(|e| format!("Failed to resize PTY: {}", e))
 }

@@ -100,6 +100,7 @@ import type {
   Session,
   WorkroomTextFile,
 } from '@/lib/ipc/core';
+import type { PtyReconnectRequest, PtyReconnectResult } from '@/lib/ipc/pty';
 import type {
   FileChange,
   GitWorktreeRunCopy,
@@ -154,7 +155,7 @@ import type {
   WorkTreeScopeRequest,
   WorkTreeView,
 } from '@/lib/ipc/worktree';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, type Channel } from '@tauri-apps/api/core';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import type { BackendSurfaceId } from './surfaces';
 
@@ -290,13 +291,14 @@ export const api = {
   ptyResize: (sessionId: string, cols: number, rows: number) =>
     tauriInvoke<void>('pty_resize', { sessionId, cols, rows }),
 
-  ptyReconnect: (sessionId: string, workingDirectory?: string, cols?: number, rows?: number) =>
-    tauriInvoke<string>('pty_reconnect', {
-      sessionId,
-      workingDirectory: workingDirectory ?? null,
-      cols: cols ?? null,
-      rows: rows ?? null,
-    }),
+  ptyReconnect: (request: PtyReconnectRequest, output: Channel<ArrayBuffer>) =>
+    tauriInvoke<PtyReconnectResult>('pty_reconnect', { request, output }),
+
+  ptyAck: (sessionId: string, viewId: string, bytes: number) =>
+    tauriInvoke<void>('pty_ack', { sessionId, viewId, bytes }),
+
+  ptyDetach: (sessionId: string, viewId: string) =>
+    tauriInvoke<void>('pty_detach', { sessionId, viewId }),
 
   // LLM
   llmProviderCatalog: () => tauriInvoke<ProviderCatalogEntry[]>('llm_provider_catalog'),

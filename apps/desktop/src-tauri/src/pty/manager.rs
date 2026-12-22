@@ -1,13 +1,15 @@
+use super::output::{OutputFlow, OutputView, READ_BYTES};
 use parking_lot::Mutex;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
-use tauri::{AppHandle, Emitter};
+use std::time::{Duration, Instant};
 
-#[derive(Clone, PartialEq, serde::Serialize)]
+type PtyResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PtyStatus {
     Running,
@@ -16,303 +18,278 @@ pub enum PtyStatus {
     Error,
 }
 
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PtyStatusEvent {
-    session_id: String,
-    status: PtyStatus,
+/// The status a session last reported. Exited and Error are final, so a
+/// reader that outlives its closed session cannot speak for the next one.
+struct StatusReporter {
+    current: Mutex<PtyStatus>,
+    emit: Box<dyn Fn(PtyStatus) + Send + Sync>,
 }
 
-pub struct PtySession {
-    master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
-    child: Box<dyn Child + Send + Sync>,
-    reader_handle: Option<std::thread::JoinHandle<()>>,
-    idle_handle: Option<std::thread::JoinHandle<()>>,
+impl StatusReporter {
+    /// Reports Idle at once, so the frontend starts in sync.
+    fn start(emit: Box<dyn Fn(PtyStatus) + Send + Sync>) -> Self {
+        emit(PtyStatus::Idle);
+        Self {
+            current: Mutex::new(PtyStatus::Idle),
+            emit,
+        }
+    }
+
+    fn report(&self, next: PtyStatus) {
+        let mut current = self.current.lock();
+        if *current != next && !matches!(*current, PtyStatus::Exited | PtyStatus::Error) {
+            *current = next;
+            (self.emit)(next);
+        }
+    }
+
+    fn current(&self) -> PtyStatus {
+        *self.current.lock()
+    }
 }
 
+/// How to start a shell when a session has none.
+pub struct ShellRequest {
+    pub command: CommandBuilder,
+    pub cols: u16,
+    pub rows: u16,
+    pub on_status: Box<dyn Fn(PtyStatus) + Send + Sync>,
+}
+
+/// Each part has its own lock: a write can block for as long as the program
+/// ignores its input, and must not hold up a resize or a close.
+struct PtySession {
+    writer: Mutex<Box<dyn Write + Send>>,
+    /// None once closed.
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    child: Mutex<Box<dyn Child + Send + Sync>>,
+    output: Arc<OutputFlow>,
+    status: Arc<StatusReporter>,
+}
+
+impl PtySession {
+    fn start(request: ShellRequest, view: OutputView) -> PtyResult<Self> {
+        let pair = native_pty_system().openpty(PtySize {
+            rows: request.rows,
+            cols: request.cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        })?;
+        let child = pair.slave.spawn_command(request.command)?;
+        let reader = pair.master.try_clone_reader()?;
+        let writer = pair.master.take_writer()?;
+
+        let output = Arc::new(OutputFlow::default());
+        output.attach(view);
+        let status = Arc::new(StatusReporter::start(request.on_status));
+        start_threads(reader, output.clone(), status.clone());
+
+        Ok(Self {
+            writer: Mutex::new(writer),
+            master: Mutex::new(Some(pair.master)),
+            child: Mutex::new(child),
+            output,
+            status,
+        })
+    }
+
+    /// True only while the shell process runs. Reattaching to an exited one
+    /// would show a blank terminal that takes no input.
+    fn is_live(&self) -> bool {
+        matches!(self.child.lock().try_wait(), Ok(None))
+    }
+
+    fn write(&self, data: &[u8]) -> PtyResult<()> {
+        let mut writer = self.writer.lock();
+        // Chunk large writes to avoid overflowing the OS PTY input buffer (~4096 bytes on macOS).
+        for chunk in data.chunks(1024) {
+            writer.write_all(chunk)?;
+            writer.flush()?;
+        }
+        Ok(())
+    }
+
+    fn resize(&self, cols: u16, rows: u16) -> PtyResult<()> {
+        if let Some(master) = self.master.lock().as_ref() {
+            master.resize(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Ends the shell without waiting for the threads. A program that left the
+    /// shell's session can hold the terminal open for as long as it likes; the
+    /// reader drains it until then.
+    fn close(self: Arc<Self>) {
+        self.output.close();
+        if self.is_live() {
+            let _ = self.child.lock().kill();
+        }
+        self.master.lock().take();
+        self.status.report(PtyStatus::Exited);
+        // Reaping the shell can wait, and so can dropping the writer, which
+        // sends an end-of-file to a terminal that may not be reading.
+        std::thread::spawn(move || {
+            let _ = self.child.lock().wait();
+        });
+    }
+}
+
+fn start_threads(
+    mut reader: Box<dyn Read + Send>,
+    output: Arc<OutputFlow>,
+    status: Arc<StatusReporter>,
+) {
+    let last_output = Arc::new(Mutex::new(Instant::now()));
+
+    let sender_output = output.clone();
+    let sender = std::thread::spawn(move || sender_output.send_all());
+
+    let (idle_output, idle_status, idle_since) =
+        (output.clone(), status.clone(), last_output.clone());
+    std::thread::spawn(move || {
+        const QUIET: Duration = Duration::from_secs(2);
+        loop {
+            std::thread::sleep(QUIET);
+            match idle_status.current() {
+                PtyStatus::Exited | PtyStatus::Error => break,
+                // A shell that waits for its view is still printing.
+                PtyStatus::Running
+                    if idle_since.lock().elapsed() >= QUIET && !idle_output.is_full() =>
+                {
+                    idle_status.report(PtyStatus::Idle);
+                }
+                _ => {}
+            }
+        }
+    });
+
+    std::thread::spawn(move || {
+        let mut buffer = vec![0u8; READ_BYTES];
+        let ending = loop {
+            let room = output.wait_for_room();
+            match reader.read(&mut buffer[..room]) {
+                Ok(0) => break PtyStatus::Exited,
+                Ok(count) => {
+                    *last_output.lock() = Instant::now();
+                    status.report(PtyStatus::Running);
+                    output.push(&buffer[..count]);
+                }
+                Err(error) => {
+                    tracing::error!("PTY read error: {error}");
+                    break PtyStatus::Error;
+                }
+            }
+        };
+        // The last bytes go out before the status that says they are the last.
+        output.end();
+        let _ = sender.join();
+        status.report(ending);
+    });
+}
+
+/// Every open terminal. The map's lock is held to find a session or start one,
+/// never while a session writes, resizes or closes.
+#[derive(Default)]
 pub struct PtyManager {
-    sessions: HashMap<String, Arc<Mutex<PtySession>>>,
-}
-
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PtyOutput {
-    session_id: String,
-    data: String,
+    sessions: Mutex<HashMap<String, Arc<PtySession>>>,
 }
 
 impl PtyManager {
-    pub fn new() -> Self {
-        Self {
-            sessions: HashMap::new(),
-        }
+    fn session(&self, session_id: &str) -> Option<Arc<PtySession>> {
+        self.sessions.lock().get(session_id).cloned()
     }
 
-    pub fn create_session(
-        &mut self,
-        id: &str,
-        cwd: &str,
-        cols: u16,
-        rows: u16,
-        app: AppHandle,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let pty_system = native_pty_system();
-
-        let pair = pty_system.openpty(PtySize {
-            rows,
-            cols,
-            pixel_width: 0,
-            pixel_height: 0,
-        })?;
-
-        // Determine shell
-        let shell = Self::get_shell();
-
-        let mut cmd = CommandBuilder::new(&shell);
-        cmd.cwd(cwd);
-
-        // Set environment
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
-
-        // Suppress macOS zsh session save/restore prompts
-        cmd.env("SHELL_SESSIONS_DISABLE", "1");
-
-        // Remove CLAUDECODE so Claude Code CLI works inside GlassWork terminals
-        cmd.env_remove("CLAUDECODE");
-
-        let child = pair.slave.spawn_command(cmd)?;
-
-        // Shared state for status tracking
-        let last_output_at = Arc::new(Mutex::new(Instant::now()));
-        let status = Arc::new(Mutex::new(PtyStatus::Idle));
-
-        // Create reader for PTY output
-        let mut reader = pair.master.try_clone_reader()?;
-        let session_id = id.to_string();
-        let app_clone = app.clone();
-        let last_output_reader = last_output_at.clone();
-        let status_reader = status.clone();
-
-        let reader_handle = std::thread::spawn(move || {
-            let mut buf = [0u8; 8192];
-            loop {
-                match reader.read(&mut buf) {
-                    Ok(0) => {
-                        // EOF — process exited
-                        *status_reader.lock() = PtyStatus::Exited;
-                        let _ = app_clone.emit(
-                            "pty:status",
-                            PtyStatusEvent {
-                                session_id: session_id.clone(),
-                                status: PtyStatus::Exited,
-                            },
-                        );
-                        break;
-                    }
-                    Ok(n) => {
-                        *last_output_reader.lock() = Instant::now();
-                        let prev = status_reader.lock().clone();
-                        if prev != PtyStatus::Running {
-                            *status_reader.lock() = PtyStatus::Running;
-                            let _ = app_clone.emit(
-                                "pty:status",
-                                PtyStatusEvent {
-                                    session_id: session_id.clone(),
-                                    status: PtyStatus::Running,
-                                },
-                            );
-                        }
-
-                        let data = String::from_utf8_lossy(&buf[..n]).to_string();
-                        let _ = app_clone.emit(
-                            "pty:output",
-                            PtyOutput {
-                                session_id: session_id.clone(),
-                                data,
-                            },
-                        );
-                    }
-                    Err(e) => {
-                        tracing::error!("PTY read error: {}", e);
-                        *status_reader.lock() = PtyStatus::Error;
-                        let _ = app_clone.emit(
-                            "pty:status",
-                            PtyStatusEvent {
-                                session_id: session_id.clone(),
-                                status: PtyStatus::Error,
-                            },
-                        );
-                        break;
-                    }
-                }
-            }
-            tracing::debug!("PTY reader thread exiting for session");
-        });
-
-        // Idle detection thread
-        let idle_session_id = id.to_string();
-        let idle_app = app.clone();
-        let last_output_idle = last_output_at;
-        let status_idle = status;
-
-        let idle_handle = std::thread::spawn(move || loop {
-            std::thread::sleep(std::time::Duration::from_secs(2));
-
-            let current = status_idle.lock().clone();
-            if current == PtyStatus::Exited || current == PtyStatus::Error {
-                break;
-            }
-
-            if current == PtyStatus::Running
-                && last_output_idle.lock().elapsed() >= std::time::Duration::from_secs(2)
-            {
-                *status_idle.lock() = PtyStatus::Idle;
-                let _ = idle_app.emit(
-                    "pty:status",
-                    PtyStatusEvent {
-                        session_id: idle_session_id.clone(),
-                        status: PtyStatus::Idle,
-                    },
-                );
-            }
-        });
-
-        // Take the writer ONCE and store it
-        let writer = pair.master.take_writer()?;
-
-        let session = PtySession {
-            master: pair.master,
-            writer,
-            child,
-            reader_handle: Some(reader_handle),
-            idle_handle: Some(idle_handle),
-        };
-
-        self.sessions
-            .insert(id.to_string(), Arc::new(Mutex::new(session)));
-        tracing::info!("Created PTY session: {}", id);
-
-        // Emit initial idle status so frontend is in sync
-        let _ = app.emit(
-            "pty:status",
-            PtyStatusEvent {
-                session_id: id.to_string(),
-                status: PtyStatus::Idle,
-            },
-        );
-
-        Ok(())
-    }
-
-    /// True only when the shell process is still running. Reconnecting to a
-    /// map entry whose child exited leaves the UI attached to a dead writer:
-    /// a blank terminal that cannot accept input.
-    pub fn has_live_session(&mut self, session_id: &str) -> bool {
-        let Some(session) = self.sessions.get(session_id) else {
-            return false;
-        };
-        let live = session
-            .lock()
-            .child
-            .try_wait()
-            .map(|status| status.is_none())
-            .unwrap_or(false);
-        if !live {
-            let _ = self.close_session(session_id);
-        }
-        live
-    }
-
-    pub fn write(
+    /// Attaches `view` to the session's shell, starting one when there is none
+    /// alive. Returns true when it started one.
+    pub fn reconnect(
         &self,
         session_id: &str,
-        data: &[u8],
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let session = self
-            .sessions
-            .get(session_id)
-            .ok_or_else(|| format!("Session not found: {}", session_id))?;
-
-        let mut session = session.lock();
-
-        // Chunk large writes to avoid overflowing the OS PTY input buffer (~4096 bytes on macOS).
-        for chunk in data.chunks(1024) {
-            session.writer.write_all(chunk)?;
-            session.writer.flush()?;
+        view: OutputView,
+        shell: impl FnOnce() -> PtyResult<ShellRequest>,
+    ) -> PtyResult<bool> {
+        let mut sessions = self.sessions.lock();
+        while let Some(session) = sessions.get(session_id) {
+            if session.is_live() {
+                session.output.attach(view);
+                return Ok(false);
+            }
+            let dead = sessions.remove(session_id);
+            drop(sessions);
+            if let Some(dead) = dead {
+                dead.close();
+            }
+            sessions = self.sessions.lock();
         }
-
-        Ok(())
+        let session = PtySession::start(shell()?, view)?;
+        sessions.insert(session_id.to_string(), Arc::new(session));
+        tracing::info!("Created PTY session: {session_id}");
+        Ok(true)
     }
 
-    pub fn resize(
-        &self,
-        session_id: &str,
-        cols: u16,
-        rows: u16,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let session = self
-            .sessions
-            .get(session_id)
-            .ok_or_else(|| format!("Session not found: {}", session_id))?;
-
-        let session = session.lock();
-        session.master.resize(PtySize {
-            rows,
-            cols,
-            pixel_width: 0,
-            pixel_height: 0,
-        })?;
-
-        tracing::debug!("Resized PTY {} to {}x{}", session_id, cols, rows);
-        Ok(())
+    #[cfg(all(test, unix))]
+    pub fn has_live_session(&self, session_id: &str) -> bool {
+        self.session(session_id)
+            .is_some_and(|session| session.is_live())
     }
 
-    pub fn close_session(
-        &mut self,
-        session_id: &str,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(session) = self.sessions.remove(session_id) {
-            let mut session = session.lock();
-
-            // Kill the child process
-            // Killing an already-exited child is harmless. Still join both
-            // worker threads and retire the session entry.
-            let _ = session.child.kill();
-
-            // Wait for reader thread to finish
-            if let Some(handle) = session.reader_handle.take() {
-                let _ = handle.join();
-            }
-
-            // Wait for idle detection thread to finish
-            if let Some(handle) = session.idle_handle.take() {
-                let _ = handle.join();
-            }
-
-            tracing::info!("Closed PTY session: {}", session_id);
+    pub fn acknowledge(&self, session_id: &str, view_id: &str, bytes: usize) {
+        if let Some(session) = self.session(session_id) {
+            session.output.acknowledge(view_id, bytes);
         }
+    }
 
+    pub fn detach(&self, session_id: &str, view_id: &str) {
+        if let Some(session) = self.session(session_id) {
+            session.output.detach(view_id);
+        }
+    }
+
+    pub fn write(&self, session_id: &str, data: &[u8]) -> PtyResult<()> {
+        self.session(session_id)
+            .ok_or_else(|| format!("Session not found: {session_id}"))?
+            .write(data)
+    }
+
+    pub fn resize(&self, session_id: &str, cols: u16, rows: u16) -> PtyResult<()> {
+        self.session(session_id)
+            .ok_or_else(|| format!("Session not found: {session_id}"))?
+            .resize(cols, rows)?;
+        tracing::debug!("Resized PTY {session_id} to {cols}x{rows}");
         Ok(())
     }
 
-    fn get_shell() -> String {
-        // Try to get user's preferred shell
-        std::env::var("SHELL").unwrap_or_else(|_| {
-            if cfg!(target_os = "windows") {
-                "powershell.exe".to_string()
-            } else {
-                "/bin/bash".to_string()
-            }
-        })
+    pub fn close_session(&self, session_id: &str) {
+        let session = self.sessions.lock().remove(session_id);
+        if let Some(session) = session {
+            session.close();
+            tracing::info!("Closed PTY session: {session_id}");
+        }
     }
 }
 
-impl Default for PtyManager {
-    fn default() -> Self {
-        Self::new()
-    }
+/// The user's shell, as a terminal in `cwd` starts it.
+pub fn shell_command(cwd: &str) -> CommandBuilder {
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| {
+        if cfg!(target_os = "windows") {
+            "powershell.exe".to_string()
+        } else {
+            "/bin/bash".to_string()
+        }
+    });
+    let mut command = CommandBuilder::new(shell);
+    command.cwd(cwd);
+    command.env("TERM", "xterm-256color");
+    command.env("COLORTERM", "truecolor");
+    // Suppress macOS zsh session save/restore prompts
+    command.env("SHELL_SESSIONS_DISABLE", "1");
+    // Remove CLAUDECODE so Claude Code CLI works inside GlassWork terminals
+    command.env_remove("CLAUDECODE");
+    command
 }
 
 pub fn resolve_working_directory(working_directory: Option<&str>) -> Result<String, String> {

@@ -1196,7 +1196,9 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
     connectorDefaults: {},
     updatedAt: '2026-01-01T00:00:00Z',
   }),
-  pty_reconnect: () => 'new',
+  pty_reconnect: () => 'created',
+  pty_ack: () => null,
+  pty_detach: () => null,
   pty_resize: () => null,
   pty_write: () => null,
 
