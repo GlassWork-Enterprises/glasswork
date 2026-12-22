@@ -458,9 +458,10 @@ fn is_incomplete_spreadsheet_intent(content: &str) -> bool {
 }
 
 /// The newest complete answer held back for a host follow-up round, that
-/// round's name, and the problems it was asked to fix (none for rounds that
-/// ask for more work). If a turn limit or refused request ends the round,
-/// keep this answer as a partial handoff with the original incomplete outcome.
+/// round's name, and the problems still open in the answer: those this round
+/// was asked to fix and those an earlier revision round left standing. If the
+/// round ends without a reply, keep this answer as a partial handoff with the
+/// original incomplete outcome.
 struct HeldAnswer {
     answer: String,
     round: &'static str,
@@ -484,7 +485,7 @@ impl HeldAnswer {
             self.answer.trim(), self.round, reason.trim_end_matches('.')
         );
         if !self.unresolved.is_empty() {
-            answer.push_str(" It still has the problems that step was asked to fix:\n");
+            answer.push_str(" It still has these unresolved problems:\n");
             for reason in &self.unresolved {
                 answer.push_str(&format!("\n- {reason}"));
             }
@@ -2416,7 +2417,17 @@ impl SimpleLoop {
                     model_duration_ms,
                 })
                 .await;
-                let partial = self.finalize_answer(response.content).await;
+                let partial = match held_answer.take() {
+                    Some(held) => {
+                        self.warn_unresolved(&held).await;
+                        let note = held.with_interruption(
+                            "The reply to the follow-up request reached the output-token limit",
+                        );
+                        format!("{note}\n\n{}", response.content.trim())
+                    }
+                    None => response.content,
+                };
+                let partial = self.finalize_answer(partial).await;
                 return RunOutcome::Limited {
                     limit: RunLimit::OutputTokens,
                     message: RunLimit::OutputTokens.handoff(&partial),
@@ -2433,11 +2444,14 @@ impl SimpleLoop {
                     break;
                 }
                 if response.content.trim().is_empty() {
-                    return RunOutcome::Failed {
+                    let outcome = RunOutcome::Failed {
                         message: format!(
                             "model returned an empty response at iteration {turn_iteration}"
                         ),
                     };
+                    return self
+                        .retain_interrupted_answer(held_answer.take(), outcome)
+                        .await;
                 }
                 if self.config.spreadsheet_model_scope.is_some()
                     && !spreadsheet_completion_nudge_given
@@ -2517,6 +2531,9 @@ impl SimpleLoop {
                 // answer is returned anyway with a GroundingWarning as the
                 // audit trail. Contrast the ingestion policy gate, a
                 // security path that fails CLOSED.
+                // Problems this answer keeps after its one revision round;
+                // every later round that holds the answer carries them.
+                let mut standing: Vec<String> = Vec::new();
                 if let Some(reasons) = self.citation_failure_reasons(&response.content) {
                     if !grounding_revision_requested
                         && self.follow_up_round_available(iteration, max_iter)
@@ -2546,27 +2563,25 @@ impl SimpleLoop {
                     }
                     self.emit_event(AgentEvent::GroundingWarning {
                         session_id: self.session_id.clone(),
-                        reasons,
+                        reasons: reasons.clone(),
                     })
                     .await;
+                    standing = reasons;
                 }
                 if let Some(reasons) = self.spreadsheet_narrative_failure_reasons(&response.content)
                 {
+                    let shown: Vec<String> = reasons
+                        .iter()
+                        .take(NARRATIVE_REVISION_REASONS)
+                        .cloned()
+                        .collect();
+                    standing.extend(shown.iter().cloned());
                     if !spreadsheet_narrative_revision_requested
                         && self.follow_up_round_available(iteration, max_iter)
                     {
                         spreadsheet_narrative_revision_requested = true;
-                        let unresolved: Vec<String> = reasons
-                            .iter()
-                            .take(NARRATIVE_REVISION_REASONS)
-                            .cloned()
-                            .collect();
-                        self.emit_host_round(
-                            "workbook label revision",
-                            unresolved.clone(),
-                            turn_iteration,
-                        )
-                        .await;
+                        self.emit_host_round("workbook label revision", shown, turn_iteration)
+                            .await;
                         self.history.push(Message::host_reminder(
                             spreadsheet_narrative_revision_reminder(&reasons),
                         ));
@@ -2576,7 +2591,7 @@ impl SimpleLoop {
                                 &response.content,
                             ),
                             round: "workbook label revision",
-                            unresolved,
+                            unresolved: standing,
                         });
                         continue;
                     }
@@ -2612,7 +2627,7 @@ impl SimpleLoop {
                                 &response.content,
                             ),
                             round: "spreadsheet export",
-                            unresolved: Vec::new(),
+                            unresolved: standing,
                         });
                         self.emit_host_round(
                             "spreadsheet export",
@@ -2655,7 +2670,7 @@ impl SimpleLoop {
                     held_answer = Some(HeldAnswer {
                         answer: draft,
                         round: "final output selection",
-                        unresolved: Vec::new(),
+                        unresolved: standing,
                     });
                     self.history.push(Message::host_reminder(reminder));
                     continue;
@@ -2677,7 +2692,7 @@ impl SimpleLoop {
                     held_answer = Some(HeldAnswer {
                         answer: draft.clone(),
                         round: "artifact verification",
-                        unresolved: Vec::new(),
+                        unresolved: standing,
                     });
                     let mut reminder =
                         if super::facades::InspectMask::for_profile(self.profile).verify {
@@ -2741,22 +2756,19 @@ impl SimpleLoop {
                 // drained message would only buy a refused turn. It stays
                 // queued.
                 if (max_iter == 0 || iteration < max_iter) && self.spend_limit_outcome().is_none() {
-                    // A queued request drained here lands on the summary
-                    // turn when only that turn is left: hold the answer, as
-                    // a host round does, so the hand-off follows it.
-                    let summary_turn_next = max_iter > 0 && iteration.saturating_add(1) >= max_iter;
+                    // The queued request follows an answer that stands: hold
+                    // it, so a request that fails or runs out of turns does
+                    // not lose it or bring back an older draft.
                     for mode in [QueueDrainMode::Steer, QueueDrainMode::FollowUp] {
                         if self.drain_queue_into_history(mode).await {
-                            if summary_turn_next {
-                                held_answer = Some(HeldAnswer {
-                                    answer: retain_answer_across_verification(
-                                        answer_before_verification.as_deref(),
-                                        &response.content,
-                                    ),
-                                    round: "queued follow-up",
-                                    unresolved: Vec::new(),
-                                });
-                            }
+                            held_answer = Some(HeldAnswer {
+                                answer: retain_answer_across_verification(
+                                    answer_before_verification.as_deref(),
+                                    &response.content,
+                                ),
+                                round: "queued follow-up",
+                                unresolved: standing,
+                            });
                             self.compact_after_queue_drain().await;
                             continue 'turns;
                         }
@@ -2779,7 +2791,7 @@ impl SimpleLoop {
                         held_answer = Some(HeldAnswer {
                             answer: draft,
                             round: "completion review",
-                            unresolved: Vec::new(),
+                            unresolved: standing,
                         });
                         self.emit_event(AgentEvent::Progress {
                             session_id: self.session_id.clone(),
@@ -2957,10 +2969,14 @@ impl SimpleLoop {
                     .retain_interrupted_answer(held_answer.take(), outcome)
                     .await;
             }
-            if self.run_control.lock().paused() {
-                return RunOutcome::Paused {
+            let paused = self.run_control.lock().paused();
+            if paused {
+                let outcome = RunOutcome::Paused {
                     message: super::run_control::PAUSE_MESSAGE.into(),
                 };
+                return self
+                    .retain_interrupted_answer(held_answer.take(), outcome)
+                    .await;
             }
             match self.compact_history().await {
                 Ok(outcome) if outcome.changed => self.refresh_primary_system_prompt(),
@@ -3065,25 +3081,32 @@ impl SimpleLoop {
                 | RunOutcome::BudgetExhausted { .. }
                 | RunOutcome::BudgetAdmissionDenied { .. }
                 | RunOutcome::BudgetCostUnknown { .. }
+                | RunOutcome::Paused { .. }
         ) {
             return outcome;
         }
         let Some(mut held) = held else {
             return outcome;
         };
-        if !held.unresolved.is_empty() {
-            self.emit_event(AgentEvent::GroundingWarning {
-                session_id: self.session_id.clone(),
-                reasons: held.unresolved.clone(),
-            })
-            .await;
-        }
+        self.warn_unresolved(&held).await;
         held.answer = self.finalize_answer(held.answer).await;
-        // The host derives its short error summary from the first paragraph.
-        // Keep the actual refusal there rather than a sentence from the draft.
+        // The host's short error summary ends at the first rule. Keep the
+        // actual refusal there rather than a sentence from the draft.
         let failure = outcome.message().to_owned();
         let partial = held.with_interruption("The follow-up request did not complete");
-        outcome.with_message(format!("{failure}\n\n{partial}"))
+        outcome.with_message(format!("{failure}\n\n---\n\n{partial}"))
+    }
+
+    /// Trace the problems still open in an answer kept without its follow-up.
+    async fn warn_unresolved(&self, held: &HeldAnswer) {
+        if held.unresolved.is_empty() {
+            return;
+        }
+        self.emit_event(AgentEvent::GroundingWarning {
+            session_id: self.session_id.clone(),
+            reasons: held.unresolved.clone(),
+        })
+        .await;
     }
 
     /// Reasons the terminal answer fails the deterministic grounding
@@ -16749,6 +16772,201 @@ mod tests {
             assert!(outcome.message().contains("no [n] citation markers"));
             assert!(events.lock().contains(&"agent:grounding_warning"));
         }
+    }
+
+    /// A workbook whose only label is "Gross profit per orange", opened by the
+    /// run: calling its B1 a margin is a label mismatch.
+    fn mislabeled_margin_model(dir: &Path) -> String {
+        let _ = crate::storage::db::init_with_connection(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
+        crate::storage::spreadsheet_model::create_model(
+            &dir.join("duckdb"),
+            crate::storage::spreadsheet_model::SpreadsheetModelCreateInput {
+                project_id: None,
+                session_id: None,
+                title: "Held answer".to_string(),
+                source_path: None,
+                format: "xlsx".to_string(),
+                sheets: vec![
+                    crate::storage::spreadsheet_model::SpreadsheetModelSheetInput {
+                        name: "Inputs".to_string(),
+                        rows: vec![vec![
+                            "Gross profit per orange".to_string(),
+                            "0.85".to_string(),
+                        ]],
+                        formulas: std::collections::BTreeMap::new(),
+                        number_formats: std::collections::BTreeMap::from([(
+                            "B1".to_string(),
+                            "$0.00".to_string(),
+                        )]),
+                        start_row: Some(1),
+                        start_column: Some(1),
+                    },
+                ],
+                sources: Vec::new(),
+                imported_metadata: std::collections::BTreeMap::new(),
+            },
+        )
+        .unwrap()
+        .model_id
+    }
+
+    /// Every way the round after a flagged answer can end without a reply
+    /// keeps that answer, its warning and the run's own typed cause.
+    #[tokio::test]
+    async fn a_follow_up_that_yields_no_answer_keeps_the_held_draft_and_warning() {
+        let repeat = || {
+            make_response(
+                "",
+                Some(vec![make_tool_call(
+                    "again",
+                    "echo",
+                    serde_json::json!({"msg": "same"}),
+                )]),
+            )
+        };
+        let mut cut = make_response("Revenue rose", None);
+        cut.output_limit_reached = true;
+        let mut cut_blank = make_response("", None);
+        cut_blank.output_limit_reached = true;
+        for (case, follow_up, code, cause) in [
+            (
+                "empty",
+                vec![make_response("", None)],
+                "run_failed",
+                "model returned an empty response",
+            ),
+            (
+                "whitespace",
+                vec![make_response(" \n\t", None)],
+                "run_failed",
+                "model returned an empty response",
+            ),
+            (
+                "tool then empty",
+                vec![repeat(), make_response("", None)],
+                "run_failed",
+                "model returned an empty response",
+            ),
+            (
+                "output limit, no text",
+                vec![cut_blank],
+                "max_output_tokens",
+                "output-token limit",
+            ),
+            (
+                "output limit, cut text",
+                vec![cut],
+                "max_output_tokens",
+                "output-token limit",
+            ),
+            (
+                "paused",
+                (0..4).map(|_| repeat()).collect(),
+                "no_progress",
+                "Run paused",
+            ),
+        ] {
+            let events = Arc::new(Mutex::new(Vec::new()));
+            let mut responses = vec![make_response("Revenue rose 12% year over year.", None)];
+            responses.extend(follow_up);
+            let turns = responses.len();
+            let (mut loop_, chat) = build_test_loop_with_options(
+                responses,
+                vec![Box::new(EchoTool)],
+                HookRegistry::default(),
+                TestLoopOptions {
+                    max_iterations: Some(12),
+                    ..grounding_test_options(grounded_ledger_with_retrieval(), events.clone())
+                },
+            );
+            let outcome = loop_.run("What happened to revenue?".into()).await;
+            let message = outcome.message();
+            assert_eq!(chat.calls().len(), turns, "{case}");
+            assert_eq!(outcome.terminal_status(), "failed", "{case}");
+            assert_eq!(outcome.error_code(), Some(code), "{case}");
+            assert!(!outcome.is_answer(), "{case}");
+            let headline = message.split("\n\n").next().unwrap();
+            assert!(headline.contains(cause), "{case}: {message}");
+            assert!(
+                message.contains("Revenue rose 12% year over year."),
+                "{case}: {message}"
+            );
+            assert!(message.contains("did not finish"), "{case}: {message}");
+            assert!(
+                message.contains("no [n] citation markers"),
+                "{case}: {message}"
+            );
+            assert!(
+                events.lock().contains(&"agent:grounding_warning"),
+                "{case}: the held warning must reach the trace"
+            );
+        }
+    }
+
+    /// An answer accepted before a queued request is the one a failure keeps,
+    /// not the draft its own revision round replaced.
+    #[tokio::test]
+    async fn a_queued_request_that_fails_keeps_the_newest_answer() {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let queue = Arc::new(StaticRunQueue::new(Vec::new(), vec!["And costs?"]));
+        let (mut loop_, chat) = build_test_loop_with_options(
+            vec![
+                make_response("Revenue rose 12% year over year.", None),
+                make_response("Revenue rose, by an amount I cannot cite.", None),
+                make_response("", None),
+            ],
+            vec![Box::new(EchoTool)],
+            HookRegistry::default(),
+            TestLoopOptions {
+                run_queue: Some(queue),
+                max_iterations: Some(12),
+                ..grounding_test_options(grounded_ledger_with_retrieval(), events)
+            },
+        );
+        let outcome = loop_.run("What happened to revenue?".into()).await;
+        let message = outcome.message();
+        assert_eq!(chat.calls().len(), 3);
+        assert_eq!(outcome.error_code(), Some("run_failed"));
+        assert!(message.contains("by an amount I cannot cite"), "{message}");
+        assert!(!message.contains("rose 12%"), "{message}");
+        assert!(
+            message.contains("queued follow-up did not finish"),
+            "{message}"
+        );
+        assert!(message.contains("no [n] citation markers"), "{message}");
+    }
+
+    /// The citation round could not fix the answer and the label round that
+    /// follows it returns nothing: both problems are still open, and the
+    /// answer that survives names both.
+    #[tokio::test]
+    async fn an_empty_label_revision_keeps_the_unresolved_citation_warning_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let model_id = mislabeled_margin_model(dir.path());
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let draft = "Gross margin is [[val:Inputs!B1]] per orange.";
+        let (mut loop_, chat) = build_test_loop_with_options(
+            vec![
+                make_response(draft, None),
+                make_response(draft, None),
+                make_response("", None),
+            ],
+            vec![Box::new(EchoTool)],
+            HookRegistry::default(),
+            grounding_test_options(grounded_ledger_with_retrieval(), events.clone()),
+        );
+        loop_.tool_gate.note_run_opened_model(&model_id);
+        let outcome = loop_.run("Report the unit economics.".into()).await;
+        crate::spreadsheet::evict_session(&model_id);
+        let message = outcome.message();
+        assert_eq!(chat.calls().len(), 3);
+        assert_eq!(outcome.error_code(), Some("run_failed"));
+        assert!(message.starts_with("model returned an empty response"));
+        assert!(message.contains("Gross margin is"), "{message}");
+        assert!(message.contains("Gross profit per orange"), "{message}");
+        assert!(message.contains("no [n] citation markers"), "{message}");
     }
 
     #[tokio::test]
