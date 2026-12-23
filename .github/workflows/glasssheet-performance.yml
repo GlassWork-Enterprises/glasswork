@@ -98,6 +98,7 @@ jobs:
           "$test_binary" certify_generated_m0_style_lifecycle --ignored --nocapture
           "$test_binary" certify_generated_m0_mixed_lifecycle --ignored --nocapture
           "$test_binary" certify_generated_m0_driver_lifecycle --ignored --nocapture
+          "$test_binary" certify_generated_m0_driver_matches_the_full_engine --ignored --nocapture
 
       - name: Upload structured performance evidence
         if: always()

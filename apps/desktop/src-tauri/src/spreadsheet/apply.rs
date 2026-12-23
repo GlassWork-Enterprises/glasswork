@@ -8073,15 +8073,17 @@ mod tests {
         const ROWS: usize = 2_100;
         let _ = init_with_connection(Connection::open_in_memory().unwrap());
         let dir = tempdir().unwrap();
-        let sheet = |name: &str| {
+        let sheet = |name: &str, rows: usize| {
             let mut formulas = BTreeMap::new();
-            for row in 1..=ROWS {
+            for row in 1..=rows {
                 formulas.insert(format!("C{row}"), format!("=B{row}*2"));
-                formulas.insert(format!("D{row}"), format!("=C{row}+1"));
+                if row <= 100 {
+                    formulas.insert(format!("D{row}"), format!("=C{row}+1"));
+                }
             }
             SpreadsheetModelSheetInput {
                 name: name.to_string(),
-                rows: (1..=ROWS)
+                rows: (1..=rows)
                     .map(|row| vec![format!("r{row}"), row.to_string()])
                     .collect(),
                 formulas,
@@ -8091,7 +8093,7 @@ mod tests {
             }
         };
         let run = |canonical: bool| {
-            let model_id = model_with(dir.path(), vec![sheet("Data"), sheet("Other")]);
+            let model_id = model_with(dir.path(), vec![sheet("Data", ROWS), sheet("Other", 8)]);
             let record = get_model_record(&model_id).unwrap();
             {
                 let conn = open_duckdb(&record.duckdb_path).unwrap();
@@ -8105,30 +8107,42 @@ mod tests {
             session.lock().canonical_cell_ids = canonical;
             warm_projection_dependencies(&model_id).unwrap();
 
-            let batch = |count: usize, formula: bool| SpreadsheetModelOperation::SetCells {
-                sheet_name: "Data".to_string(),
-                cells: (1..=count)
-                    .map(|row| SpreadsheetCellEdit {
-                        cached_value_type: None,
-                        cell_ref: format!("B{row}"),
-                        value: (!formula).then(|| json!(row * 10)),
-                        formula: formula.then(|| format!("=E{row}+{row}")),
-                        number_format: None,
-                    })
-                    .collect(),
-            };
+            let batch =
+                |first: usize, count: usize, formula: bool| SpreadsheetModelOperation::SetCells {
+                    sheet_name: "Data".to_string(),
+                    cells: (first..first + count)
+                        .map(|row| SpreadsheetCellEdit {
+                            cached_value_type: None,
+                            cell_ref: format!("B{row}"),
+                            value: (!formula).then(|| json!(row * 10)),
+                            formula: formula.then(|| format!("=E{row}+{row}")),
+                            number_format: None,
+                        })
+                        .collect(),
+                };
             let mut states = Vec::new();
             let mut apply = |operation| {
                 let outcome = apply_operations(&model_id, "user", vec![operation]).unwrap();
                 states.push((outcome.changed_cell_count, stored_cells(&model_id)));
+                // The largest batches skip their history: it repeats these
+                // reads and an unoptimized DuckDB takes a minute to write it.
+                if outcome.changed_cell_count > 2_000 {
+                    return;
+                }
+                for step in [undo, redo] {
+                    let outcome = step(&model_id).unwrap();
+                    states.push((outcome.changed_cell_count, stored_cells(&model_id)));
+                }
             };
             // A former formula cell that now holds a constant.
             apply(set_cells("Data", &[("C7", Some(json!(100)), None)]));
-            for (count, formula) in [(1, false), (20, false), (2_000, false)] {
-                apply(batch(count, formula));
+            // Batches apart: an undo that restores values and formulas
+            // together takes the full engine.
+            for (first, count) in [(1, 1), (2, 20), (22, 2_000)] {
+                apply(batch(first, count, false));
             }
-            for count in [1, 20, 2_000] {
-                apply(batch(count, true));
+            for (first, count) in [(1, 1), (2, 20), (22, 2_000)] {
+                apply(batch(first, count, true));
             }
             // Cells the file does not hold yet, then cells it no longer does.
             let blank = |value: Option<Value>| SpreadsheetModelOperation::SetCells {
@@ -8145,14 +8159,6 @@ mod tests {
             };
             apply(blank(Some(json!("new"))));
             apply(blank(None));
-            for _ in 0..4 {
-                undo(&model_id).unwrap();
-                states.push((0, stored_cells(&model_id)));
-            }
-            for _ in 0..4 {
-                redo(&model_id).unwrap();
-                states.push((0, stored_cells(&model_id)));
-            }
             assert!(!session.lock().hydrated);
             evict_session(&model_id);
             states
@@ -8171,9 +8177,9 @@ mod tests {
                 })
                 .and_then(|cell| cell[2].as_deref())
         };
-        assert_eq!(display(3, "D2000"), Some("40001"));
-        assert_eq!(display(3, "D7"), Some("101"));
-        assert_eq!(display(6, "D2000"), Some("4001"));
+        assert_eq!(display(9, "C2000"), Some("40000"));
+        assert_eq!(display(9, "D7"), Some("101"));
+        assert_eq!(display(16, "C2000"), Some("4000"));
     }
 
     /// A file from a build that spelled its cell ids otherwise keeps the

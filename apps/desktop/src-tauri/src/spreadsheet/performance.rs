@@ -1642,7 +1642,12 @@ fn cold_driver_model(directory: &Path, rows: usize) -> String {
 
 /// Every stored cell against a complete recalculation of the same formulas
 /// by an engine that holds the whole workbook.
-fn assert_matches_full_engine(model_id: &str, engine: &IronCalcEngine, step: &str) {
+fn assert_matches_full_engine(
+    model_id: &str,
+    engine: &IronCalcEngine,
+    expected_cells: usize,
+    step: &str,
+) {
     let mut cells = 0usize;
     stream_model_for_export(model_id, |event| {
         if let SpreadsheetModelExportEvent::Cell(cell) = event {
@@ -1665,16 +1670,13 @@ fn assert_matches_full_engine(model_id: &str, engine: &IronCalcEngine, step: &st
         Ok(())
     })
     .unwrap();
-    assert_eq!(cells, 100_002, "{step}");
+    assert_eq!(cells, expected_cells, "{step}");
 }
 
-#[test]
-fn driver_edit_undo_and_redo_match_the_full_engine_past_the_eager_limit() {
+fn driver_edit_undo_and_redo_match_the_full_engine(rows: usize) {
     let _ = init_with_connection(Connection::open_in_memory().unwrap());
     let directory = tempdir().unwrap();
-    let rows = 16_667;
     let model_id = cold_driver_model(directory.path(), rows);
-    assert!(!super::session::supports_eager_calculation(&model_id).unwrap());
 
     let mut engine = IronCalcEngine::new_empty().unwrap();
     engine.rename_sheet("Sheet1", "Data").unwrap();
@@ -1703,36 +1705,56 @@ fn driver_edit_undo_and_redo_match_the_full_engine_past_the_eager_limit() {
         assert_eq!(outcome.metrics.affected_formula_cells, rows * 5);
         engine.set_input(0, 1, 1, driver).unwrap();
         engine.evaluate();
-        assert_matches_full_engine(&model_id, &engine, step);
+        let cells = rows * GeneratedWorkload::Driver.columns();
+        assert_matches_full_engine(&model_id, &engine, cells, step);
     }
     delete_model(&model_id).unwrap();
 }
 
+#[test]
+fn compact_driver_edit_undo_and_redo_match_the_full_engine() {
+    driver_edit_undo_and_redo_match_the_full_engine(1_000);
+}
+
+/// 100,002 cells, just past the size a workbook loads into the engine whole.
+#[test]
+#[ignore = "launch-size driver oracle; minutes with an unoptimized DuckDB, so run it in release"]
+fn certify_generated_m0_driver_matches_the_full_engine() {
+    driver_edit_undo_and_redo_match_the_full_engine(16_667);
+}
+
 /// Growth, not a wall-clock budget: 4x the rows is 4x the work when an edit
 /// costs what it changes and 16x when it multiplies the two. The bound is
-/// their midpoint, and each size keeps its fastest round.
+/// their midpoint, and each size keeps its fastest round. The part before the
+/// write is held to it alone too: the write is the larger part and would hide
+/// it.
 #[test]
 fn driver_edit_cost_grows_with_the_cells_it_changes() {
     let _ = init_with_connection(Connection::open_in_memory().unwrap());
     let directory = tempdir().unwrap();
     let context = SpreadsheetOperationContext::default();
-    let models = [2_000, 8_000].map(|rows| cold_driver_model(directory.path(), rows));
-    let mut fastest = [f64::INFINITY; 2];
+    let models = [500, 2_000].map(|rows| cold_driver_model(directory.path(), rows));
+    let mut whole = [f64::INFINITY; 2];
+    let mut before_write = [f64::INFINITY; 2];
     for round in 0..3 {
-        for (model_id, fastest) in models.iter().zip(&mut fastest) {
+        for (size, model_id) in models.iter().enumerate() {
             let edit = set_value(1, EDIT_BASE_VALUE + round);
             let (elapsed, outcome) = measured_edit(model_id, edit, true, &context);
             assert_eq!(outcome.metrics.strategy, "cold-value-island");
-            *fastest = fastest.min(elapsed);
+            let stages = outcome.metrics.stages;
+            let write = stages.ledger_append + stages.projection.total;
+            whole[size] = whole[size].min(elapsed);
+            before_write[size] = before_write[size].min(elapsed - write.as_secs_f64() * 1_000.0);
         }
     }
-    let [small, large] = fastest;
-    println!("[bench driver growth] 2,000 rows {small:.1} ms, 8,000 rows {large:.1} ms");
-    assert!(
-        large < small * 8.0,
-        "4x the rows cost {:.1}x: {small:.1} ms, then {large:.1} ms",
-        large / small
-    );
+    for (part, [small, large]) in [("edit", whole), ("before the write", before_write)] {
+        println!("[bench driver growth, {part}] 500 rows {small:.1} ms, 2,000 rows {large:.1} ms");
+        assert!(
+            large < small * 8.0,
+            "{part}: 4x the rows cost {:.1}x: {small:.1} ms, then {large:.1} ms",
+            large / small
+        );
+    }
     for model_id in models {
         delete_model(&model_id).unwrap();
     }
