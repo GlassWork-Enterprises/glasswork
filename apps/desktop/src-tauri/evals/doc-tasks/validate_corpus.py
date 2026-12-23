@@ -40,6 +40,7 @@ ASSERTIONS = {
     "cell_value_matches": {"sheet", "cell", "pattern"},
     "cell_formula": {"sheet", "cell"},
     "filled_formula": {"sheet", "first_cell", "seed_key_column", "formula"},
+    "keyed_growth": {"sheet", "first_cell", "seed_key_column", "value_column", "prior_sheet"},
     "percentage_column": {"sheet", "first_cell", "seed_key_column"},
     "seed_values_preserved": set(),
     "number_format": {"sheet", "range", "equals"},

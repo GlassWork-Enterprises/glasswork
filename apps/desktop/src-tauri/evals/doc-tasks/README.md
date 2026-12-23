@@ -84,10 +84,12 @@ prompt: "Add a YoY growth column ..."   # what the runner submits
 budget:
   max_tool_calls: 12
 assertions:                # deterministic, on FINAL document state
-  - kind: cell_formula
+  - kind: keyed_growth
     sheet: "Current"
-    cell: "C2"
-    matches: "=B2/'Prior Year'!B2-1"
+    first_cell: "C2"
+    seed_key_column: "A"
+    value_column: "B"
+    prior_sheet: "Prior Year"
   - kind: cell_value      # optional `variants:` restricts an assertion
     sheet: "Log"          # to the named variants; default is all variants
     cell: "A4"
@@ -214,6 +216,7 @@ Common: `file_exists`, `file_well_formed`.
 | `cell_value_matches` | `sheet`, `cell`, `pattern` |
 | `cell_formula` | `sheet`, `cell`, `equals` / `matches` / `not_contains` |
 | `filled_formula` | `sheet`, `first_cell`, `seed_key_column`, `formula` (translated for each populated seed row) |
+| `keyed_growth` | `sheet`, `first_cell`, `seed_key_column`, `value_column`, `prior_sheet`. Checks every saved growth formula cache against the two input sheets joined by key. A missing prior key accepts text `N/A` or an Excel `#N/A` error. The independent LibreOffice round-trip lane also recalculates a copy after changing the final prior amount and reversing the prior rows. |
 | `percentage_column` | `sheet`, `first_cell`, `seed_key_column` (percent display for each expected row) |
 | `seed_values_preserved` | checks all populated cells in the selected variant workbook |
 | `number_format` | `sheet`, `range`, `equals` |

@@ -463,9 +463,52 @@ def check_filled_column(run: Run, sheet, assertion: dict) -> tuple[str, str]:
     return PASS, detail
 
 
+def check_keyed_growth(run: Run, assertion: dict, document: Path) -> tuple[str, str]:
+    """Compare saved formula results to an independent join of the seed inputs."""
+    seed = seed_workbook(run)
+    current = seed[assertion["sheet"]]
+    prior = seed[assertion["prior_sheet"]]
+    key, value = assertion["seed_key_column"], assertion["value_column"]
+    output = read_document(run, document, "xlsx")[current.title]
+    cached = read_document(run, document, "xlsx_values")[current.title]
+    first = output[assertion["first_cell"]]
+    amounts = {}
+    for row in range(first.row, prior.max_row + 1):
+        month = prior[f"{key}{row}"].value
+        if month is None:
+            continue
+        if month in amounts:
+            raise GradeError(f"ambiguous prior key {month!r} in the seed")
+        amounts[month] = prior[f"{value}{row}"].value
+    checked = 0
+    for row in range(first.row, current.max_row + 1):
+        month = current[f"{key}{row}"].value
+        if month is None:
+            continue
+        cell = output.cell(row, first.column)
+        if cell.data_type != "f":
+            return FAIL, f"{current.title}!{cell.coordinate} ({month}) contains no formula"
+        result = cached[cell.coordinate]
+        if month in amounts:
+            expected = current[f"{value}{row}"].value / amounts[month] - 1
+            matches = type(result.value) in (int, float) and math.isclose(result.value, expected, abs_tol=1e-10)
+        else:
+            expected = "N/A"
+            matches = ((result.data_type == "e" and result.value == "#N/A") or
+                       (result.data_type == "s" and result.value == "N/A"))
+        if not matches:
+            return FAIL, f"{current.title}!{cell.coordinate} ({month}): expected {expected!r}, saved {result.value!r}"
+        checked += 1
+    if not checked:
+        raise GradeError("no seed keys for growth comparison")
+    return PASS, f"{checked} formula caches match by {key}"
+
+
 def xlsx_assertion(run: Run, assertion: dict, document: Path) -> tuple[str, str]:
     kind = assertion["kind"]
     book = read_document(run, document, "xlsx")
+    if kind == "keyed_growth":
+        return check_keyed_growth(run, assertion, document)
     if kind == "seed_values_preserved":
         for seed_sheet in seed_workbook(run).worksheets:
             if seed_sheet.title not in book:
@@ -598,7 +641,7 @@ COMMON_GRADERS = {"file_exists": grade_file_exists}
 GRADERS = {
     "xlsx": {kind: xlsx_assertion for kind in (
         "cell_value", "cell_value_matches", "cell_formula", "number_format", "sheet_exists", "sheet_count",
-        "filled_formula", "percentage_column", "seed_values_preserved")},
+        "filled_formula", "keyed_growth", "percentage_column", "seed_values_preserved")},
     "docx": {kind: docx_assertion for kind in (
         "paragraph_text", "paragraph_count", "paragraph_style", "table_row_count", "table_cell", "table_col_alignment")},
     "pdf": {kind: pdf_assertion for kind in ("page_count", "field_value", "has_annotation")},

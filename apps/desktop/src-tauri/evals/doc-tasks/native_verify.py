@@ -9,6 +9,7 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import yaml
 import capture
 import grade
 
@@ -36,6 +37,42 @@ def missing_widget_appearances(path):
     return missing
 
 
+def check_growth_recalculation(artifact, seed_path, out, assertion, convert):
+    """Perturb a private copy, reorder prior rows, then independently recalculate."""
+    from openpyxl import load_workbook
+
+    challenge = out / "growth-change"
+    challenge.mkdir()
+    changed = challenge / "edited.xlsx"
+    reopened = challenge / "reopened"
+    reopened.mkdir()
+    expected = load_workbook(seed_path)
+    book = load_workbook(artifact)
+    prior_name = assertion["prior_sheet"]
+    prior = expected[prior_name]
+    first_row = expected[assertion["sheet"]][assertion["first_cell"]].row
+    key_column, value_column = assertion["seed_key_column"], assertion["value_column"]
+    rows = [i for i in range(first_row, prior.max_row + 1) if prior[f"{key_column}{i}"].value is not None]
+    values = [(prior[f"{key_column}{i}"].value, prior[f"{value_column}{i}"].value) for i in rows]
+    # On the missing-March input, April changes from 105 to 100.
+    key, before = values[-1]
+    values[-1] = (key, before - 5)
+    for row, (new_key, amount) in zip(rows, reversed(values)):
+        for sheet in (prior, book[prior_name]):
+            sheet[f"{key_column}{row}"] = new_key
+            sheet[f"{value_column}{row}"] = amount
+    reference = challenge / "expected-inputs.xlsx"
+    expected.save(reference)
+    book.save(changed)
+    convert("xlsx", reopened, changed)
+    output = reopened / changed.name
+    status, detail = grade.verdict(grade.check_keyed_growth, grade.Run(variant_input=reference), assertion, output)
+    mutation = {"key": key, "before": before, "after": before - 5}
+    return {"status": status, "detail": detail, "prior_change": mutation, "prior_order": "reversed",
+            "input_sha256": capture.digest(changed),
+            "recalculated_sha256": capture.digest(output) if output.is_file() else None}
+
+
 def verify(root, task):
     data = json.loads((root / "capture.json").read_text())
     logical, item = next(iter(data["artifacts"].items()))
@@ -49,7 +86,7 @@ def verify(root, task):
     roundtrip.mkdir()
     commands = []
 
-    def convert(fmt, destination):
+    def convert(fmt, destination, source=artifact):
         command = [
             str(SOFFICE),
             f"-env:UserInstallation={profile.as_uri()}",
@@ -58,7 +95,7 @@ def verify(root, task):
             fmt,
             "--outdir",
             str(destination),
-            str(artifact),
+            str(source),
         ]
         proc = subprocess.run(command, capture_output=True, text=True, timeout=60)
         commands.append(
@@ -131,6 +168,15 @@ def verify(root, task):
             "assertions": assertions,
             "saved_sha256": capture.digest(reopened) if reopened.is_file() else None,
         }
+        if rt["status"] == "pass" and artifact.suffix == ".xlsx":
+            spec = yaml.safe_load((task / "task.yaml").read_text())
+            for assertion in spec["assertions"]:
+                if assertion["kind"] == "keyed_growth" and grade.applies(assertion, data.get("variant")):
+                    seed = next(v["file"] for v in spec["variants"] if v["name"] == data["variant"])
+                    check = check_growth_recalculation(artifact, task / seed, out, assertion, convert)
+                    rt["growth_recalculation"] = check
+                    if check["status"] != "pass":
+                        rt["status"] = "fail"
     portability = {"status": "not_run"}
     if artifact.suffix == ".pdf":
         missing = missing_widget_appearances(artifact)

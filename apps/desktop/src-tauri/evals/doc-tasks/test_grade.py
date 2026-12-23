@@ -25,6 +25,7 @@ from unittest.mock import patch
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
@@ -569,7 +570,7 @@ class IndependentFormatTests(TempDir):
         for fmt in ['0"%"', r'0\%', '0%;(0.0);0%', 'General', '"%"']:
             self.assertFalse(grade.is_percent_format(fmt), fmt)
 
-    def test_yoy_checks_every_seed_row_and_preserves_inputs(self):
+    def test_yoy_checks_saved_caches_formula_presence_format_and_inputs(self):
         from openpyxl import load_workbook
 
         for variant in ("normal", "edge", "scale"):
@@ -577,19 +578,59 @@ class IndependentFormatTests(TempDir):
                 book = load_workbook(HERE / "xlsx-yoy-01" / "variants" / f"{variant}.xlsx")
                 saved = self.dir / "workbook_v02.xlsx"
                 current = book["Current"]
+                prior = dict(book["Prior Year"].values)
                 current["C1"] = "YoY"
                 last = current.max_row
                 for row in range(2, last + 1):
-                    current[f"C{row}"] = f"=B{row}/'Prior Year'!B{row}-1"
+                    current[f"C{row}"] = f'=IFERROR(B{row}/VLOOKUP(A{row},\'Prior Year\'!$A$2:$B$61,2,FALSE)-1,"N/A")'
                     current[f"C{row}"].number_format = "0.00%"
                 book.save(saved)
+                self.assertEqual(failing(self.grade("xlsx-yoy-01", variant)), {1})  # missing caches
+
+                # openpyxl writes formulas without caches. Supply synthetic
+                # saved values, including the missing month after February.
+                parts = read_parts(saved)
+                name = "xl/worksheets/sheet1.xml"
+                xml = ElementTree.fromstring(parts[name])
+                for row in range(2, last + 1):
+                    month = current[f"A{row}"].value
+                    cell = xml.find(f".//{{*}}c[@r='C{row}']")
+                    cache = cell.find("{*}v")
+                    if month in prior:
+                        cache.text = str(current[f"B{row}"].value / prior[month] - 1)
+                    else:
+                        cell.set("t", "str")
+                        cache.text = "N/A"
+                parts[name] = ElementTree.tostring(xml)
+                write_parts(saved, parts)
                 self.assertEqual(failing(self.grade("xlsx-yoy-01", variant)), set())
-                current[f"C{last}"] = "=B2/'Prior Year'!B2-1"
-                current[f"C{last}"].number_format = '0"%"'
-                book.save(saved)
+
+                if variant == "edge":
+                    march = xml.find(".//{*}c[@r='C4']")
+                    march.set("t", "e")
+                    march.find("{*}v").text = "#N/A"
+                    parts[name] = ElementTree.tostring(xml)
+                    write_parts(saved, parts)
+                    self.assertEqual(failing(self.grade("xlsx-yoy-01", variant)), set())
+                    march.set("t", "n")
+                    march.find("{*}v").text = str(121 / 105 - 1)  # positional March uses April
+                    parts[name] = ElementTree.tostring(xml)
+                    write_parts(saved, parts)
+                    self.assertEqual(failing(self.grade("xlsx-yoy-01", variant)), {1})
+                    march.set("t", "str")
+                    march.find("{*}v").text = "N/A"
+                # Keep the correct numeric cache in the final cell but turn
+                # its formula into a literal. All earlier cells stay valid.
+                last_cell = xml.find(f".//{{*}}c[@r='C{last}']")
+                last_cell.remove(last_cell.find("{*}f"))
+                del last_cell.attrib["s"]
+                parts[name] = ElementTree.tostring(xml)
+                write_parts(saved, parts)
                 self.assertEqual(failing(self.grade("xlsx-yoy-01", variant)), {1, 2})
-                current.delete_rows(last)
-                book.save(saved)
+                data = xml.find("{*}sheetData")
+                data.remove(data.find(f"{{*}}row[@r='{last}']"))
+                parts[name] = ElementTree.tostring(xml)
+                write_parts(saved, parts)
                 self.assertEqual(failing(self.grade("xlsx-yoy-01", variant)), {1, 2, 3})
 
     def test_xlsx_values_formulas_dates_formats_and_missing_formula_caches(self):
