@@ -6209,8 +6209,8 @@ mod tests {
         };
         let dest = dir.path().join("copy.xlsx");
         edit("C3", "Revenue");
-        let err = export_copy(&model_id, &dest)
-            .expect_err("a mismatched table header must block export");
+        let err =
+            export_copy(&model_id, &dest).expect_err("a mismatched table header must block export");
         assert!(
             err.to_string().contains("Excel table header at Model!C3"),
             "{err}"
