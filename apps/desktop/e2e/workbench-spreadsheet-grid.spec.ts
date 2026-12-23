@@ -329,6 +329,34 @@ test.describe('Workbench spreadsheet live grid', () => {
     return { cells, ...measured };
   }
 
+  test('the nonblank filter removes hidden rows and their cell buttons until cleared', async ({ page }) => {
+    const main = await openSpreadsheetGrid(page);
+    await cell(main, 'A6').click();
+    await cell(main, 'A7').click({ modifiers: ['Shift'] });
+    await page.keyboard.press('Delete');
+    await expect(cell(main, 'A6')).toHaveText('');
+    await expect(cell(main, 'A7')).toHaveText('');
+    await expect(cell(main, 'D6')).toHaveText(seededSpreadsheetCellValue(6, 4));
+
+    await cell(main, 'A1').click();
+    await cell(main, 'A7').click({ modifiers: ['Shift'] });
+    await main.getByRole('tab', { name: 'Data', exact: true }).click();
+    const filter = main.getByTestId('spreadsheet-filter-toggle');
+    await filter.click();
+    for (const row of [6, 7]) {
+      await expect(rowHeader(main, row)).toHaveCount(0);
+      await expect(cell(main, `D${row}`)).toHaveCount(0);
+    }
+    await expect(rowHeader(main, 5)).toBeVisible();
+    await expect(cell(main, 'D8')).toHaveText(seededSpreadsheetCellValue(8, 4));
+
+    await filter.click();
+    for (const row of [6, 7]) {
+      await expect(rowHeader(main, row)).toBeVisible();
+      await expect(cell(main, `D${row}`)).toHaveText(seededSpreadsheetCellValue(row, 4));
+    }
+  });
+
   test('sorting moves explicit and General number formats with their source records', async ({ page }) => {
     await forcePlatform(page, 'Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
     const main = await openSpreadsheetGrid(page);

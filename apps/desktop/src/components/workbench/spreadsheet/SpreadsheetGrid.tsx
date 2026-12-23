@@ -6530,7 +6530,9 @@ function ModelSpreadsheetTable({
   useEffect(() => {
     rowVirtualizer.measure();
   }, [heightsSignature, rowVirtualizer]);
-  const virtualRows = rowVirtualizer.getVirtualItems();
+  // A filtered row still has a virtual index and offset, but no row header or cells.
+  const measuredRows = rowVirtualizer.getVirtualItems();
+  const virtualRows = useMemo(() => measuredRows.filter((row) => row.size > 0), [measuredRows]);
   const virtualCols = colVirtualizer.getVirtualItems();
   const lowDetailOverview = zoomPercent <= 20;
   useEffect(() => {
