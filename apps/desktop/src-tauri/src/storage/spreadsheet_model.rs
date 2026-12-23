@@ -3529,7 +3529,7 @@ fn append_import_cell_chunk(
         for cell in cells {
             let (sheet_id, sheet_name) = &sheet_ids[cell.sheet_id_index];
             appender.append_row(duck_params![
-                format!("{model_id}_{sheet_id}_{}", cell.cell_ref),
+                projected_cell_id(model_id, sheet_id, &cell.cell_ref),
                 model_id,
                 sheet_id.as_str(),
                 sheet_name.as_str(),
@@ -4403,10 +4403,7 @@ struct CellUpsert<'a> {
 }
 
 fn insert_cell(conn: &DuckConnection, upsert: CellUpsert<'_>) -> StorageResult<()> {
-    let id = format!(
-        "{}_{}_{}",
-        upsert.model_id, upsert.sheet_id, upsert.cell_ref
-    );
+    let id = projected_cell_id(upsert.model_id, upsert.sheet_id, upsert.cell_ref);
     let value_json = upsert
         .display_value
         .map(|value| serde_json::to_string(&Value::String(value.to_string())))
@@ -5497,9 +5494,28 @@ fn append_dependency_projection(
     Ok(())
 }
 
-/// Replace the connection-local coordinate set consumed by scoped deletes.
-/// Callers hold the projection transaction; an empty set clears old staging.
-fn stage_cell_keys<'a>(
+/// The primary key every writer gives a row of `cells`.
+pub(crate) fn projected_cell_id(model_id: &str, sheet_id: &str, cell_ref: &str) -> String {
+    format!("{model_id}_{sheet_id}_{cell_ref}")
+}
+
+/// Whether every stored cell carries `projected_cell_id`. This build writes
+/// no other id, but files outlive builds, and a lookup by a key the file does
+/// not use would read a filled cell as empty.
+pub(crate) fn cell_ids_are_canonical(conn: &DuckConnection, model_id: &str) -> StorageResult<bool> {
+    Ok(conn.query_row(
+        "SELECT NOT EXISTS (
+             SELECT 1 FROM cells
+             WHERE model_id = ?1
+               AND id <> model_id || '_' || sheet_id || '_' || cell_ref)",
+        duck_params![model_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Replace the connection-local coordinate set consumed by scoped deletes and
+/// batched cell reads. An empty set clears old staging.
+pub(crate) fn stage_cell_keys<'a>(
     conn: &DuckConnection,
     keys: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> StorageResult<()> {
@@ -5955,7 +5971,7 @@ fn apply_upserted_cells(
     {
         let mut appender = conn.appender_to_catalog_and_db("stage_cells", "temp", "main")?;
         for cell in upserts {
-            let id = format!("{}_{}_{}", model_id, cell.sheet_id, cell.cell_ref);
+            let id = projected_cell_id(model_id, &cell.sheet_id, &cell.cell_ref);
             let value_json = cell
                 .value_json
                 .as_ref()

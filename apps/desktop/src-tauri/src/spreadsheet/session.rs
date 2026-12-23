@@ -30,9 +30,9 @@ use crate::calc::{CalcDefinedName, CalcEngine, IronCalcEngine};
 use crate::spreadsheet::a1::column_label_one_based;
 use crate::spreadsheet::ops::SpreadsheetModelOperation;
 use crate::storage::spreadsheet_model::{
-    column_widths_for_sheet, get_model_record, ledger_operation_batches, model_source_package,
-    needs_number_format_import_repair, needs_shared_formula_import_repair, open_duckdb,
-    repair_projection_from_ledger, row_heights_for_sheet,
+    cell_ids_are_canonical, column_widths_for_sheet, get_model_record, ledger_operation_batches,
+    model_source_package, needs_number_format_import_repair, needs_shared_formula_import_repair,
+    open_duckdb, repair_projection_from_ledger, row_heights_for_sheet,
 };
 
 use super::apply::{reconcile_after_hydration, SpreadsheetApplyOutcome};
@@ -127,6 +127,59 @@ pub(crate) struct FormulaDependencyIndex {
     /// Direct lookup used when loading the precedent rectangles for an
     /// already-selected downstream formula island.
     edges_by_dependent: HashMap<FormulaCellPosition, Vec<usize>>,
+}
+
+/// The cells of one breadth-first level: ascending rows for each (sheet,
+/// column), so a precedent rectangle finds one by binary search. Checking the
+/// cells one by one multiplies a level's size by its candidate edges.
+#[derive(Default)]
+struct DependencyLevel(BTreeMap<(usize, i32), Vec<i32>>);
+
+impl DependencyLevel {
+    fn new(cells: impl IntoIterator<Item = FormulaCellPosition>) -> Self {
+        let mut columns: BTreeMap<_, Vec<i32>> = BTreeMap::new();
+        for cell in cells {
+            columns
+                .entry((cell.sheet_index, cell.col))
+                .or_default()
+                .push(cell.row);
+        }
+        for rows in columns.values_mut() {
+            rows.sort_unstable();
+        }
+        Self(columns)
+    }
+
+    fn intersects(&self, edge: &FormulaDependencyEdge) -> bool {
+        // `BTreeMap::range` panics on a reversed range.
+        edge.first_col <= edge.last_col
+            && self
+                .0
+                .range(
+                    (edge.precedent_sheet_index, edge.first_col)
+                        ..=(edge.precedent_sheet_index, edge.last_col),
+                )
+                .any(|(_, rows)| {
+                    let next = rows.partition_point(|row| *row < edge.first_row);
+                    rows.get(next).is_some_and(|row| *row <= edge.last_row)
+                })
+    }
+
+    /// The keys of `edge_buckets` that hold this level's cells, each once.
+    fn buckets(&self) -> HashSet<(usize, i32, i32)> {
+        self.0
+            .iter()
+            .flat_map(|(&(sheet_index, col), rows)| {
+                rows.iter().map(move |row| {
+                    (
+                        sheet_index,
+                        row.div_euclid(DEPENDENCY_ROW_BUCKET_SIZE),
+                        col.div_euclid(DEPENDENCY_COLUMN_BUCKET_SIZE),
+                    )
+                })
+            })
+            .collect()
+    }
 }
 
 const DEPENDENCY_ROW_BUCKET_SIZE: i32 = 128;
@@ -227,15 +280,10 @@ impl FormulaDependencyIndex {
         }
     }
 
-    fn candidate_edges(&self, cells: &HashSet<FormulaCellPosition>) -> HashSet<usize> {
+    fn candidate_edges(&self, level: &DependencyLevel) -> HashSet<usize> {
         let mut candidates = self.broad_edges.iter().copied().collect::<HashSet<_>>();
-        for cell in cells {
-            let key = (
-                cell.sheet_index,
-                cell.row.div_euclid(DEPENDENCY_ROW_BUCKET_SIZE),
-                cell.col.div_euclid(DEPENDENCY_COLUMN_BUCKET_SIZE),
-            );
-            if let Some(indices) = self.edge_buckets.get(&key) {
+        for bucket in level.buckets() {
+            if let Some(indices) = self.edge_buckets.get(&bucket) {
                 candidates.extend(indices.iter().copied());
             }
         }
@@ -278,30 +326,21 @@ impl FormulaDependencyIndex {
     }
 
     fn downstream_closure(&self, edited: &[FormulaCellPosition]) -> Vec<FormulaCellPosition> {
-        let mut frontier = edited.iter().copied().collect::<HashSet<_>>();
+        let mut level = DependencyLevel::new(edited.iter().copied());
         let mut affected = HashSet::new();
         loop {
             let mut discovered = Vec::new();
-            for edge_index in self.candidate_edges(&frontier) {
+            for edge_index in self.candidate_edges(&level) {
                 let edge = &self.edges[edge_index];
-                if affected.contains(&edge.dependent) {
-                    continue;
-                }
-                if frontier.iter().any(|cell| {
-                    cell.sheet_index == edge.precedent_sheet_index
-                        && cell.row >= edge.first_row
-                        && cell.row <= edge.last_row
-                        && cell.col >= edge.first_col
-                        && cell.col <= edge.last_col
-                }) && affected.insert(edge.dependent)
-                {
+                if !affected.contains(&edge.dependent) && level.intersects(edge) {
+                    affected.insert(edge.dependent);
                     discovered.push(edge.dependent);
                 }
             }
             if discovered.is_empty() {
                 break;
             }
-            frontier = discovered.into_iter().collect();
+            level = DependencyLevel::new(discovered);
         }
         let mut affected = affected.into_iter().collect::<Vec<_>>();
         affected.sort_unstable();
@@ -403,6 +442,11 @@ pub(crate) struct ModelSession {
     /// independent edits or bounded downstream recalculation without
     /// hydrating all data.
     pub formula_dependencies: Option<FormulaDependencyIndex>,
+    /// Whether every stored cell's `id` spells its sheet and reference, so a
+    /// cold edit may read cells by primary key. Checked once, as a cold
+    /// session opens (`cell_ids_are_canonical`); a hydrated one reads its
+    /// mirror instead.
+    pub canonical_cell_ids: bool,
     /// Canonical sheet order (drives `sheets.sheet_index` in DuckDB). The
     /// engine's internal order can differ (undoing a sheet delete re-adds at
     /// the end), so sheets are always resolved by name, never by position.
@@ -796,6 +840,7 @@ fn hydrate(model_id: &str) -> DomainResult<ModelSession> {
         spilled,
         hydrated: true,
         formula_dependencies: None,
+        canonical_cell_ids: false,
         sheets,
         projected,
         widths,
@@ -977,6 +1022,7 @@ fn lazy_session(model_id: &str) -> DomainResult<ModelSession> {
         spilled: HashMap::new(),
         hydrated: false,
         formula_dependencies: None,
+        canonical_cell_ids: cell_ids_are_canonical(&conn, &record.model_id)?,
         sheets,
         projected: HashMap::new(),
         widths,
@@ -1208,9 +1254,9 @@ mod tests {
             row: 25_123,
             col: 2,
         };
-        let frontier = HashSet::from([edited]);
+        let level = DependencyLevel::new([edited]);
         assert!(
-            index.candidate_edges(&frontier).len() <= DEPENDENCY_ROW_BUCKET_SIZE as usize,
+            index.candidate_edges(&level).len() <= DEPENDENCY_ROW_BUCKET_SIZE as usize,
             "one point edit should inspect one row bucket, not all 50k edges"
         );
         let dependent = FormulaCellPosition {
@@ -1237,6 +1283,100 @@ mod tests {
                 last_col: 2,
             }]
         );
+    }
+
+    /// The definition the closure must equal: test every edge against every
+    /// reached cell until a pass finds nothing new.
+    fn brute_force_closure(
+        index: &FormulaDependencyIndex,
+        edited: &[FormulaCellPosition],
+    ) -> Vec<FormulaCellPosition> {
+        let mut affected = std::collections::BTreeSet::new();
+        loop {
+            let reached = edited.iter().chain(&affected).copied().collect::<Vec<_>>();
+            let before = affected.len();
+            for edge in &index.edges {
+                if reached.iter().any(|cell| {
+                    cell.sheet_index == edge.precedent_sheet_index
+                        && (edge.first_row..=edge.last_row).contains(&cell.row)
+                        && (edge.first_col..=edge.last_col).contains(&cell.col)
+                }) {
+                    affected.insert(edge.dependent);
+                }
+            }
+            if affected.len() == before {
+                return affected.into_iter().collect();
+            }
+        }
+    }
+
+    #[test]
+    fn downstream_closure_equals_brute_force_on_random_graphs() {
+        /// SplitMix64: seeded, so a failure names a graph that repeats.
+        struct Random(u64);
+        impl Random {
+            fn below(&mut self, bound: i32) -> i32 {
+                self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+                let mut value = self.0;
+                value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                ((value ^ (value >> 31)) % bound as u64) as i32
+            }
+
+            /// Rows and columns cross bucket edges (128 rows, 16 columns).
+            fn cell(&mut self) -> FormulaCellPosition {
+                FormulaCellPosition {
+                    sheet_index: self.below(3) as usize,
+                    row: 1 + self.below(300),
+                    col: 1 + self.below(20),
+                }
+            }
+        }
+
+        let (mut broad, mut cycles, mut widest) = (0, 0, 0);
+        for seed in 0..400 {
+            let mut random = Random(seed);
+            let mut index = FormulaDependencyIndex::default();
+            for _ in 0..1 + random.below(149) {
+                let dependent = random.cell();
+                let mut formula = FormulaDependencyIndex::default();
+                for _ in 0..1 + random.below(3) {
+                    let first = random.cell();
+                    let (rows, columns) = match random.below(20) {
+                        0..=12 => (0, 0),
+                        13..=17 => (random.below(40), random.below(4)),
+                        18 => (1_048_576 - first.row, 0),
+                        _ => (random.below(3), 16_384 - first.col),
+                    };
+                    formula.precedents.push(FormulaPrecedentRange {
+                        sheet_index: first.sheet_index,
+                        sheet_id: format!("sheet-{}", first.sheet_index),
+                        first_row: first.row,
+                        last_row: first.row + rows,
+                        first_col: first.col,
+                        last_col: first.col + columns,
+                    });
+                }
+                index.include_formula(dependent, formula);
+            }
+            let edited = (0..1 + random.below(12))
+                .map(|_| random.cell())
+                .collect::<Vec<_>>();
+            let expected = brute_force_closure(&index, &edited);
+            assert_eq!(index.downstream_closure(&edited), expected, "seed {seed}");
+
+            broad += index.broad_edges.len();
+            widest = widest.max(expected.len());
+            cycles += usize::from(
+                expected
+                    .iter()
+                    .any(|cell| brute_force_closure(&index, &[*cell]).contains(cell)),
+            );
+        }
+        // The graphs must hold the shapes this test exists for.
+        assert!(broad > 100, "{broad} broad edges");
+        assert!(cycles > 20, "{cycles} graphs with a reached cycle");
+        assert!(widest > 50, "widest closure {widest}");
     }
 
     fn text_trap_model(dir: &std::path::Path) -> String {

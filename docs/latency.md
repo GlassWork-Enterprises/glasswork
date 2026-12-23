@@ -287,6 +287,7 @@ several rounds.
 | `grid @gate`, paired | An arrow key at 851 cells on this bundle against the base's, in four alternating rounds of 12 keys | 1.5x plus 0.5 ms |
 | `marks @gate` (`marks.spec.ts`) | Nothing: it checks the instruments | Each surface records its open and its edit, with their stages |
 | `costs_keep_their_growth_class` (`packages/glassdocx/crates/glassdocx-core/tests/perf.rs`) | Open, and one typing edit, at 4,000 paragraphs against 1,000; one typing edit against opening the same document | 8x; 8x; 2.7 opens |
+| `driver_edit_cost_grows_with_the_cells_it_changes` (`apps/desktop/src-tauri/src/spreadsheet/performance.rs`) | One edit of an input that feeds five formula columns, at 8,000 rows against 2,000: the fastest of three rounds each | 8x |
 
 The browser gates run in `.github/workflows/substrate-latency.yml`, in
 Chromium on Linux and in WebKit on macOS. On a pull request the workflow
@@ -294,7 +295,8 @@ also builds the base commit's bundle for the paired gates; without a base
 they skip. A paired gate also skips a base it cannot compare with: one that
 does not open under this checkout's mock, or, for the DOCX gate, one built
 before the reader recorded its measures. The core guard runs in every
-`cargo test` of GlassDocx.
+`cargo test` of GlassDocx, and the GlassSheet one in every `cargo test` of
+the desktop crate.
 
 To run the paired gates against any other commit, build its bundle and name
 the directory:
