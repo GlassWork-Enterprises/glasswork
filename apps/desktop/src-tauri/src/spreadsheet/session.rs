@@ -1313,11 +1313,15 @@ mod tests {
     #[test]
     fn downstream_closure_equals_brute_force_on_random_graphs() {
         /// SplitMix64: seeded, so a failure names a graph that repeats.
-        struct Random(u64);
+        struct Random {
+            state: u64,
+            /// A small sheet links most formulas and closes cycles.
+            rows: i32,
+        }
         impl Random {
             fn below(&mut self, bound: i32) -> i32 {
-                self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-                let mut value = self.0;
+                self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+                let mut value = self.state;
                 value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
                 value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
                 ((value ^ (value >> 31)) % bound as u64) as i32
@@ -1327,7 +1331,7 @@ mod tests {
             fn cell(&mut self) -> FormulaCellPosition {
                 FormulaCellPosition {
                     sheet_index: self.below(3) as usize,
-                    row: 1 + self.below(300),
+                    row: 1 + self.below(self.rows),
                     col: 1 + self.below(20),
                 }
             }
@@ -1335,7 +1339,10 @@ mod tests {
 
         let (mut broad, mut cycles, mut widest) = (0, 0, 0);
         for seed in 0..400 {
-            let mut random = Random(seed);
+            let mut random = Random {
+                state: seed,
+                rows: if seed % 2 == 0 { 300 } else { 8 },
+            };
             let mut index = FormulaDependencyIndex::default();
             for _ in 0..1 + random.below(149) {
                 let dependent = random.cell();
