@@ -3,15 +3,25 @@
 //! File search is an agent capability, not a thin wrapper around a Unix
 //! executable. Keeping traversal, matching, limits, and output here gives the
 //! `search` facade the same contract on Windows, macOS, and Linux.
+//!
+//! Plain text is searched before documents: opening a Word file or a PDF
+//! costs far more than reading source code, and a search that fills
+//! `MAX_MATCHES` from plain text never pays it.
 
+use crate::document_extract::{searchable_text, SearchTextError, SearchableFormat, SearchableText};
 use crate::security::sandbox::SandboxedFs;
 use regex::Regex;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 const MAX_MATCHES: usize = 50;
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
+/// Word, Excel, PowerPoint and PDF files carry images and packaging beside
+/// their text, so they get a larger limit than plain text.
+const MAX_DOCUMENT_BYTES: u64 = 32 * 1024 * 1024;
 /// Dependency, environment, build and cache trees, skipped by name at any
 /// depth. The walk sorts every path and stops at `MAX_MATCHES`, so a tree
 /// like these that sorts early fills the cap before the project's code.
@@ -38,7 +48,8 @@ const SKIPPED_DIRECTORIES: [&str; 13] = [
 /// should still reach.
 const SKIPPED_NESTED_DIRECTORIES: [(&str, &str); 1] = [(".claude", "worktrees")];
 
-/// How many skipped files the summary names, so the agent can open them.
+/// How many skipped, and how many partly searched, files the summary names,
+/// so the agent can open them.
 const MAX_NAMED_FILES: usize = 5;
 
 /// Why a file the caller may read was not searched.
@@ -47,7 +58,8 @@ enum SkippedKind {
     Word,
     Excel,
     PowerPoint,
-    Pdf,
+    /// A PDF of page images. Reading it takes OCR, which a search never runs.
+    ScannedPdf,
     OtherBinary,
     TooLarge,
     Unreadable,
@@ -55,7 +67,8 @@ enum SkippedKind {
 }
 
 impl SkippedKind {
-    /// The kind of a file whose content is not plain text.
+    /// The kind of a binary file no extractor here searches. For the Office
+    /// kinds that is the older or rarer formats, such as `.doc` and `.xlsb`.
     fn of_binary(path: &Path) -> Self {
         let extension = path
             .extension()
@@ -66,17 +79,16 @@ impl SkippedKind {
             "doc" | "docx" | "docm" | "dot" | "dotx" | "dotm" => Self::Word,
             "xls" | "xlsx" | "xlsm" | "xlsb" | "xltx" | "xltm" => Self::Excel,
             "ppt" | "pptx" | "pptm" | "pot" | "potx" | "potm" | "ppsx" => Self::PowerPoint,
-            "pdf" => Self::Pdf,
             _ => Self::OtherBinary,
         }
     }
 
     fn label(self) -> &'static str {
         match self {
-            Self::Word => "Word",
-            Self::Excel => "Excel",
-            Self::PowerPoint => "PowerPoint",
-            Self::Pdf => "PDF",
+            Self::Word => "Word (not .docx)",
+            Self::Excel => "Excel (not .xlsx or .xlsm)",
+            Self::PowerPoint => "PowerPoint (not .pptx)",
+            Self::ScannedPdf => "scanned PDF",
             Self::OtherBinary => "other binary",
             Self::TooLarge => "too large",
             Self::Unreadable => "unreadable",
@@ -96,6 +108,9 @@ impl SkippedKind {
 struct Skipped {
     files: BTreeMap<SkippedKind, usize>,
     named: Vec<PathBuf>,
+    /// Files searched in part: what was left out of each.
+    partial: Vec<String>,
+    partial_count: usize,
     folders: BTreeMap<String, usize>,
     unreadable_folders: usize,
     protected: bool,
@@ -109,7 +124,34 @@ impl Skipped {
         }
     }
 
-    /// The bracketed line under a result, or `None` when nothing was skipped.
+    fn part_of(&mut self, path: &Path, text: &SearchableText) {
+        if text.gaps.is_empty() {
+            return;
+        }
+        self.partial_count += 1;
+        if self.partial.len() < MAX_NAMED_FILES {
+            self.partial
+                .push(format!("{} ({})", path.display(), text.gaps.join("; ")));
+        }
+    }
+
+    /// The bracketed line for files searched in part.
+    fn partial_summary(&self) -> Option<String> {
+        if self.partial.is_empty() {
+            return None;
+        }
+        let mut summary = format!("[only partly searched: {}", self.partial.join(", "));
+        if self.partial_count > self.partial.len() {
+            summary.push_str(&format!(
+                " and {} more",
+                self.partial_count - self.partial.len()
+            ));
+        }
+        summary.push(']');
+        Some(summary)
+    }
+
+    /// The bracketed line for files and folders not searched, or `None` when nothing was skipped.
     fn summary(&self, documents_via_inspect: bool) -> Option<String> {
         let mut parts = Vec::new();
         if !self.files.is_empty() {
@@ -193,8 +235,9 @@ impl FileSearchReport {
             lines.push(format!("[showing first {MAX_MATCHES} matches]"));
         }
         let summary = self.skipped.summary(documents_via_inspect);
+        let partial = self.skipped.partial_summary();
         if self.matches.is_empty() {
-            lines.push(if summary.is_some() || self.skipped.protected {
+            lines.push(if summary.is_some() || partial.is_some() || self.skipped.protected {
                 "No matches found in the files searched. Some files were not searched, so the text may still exist.".to_string()
             } else {
                 "No matches found".to_string()
@@ -203,6 +246,7 @@ impl FileSearchReport {
                 lines.push("[protected files are not searched]".to_string());
             }
         }
+        lines.extend(partial);
         lines.extend(summary);
         lines.join("\n")
     }
@@ -217,11 +261,15 @@ impl FileSearchReport {
 /// happens to live inside it. This tool previously did no sandbox check at
 /// all and was absent from the gate's path table, which made it the one
 /// read surface that could return `~/.ssh/id_rsa` while `inspect` refused.
+///
+/// `run_stop` is the run's Stop flag, checked before each file and inside
+/// the document extractors.
 pub(crate) fn search(
     fs: &SandboxedFs,
     root: &Path,
     pattern: &str,
     include: Option<&str>,
+    run_stop: Option<&Arc<AtomicBool>>,
 ) -> Result<FileSearchReport, String> {
     fs.authorize_path(root, crate::security::sandbox::FileOperation::List)?;
     if !root.exists() {
@@ -231,16 +279,25 @@ pub(crate) fn search(
         format!("Invalid search pattern: {error}. File search uses Rust regex; escape literal metacharacters (e.g. foo\\( to find foo().")
     })?;
     let include_matcher = include.map(glob_regex).transpose()?;
+    let stopped = || run_stop.is_some_and(|flag| flag.load(Ordering::Relaxed));
     let mut skipped = Skipped::default();
-    let mut files = collect_files(fs, root, include_matcher.as_ref(), &mut skipped)?;
+    let mut files = collect_files(fs, root, include_matcher.as_ref(), &mut skipped, &stopped)?;
     files.sort();
 
     let mut matches = Vec::new();
+    let mut documents = Vec::new();
     for path in files {
+        if stopped() {
+            return Err(STOPPED.to_string());
+        }
         // Skip rather than fail: one protected file inside an allowed tree
         // must not make the whole search useless.
         if !fs.may_read(&path) {
             skipped.protected = true;
+            continue;
+        }
+        if let Some(format) = SearchableFormat::of(&path) {
+            documents.push((path, format));
             continue;
         }
         let text = match read_plain_text(&path) {
@@ -265,28 +322,104 @@ pub(crate) fn search(
             }
         }
     }
+
+    for (path, format) in documents {
+        let text = match read_document(&path, format, run_stop) {
+            Ok(text) => text,
+            Err(DocumentSkip::Stopped) => return Err(STOPPED.to_string()),
+            Err(DocumentSkip::Kind(kind)) => {
+                skipped.file(kind, &path);
+                continue;
+            }
+        };
+        skipped.part_of(&path, &text);
+        let room = MAX_MATCHES - matches.len();
+        matches.extend(
+            document_matches(&text, &matcher)
+                .take(room)
+                .map(|(location, line)| {
+                    format!("{} [{location}]: {}", path.display(), truncate_line(&line))
+                }),
+        );
+        if matches.len() == MAX_MATCHES {
+            break;
+        }
+    }
     Ok(FileSearchReport { matches, skipped })
+}
+
+pub(crate) const STOPPED: &str = "File search stopped before it finished.";
+
+enum DocumentSkip {
+    Kind(SkippedKind),
+    Stopped,
+}
+
+/// A document's text, or why it was not searched. The caller has checked
+/// `may_read`, so the cache is never asked about a blocked file.
+fn read_document(
+    path: &Path,
+    format: SearchableFormat,
+    run_stop: Option<&Arc<AtomicBool>>,
+) -> Result<Arc<SearchableText>, DocumentSkip> {
+    let metadata =
+        std::fs::metadata(path).map_err(|_| DocumentSkip::Kind(SkippedKind::Unreadable))?;
+    if metadata.len() > MAX_DOCUMENT_BYTES {
+        return Err(DocumentSkip::Kind(SkippedKind::TooLarge));
+    }
+    searchable_text(path, format, &metadata, run_stop).map_err(|error| match error {
+        SearchTextError::NoTextLayer => DocumentSkip::Kind(SkippedKind::ScannedPdf),
+        SearchTextError::Unreadable => DocumentSkip::Kind(SkippedKind::Unreadable),
+        SearchTextError::Stopped => DocumentSkip::Stopped,
+    })
+}
+
+/// Matching lines and where each is. A PDF breaks lines where the page
+/// wraps, so a phrase that runs from one line into the next is matched too.
+fn document_matches<'a>(
+    text: &'a SearchableText,
+    matcher: &'a Regex,
+) -> impl Iterator<Item = (String, Cow<'a, str>)> {
+    text.lines.iter().enumerate().filter_map(|(index, line)| {
+        if matcher.is_match(&line.text) {
+            return Some((line.location.to_string(), Cow::Borrowed(line.text.as_str())));
+        }
+        let next = text
+            .lines
+            .get(index + 1)
+            .filter(|next| text.lines_wrap && next.location == line.location)?;
+        let joined = format!("{} {}", line.text, next.text);
+        // The next line reports its own matches.
+        (matcher.is_match(&joined) && !matcher.is_match(&next.text))
+            .then(|| (line.location.to_string(), Cow::Owned(joined)))
+    })
 }
 
 /// A plain-text file's content, or why it cannot be searched as text.
 fn read_plain_text(path: &Path) -> Result<String, SkippedKind> {
-    // A PDF's text sits in compressed streams, so a PDF without a NUL byte
-    // is no more searchable as text than one with.
-    if SkippedKind::of_binary(path) == SkippedKind::Pdf {
-        return Err(SkippedKind::Pdf);
-    }
     let metadata = std::fs::metadata(path).map_err(|_| SkippedKind::Unreadable)?;
     if metadata.len() > MAX_FILE_BYTES {
         return Err(SkippedKind::TooLarge);
     }
     let bytes = std::fs::read(path).map_err(|_| SkippedKind::Unreadable)?;
+    if let Some(text) = decode_utf16(&bytes) {
+        return Ok(text);
+    }
     if bytes.contains(&0) {
         return Err(SkippedKind::of_binary(path));
     }
-    Ok(match String::from_utf8_lossy(&bytes) {
-        Cow::Borrowed(_) => String::from_utf8(bytes).unwrap_or_default(),
-        Cow::Owned(text) => text,
-    })
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
+}
+
+/// UTF-16 text that says so with a byte order mark. UTF-32 opens with the
+/// same two bytes and then two NULs, which no UTF-16 text file does.
+fn decode_utf16(bytes: &[u8]) -> Option<String> {
+    let (encoding, mark) = encoding_rs::Encoding::for_bom(bytes)?;
+    if encoding == encoding_rs::UTF_8 || bytes[mark..].starts_with(&[0, 0]) {
+        return None;
+    }
+    Some(encoding.decode_with_bom_removal(bytes).0.into_owned())
 }
 
 /// Finder's folder settings and Office's `~$` lock files are not content.
@@ -309,6 +442,7 @@ fn collect_files(
     root: &Path,
     include: Option<&Regex>,
     skipped: &mut Skipped,
+    stopped: &dyn Fn() -> bool,
 ) -> Result<Vec<PathBuf>, String> {
     // Unreadable entries below the root are skipped, but a root that cannot
     // be read at all would otherwise answer "No matches found".
@@ -336,6 +470,9 @@ fn collect_files(
     let mut files = Vec::new();
     let mut directories = vec![root.to_path_buf()];
     while let Some(directory) = directories.pop() {
+        if stopped() {
+            return Err(STOPPED.to_string());
+        }
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(error) if directory == root => {
@@ -456,7 +593,7 @@ mod tests {
         pattern: &str,
         include: Option<&str>,
     ) -> Result<String, String> {
-        super::search(fs, root, pattern, include).map(|report| report.render(true))
+        super::search(fs, root, pattern, include, None).map(|report| report.render(true))
     }
 
     fn search_all(root: &Path, pattern: &str) -> String {
@@ -468,11 +605,10 @@ mod tests {
     fn skipped_files_and_folders_are_reported() {
         let directory = tempfile::tempdir().expect("tempdir");
         let root = directory.path();
-        for name in ["a.docx", "b.docx", "model.xlsx", "deck.pptx", "logo.png"] {
+        for name in ["a.doc", "b.docm", "model.xls", "deck.ppt", "logo.png"] {
             std::fs::write(root.join(name), b"PK\0needle").expect("write binary");
         }
-        // This PDF holds no NUL byte: its extension decides.
-        std::fs::write(root.join("letter.pdf"), "%PDF-1.7 needle").expect("write pdf");
+        std::fs::write(root.join("damaged.docx"), b"PK\0needle").expect("write damaged");
         std::fs::write(root.join("~$a.docx"), b"\0").expect("write lock file");
         std::fs::write(root.join(".DS_Store"), b"\0").expect("write finder file");
         let large = std::fs::File::create(root.join("large.log")).expect("create large");
@@ -484,15 +620,16 @@ mod tests {
             none.starts_with("No matches found in the files searched."),
             "{none}"
         );
-        let counts = "[not searched: files: 2 Word, 1 Excel, 1 PowerPoint, 1 PDF, \
-                      1 other binary, 1 too large; folders: node_modules.";
+        let counts = "[not searched: files: 2 Word (not .docx), 1 Excel (not .xlsx or .xlsm), \
+                      1 PowerPoint (not .pptx), 1 other binary, 1 too large, 1 unreadable; \
+                      folders: node_modules.";
         assert!(none.contains(counts), "{none}");
         assert!(
             none.contains("Open these with inspect (Word: open_docx): "),
             "{none}"
         );
-        assert!(none.contains("a.docx"), "{none}");
-        assert!(none.contains(" and 1 more."), "{none}");
+        assert!(none.contains("a.doc, "), "{none}");
+        assert!(!none.contains("damaged.docx"), "{none}");
 
         std::fs::write(root.join("memo.txt"), "needle\n").expect("write memo");
         let found = search_all(root, "needle");
@@ -504,24 +641,25 @@ mod tests {
     #[test]
     fn the_summary_follows_what_the_profiles_inspect_opens() {
         let directory = tempfile::tempdir().expect("tempdir");
-        std::fs::write(directory.path().join("a.docx"), b"PK\0").expect("write docx");
+        std::fs::write(directory.path().join("a.doc"), b"PK\0").expect("write doc");
         let report = super::search(
             &SandboxedFs::unrestricted(),
             directory.path(),
             "absent",
+            None,
             None,
         )
         .expect("search succeeds");
         assert!(!report.has_matches());
         let output = report.render(false);
         assert!(!output.contains("Open these with"), "{output}");
-        assert!(output.contains("a.docx"), "{output}");
+        assert!(output.contains("a.doc"), "{output}");
     }
 
     #[test]
     fn an_include_glob_limits_the_counts() {
         let directory = tempfile::tempdir().expect("tempdir");
-        for name in ["a.docx", "logo.png"] {
+        for name in ["a.doc", "logo.png"] {
             std::fs::write(directory.path().join(name), b"PK\0").expect("write binary");
         }
         let run = |include| {
@@ -534,8 +672,8 @@ mod tests {
             .expect("search succeeds")
         };
         assert_eq!(run("*.rs"), "No matches found");
-        let output = run("*.docx");
-        assert!(output.contains("files: 1 Word."), "{output}");
+        let output = run("*.doc");
+        assert!(output.contains("files: 1 Word (not .docx)."), "{output}");
     }
 
     /// A blocked file is never named or counted: the result says only that

@@ -120,13 +120,31 @@ Grounded Research sources; `scope:"files"` is file-content search in the project
 profiles get which scopes is `SearchMask::for_profile` in `agent/facades.rs`; each
 profile's schema, description and refusals name only its own scopes.
 
-A `files` search reads plain text only. When it skips anything, the result ends with a
-`[not searched: …]` line: skipped files counted by kind (Word, Excel, PowerPoint, PDF, other
-binary, too large, unreadable, links), skipped folders by name (`.git`, `node_modules` and
-similar), and up to five skipped files to open with `inspect`. With an `include` glob, only
-files that match it are counted. Files the sandbox blocks are never named or counted; a
-search that finds nothing says only that protected files are not searched. A search that
-finds nothing is never recorded as evidence.
+A `files` search reads plain text (UTF-8, and UTF-16 with a byte order mark) and the text of
+`.docx`, `.xlsx`, `.xlsm`, `.pptx` and `.pdf` files. A plain-text match is
+`path:line:text`; a document match is `path [place]: text`, where the place is the page
+(PDF), slide (PowerPoint), sheet and row (Excel) or paragraph (Word; headers, footers, notes
+and comments name their part). Plain text is searched first, so a search that reaches its
+50-match limit there never opens a document.
+
+What it does not find in a document:
+
+- Text on scanned PDF pages: a search never runs OCR.
+- PowerPoint speaker notes; Excel formulas, comments and charts.
+- Excel number formats: cells are matched as stored (`1250`, not `$1,250`).
+- Excel rows past the first 2,000 used rows of a sheet
+  (`GLASSWORK_SPREADSHEET_MAX_ROWS` changes the limit).
+
+When it skips anything, the result says so. `[only partly searched: …]` names cut-short
+spreadsheets and PDFs with pages that have no text. `[not searched: …]` counts skipped files
+by kind (Word, Excel and PowerPoint in other formats, scanned PDFs, other binary, too large,
+unreadable, links), lists skipped folders by name (`.git`, `node_modules` and similar) and
+names up to five files to open with `inspect`. The size limit is 8 MB for plain text and
+32 MB for documents. With an `include` glob, only files that match it are counted. Files the
+sandbox blocks are never opened, named or counted; a search that finds nothing says only
+that protected files are not searched. A search that finds nothing is never recorded as
+evidence. Extracted document text is kept in memory (at most 64 MB) until the app quits, so
+a repeated search is fast; it is never written to disk or logged.
 
 `text_edit` creates or modifies plain-text/code/data files with exactly one of
 `content` (create/overwrite), `replace` (`{old_text,new_text,replace_all?}`), or

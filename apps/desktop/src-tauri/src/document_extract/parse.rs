@@ -226,22 +226,16 @@ fn parse_pdf_with_glasspdf(path: &Path, hooks: &dyn PdfHooks) -> Result<ParsedDo
     let mut char_cursor = 0usize;
     let mut extracted_chars = 0usize;
 
-    for page_number in 1..=page_count {
+    visit_pdf_text_layers(&document, hooks, |page_number, layer| {
         if !text.is_empty() {
             text.push_str("\n\n");
             char_cursor += 2;
-        }
-        if hooks.is_cancelled() {
-            return Err(format!(
-                "cancelled before page {page_number} of {page_count}; nothing was returned"
-            ));
         }
         page_starts.push(char_cursor);
         let marker = format!("[page {page_number}]\n");
         text.push_str(&marker);
         char_cursor += marker.chars().count();
 
-        let layer = document.text_layer(page_number)?;
         let page_start = char_cursor;
         for ch in layer.text.chars() {
             let normalized = if ch == '\r' { '\n' } else { ch };
@@ -258,7 +252,7 @@ fn parse_pdf_with_glasspdf(path: &Path, hooks: &dyn PdfHooks) -> Result<ParsedDo
             end_char: page_start + located.end_char,
             bbox: Some(located.span.bbox),
         }));
-    }
+    })?;
 
     if extracted_chars == 0 {
         return Err("PDFium found no text layer on any page".to_string());
@@ -270,6 +264,25 @@ fn parse_pdf_with_glasspdf(path: &Path, hooks: &dyn PdfHooks) -> Result<ParsedDo
     parsed.blocks = blocks_for_text(&parsed.text, &parsed.spans, None);
     parsed.chunks = chunks_for_text_in_pages(&parsed.text, &parsed.spans, &page_starts);
     Ok(parsed)
+}
+
+/// Hand each page's text layer to `visit`, in order. `hooks` are checked
+/// before each page.
+pub(super) fn visit_pdf_text_layers(
+    document: &crate::glass_pdf::PdfDocument,
+    hooks: &dyn PdfHooks,
+    mut visit: impl FnMut(usize, crate::glass_pdf::PdfTextLayer),
+) -> Result<(), String> {
+    let page_count = document.page_count();
+    for page_number in 1..=page_count {
+        if hooks.is_cancelled() {
+            return Err(format!(
+                "cancelled before page {page_number} of {page_count}; nothing was returned"
+            ));
+        }
+        visit(page_number, document.text_layer(page_number)?);
+    }
+    Ok(())
 }
 
 /// GlassWork's libpdfium locations, which `configure_pdfium` hands the
