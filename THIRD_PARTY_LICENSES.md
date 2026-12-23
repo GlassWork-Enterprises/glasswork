@@ -905,7 +905,7 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | serde_core | 1.0.228 | MIT OR Apache-2.0 | https://crates.io/crates/serde_core/1.0.228 | [3](#text-3), [18](#text-18) |
 | serde_derive | 1.0.228 | MIT OR Apache-2.0 | https://crates.io/crates/serde_derive/1.0.228 | [3](#text-3), [18](#text-18) |
 | serde_derive_internals | 0.29.1 | MIT OR Apache-2.0 | https://crates.io/crates/serde_derive_internals/0.29.1 | [3](#text-3), [18](#text-18) |
-| serde_json | 1.0.149 | MIT OR Apache-2.0 | https://crates.io/crates/serde_json/1.0.149 | [3](#text-3), [18](#text-18) |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | https://crates.io/crates/serde_json/1.0.157 | [3](#text-3), [18](#text-18) |
 | serde_repr | 0.1.20 | MIT OR Apache-2.0 | https://crates.io/crates/serde_repr/0.1.20 | [3](#text-3), [18](#text-18) |
 | serde_spanned | 0.6.9 | MIT OR Apache-2.0 | https://crates.io/crates/serde_spanned/0.6.9 | [80](#text-80), [358](#text-358) |
 | serde_spanned | 1.1.1 | MIT OR Apache-2.0 | https://crates.io/crates/serde_spanned/1.1.1 | [80](#text-80), [358](#text-358) |
