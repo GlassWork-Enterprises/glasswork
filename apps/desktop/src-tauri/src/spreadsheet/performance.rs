@@ -1726,8 +1726,8 @@ fn certify_generated_m0_driver_matches_the_full_engine() {
 /// Growth, not a wall-clock budget: 4x the rows is 4x the work when an edit
 /// costs what it changes and 16x when it multiplies the two. The bound is
 /// their midpoint, and each size keeps its fastest round. The part before the
-/// write is held to it alone too: the write is the larger part and would hide
-/// it.
+/// write is held to it alone too, and to twice the write: a scan for each cell
+/// is slow at both sizes, so growth alone passed one that cost 24 writes.
 #[test]
 fn driver_edit_cost_grows_with_the_cells_it_changes() {
     let _ = init_with_connection(Connection::open_in_memory().unwrap());
@@ -1736,15 +1736,17 @@ fn driver_edit_cost_grows_with_the_cells_it_changes() {
     let models = [500, 2_000].map(|rows| cold_driver_model(directory.path(), rows));
     let mut whole = [f64::INFINITY; 2];
     let mut before_write = [f64::INFINITY; 2];
+    let mut writes = [f64::INFINITY; 2];
     for round in 0..3 {
         for (size, model_id) in models.iter().enumerate() {
             let edit = set_value(1, EDIT_BASE_VALUE + round);
             let (elapsed, outcome) = measured_edit(model_id, edit, true, &context);
             assert_eq!(outcome.metrics.strategy, "cold-value-island");
             let stages = outcome.metrics.stages;
-            let write = stages.ledger_append + stages.projection.total;
+            let write = (stages.ledger_append + stages.projection.total).as_secs_f64() * 1_000.0;
             whole[size] = whole[size].min(elapsed);
-            before_write[size] = before_write[size].min(elapsed - write.as_secs_f64() * 1_000.0);
+            writes[size] = writes[size].min(write);
+            before_write[size] = before_write[size].min(elapsed - write);
         }
     }
     for (part, [small, large]) in [("edit", whole), ("before the write", before_write)] {
@@ -1755,6 +1757,12 @@ fn driver_edit_cost_grows_with_the_cells_it_changes() {
             large / small
         );
     }
+    assert!(
+        before_write[1] < writes[1] * 2.0,
+        "finding and recalculating the cells took {:.1} ms, writing them {:.1} ms",
+        before_write[1],
+        writes[1]
+    );
     for model_id in models {
         delete_model(&model_id).unwrap();
     }

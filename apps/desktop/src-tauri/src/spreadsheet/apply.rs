@@ -2682,7 +2682,10 @@ fn projected_cells_from_duckdb(
     cells: &[(&str, &str)],
 ) -> DomainResult<Vec<Option<ProjectedCell>>> {
     if canonical_ids && cells.len() > POINT_READ_CELL_LIMIT {
-        stage_cell_keys(conn, cells.iter().copied())?;
+        // Rolled back when dropped. Keys left staged double the commit of the
+        // write that follows, which clears them inside its own transaction.
+        let staging = conn.unchecked_transaction()?;
+        stage_cell_keys(&staging, cells.iter().copied())?;
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT {PROJECTED_CELL_COLUMNS}, c.sheet_id, c.cell_ref
              FROM stage_cell_keys k
