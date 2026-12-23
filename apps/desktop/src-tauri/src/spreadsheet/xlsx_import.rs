@@ -3732,6 +3732,31 @@ fn formula_reference_at(formula: &str, index: usize) -> Option<FormulaReference<
     reference.axis_band().map(|_| reference)
 }
 
+/// Sheet targeted by a single workbook-internal, fully absolute A1 cell or range.
+pub(super) fn absolute_name_target(formula: &str) -> Option<String> {
+    let reference = formula_reference_at(formula, 0)?;
+    let FormulaReferenceKind::Cells(cells) = reference.kind else {
+        return None;
+    };
+    let absolute = |key| {
+        cells
+            .name(key)
+            .is_some_and(|capture| capture.as_str() == "$")
+    };
+    if reference.span.end != formula.len()
+        || reference.workbook.is_some()
+        || cells.name("sheet2").is_some()
+        || !absolute("row_abs1")
+        || !absolute("col_abs1")
+        || (cells.name("row2").is_some() && !(absolute("row_abs2") && absolute("col_abs2")))
+    {
+        return None;
+    }
+    let (sheet, range) = super::ops::split_sheet_qualified_ref(formula)?;
+    super::a1::parse_a1_range(range)?;
+    Some(sheet)
+}
+
 /// Whether a formula names any cell, range, or whole row/column.
 pub(super) fn formula_has_references(formula: &str) -> bool {
     let mut found = false;

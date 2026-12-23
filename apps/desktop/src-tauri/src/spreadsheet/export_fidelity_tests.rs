@@ -1734,10 +1734,10 @@ fn deleting_rows_and_columns_shrinks_ranges_through_export_and_reimport() {
 
     let output = dir.path().join("shrunk.xlsx");
     let message = export(&model_id, &output);
-    // The in-place export keeps the workbook's own defined names as
-    // written and says so; the model's shrunk name is not written there.
+    assert!(part(&output, "xl/workbook.xml")
+        .contains(r#"<definedName name="Total">Rows!$A$1:$A$2</definedName>"#));
     assert!(
-        message.contains("a defined name, print area, or print titles on 'Rows' (Total)"),
+        !message.contains("a defined name, print area, or print titles on 'Rows' (Total)"),
         "{message}"
     );
     let calc = part(&output, "xl/worksheets/sheet3.xml");
@@ -1749,15 +1749,8 @@ fn deleting_rows_and_columns_shrinks_ranges_through_export_and_reimport() {
 
     let reimport_dir = dir.path().join("reimport");
     let reimported_id = import(&reimport_dir, &output);
-    let mut reimported = recalculated(&reimported_id);
+    let reimported = recalculated(&reimported_id);
     evict_session(&reimported_id);
-    // The kept name still spans A1:A3 of the shortened sheet: 1 + 2 + 8.
-    assert_eq!(
-        reimported.remove("Calc!A11"),
-        Some(("11".into(), Some("=SUM(Total)".into())))
-    );
-    let mut model = model;
-    model.remove("Calc!A11");
     assert_eq!(reimported, model, "the re-import recalculates to the model");
     evict_session(&model_id);
 }
