@@ -527,7 +527,8 @@ const LAUNCH_SIZE_RUNS: InteractiveRuns = InteractiveRuns {
     fetches: 40,
     source_checks: 20,
 };
-/// Enough to run every path of the phase on each pull request.
+/// Enough to run every path of the phase on each pull request, and to time
+/// the driver workload, whose every edit takes seconds.
 const COMPACT_RUNS: InteractiveRuns = InteractiveRuns {
     edits: 4,
     formula_edits: 2,
@@ -1386,7 +1387,10 @@ fn run_lifecycle(
 
     // The oracles above have passed and the lifecycle's peak RSS is taken:
     // from here the workbooks are edited freely.
-    let runs = if actual_cells == definition.occupied_cells as usize {
+    // One driver edit rewrites 83,335 formula cells, so a few are enough.
+    let runs = if actual_cells == definition.occupied_cells as usize
+        && workload != GeneratedWorkload::Driver
+    {
         &LAUNCH_SIZE_RUNS
     } else {
         &COMPACT_RUNS
