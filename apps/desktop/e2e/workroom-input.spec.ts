@@ -459,6 +459,8 @@ test.describe('Workroom input bar', () => {
 
   test('"+" menu stays focused on current-work controls', async ({ page }) => {
     await page.goto('/');
+    await page.locator('main').getByRole('button', { name: /^Agent mode: Work mode$/i }).click();
+    await page.getByRole('menuitem', { name: /Code mode/i }).click();
     await page
       .locator('main')
       .getByRole('button', { name: /Open work tools and capabilities/i })

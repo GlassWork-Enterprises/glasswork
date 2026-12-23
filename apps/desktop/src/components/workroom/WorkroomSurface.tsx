@@ -21,8 +21,8 @@ export function WorkroomSurface() {
   const outputProject = outputProjectKey('workroom', activeProjectId);
   const rightOpen = useOutputTabsStore((state) => state.panelOpenByProject[outputProject] ?? false);
 
-  // Keep xterm mounted while minimized so its prompt, scrollback, and
-  // input subscription survive the reopen.
+  // Keep xterm mounted while minimized or outside Code mode so its prompt,
+  // scrollback, and input subscription survive the reopen.
   return (
     <ThreePanelShell
       left={<SourcesSidebar />}

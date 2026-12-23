@@ -13,7 +13,8 @@ export interface WorkToolsMenuProps {
   /** Scopes the trusted-domain list; null shows the default list. */
   projectId: string | null | undefined;
   onAttachFiles: () => void;
-  /** Omitted where no terminal drawer is mounted (the Workbench). */
+  /** Omitted where the terminal is unavailable: the Workbench, and every
+   *  Workroom mode except Code. */
   onOpenTerminal?: () => void;
   /** Extra switches under "Work permissions" — the Workroom's run-on-copy. */
   extraPermissions?: ReactNode;

@@ -30,7 +30,7 @@ Protected locations stay blocked in every mode: credential folders such as `~/.s
 
 ## What is in Workroom?
 
-- Workroom: delegated work, project context, terminal depth, approvals, diffs, and completion.
+- Workroom: delegated work, project context, approvals, diffs, and completion. Code mode adds a terminal, for keeping a program running or answering a sign-in prompt.
 - Grounded Research: source ingestion, grounded answers, citations, evidence, and research artifacts inside Workroom.
 
 Settings covers model provider API keys, connectors, and local storage maintenance.

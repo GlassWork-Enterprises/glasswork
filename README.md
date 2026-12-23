@@ -16,7 +16,7 @@
 
 GlassWork is a Tauri desktop app for running AI work with the model provider you choose. It has two surfaces:
 
-- **Workroom**: the primary workspace for delegated work, project context, terminal depth, git review, file changes, approvals, grounded research, and task completion.
+- **Workroom**: the primary workspace for delegated work, project context, git review, file changes, approvals, grounded research, and task completion.
 - **Workbench**: an interactive artifact workspace for spreadsheets, documents, and slides.
 
 Coding depth and Grounded Research are part of Workroom. Settings covers model provider API keys, connectors, and local storage maintenance.
@@ -28,8 +28,8 @@ GlassWork protects you with approvals, traces and audit logs, not a sandbox; see
 ## Current Capabilities
 
 - Multi-provider LLM setup for OpenAI, Anthropic, Google, Ollama, Groq, xAI, Meta, DeepSeek, Mistral, NVIDIA, Z.ai, Kimi, Qwen, and OpenRouter.
-- Workroom project/thread hierarchy with working directories, PTY terminals, agent runs, approvals, file change tracking, git review, and model-provider selection.
-- Workroom agent modes: Work, Plan, Code, and Grounded Research. Code narrows the run to reading, editing, searching, and running commands in the project. In every mode, each shell command and Python script waits for your approval before it runs.
+- Workroom project/thread hierarchy with working directories, agent runs, approvals, file change tracking, git review, and model-provider selection.
+- Workroom agent modes: Work, Plan, Code, and Grounded Research. Code narrows the run to reading, editing, searching, and running commands in the project, and is the only mode with a terminal, for keeping a program running or answering a sign-in prompt. In every mode, each shell command and Python script waits for your approval before it runs.
 - Grounded Research source ingestion, grounded answers, citations, source policies, evidence artifacts, and research-focused UI inside Workroom.
 - Workbench documents: spreadsheets (import, edit, formulas, charts, XLSX and CSV export), Word documents, PDFs and slide decks, each editable by you and by the agent.
 - Device credential storage for API keys where available, with encrypted fallback.

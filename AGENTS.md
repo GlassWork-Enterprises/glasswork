@@ -26,7 +26,7 @@ Keep answers short and evidenced. Record round history in a changelog, never the
 ## Product Truth
 
 - GlassWork is an open-source, model-agnostic desktop AI command center built on Tauri 2, React 18, TypeScript, Rust, SQLite, and direct/provider-routed HTTP.
-- Workroom is the primary surface: delegated work, project context, optional terminal depth, git review, approvals, and task completion.
+- Workroom is the primary surface: delegated work, project context, git review, approvals, and task completion. The terminal belongs to Code mode: other modes hide it and never close its shell.
 - Workbench is the second surface: an interactive artifact workspace (spreadsheet, word, slides modes).
 - Naming: **Workbench is the surface AND the agent acting in it; Workmate is only the panel.** Workbench names the surface (nav tab, title-bar session tabs, Workbench Home, `workbench_sessions`/`workbench_events` storage, `workbench_*` commands, imports, handoffs) and the agent: `AgentRunProfile::Workbench` (wire id `workbench`; `workmate`/`data_analyst` are compat aliases), the "You are GlassWork in Workbench mode" prompt, chat copy ("Send to Workbench", "Stop Workbench run") and change-inspector attribution. Workmate names ONLY the chat + SQL/Python panel the GlassWork orb toggles ("Expand/Collapse Workmate"): `WorkmateChatDock`/`WorkmateCodePanel` and `workmate-*` panel testids. Frozen old spellings: thread keys `workmate:<id>`, run ids `workmate-run:<id>`, persisted run mode `'workmate'`, skill id `workmate-spreadsheet`. Never "fix" these either way.
 - Workroom agent modes: Work, Plan (core Workroom behavior), Code, and Grounded Research (cited, source-grounded research; no standalone research tab).

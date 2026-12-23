@@ -71,7 +71,11 @@ export function setupTerminalAddons(
 
   // Handle container resize — debounce to avoid SIGWINCH storm during drag-resize
   let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+  // A hidden container (minimized, or outside Code mode) has no size of its
+  // own: fitting to it would squeeze a running shell to a few columns.
+  const isHidden = () => container.clientWidth === 0;
   const resizeObserver = new ResizeObserver(() => {
+    if (isHidden()) return;
     // Fit xterm immediately so the visual grid updates smoothly
     try {
       fitAddon.fit();
@@ -81,6 +85,7 @@ export function setupTerminalAddons(
     // Debounce the PTY resize (SIGWINCH) — only send final dimensions
     if (resizeTimer) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
+      if (isHidden()) return;
       try {
         if (onResize) {
           const dims = fitAddon.proposeDimensions();

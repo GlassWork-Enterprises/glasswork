@@ -17,10 +17,14 @@ const DEFAULT_HEIGHT = 288;
  * Output tab and never a separate window. Minimize keeps the shell session
  * alive for instant reopen; close also forgets the session so the next
  * open starts a fresh shell.
+ *
+ * Only Code mode shows it. Another mode hides it exactly as minimize does and
+ * leaves `terminalOpen` alone, so Code mode finds it open or minimized as left.
  */
 export function WorkroomTerminalDrawer() {
   const { terminalOpen, terminalSessionId, setTerminalOpen, setTerminalSessionId } =
     useSurfaceSessionStore();
+  const visible = useSurfaceSessionStore((s) => s.terminalOpen && s.runMode === 'code');
   const workingDirectory = useSessionStore((s) =>
     s.sessions.find((session) => session.id === terminalSessionId)?.workingDirectory
   );
@@ -32,13 +36,18 @@ export function WorkroomTerminalDrawer() {
   const dragState = useRef<{ startY: number; startHeight: number } | null>(null);
 
   useEffect(() => {
-    if (!terminalOpen || !terminalSessionId) return;
-    const frame = requestAnimationFrame(() => {
-      fitTerminal(terminalSessionId);
-      getTerminal(terminalSessionId)?.terminal.focus();
-    });
+    if (!visible || !terminalSessionId) return;
+    const frame = requestAnimationFrame(() => fitTerminal(terminalSessionId));
     return () => cancelAnimationFrame(frame);
-  }, [fitTerminal, getTerminal, terminalOpen, terminalSessionId]);
+  }, [fitTerminal, terminalSessionId, visible]);
+
+  // Focus follows opening the terminal, never a change of mode or thread: someone
+  // who returns to a Code thread and types a task must not type it into the shell.
+  useEffect(() => {
+    if (!terminalOpen || !terminalSessionId) return;
+    const frame = requestAnimationFrame(() => getTerminal(terminalSessionId)?.terminal.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [getTerminal, terminalOpen, terminalSessionId]);
 
   const onDragStart = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -67,8 +76,9 @@ export function WorkroomTerminalDrawer() {
 
   return (
     <div
-      className={cn('shrink-0 border-t border-border', !terminalOpen && 'hidden')}
+      className={cn('shrink-0 border-t border-border', !visible && 'hidden')}
       style={{ height }}
+      data-testid="workroom-terminal-drawer"
     >
       {/* Resize handle */}
       <div

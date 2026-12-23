@@ -690,14 +690,18 @@ export function WorkroomInput() {
                   }}
                   projectId={project?.id}
                   onAttachFiles={() => void attachmentInput.pickFiles()}
-                  onOpenTerminal={() => {
-                    void openWorkroomTerminal().catch((error) => {
-                      showError(
-                        error instanceof Error ? error : new Error(String(error)),
-                        'Could not open terminal'
-                      );
-                    });
-                  }}
+                  onOpenTerminal={
+                    runMode === 'code'
+                      ? () => {
+                          void openWorkroomTerminal().catch((error) => {
+                            showError(
+                              error instanceof Error ? error : new Error(String(error)),
+                              'Could not open terminal'
+                            );
+                          });
+                        }
+                      : undefined
+                  }
                   triggerRef={(node) => {
                     controlRefs.current.more = node;
                   }}

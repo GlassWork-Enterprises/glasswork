@@ -1097,6 +1097,8 @@ test.describe('Workroom sidebar', () => {
 
   test('composer plus menu launches terminal in the bottom drawer', async ({ page }) => {
     await page.goto('/');
+    await page.locator('main').getByRole('button', { name: /^Agent mode: Work mode$/i }).click();
+    await page.getByRole('menuitem', { name: /Code mode/i }).click();
     await page.getByRole('button', { name: /Open work tools and capabilities/i }).click();
     await page.getByText('Open terminal', { exact: true }).click();
 

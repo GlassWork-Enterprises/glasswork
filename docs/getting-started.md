@@ -18,8 +18,8 @@ To work on GlassWork itself, see [Build from source](../README.md#build-from-sou
 1. Until a model is connected, GlassWork opens on Connect a model: paste a provider API key (GlassWork sends one short test message and saves the key only if it answers), or pick a model from a local Ollama. A launch that already finds a stored provider key or an Ollama model skips the screen and makes that model the default. Skip for now opens Workroom, and the screen does not return.
 2. To change models later, add a provider API key under Settings > Models, or install [Ollama](https://ollama.com/download) and choose a local model from the model picker. GlassWork needs no account.
 3. Create or select a Workroom project when you want GlassWork to read or write files in a folder.
-4. Use Workroom for delegated work, terminal-backed tasks, approvals, and Plan mode.
-5. Use Workroom's Code mode for work inside a code project: it reads, edits, searches, and runs commands there, and asks before deleting files with `rm` or `Remove-Item` and before discarding uncommitted work with git.
+4. Use Workroom for delegated work, approvals, and Plan mode.
+5. Use Workroom's Code mode for work inside a code project: it reads, edits, searches, and runs commands there, and asks before deleting files with `rm` or `Remove-Item` and before discarding uncommitted work with git. Code mode also has a terminal, under Open terminal in the composer's + menu, for keeping a program running or answering a sign-in prompt.
 6. Use Workroom's Grounded Research mode for grounded answers, citations, source sets, and research artifacts.
 
 ## Provider Choices
