@@ -908,8 +908,21 @@ pub(super) fn warn_workbook_anchors(
     }
     let names = defined_names(input.workbook_xml)?;
     for (name, formula) in &names {
-        for sheet in moved.stale_targets(formula) {
-            out.keep(&sheet, KeptAnchor::DefinedName, name.as_str());
+        // An unqualified name can depend on its evaluation sheet. INDIRECT
+        // can obtain a reference from text without any visible A1 token.
+        // Keep the definition intact and disclose the sheets requiring review.
+        let mut uncertain = formula.to_ascii_uppercase().contains("INDIRECT(");
+        walk_formula_references(formula, |reference| {
+            uncertain |= reference.workbook.is_none() && reference.sheet.is_none();
+        });
+        if uncertain {
+            for sheet in &moved.sheets {
+                out.keep(&sheet.current, KeptAnchor::DefinedName, name.as_str());
+            }
+        } else {
+            for sheet in moved.stale_targets(formula) {
+                out.keep(&sheet, KeptAnchor::DefinedName, name.as_str());
+            }
         }
     }
     for part in input.pivot_caches {
@@ -3235,6 +3248,22 @@ mod tests {
                 KeptAnchor::DefinedName,
                 "_xlnm.Print_Titles"
             )]
+        );
+    }
+
+    #[test]
+    fn unqualified_and_indirect_names_disclose_uncertain_targets() {
+        let workbook = concat!(
+            r#"<workbook><definedNames><definedName name="Local" localSheetId="0">$A$1:$A$3</definedName>"#,
+            r#"<definedName name="Dynamic">INDIRECT("Data!A3")</definedName></definedNames></workbook>"#,
+        );
+        let moved = moved_sheets(&["Data"], &["Data"]);
+        assert_eq!(
+            workbook_kept(workbook, &moved, &[], &[]),
+            [
+                warning("Data", KeptAnchor::DefinedName, "Dynamic"),
+                warning("Data", KeptAnchor::DefinedName, "Local"),
+            ]
         );
     }
 
