@@ -778,6 +778,7 @@ pub struct GrepTool {
     /// Whether the profile's `inspect` opens documents, so a skip summary
     /// can send the agent there.
     documents_via_inspect: bool,
+    run_stop: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl GrepTool {
@@ -786,6 +787,7 @@ impl GrepTool {
             default_cwd: None,
             fs: crate::security::sandbox::SandboxedFs::unrestricted(),
             documents_via_inspect: true,
+            run_stop: None,
         }
     }
 
@@ -794,11 +796,17 @@ impl GrepTool {
             default_cwd: cwd.clone(),
             fs: crate::security::sandbox::SandboxedFs::new(sandbox, cwd),
             documents_via_inspect: true,
+            run_stop: None,
         }
     }
 
     pub fn documents_via_inspect(mut self, opens_documents: bool) -> Self {
         self.documents_via_inspect = opens_documents;
+        self
+    }
+
+    pub fn stopped_by(mut self, run_stop: Option<Arc<std::sync::atomic::AtomicBool>>) -> Self {
+        self.run_stop = run_stop;
         self
     }
 }
@@ -870,18 +878,28 @@ impl Tool for GrepTool {
             .and_then(|value| value.as_str())
             .map(str::to_string);
         let fs = self.fs.clone();
-        match tokio::task::spawn_blocking(move || {
-            super::file_search::search(&fs, &resolved, &pattern, include.as_deref())
-        })
-        .await
-        {
-            Ok(Ok(report)) => {
+        let run_stop = self.run_stop.clone();
+        let search_stop = run_stop.clone();
+        let search = tokio::task::spawn_blocking(move || {
+            super::file_search::search(
+                &fs,
+                &resolved,
+                &pattern,
+                include.as_deref(),
+                search_stop.as_ref(),
+            )
+        });
+        // The thread sees Stop at its next file, page or sheet; the run does
+        // not wait for it.
+        match until_stopped(run_stop.as_deref(), search).await {
+            None => ToolResult::error(super::file_search::STOPPED),
+            Some(Ok(Ok(report))) => {
                 let mut result = ToolResult::ok(report.render(self.documents_via_inspect));
                 result.found_nothing = !report.has_matches();
                 result
             }
-            Ok(Err(error)) => ToolResult::error(error),
-            Err(error) => ToolResult::error(format!("File search failed: {error}")),
+            Some(Ok(Err(error))) => ToolResult::error(error),
+            Some(Err(error)) => ToolResult::error(format!("File search failed: {error}")),
         }
     }
 
@@ -2260,7 +2278,7 @@ mod tests {
 
         let missed = tool.execute(input("absent")).await;
         assert!(missed.success && missed.found_nothing);
-        assert!(missed.output.as_deref().unwrap().contains("1 Word"));
+        assert!(missed.output.as_deref().unwrap().contains("1 unreadable"));
         assert!(tool
             .evidence_from_result(&input("absent"), &missed)
             .is_empty());

@@ -3,12 +3,16 @@ pub(crate) mod html_tables;
 mod native_ocr;
 mod parse;
 mod pdf_writer;
+mod search_text;
 
 pub(crate) use parse::{
     configure_pdfium, parse_local_document, parse_pdf_document_sync, parsed_document_from_text,
     ParsedDocument, ParsedDocumentBlock, ParsedDocumentChunk,
 };
 pub(crate) use pdf_writer::create_text_pdf;
+#[cfg(test)]
+pub(crate) use search_text::is_cached_for_search;
+pub(crate) use search_text::{searchable_text, SearchTextError, SearchableFormat, SearchableText};
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -515,9 +519,9 @@ fn extract_docx_document(path: &str) -> Result<DocxTextExtraction, String> {
     }
 }
 
-/// Existing permissive text path remains for non-table/unsupported packages and
-/// images. Do not invent table structure after XML text has lost its cell grid.
-fn extract_docx_xml_text(path: &str) -> Result<DocxTextExtraction, String> {
+/// The XML of every DOCX part that holds text: the body, headers,
+/// footers, notes and comments. `stopped` is checked before each part.
+fn docx_xml_parts(path: &str, stopped: &dyn Fn() -> bool) -> Result<Vec<(String, String)>, String> {
     let file = std::fs::File::open(path).map_err(|error| {
         format!(
             "Could not open DOCX: {}",
@@ -526,20 +530,34 @@ fn extract_docx_xml_text(path: &str) -> Result<DocxTextExtraction, String> {
     })?;
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|error| format!("Could not read DOCX archive: {error}"))?;
-    let mut parts = Vec::new();
-    let text_boxes =
-        regex::Regex::new(r"<w:txbxContent\b[^>]*>").map_err(|error| error.to_string())?;
-    let tables = regex::Regex::new(r"<w:tbl(?:\s[^>]*)?>").map_err(|error| error.to_string())?;
-    let mut table_scope_unknown = false;
-    for name in office_part_names(&mut archive, |name| {
+    let names = office_part_names(&mut archive, |name| {
         name == "word/document.xml"
             || name.starts_with("word/header")
             || name.starts_with("word/footer")
             || name.starts_with("word/footnotes")
             || name.starts_with("word/endnotes")
             || name.starts_with("word/comments")
-    }) {
+    });
+    let mut parts = Vec::new();
+    for name in names {
+        if stopped() {
+            return Err("DOCX extraction stopped.".into());
+        }
         let xml = read_office_part(&mut archive, &name, "DOCX")?;
+        parts.push((name, xml));
+    }
+    Ok(parts)
+}
+
+/// Existing permissive text path remains for non-table/unsupported packages and
+/// images. Do not invent table structure after XML text has lost its cell grid.
+fn extract_docx_xml_text(path: &str) -> Result<DocxTextExtraction, String> {
+    let mut parts = Vec::new();
+    let text_boxes =
+        regex::Regex::new(r"<w:txbxContent\b[^>]*>").map_err(|error| error.to_string())?;
+    let tables = regex::Regex::new(r"<w:tbl(?:\s[^>]*)?>").map_err(|error| error.to_string())?;
+    let mut table_scope_unknown = false;
+    for (name, xml) in docx_xml_parts(path, &|| false)? {
         // Text boxes and non-body parts are quoted local scopes, not
         // document header declarations. Keep boundaries in the retained
         // extraction so metadata consumers cannot promote their labels.
@@ -576,6 +594,24 @@ fn extract_docx_xml_text(path: &str) -> Result<DocxTextExtraction, String> {
 }
 
 fn extract_pptx_text(path: &str) -> Result<String, String> {
+    let slides: Vec<String> = read_pptx_slides(path, &|| false)?
+        .into_iter()
+        .filter(|(_, text)| !text.is_empty())
+        .map(|(number, text)| format!("[slide {number}]\n{text}"))
+        .collect();
+    if slides.is_empty() {
+        Err("PPTX slides did not contain readable text.".to_string())
+    } else {
+        Ok(slides.join("\n\n"))
+    }
+}
+
+/// Each slide's number in the deck and its text. `stopped` is checked before
+/// each slide.
+fn read_pptx_slides(
+    path: &str,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Vec<(usize, String)>, String> {
     let file = std::fs::File::open(path).map_err(|e| {
         format!(
             "Could not open PPTX: {}",
@@ -590,21 +626,63 @@ fn extract_pptx_text(path: &str) -> Result<String, String> {
     if slide_names.is_empty() {
         return Err("PPTX did not contain slide XML.".to_string());
     }
+    // A part's file name keeps the number the slide was created with, so a
+    // reordered deck needs the presentation's own order. Without one, the
+    // file names are the only order there is.
+    let slides = pptx_slide_order(&mut archive, &slide_names).unwrap_or_else(|| {
+        slide_names
+            .into_iter()
+            .enumerate()
+            .map(|(index, name)| (slide_number_from_path(&name).unwrap_or(index + 1), name))
+            .collect()
+    });
+    slides
+        .into_iter()
+        .map(|(number, name)| {
+            if stopped() {
+                return Err("PPTX extraction stopped.".to_string());
+            }
+            let xml = read_office_part(&mut archive, &name, "PPTX")?;
+            Ok((number, office_xml_to_text(&xml)))
+        })
+        .collect()
+}
 
-    let mut slides = Vec::new();
-    for name in slide_names {
-        let xml = read_office_part(&mut archive, &name, "PPTX")?;
-        let text = office_xml_to_text(&xml);
-        if !text.is_empty() {
-            let number = slide_number_from_path(&name).unwrap_or(slides.len() + 1);
-            slides.push(format!("[slide {number}]\n{text}"));
-        }
-    }
-    if slides.is_empty() {
-        Err("PPTX slides did not contain readable text.".to_string())
-    } else {
-        Ok(slides.join("\n\n"))
-    }
+/// Slide parts by position in the deck, from the presentation's slide list
+/// and its relationships. `None` when either is missing or names no slide.
+fn pptx_slide_order<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    slide_names: &[String],
+) -> Option<Vec<(usize, String)>> {
+    let presentation = read_office_part(archive, "ppt/presentation.xml", "PPTX").ok()?;
+    let relationships =
+        read_office_part(archive, "ppt/_rels/presentation.xml.rels", "PPTX").ok()?;
+    let relationship = regex::Regex::new(r"<Relationship\s[^>]*>").ok()?;
+    let id = regex::Regex::new(r#"\sId="([^"]+)""#).ok()?;
+    let target = regex::Regex::new(r#"\sTarget="([^"]+)""#).ok()?;
+    let slide_id = regex::Regex::new(r#"<p:sldId\s[^>]*\br:id="([^"]+)""#).ok()?;
+    let targets: HashMap<&str, String> = relationship
+        .find_iter(&relationships)
+        .filter_map(|tag| {
+            let target = target.captures(tag.as_str())?.get(1)?.as_str();
+            let part = match target.strip_prefix('/') {
+                Some(absolute) => absolute.to_string(),
+                None => format!("ppt/{target}"),
+            };
+            Some((id.captures(tag.as_str())?.get(1)?.as_str(), part))
+        })
+        .collect();
+    let slides: Vec<(usize, String)> = slide_id
+        .captures_iter(&presentation)
+        .enumerate()
+        .filter_map(|(index, slide)| {
+            let part = targets.get(slide.get(1)?.as_str())?;
+            slide_names
+                .contains(part)
+                .then(|| (index + 1, part.clone()))
+        })
+        .collect();
+    (!slides.is_empty()).then_some(slides)
 }
 
 /// The most one XML part of an Office file may expand to, and the most a
@@ -697,6 +775,40 @@ fn extract_spreadsheet_text(path: &str) -> Result<String, String> {
         });
     }
 
+    let mut parts = Vec::new();
+    for sheet in read_workbook_sheets(path, &|| false)? {
+        match sheet.rows {
+            Ok(rows) if rows.is_empty() => {}
+            Ok(rows) => {
+                let lines: Vec<String> = rows.into_iter().map(|(_, line)| line).collect();
+                parts.push(format!("[sheet {}]\n{}", sheet.name, lines.join("\n")));
+            }
+            Err(error) => parts.push(format!(
+                "[sheet {}]\nCould not read sheet: {error}",
+                sheet.name
+            )),
+        }
+    }
+
+    if parts.is_empty() {
+        Err("Spreadsheet did not contain readable cells.".to_string())
+    } else {
+        Ok(parts.join("\n\n"))
+    }
+}
+
+/// One sheet's cells as text, up to the row limit.
+struct SheetText {
+    name: String,
+    /// The sheet's own row number, from 1, with that row's text; blank rows
+    /// are left out.
+    rows: Result<Vec<(usize, String)>, String>,
+    rows_read: usize,
+    rows_total: usize,
+}
+
+/// `stopped` is checked before each sheet.
+fn read_workbook_sheets(path: &str, stopped: &dyn Fn() -> bool) -> Result<Vec<SheetText>, String> {
     let max_rows = spreadsheet_extract_max_rows();
     // Calamine nests the io::Error, so probe the open first: a macOS privacy
     // block then reads as one, not as Calamine's raw EPERM.
@@ -713,34 +825,47 @@ fn extract_spreadsheet_text(path: &str) -> Result<String, String> {
         return Err("Spreadsheet has no sheets.".to_string());
     }
 
-    let mut parts = Vec::new();
+    let mut sheets = Vec::new();
     for name in names {
-        match workbook.worksheet_range(&name) {
-            Ok(range) => {
-                let mut lines = Vec::new();
-                for row in range.rows().take(max_rows) {
-                    let line = row
-                        .iter()
-                        .map(spreadsheet_cell_to_text)
-                        .collect::<Vec<_>>()
-                        .join(" | ");
-                    if !line.trim().is_empty() {
-                        lines.push(line);
-                    }
-                }
-                if !lines.is_empty() {
-                    parts.push(format!("[sheet {name}]\n{}", lines.join("\n")));
-                }
-            }
-            Err(error) => parts.push(format!("[sheet {name}]\nCould not read sheet: {error}")),
+        if stopped() {
+            return Err("Spreadsheet extraction stopped.".to_string());
         }
+        let range = match workbook.worksheet_range(&name) {
+            Ok(range) => range,
+            Err(error) => {
+                sheets.push(SheetText {
+                    name,
+                    rows: Err(error.to_string()),
+                    rows_read: 0,
+                    rows_total: 0,
+                });
+                continue;
+            }
+        };
+        // The range starts at the first used cell, not at row 1.
+        let first_row = range.start().map_or(0, |(row, _)| row as usize) + 1;
+        let rows = range
+            .rows()
+            .take(max_rows)
+            .enumerate()
+            .map(|(index, row)| {
+                let line = row
+                    .iter()
+                    .map(spreadsheet_cell_to_text)
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                (first_row + index, line)
+            })
+            .filter(|(_, line)| !line.trim().is_empty())
+            .collect();
+        sheets.push(SheetText {
+            name,
+            rows: Ok(rows),
+            rows_read: range.height().min(max_rows),
+            rows_total: range.height(),
+        });
     }
-
-    if parts.is_empty() {
-        Err("Spreadsheet did not contain readable cells.".to_string())
-    } else {
-        Ok(parts.join("\n\n"))
-    }
+    Ok(sheets)
 }
 
 fn spreadsheet_extract_max_rows() -> usize {

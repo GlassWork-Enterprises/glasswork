@@ -2556,9 +2556,10 @@ fn search_description(mask: SearchMask) -> String {
         text.push_str(
             " scope:\"files\" searches file contents in the project (query is a Rust regex; \
              escape literal metacharacters, e.g. foo\\( to find foo(; \
-             optional path and include glob). It reads plain text only: Word, Excel, \
-             PowerPoint, PDF, binary and very large files are skipped, and the result says \
-             how many. No match there does not mean the text does not exist.",
+             optional path and include glob). It covers plain text and .docx, .xlsx, .xlsm, \
+             .pptx and .pdf text, with the page, slide, sheet row or paragraph of each match. \
+             Not covered: scanned PDFs, speaker notes, formulas, and number formats (search \
+             1250, not 1,250). The result lists what was skipped; the text may be there.",
         );
     }
     text.push_str(match (mask.web, mask.corpus) {
@@ -2734,6 +2735,7 @@ impl Tool for SearchTool {
                 }
                 GrepTool::with_sandbox(self.sandbox.clone(), self.default_cwd.clone())
                     .documents_via_inspect(self.mask.documents_via_inspect)
+                    .stopped_by(self.search_cancel.clone())
                     .execute(delegate)
                     .await
             }
