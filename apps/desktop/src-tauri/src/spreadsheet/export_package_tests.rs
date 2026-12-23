@@ -714,9 +714,25 @@ fn a_numeric_edit_keeps_the_packages_wiring_under_every_spelling() {
         assert_eq!(manifest_registrations(&exported), (1, 1), "{shape:?}");
         assert!(has_part(&exported.output, MANIFEST), "{shape:?}");
         for name in WIRING_PARTS {
-            // Every entry the source had is still there, in order and as
-            // written: the export adds to a wiring part, never replaces it.
-            let (before, after) = (exported.source_part(name), exported.part(name));
+            let (mut before, after) = (exported.source_part(name), exported.part(name));
+            // The specialized XML default is expressed as a workbook override.
+            // All unrelated entries retain their order and spelling.
+            if name == CONTENT_TYPES
+                && matches!(
+                    shape,
+                    Shape::WorkbookTypedByDefault | Shape::WiringPrefixedTypedByDefault
+                )
+            {
+                let prefix = if shape == Shape::WiringPrefixedTypedByDefault {
+                    "ct:"
+                } else {
+                    ""
+                };
+                before = before.replace(
+                    &format!(r#"<{prefix}Default Extension="xml" ContentType="{WORKBOOK_TYPE}"/>"#),
+                    &format!(r#"<{prefix}Default Extension="xml" ContentType="application/xml"/><{prefix}Override PartName="/{WORKBOOK}" ContentType="{WORKBOOK_TYPE}"/>"#),
+                );
+            }
             let close = after.rfind("</").unwrap();
             let open_len = before.rfind("</").unwrap();
             assert_eq!(
@@ -729,16 +745,9 @@ fn a_numeric_edit_keeps_the_packages_wiring_under_every_spelling() {
                 assert_eq!(after, before, "{shape:?}: {name} changed");
             }
         }
-        // The workbook is still typed as one, by whichever entry typed it.
         let types = exported.part(CONTENT_TYPES);
-        let typed = match shape {
-            Shape::WorkbookTypedByDefault | Shape::WiringPrefixedTypedByDefault => {
-                format!("<{{{TYPES}}}Default Extension=\"xml\" ContentType=\"{WORKBOOK_TYPE}\"")
-            }
-            _ => format!(
-                "<{{{TYPES}}}Override PartName=\"/{WORKBOOK}\" ContentType=\"{WORKBOOK_TYPE}\""
-            ),
-        };
+        let typed =
+            format!(r#"<{{{TYPES}}}Override PartName="/{WORKBOOK}" ContentType="{WORKBOOK_TYPE}""#);
         assert_eq!(count_expanded(&types, &typed), 1, "{shape:?}: {types}");
         assert_eq!(
             expanded(&exported.part(ROOT_RELS))

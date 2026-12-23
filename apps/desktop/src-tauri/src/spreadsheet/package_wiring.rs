@@ -226,6 +226,86 @@ pub(crate) fn entries(xml: &str, wiring: Wiring) -> Result<Vec<Entry>, String> {
     Ok(parse(xml, wiring)?.entries)
 }
 
+/// Register a replacement XML part. Some XLSX producers declare workbook-main
+/// as the default type of *all* XML. Calc 26.8 re-saves an opaque XML part
+/// with that default even when its own Override says application/xml. Spell
+/// out the old effective types before giving XML a generic default.
+pub(super) fn register_xml_part(
+    xml: &str,
+    part: &str,
+    package_parts: impl FnOnce() -> Result<Vec<String>, String>,
+) -> Result<String, String> {
+    use std::fmt::Write;
+
+    let parsed = parse(xml, Wiring::ContentTypes)?;
+    let prefix = &parsed.prefix;
+    let mut revised = xml.to_owned();
+    let mut xml_defaults = parsed.entries.iter().filter(|entry| {
+        entry.local == "Default"
+            && entry
+                .attr("Extension")
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
+    });
+    let workbook_default = xml_defaults.next().and_then(|entry| {
+        let mime = entry.attr("ContentType")?;
+        WORKBOOK_CONTENT_TYPES
+            .contains(&mime)
+            .then_some((entry, mime))
+    });
+    if xml_defaults.next().is_some() {
+        return Err("multiple default content types for XML parts".to_string());
+    }
+    if let Some((default, mime)) = workbook_default {
+        let overridden: HashSet<_> = parsed
+            .entries
+            .iter()
+            .filter(|entry| entry.local == "Override")
+            .filter_map(|entry| entry.attr("PartName")?.strip_prefix('/'))
+            .map(str::to_ascii_lowercase)
+            .collect();
+        let mut declaration =
+            format!(r#"<{prefix}Default Extension="xml" ContentType="application/xml"/>"#);
+        for name in package_parts()? {
+            if name.eq_ignore_ascii_case(CONTENT_TYPES_PART)
+                || name.eq_ignore_ascii_case(part)
+                || !name
+                    .rsplit_once('.')
+                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("xml"))
+                || overridden.contains(&name.to_ascii_lowercase())
+            {
+                continue;
+            }
+            let name = quick_xml::escape::escape(&name);
+            write!(
+                declaration,
+                r#"<{prefix}Override PartName="/{name}" ContentType="{mime}"/>"#
+            )
+            .unwrap();
+        }
+        revised.replace_range(default.range.clone(), &declaration);
+    }
+    let mut registered = parsed.entries.iter().filter(|entry| entry.overrides(part));
+    if let Some(entry) = registered.next() {
+        if registered.next().is_some() {
+            return Err(format!("multiple content type overrides for {part}"));
+        }
+        if entry.attr("ContentType") == Some("application/xml") {
+            return Ok(revised);
+        }
+        // A workbook already re-saved by Calc can have workbook-main on our
+        // own part. It is being replaced with our XML again in this export.
+        revised = remove(&revised, Wiring::ContentTypes, |entry| {
+            entry.overrides(part)
+        })?;
+    }
+    let part = quick_xml::escape::escape(part);
+    append(
+        &revised,
+        Wiring::ContentTypes,
+        &format!(r#"<Override PartName="/{part}" ContentType="application/xml"/>"#),
+    )
+}
+
 /// `xml` with one more entry, last. `element` is the entry written with an
 /// unprefixed name (`<Override PartName="…" ContentType="…"/>`); it takes
 /// the prefix the root carries, so it lands in the root's namespace.
@@ -455,6 +535,9 @@ pub(crate) fn verify_workbook_package(
                  {relationships} time(s) in {PACKAGE_RELATIONSHIPS_PART}, not once in each"
             )));
         }
+        if content_type(&content_types, part) != Some("application/xml") {
+            return Err(refused(format!("{part} must be typed as application/xml")));
+        }
     }
     Ok(())
 }
@@ -536,6 +619,60 @@ mod tests {
 
     const TYPES: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
     const RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+
+    #[test]
+    fn a_workbook_default_keeps_existing_part_types_and_the_manifest_stays_generic() {
+        let part = "customXml/glassworkSpreadsheetManifest.xml";
+        let mime = WORKBOOK_CONTENT_TYPES[1];
+        let xml = format!(
+            r#"<ct:Types xmlns:ct="{TYPES}"><ct:Default Extension="XML" ContentType="{mime}"/><ct:Override PartName="/vendor/item.xml" ContentType="application/item+xml"/></ct:Types>"#
+        );
+        let names = [
+            CONTENT_TYPES_PART,
+            "xl/root.xml",
+            "other/a&b.XML",
+            "vendor/item.xml",
+            part,
+        ];
+        let revised =
+            register_xml_part(&xml, part, || Ok(names.map(str::to_owned).to_vec())).unwrap();
+        let types = entries(&revised, Wiring::ContentTypes).unwrap();
+        assert!(!types.iter().any(|e| e.overrides(CONTENT_TYPES_PART)));
+        for name in ["xl/root.xml", "other/a&b.XML"] {
+            assert_eq!(content_type(&types, name), Some(mime));
+        }
+        assert_eq!(
+            content_type(&types, "vendor/item.xml"),
+            Some("application/item+xml")
+        );
+        assert_eq!(content_type(&types, part), Some("application/xml"));
+        assert_eq!(
+            register_xml_part(&revised, part, || Ok(names.map(str::to_owned).to_vec())).unwrap(),
+            revised
+        );
+    }
+
+    #[test]
+    fn a_resaved_manifest_with_the_workbook_type_is_repaired_on_export() {
+        let part = "customXml/glassworkSpreadsheetManifest.xml";
+        let mime = WORKBOOK_CONTENT_TYPES[0];
+        let entry = format!(r#"<Override PartName="/{part}" ContentType="{mime}"/>"#);
+        let xml = format!(
+            r#"<Types xmlns="{TYPES}"><Default Extension="xml" ContentType="application/xml"/>{entry}<Override PartName="/xl/workbook.xml" ContentType="{mime}"/></Types>"#
+        );
+        let revised = register_xml_part(&xml, part, || Ok(Vec::new())).unwrap();
+        let types = entries(&revised, Wiring::ContentTypes).unwrap();
+        assert_eq!(content_type(&types, "xl/workbook.xml"), Some(mime));
+        assert_eq!(content_type(&types, part), Some("application/xml"));
+        assert_eq!(types.iter().filter(|e| e.overrides(part)).count(), 1);
+        let repeated_default = xml.replace(
+            "</Types>",
+            r#"<Default Extension="XML" ContentType="application/xml"/></Types>"#,
+        );
+        assert!(register_xml_part(&repeated_default, part, || Ok(Vec::new())).is_err());
+        let duplicate = xml.replace("</Types>", &format!("{entry}</Types>"));
+        assert!(register_xml_part(&duplicate, part, || Ok(Vec::new())).is_err());
+    }
 
     #[test]
     fn an_entry_joins_the_part_in_the_roots_namespace_under_either_spelling() {

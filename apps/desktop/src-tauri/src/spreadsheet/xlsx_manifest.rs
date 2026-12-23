@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use super::package_wiring::{
-    append, entries, Wiring, CONTENT_TYPES_PART, PACKAGE_RELATIONSHIPS_PART,
+    append, entries, register_xml_part, Wiring, CONTENT_TYPES_PART, PACKAGE_RELATIONSHIPS_PART,
 };
 
 type StorageResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -95,16 +95,16 @@ pub(crate) fn embed_manifest_part(path: &Path, manifest_xml: String) -> StorageR
             Ok(crate::ooxml::zip_text_optional(&mut archive, name)?
                 .ok_or_else(|| format!("the package has no {name}"))?)
         };
-        (
-            wiring_part(CONTENT_TYPES_PART)?,
-            wiring_part(PACKAGE_RELATIONSHIPS_PART)?,
-        )
+        let content_types = wiring_part(CONTENT_TYPES_PART)?;
+        let rels = wiring_part(PACKAGE_RELATIONSHIPS_PART)?;
+        let types = register_xml_part(&content_types, XLSX_MANIFEST_PART, || {
+            crate::ooxml::zip_names(&mut archive)
+        })
+        .map_err(|error| format!("{CONTENT_TYPES_PART}: {error}"))?;
+        (types, rels)
     };
     let mut replacements = BTreeMap::new();
-    replacements.insert(
-        CONTENT_TYPES_PART.to_string(),
-        ensure_manifest_content_type(&content_types)?.into_bytes(),
-    );
+    replacements.insert(CONTENT_TYPES_PART.to_string(), content_types.into_bytes());
     replacements.insert(
         PACKAGE_RELATIONSHIPS_PART.to_string(),
         ensure_manifest_relationship(&package_rels)?.into_bytes(),
@@ -153,24 +153,6 @@ fn parse_manifest_xml(xml: &str) -> StorageResult<Value> {
         .trim();
     let decoded = base64::engine::general_purpose::STANDARD.decode(encoded)?;
     Ok(serde_json::from_slice(&decoded)?)
-}
-
-/// `[Content_Types].xml` with the manifest's `<Override>`, added to the
-/// entries it already holds. The part is never replaced: one that is not a
-/// content-types part is an error.
-fn ensure_manifest_content_type(xml: &str) -> Result<String, String> {
-    let registered = entries(xml, Wiring::ContentTypes)
-        .map_err(|error| format!("{CONTENT_TYPES_PART}: {error}"))?
-        .iter()
-        .any(|entry| entry.overrides(XLSX_MANIFEST_PART));
-    if registered {
-        return Ok(xml.to_string());
-    }
-    append(
-        xml,
-        Wiring::ContentTypes,
-        &format!(r#"<Override PartName="/{XLSX_MANIFEST_PART}" ContentType="application/xml"/>"#),
-    )
 }
 
 /// `_rels/.rels` with the manifest's `<Relationship>`, added to the
