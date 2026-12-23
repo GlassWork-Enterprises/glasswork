@@ -149,7 +149,7 @@ fn corpus() -> Vec<WorkloadDefinition> {
             6,
             18,
             "scheduled",
-            1_024 * MIB,
+            2_048 * MIB,
         ),
     ]
     .into_iter()
