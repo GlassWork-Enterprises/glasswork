@@ -260,6 +260,9 @@ export function DocxReaderWorkspace({
     /** Set for a re-render of the document already on the page: the live
      *  session's activity count when it was asked for. */
     staleAfter: number | null;
+    /** The save this shows changed the main document alone, so the pages
+     *  may only need its paragraphs drawn again. */
+    patchable?: boolean;
   } | null>(null);
   // Two render hosts. A re-render is laid out in the hidden one and swapped
   // in whole, so the page never blanks and is never replaced mid-keystroke.
@@ -456,14 +459,15 @@ export function DocxReaderWorkspace({
   /** Re-render the document that is up from `target` — the file as saved —
    *  keeping the reader's state. The pages are laid out off-screen and only
    *  swapped in when that is safe; their descriptor is adopted with them,
-   *  because a save landing meanwhile would make this one stale. */
-  const rerenderFrom = useCallback((target: string, staleAfter: number) => {
+   *  because a save landing meanwhile would make this one stale. A
+   *  `patchable` save is first tried on the pages that are up. */
+  const rerenderFrom = useCallback((target: string, staleAfter: number, patchable = false) => {
     const token = rerenderToken.current + 1;
     rerenderToken.current = token;
     void glassDocxService.open(target)
       .then(async (opened) => {
         const bytes = await glassDocxService.readSource(opened);
-        if (rerenderToken.current === token) setRendered({ descriptor: opened, source: bytes, staleAfter });
+        if (rerenderToken.current === token) setRendered({ descriptor: opened, source: bytes, staleAfter, patchable });
       })
       .catch((error) => {
         if (rerenderToken.current !== token) return;
@@ -491,6 +495,14 @@ export function DocxReaderWorkspace({
   // while it was being laid out, because those keystrokes are on the OLD page.
   const hostSession = useRef<GlassDocxViewerSession | null>(null);
   const renderQueue = useRef<Promise<void>>(Promise.resolve());
+  /** The pages now show the open or the edit being timed. */
+  const recordShown = (session: GlassDocxViewerSession) => {
+    const shown = pendingLatency.current;
+    if (!shown) return;
+    pendingLatency.current = null;
+    shown.stages.renderMs = session.renderEvidence().renderMillis;
+    recordToPaint('docx', shown);
+  };
   useEffect(() => {
     if (!rendered) return;
     let cancelled = false;
@@ -499,12 +511,43 @@ export function DocxReaderWorkspace({
       const target: 0 | 1 = hostSession.current ? (activeHostRef.current === 0 ? 1 : 0) : activeHostRef.current;
       const host = hostRefs[target].current;
       if (!host) return;
+      const stale = () => {
+        const live = liveEdit.current;
+        return cancelled || (rendered.staleAfter !== null && live !== null && live.activity() !== rendered.staleAfter);
+      };
       try {
+        // A ribbon edit to a few plain paragraphs redraws those alone, in
+        // the pages that are up; the session refuses whatever it doubts, and
+        // a full render answers for a refusal or a failure alike.
+        const current = hostSession.current;
+        let held: TopPageAnchor | null = null;
+        if (current && rendered.patchable && await current.patchParagraphs(rendered.source, rendered.descriptor, () => {
+          if (stale()) return false;
+          held = topPageAnchor(viewportRef.current, hostRefs[activeHostRef.current].current);
+          return true;
+        }).catch(() => false)) {
+          const shownHost = hostRefs[activeHostRef.current].current;
+          const described = current.describePages();
+          const placed = pendingSelection.current !== null;
+          // In one task, as the swap below: the page takes a key again only
+          // with the caret back in it.
+          flushSync(() => {
+            setRerendering(false);
+            setDescriptor(rendered.descriptor);
+            setPages(described);
+          });
+          // A selection across paragraphs is still there, but switching
+          // typing off let go of the focus its keys need.
+          if (!placed && document.activeElement === document.body && shownHost?.contains(window.getSelection()?.anchorNode ?? null)) shownHost.focus({ preventScroll: true });
+          restoreTopPageAnchor(viewportRef.current, shownHost, held);
+          recordShown(current);
+          return;
+        }
         const session = await GlassDocxViewerSession.render(host, rendered.source, rendered.descriptor, {
           openExternalUrl: openInBrowser,
         });
         const live = liveEdit.current;
-        if (cancelled || (rendered.staleAfter !== null && live && live.activity() !== rendered.staleAfter)) {
+        if (stale()) {
           session.dispose();
           if (!cancelled) {
             // The user typed since: these are no longer one wait.
@@ -537,12 +580,7 @@ export function DocxReaderWorkspace({
           setPages(described);
         });
         restoreTopPageAnchor(viewportRef.current, host, anchor);
-        const shown = pendingLatency.current;
-        if (shown) {
-          pendingLatency.current = null;
-          shown.stages.renderMs = session.renderEvidence().renderMillis;
-          recordToPaint('docx', shown);
-        }
+        recordShown(session);
       } catch (error) {
         pendingLatency.current = null;
         if (!cancelled) setLoadError(error instanceof Error ? error.message : String(error));
@@ -1074,7 +1112,7 @@ export function DocxReaderWorkspace({
       pendingSelection.current = restore;
       setRerendering(true);
       pendingLatency.current = { interaction: 'edit', started, stages: { applyMs } };
-      rerenderFrom(result.outputPath, 0);
+      rerenderFrom(result.outputPath, 0, changedOnlyMainDocument(receipt));
       showSuccess(
         `Saved ${basename(result.outputPath)}`,
         `${summary} as ${result.transaction.author ?? 'unknown author'} · verification passed`
@@ -2628,6 +2666,12 @@ function pageFacts(page: HTMLElement): DocxPageFacts {
     for (const ordinal of ordinalsOn(earlier)) previousOrdinal = Math.max(previousOrdinal ?? ordinal, ordinal);
   }
   return { pageNumber: Number(page.dataset.pageNumber), bodyOrdinals: ordinalsOn(page), previousOrdinal };
+}
+
+/** Whether a save wrote the main document part and nothing else. */
+function changedOnlyMainDocument({ preservation }: DocxEditReceipt): boolean {
+  return preservation.partsPatched.length === 1 && preservation.partsPatched[0] === 'word/document.xml'
+    && !preservation.partsAdded.length && !preservation.partsRemoved.length;
 }
 
 /** The `data-page-number` of the page a node is drawn on. */

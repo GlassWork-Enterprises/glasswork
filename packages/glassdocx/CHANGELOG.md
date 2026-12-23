@@ -189,6 +189,11 @@ The first release of the engine that GlassWork carried in-tree until
 
 ### Added
 
+- `GlassDocxViewerSession.patchParagraphs(source, descriptor, isCurrent?)`
+  shows a save by redrawing only the plain body paragraphs it changed, and
+  answers `false`, the pages untouched, whenever it is not sure that equals a
+  full render ([viewer.md](docs/viewer.md)). `locateDocxOffset`, the DOM
+  position of a text offset in a paragraph, is exported.
 - `glass-opc`: format-neutral OPC containers with bounded reading and surgical
   saving. `glassslides-core` depends on it too.
 - `glass-tabular`: the small captured-table transfer contract.

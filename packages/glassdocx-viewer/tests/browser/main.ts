@@ -4,10 +4,11 @@ import '@glasswork/glassdocx-viewer/styles.css';
 import './styles.css';
 
 declare global {
-  interface Window { docxCaretFont: typeof docxCaretFont }
+  interface Window { docxCaretFont: typeof docxCaretFont; GlassDocxViewerSession: typeof GlassDocxViewerSession; readDocx: (data: { descriptor: object; revision: object }, base64: string) => { descriptor: DocxDescriptor; source: Uint8Array } }
   interface Window { viewer: GlassDocxViewerSession; descriptor: DocxDescriptor; imagePlacements: DocxImagePlacement[]; externalUrls: string[]; editEvents: Record<string, unknown>[]; editing: GlassDocxEditing | null; structure: DocxStructureDecision; takesListLevel: boolean; takesHistory: boolean }
 }
 window.docxCaretFont = docxCaretFont;
+window.GlassDocxViewerSession = GlassDocxViewerSession;
 // This tiny host converts the Rust JSON wire's field spelling. The package
 // accepts the typed semantic descriptor; it does not own transport or files.
 function camel(value: unknown): unknown {
@@ -15,6 +16,14 @@ function camel(value: unknown): unknown {
   if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, child]) => [key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase()), camel(child)]));
   return value;
 }
+/** A file a test saved, as a host would hand it to the session. */
+function readDocx(data: { descriptor: object; revision: object }, base64: string): { descriptor: DocxDescriptor; source: Uint8Array } {
+  return {
+    descriptor: camel({ ...data.descriptor, revision: data.revision }) as DocxDescriptor,
+    source: Uint8Array.from(atob(base64), (character) => character.charCodeAt(0)),
+  };
+}
+window.readDocx = readDocx;
 const filename = new URL(location.href).searchParams.get('fixture') ?? 'report.docx';
 const [data, bytes] = await Promise.all([
   fetch(`/.test-fixtures/${filename}.json`).then((response) => response.json()),

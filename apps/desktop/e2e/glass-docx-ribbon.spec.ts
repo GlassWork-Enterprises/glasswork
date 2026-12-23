@@ -140,6 +140,100 @@ test('Home: bold, a style, alignment and lists land in the saved document', asyn
   expect((await getTauriCalls(page)).filter((entry) => entry.cmd === 'glass_docx_apply').every((entry) => (entry.args as { request: { save: string } }).request.save === 'working_version')).toBe(true);
 });
 
+/** Mark the pages that are up; the answer names what is still there: the
+ *  pages when an edit was drawn into them, nothing after a full render. */
+async function markPages(page: Page, text: string) {
+  await page.evaluate((text) => {
+    const root = document.querySelector<HTMLElement>('[data-testid="glass-docx-render-root"]')!;
+    const paragraphs = Array.from(root.querySelectorAll<HTMLElement>('section.glassdocx p'));
+    const target = paragraphs.find((node) => node.textContent === text)!;
+    performance.clearMeasures('glasswork:docx:edit');
+    Object.assign(window, { __MARKED__: { target, others: paragraphs.filter((node) => node !== target) } });
+  }, text);
+  return () => page.evaluate(() => {
+    const { target, others } = (window as unknown as { __MARKED__: { target: HTMLElement; others: HTMLElement[] } }).__MARKED__;
+    const shown = (node: HTMLElement) => document.querySelector('[data-testid="glass-docx-render-root"]')!.contains(node);
+    return { target: shown(target), others: others.filter(shown).length === others.length ? 'all' : others.filter(shown).length ? 'some' : 'none' };
+  });
+}
+const editMeasures = (page: Page) => page.evaluate(() => performance.getEntriesByName('glasswork:docx:edit', 'measure').length);
+
+test('Bold then Italic without reselecting redraws that paragraph alone; typing and undo carry on from it', async ({ page }) => {
+  test.slow();
+  const reader = await openReader(page);
+  await select(page, 'Bulleted beta', 9, 13);
+  let marked = await markPages(page, 'Bulleted beta');
+  await reader.getByTestId('glass-docx-format-bold').click();
+  await settled(page, 1);
+  expect(await marked()).toEqual({ target: false, others: 'all' });
+  await expect.poll(() => editMeasures(page)).toBe(1);
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe('beta');
+
+  marked = await markPages(page, 'Bulleted beta');
+  await page.keyboard.press('ControlOrMeta+i');
+  await settled(page, 2);
+  expect(await marked()).toEqual({ target: false, others: 'all' });
+  await expect.poll(() => editMeasures(page)).toBe(1);
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe('beta');
+  expect(paragraph('Bulleted beta').runs.map((run) => [run.text, run.bold, run.italic])).toEqual([['Bulleted ', false, false], ['beta', true, true]]);
+
+  // Typing goes on from the selection, in its format, and is saved.
+  const root = page.getByTestId('glass-docx-render-root');
+  const caret = () => page.evaluate(() => {
+    const range = getSelection()!.getRangeAt(0);
+    const node = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement!).closest('p')!;
+    const before = document.createRange();
+    before.setStart(node, 0);
+    before.setEnd(range.startContainer, range.startOffset);
+    return { text: node.textContent, offset: before.toString().length, collapsed: range.collapsed };
+  });
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.insertText(' two');
+  await expect(root.getByText('Bulleted beta two')).toBeVisible();
+  expect(await caret()).toEqual({ text: 'Bulleted beta two', offset: 17, collapsed: true });
+  await expect.poll(() => { try { return paragraph('Bulleted beta two')?.runs.map((run) => [run.text, run.bold, run.italic]); } catch { return null; } }, { timeout: 15_000 })
+    .toEqual([['Bulleted ', false, false], ['beta', true, true], [' two', true, true]]);
+
+  // Undo takes the typing back and leaves the formatting, on the page and on
+  // disk; the next ones take Italic, then Bold.
+  const item = root.locator('p', { hasText: 'Bulleted beta' });
+  const undone = async (text: string, runs: [string, boolean, boolean][]) => {
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => { try { return paragraph(text)?.runs.map((run) => [run.text, run.bold, run.italic]); } catch { return null; } }, { timeout: 15_000 }).toEqual(runs);
+    await expect(item).toHaveText(text);
+    await expect(page.locator('[data-testid="glass-docx-render-root"][contenteditable]')).toBeVisible({ timeout: 15_000 });
+    await expect(reader.getByTestId('glass-docx-redo')).toBeEnabled({ timeout: 15_000 });
+  };
+  await undone('Bulleted beta', [['Bulleted ', false, false], ['beta', true, true]]);
+  expect((await caret()).text).toBe('Bulleted beta');
+  await undone('Bulleted beta', [['Bulleted ', false, false], ['beta', true, false]]);
+  await undone('Bulleted beta', [['Bulleted beta', false, false]]);
+  await expect(page.getByText(/refused|could not/i)).toHaveCount(0);
+});
+
+for (const [why, text, end] of [
+  ['holds a footnote mark', 'Footnoted claim.1', 9], ['is in a table', 'Quarter', 7],
+] as const) {
+  test(`Bold in a paragraph that ${why} is drawn by a full render`, async ({ page }) => {
+    const reader = await openReader(page);
+    await select(page, text, 0, end);
+    const marked = await markPages(page, text);
+    await reader.getByTestId('glass-docx-format-bold').click();
+    await settled(page, 1);
+    expect(await marked()).toEqual({ target: false, others: 'none' });
+    await expect.poll(() => editMeasures(page)).toBe(1);
+  });
+}
+
+test('a ribbon edit that writes another part is drawn by a full render', async ({ page }) => {
+  const reader = await openReader(page);
+  await select(page, 'Bulleted beta', 13);
+  const marked = await markPages(page, 'Bulleted beta');
+  await reader.getByTestId('glass-docx-list-numbered').click();
+  await settled(page, 1);
+  expect(await marked()).toEqual({ target: false, others: 'none' });
+});
+
 test('Home: Replace All changes every body match in one saved step, and tracked it records each', async ({ page }) => {
   const reader = await openReader(page);
   await reader.getByTestId('glass-docx-replace').click();
