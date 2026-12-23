@@ -351,7 +351,9 @@ test('a patch keeps the selection, the highlight, the other paragraphs and the t
     const copy = Array.from(strip.querySelectorAll('p')).find((node) => node.textContent === at().textContent)!;
     return {
       patched, replaced: at() !== old, othersKept: others.every((node) => node.isConnected),
-      selected: selection.toString(), backward: selection.anchorOffset > selection.focusOffset,
+      // The range's text: WebKit reads a selection's own as empty until the
+      // next frame, on a page that is off screen and was just measured.
+      selected: selection.getRangeAt(0).toString(), backward: selection.anchorOffset > selection.focusOffset,
       highlighted: at().classList.contains('glass-docx-anchor-highlight'), copied: copy.innerHTML.includes('font-weight'),
       grew: parseFloat(page.style.containIntrinsicSize.replace('auto ', '')) >= parseFloat(height.replace('auto ', '')),
     };
@@ -380,12 +382,13 @@ test('a patch redraws what was typed since the last render, and native undo cann
   const after = save(text, [half(text.document.descriptor.paragraphs[target.ordinal], { bold: true })]);
   await open(page, before);
   const edit = () => page.evaluate(() => {
-    window.session.enableEditing({ onInput: () => undefined, onBlocked: () => undefined, onStructure: () => ({ allow: true }), onUndo: () => false, onRedo: () => false } as never);
+    window.editing = window.session.enableEditing({ onInput: () => undefined, onBlocked: () => undefined, onStructure: () => ({ allow: true }), onUndo: () => false, onRedo: () => false } as never);
   });
   await edit();
   const node = page.locator(`#document p[data-docx-ordinal="${typed.ordinal}"]`);
   await node.click();
-  await page.keyboard.press('Home');
+  // Not the Home key, which scrolls on macOS.
+  await page.evaluate((ordinal) => window.editing!.placeCaret({ ordinal, offset: 0 }), typed.ordinal);
   await page.keyboard.type('ab');
   await expect(node).toHaveText('ab3. Review');
   // As a host does once the typing's own save has landed.
