@@ -36,8 +36,59 @@ const untypedCoreStructs = {
   DocxChangeSummary: 'DocxOperationOutcome.changes is typed Record<string, unknown>, so these fields are not locked',
 };
 
+// The JSON type a Rust field crosses the wire as, spelled as src/types.ts
+// spells it. A Rust type this does not know fails the lock, never passes.
+const numeric = /^(?:[ui](?:8|16|32|64|size)|f32|f64)$/;
+const publicName = Object.fromEntries(Object.entries(alias).map(([name, core]) => [core, name]));
+function jsonType(rustType) {
+  const type = rustType.replace(/\s+/g, ' ').replace(/,\s*$/, '').trim().replace(/^(?:\w+::)+/, '');
+  const generic = type.match(/^(Option|Vec|Box)<(.*)>$/);
+  if (generic?.[1] === 'Option') return `${jsonType(generic[2])} | null`;
+  if (generic?.[1] === 'Vec') return `${jsonType(generic[2])}[]`;
+  if (generic?.[1] === 'Box') return jsonType(generic[2]);
+  if (type === 'String') return 'string';
+  if (type === 'bool') return 'boolean';
+  if (numeric.test(type)) return 'number';
+  assert.match(type, /^\w+$/, `teach this lock the Rust type \`${type}\``);
+  return publicName[type] ?? type;
+}
+// Fields TypeScript deliberately types otherwise, and why.
+const otherwiseTyped = {
+  'DocxAnchor.kind': { type: "'docx'", why: 'the one tag a DOCX anchor carries' },
+  'DocxParagraph.layout': { type: 'DocxParagraphLayout | null', why: 'the core leaves out a layout that sets nothing' },
+  'DocxImageSpec.format': { type: "'png' | 'jpeg'", why: 'DocxImageFormat, written out' },
+  'DocxOperation.resolve_change.action': { type: "'accept' | 'reject'", why: 'DocxReviewVerb, written out' },
+  'DocxOperationOutcome.changes': { type: 'Record<string, unknown> | null', why: 'see DocxChangeSummary in untypedCoreStructs' },
+  'DocxDescriptor.trackedChanges': { type: 'DocxTrackedChange[]', why: 'optional: a reader still opens an older core\'s reply' },
+  'DocxDescriptor.reviewWarnings': { type: 'string[]', why: 'optional: a reader still opens an older core\'s reply' },
+};
+/** A TypeScript field must say what the core sends: the same value type, and
+ *  `null` or `?` when, and only when, the core may leave it out. */
+function assertFieldType(owner, member, rustType, hasDefault) {
+  const field = member.name.getText(parsed);
+  const actual = member.type.getText(parsed).replace(/\s+/g, ' ');
+  const key = `${owner}.${field}`;
+  if (key in otherwiseTyped) {
+    assert.equal(actual, otherwiseTyped[key].type, `${key}: update its otherwiseTyped entry`);
+    return;
+  }
+  const expected = jsonType(rustType);
+  const without = (type) => type.replace(/ \| null$/, '');
+  assert.equal(without(actual), without(expected), `${key} must be the core's ${rustType}`);
+  const absent = actual.endsWith('| null') || Boolean(member.questionToken);
+  if (expected.endsWith('| null')) assert.ok(absent, `${key}: the core's ${rustType} may be absent`);
+  else assert.ok(!actual.endsWith('| null') && (!member.questionToken || hasDefault), `${key}: the core always holds a ${rustType}`);
+}
+/** Rust fields, as [name, type, attributes in front of it]. */
+function rustFields(body, prefix) {
+  const code = body.replace(/\/\/[^\n]*/g, '');
+  return Array.from(code.matchAll(new RegExp(`((?:#\\[[^\\]]*\\]\\s*)*)${prefix}(\\w+):\\s*((?:[^,<]|<(?:[^<>]|<(?:[^<>]|<[^<>]*>)*>)*>)+)`, 'g')),
+    (match) => [match[2], match[3].trim(), match[1]]);
+}
+
 test('public TypeScript fields stay aligned with retained-core semantic contracts', () => {
   const checked = [];
+  let types = 0;
   for (const declaration of parsed.statements) {
     if (!ts.isInterfaceDeclaration(declaration)) continue;
     const name = declaration.name.text;
@@ -51,6 +102,11 @@ test('public TypeScript fields stay aligned with retained-core semantic contract
     const coreFields = Array.from(body.matchAll(/\bpub (\w+):/g), (match) => camel(match[1])).sort();
     const publicFields = declaration.members.filter(ts.isPropertySignature).map((member) => member.name.getText(parsed)).filter((field) => name !== 'DocxDescriptor' || field !== 'revision').sort();
     assert.deepEqual(publicFields, coreFields, `${name} must carry every semantic field`);
+    const members = new Map(declaration.members.filter(ts.isPropertySignature).map((member) => [member.name.getText(parsed), member]));
+    for (const [field, type, attributes] of rustFields(body, 'pub ')) {
+      assertFieldType(name, members.get(camel(field)), type, attributes.includes('default'));
+      types += 1;
+    }
     checked.push(name);
   }
   assert.ok(checked.includes('DocxParagraph'));
@@ -58,6 +114,7 @@ test('public TypeScript fields stay aligned with retained-core semantic contract
   assert.ok(checked.includes('DocxDescriptor'));
   assert.ok(checked.includes('DocxTransaction'));
   assert.ok(checked.includes('DocxRevision'));
+  assert.ok(types >= 200, `Only ${types} field types checked`);
   assert.ok(checked.length >= 25, `Only ${checked.length} contracts checked`);
 });
 
@@ -97,6 +154,31 @@ test('tagged kinds cannot drift from the core enums they mirror', () => {
     assert.ok(core.length >= least, `parsed only ${core.length} ${name} kinds`);
     assert.deepEqual(kinds, core, `${name} must carry every core kind`);
   }
+});
+
+test('tagged payloads carry the core variant fields and their types', () => {
+  let types = 0;
+  for (const [name, tag] of [['DocxOperation', 'op'], ['DocxTableAction', 'kind'], ['DocxFieldSpec', 'kind']]) {
+    const declaration = parsed.statements.find((statement) => ts.isTypeAliasDeclaration(statement) && statement.name.text === name);
+    const enumBody = rust.match(new RegExp(`pub enum ${name}\\s*\\{([\\s\\S]*?)\\n\\}`))[1];
+    for (const literal of declaration.type.types) {
+      const members = new Map(literal.members.map((member) => [member.name.getText(parsed), member]));
+      const value = members.get(tag).type.literal.text;
+      members.delete(tag);
+      const variant = camel(`_${value}`);
+      // One line, or closed at the variant's own indentation.
+      const body = enumBody.match(new RegExp(`^    ${variant}\\s*\\{([^\\n]*)\\}`, 'm'))?.[1]
+        ?? enumBody.match(new RegExp(`^    ${variant}\\s*\\{([\\s\\S]*?)^    \\}`, 'm'))?.[1];
+      assert.notEqual(body, undefined, `${name} ${value} has no core variant ${variant} with fields`);
+      const fields = rustFields(body, '');
+      assert.deepEqual([...members.keys()].sort(), fields.map(([field]) => camel(field)).sort(), `${name} ${value} must carry every core field`);
+      for (const [field, type, attributes] of fields) {
+        assertFieldType(`${name}.${value}`, members.get(camel(field)), type, attributes.includes('default'));
+        types += 1;
+      }
+    }
+  }
+  assert.ok(types >= 80, `Only ${types} payload field types checked`);
 });
 
 test('public editor operation names cannot drift from the core operation enum', () => {

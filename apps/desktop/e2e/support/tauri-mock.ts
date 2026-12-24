@@ -44,6 +44,16 @@ interface MockPdfHost {
    *  and which one is current (commands/glass_pdf.rs WorkingVersions). */
   histories: Record<string, { revisions: MockPdfFileRevision[]; cursor: number }>;
 }
+/** The GlassDocx mock host's state, kept on the window like the PDF one. */
+interface MockDocxHost {
+  /** The revision a save left at a path; a path it never wrote holds the
+   *  fixture's. */
+  revisions: Record<string, MockPdfFileRevision>;
+  forked: string[];
+  writes: number;
+  revisionOf: (path: string) => MockPdfFileRevision;
+}
+type MockDocxWindow = typeof window & { __TAURI_MOCK_DOCX_HOST__: MockDocxHost };
 type MockPdfWindow = typeof window & { __TAURI_MOCK_PDF_HOST__: MockPdfHost };
 /** What glass_pdf_apply_edits reads of its request. It lives here, not
  *  inline in the handler, so its keys cannot satisfy the PDF EDIT MOCK LOCK
@@ -1461,6 +1471,11 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       host.changed.push(path);
       throw { kind: 'changed' };
     }
+    // Like the host, a batch composed against any revision but the file's
+    // current one is refused.
+    const current = host.revisions[path] ?? { byte_size: 1024, content_hash: 'mock-pdf-v1' };
+    const base = req.transaction.base_revision;
+    if (base.content_hash !== current.content_hash || base.byte_size !== current.byte_size) throw { kind: 'changed' };
     const actor = 'Fixture user';
     const transaction = { ...req.transaction, actor };
     const writes = host.writes + 1;
@@ -2200,7 +2215,7 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       comments: [{ id: '1', author: 'Reviewer', date: null, text: 'Confirm this.' }],
       comment_thread_warning: null,
       history: { can_undo: false, can_redo: false, save: null },
-      revision: { byte_size: 2309, modified_millis: 1, content_hash: 'mock-docx-hash' },
+      revision: (window as MockDocxWindow).__TAURI_MOCK_DOCX_HOST__.revisionOf(path),
       reader_compatibility: {
         renderer: 'docx_preview_0_4', pagination: 'source_declared_breaks',
         fidelity_warnings: ['Microsoft Word may paginate differently.'],
@@ -2208,7 +2223,7 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       preferred_external_app: 'Microsoft Word',
     };
   },
-  glass_docx_read_source: () => ({
+  glass_docx_read_source: ({ request }) => ({
     source_base64: [
       'UEsDBAoAAAAIAIETJF0BuJuQ9QAAAA4DAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbLWSvU7DMBSFX8XyWjVOGRhQkg7ACgy8wJVz',
       'nVjEvpavW8rbYzdtB1TIUkb7/HzHkpvtwU1ij5Et+VZuqlpuu+b9KyCLrHhu5ZhSeFCK9YgOuKKAPiuGooOUj3FQAfQHDKju6vpe',
@@ -2244,7 +2259,7 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       'b290ZXIxLnhtbFBLAQIUAAoAAAAIAIETJF3yhe8GiQAAAMIAAAARAAAAAAAAAAAAAAAAAEgGAAB3b3JkL2NvbW1lbnRzLnhtbFBL',
       'BQYAAAAACgAKAF4CAAAABwAAAAA=',
     ].join(''),
-    revision: { byte_size: 2309, modified_millis: 1, content_hash: 'mock-docx-hash' },
+    revision: (window as MockDocxWindow).__TAURI_MOCK_DOCX_HOST__.revisionOf((request as { path: string }).path),
   }),
   glass_docx_search: ({ request }) => {
     const query = String((request as { query?: string } | undefined)?.query ?? '').toLowerCase();
@@ -2257,14 +2272,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       : [];
   },
   glass_docx_file_status: ({ request }) => {
-    const path = String((request as { path?: string } | undefined)?.path ?? '');
+    const { path, expected_revision: expected } = request as { path: string; expected_revision: { content_hash: string } };
     if ((((window as any).__TAURI_MOCK_MISSING_FILES__ ?? []) as string[]).includes(path)) {
       return { status: 'missing', current_revision: null };
     }
-    return {
-      status: 'unchanged',
-      current_revision: { byte_size: 2309, modified_millis: 1, content_hash: 'mock-docx-hash' },
-    };
+    const current = (window as MockDocxWindow).__TAURI_MOCK_DOCX_HOST__.revisionOf(path);
+    return { status: current.content_hash === expected.content_hash ? 'unchanged' : 'changed', current_revision: current };
   },
   glass_docx_resolve_anchor: ({ request }) => {
     const anchor = (request as { anchor?: Record<string, unknown> } | undefined)?.anchor ?? {};
@@ -2289,23 +2302,46 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
     app: (request as { app?: string } | undefined)?.app ?? 'default',
   }),
   // The reader's editing facade: the host writes a verified result to the
-  // next `_vNN` sibling and stamps the OS login name as author. The receipt
+  // next `_vNN` sibling (a working version is then saved in place) and
+  // stamps the OS login name as author. Like the core, it refuses a batch
+  // composed against any revision but the file's current one. The receipt
   // carries the full wire shape so the service's mapper is exercised.
   glass_docx_apply: ({ request }) => {
-    const { path, transaction } = request as {
-      path?: string;
-      transaction?: { edits?: Array<{ op: string; anchor?: Record<string, unknown> }> };
+    const { path, transaction, save } = request as {
+      path: string;
+      transaction: {
+        base_revision?: { byte_size: number; content_hash: string } | null;
+        edits: Array<{ op: string; anchor?: Record<string, unknown> }>;
+      };
+      save?: string;
     };
-    const source = String(path ?? '/tmp/mock.docx');
-    const edits = transaction?.edits ?? [];
+    const { base_revision: base, edits } = transaction;
+    const host = (window as MockDocxWindow).__TAURI_MOCK_DOCX_HOST__;
+    if (!base) throw new Error('glass_docx_apply requires base_revision — the revision glass_docx_open reported; reload the document and retry');
+    const current = host.revisionOf(path);
+    if (base.content_hash !== current.content_hash || base.byte_size !== current.byte_size) {
+      throw new Error(`transaction refused: it was composed against revision ${base.content_hash} (${base.byte_size} bytes) but the document is revision ${current.content_hash} (${current.byte_size} bytes). Inspect again and recompose.`);
+    }
+    const savedInPlace = save === 'working_version' && host.forked.includes(path);
+    let outputPath = path;
+    if (!savedInPlace) {
+      do {
+        const [, stem, version, extension] = /^(.*?)(?:_v(\d+))?\.(docx|docm)$/i.exec(outputPath) ?? [];
+        outputPath = `${stem}_v${String(Number(version ?? 1) + 1).padStart(2, '0')}.${extension}`;
+      } while (host.revisions[outputPath]);
+      if (save === 'working_version') host.forked.push(outputPath);
+    }
+    host.writes += 1;
+    const output = { byte_size: 2309 + 91 * host.writes, content_hash: `mock-docx-hash-${host.writes + 1}` };
+    host.revisions[outputPath] = { ...output, modified_millis: 1 + host.writes };
     return {
-      output_path: source.replace(/\.(docx|docm)$/i, '_v02.$1'),
-      saved_in_place: false,
-      revision: { byte_size: 2400, modified_millis: 2, content_hash: 'mock-docx-hash-2' },
+      output_path: outputPath,
+      saved_in_place: savedInPlace,
+      revision: host.revisions[outputPath],
       transaction: { ...transaction, author: 'mock-user', date: '2026-09-07T00:00:00Z' },
       receipt: {
-        base_revision: { byte_size: 2309, content_hash: 'mock-docx-hash' },
-        output_revision: { byte_size: 2400, content_hash: 'mock-docx-hash-2' },
+        base_revision: { byte_size: base.byte_size, content_hash: base.content_hash },
+        output_revision: output,
         base_revision_guarded: true,
         steps: edits.map((edit) => ({
           op: edit.op, part: 'word/document.xml', anchor: edit.anchor ?? null, tracked: false,
@@ -3491,6 +3527,15 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
       changed: [],
       writes: 0,
       histories: {},
+    };
+    // The GlassDocx mock host (see glass_docx_apply): the revision a save
+    // left at a path, the working versions it forked, and the write count.
+    const docxRevisions: MockDocxHost['revisions'] = {};
+    (window as MockDocxWindow).__TAURI_MOCK_DOCX_HOST__ = {
+      revisions: docxRevisions,
+      forked: [],
+      writes: 0,
+      revisionOf: (path) => docxRevisions[path] ?? { byte_size: 2309, modified_millis: 1, content_hash: 'mock-docx-hash' },
     };
     // Records one saved-file version the way record_file_version does. The
     // record carries every serde field of the Rust ArtifactVersionRecord
