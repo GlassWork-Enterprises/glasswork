@@ -119,24 +119,16 @@ CI fails while the file is stale.
    pnpm check    # typecheck + lint + frontend tests
    ```
 
-### Terminal semantic context
+### Terminal
 
-GlassWork terminal context is segmented by OSC 133 shell-integration
-marks when available. Snippets live in `resources/shell-integration/`:
+The Workroom terminal is a PTY spawned with `portable-pty`
+(`apps/desktop/src-tauri/src/pty/manager.rs`) and drawn by `@xterm/xterm`
+in the frontend (`apps/desktop/src/hooks/useTerminal.ts`). There is no
+other terminal backend, and the app does not parse terminal output into
+prompts or commands.
 
-```bash
-source resources/shell-integration/osc133.zsh   # zsh
-source resources/shell-integration/osc133.bash  # bash
-source resources/shell-integration/osc133.fish  # fish
-```
-
-Without those marks, terminal context intentionally degrades to
-whole-screen text instead of prompt-regex guessing. The default backend is
-`alacritty_terminal` (Apache-2.0). The optional `ghostty-vt-spike`
-feature pins `libghostty-vt`/`libghostty-vt-sys` 0.1.1
-(`MIT OR Apache-2.0`) and requires Zig 0.15.x for vendored builds. The
-sys crate vendors Ghostty native source at commit
-`bebca84668947bfc92b9a30ed58712e1c34eee1d`.
+`resources/shell-integration/` holds OSC 133 snippets for bash, zsh and
+fish. Nothing in the app reads those marks or loads the snippets today.
 
 ### Building for Production
 

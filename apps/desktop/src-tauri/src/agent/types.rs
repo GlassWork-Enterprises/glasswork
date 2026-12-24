@@ -11,55 +11,68 @@ pub struct RecordedLlmResult<T> {
 
 /// Named modes that change how the executor gates tool calls.
 ///
+/// One rule holds in EVERY mode and is not repeated per bullet: raw code
+/// execution — a shell command or a Python script — never runs on a
+/// mode's say-so. `ToolGate::evaluate_decision` narrows any `Allowed`
+/// for it to an approval of that exact call, and to a denial in `Plan`
+/// and `DontAsk`, which cannot ask
+/// (`raw_execution_capability_requires_call_consent_in_every_mode`).
+/// What a mode changes is how the bounded tools are gated.
+///
 /// - `Default`: existing behaviour — tool category + bash allowlist +
 ///   approval card govern. The ask position of the Glass Box switch
 ///   (`agent.askBeforeActing`) launches runs in this mode.
 /// - `Auto`: the auto position of the Glass Box switch (product decision,
-///   2026-08-12). The full gate pipeline runs, but approval
-///   junctures auto-allow — ledger writes, connector calls, risky
-///   shell, and destructive shell included. What stays live: bash
+///   2026-08-12). The full gate pipeline runs, but the approval
+///   junctures auto-allow for bounded tools — ledger writes, connector
+///   reads, and file access outside the run's workspace included. What
+///   still asks: every shell command and Python script (risky and
+///   destructive shell included), a connector call that is not a known
+///   read, and a call that reaches a workbook outside the run's earned
+///   scope (the prompt-injection guards). What stays live: bash
 ///   deny rules, sandbox denials, trust `Never` policies, resource
-///   deny rules, the trust audit log, and the run-scope binding —
-///   the one remaining prompt is a call that reaches a workbook
-///   outside the run's earned scope (the prompt-injection guard).
-///   Distinct from `Bypass`, which skips every juncture but the two hard
-///   denials that hold in every mode: sandbox denials and bash deny rules.
+///   deny rules, and the trust audit log.
+///   Distinct from `Bypass`, which skips every bounded-tool juncture
+///   but the two hard denials that hold in every mode: sandbox denials
+///   and bash deny rules.
 /// - `AcceptEdits`: the "I'm watching, don't ask me to confirm every
 ///   edit in this project" mode, and the posture a Code run launches
-///   with when Auto-apply is on. The gate promotes ONE juncture, trust
-///   (`ToolGate::decision`), so what runs unprompted is: file writes
-///   inside the run's workspace, and the Write-risk shell the trust
-///   refinement flags — package installs, `git commit`, `git push`,
-///   `curl -o`, output redirects. What still prompts: any command a
-///   bash allowlist rule matches (deletion, messaging sends, and the
-///   git commands that discard work — `reset --hard`, `clean`,
-///   `checkout --`, `restore`, `stash drop`, `branch -D`), a mutating
-///   path OUTSIDE the workspace allowlist, and any tool call whose
-///   category is `Destructive` (`rm -rf`, `drop table`, `mkfs`). Hard
-///   denials — bash deny rules, sandbox denials, trust `Never` — are
-///   untouched, as in every mode; `Bypass` keeps the first two.
+///   with when Auto-apply is on (`effective_permission_mode` also
+///   clamps a Code run's `Auto` and `Bypass` to it). The gate promotes
+///   ONE juncture, trust (`ToolGate::admit`), so what runs unprompted
+///   is bounded tool calls: file edits inside the run's workspace, and
+///   tools whose trust policy would otherwise ask. What still prompts:
+///   every shell command and Python script, the everyday ones included
+///   — package installs, `git commit`, `git push`, `curl -o`, output
+///   redirects — as well as deletion, messaging sends, and the git
+///   commands that discard work; a connector call that is not a known
+///   read; a path OUTSIDE the workspace allowlist; and any tool call
+///   whose category is `Destructive`. Hard denials — bash deny rules,
+///   sandbox denials, trust `Never` — are untouched, as in every mode;
+///   `Bypass` keeps the first two.
 /// - `Plan`: only `Read`-category tools stay in the manifest
 ///   (`tool_registry::tool_visible_for_mode`) — the agent literally
 ///   can't request the rest — and the system prompt gains the
 ///   plan-mode contract (`profile_prompts::permission_mode_block`):
 ///   deliver a plan, never claim execution, end by telling the user
 ///   to use Implement to start execution. Used for "show me what you'd do"
-///   runs. Plan is promptless by contract, so the one juncture that
-///   could still change the disk — `shell` is a `Read`-category tool
-///   and stays in the manifest — DENIES instead of asking: a command
-///   matching a bash allowlist rule (`rm file.txt`, `git reset
-///   --hard`) is refused by name, not executed and not prompted.
+///   runs. Plan is promptless by contract: `shell` and `python` are
+///   `Write`-category and leave the manifest, and the gate DENIES
+///   every shell command and Python script that reaches it anyway,
+///   `ls` included, instead of asking.
 /// - `DontAsk`: no approval prompt is ever shown, so every juncture
-///   that would ask DENIES instead. More than the allowlist's
-///   `Allowed` rules still runs: a command no rule matches whose trust
-///   risk is read-only, tools carrying an `Auto` trust policy
+///   that would ask DENIES instead — every shell command and Python
+///   script included, though both carry an `Auto` trust policy. What
+///   still runs: bounded tools carrying an `Auto` trust policy
 ///   (`search`, `text_edit`, `todo_write`, `inspect`, `result_slice`),
-///   and file access the sandbox allows outright — reads anywhere, and
-///   writes inside the run's workspace. For unattended agent runs
-///   where the user has accepted that contract.
-/// - `Bypass`: skips approval and trust prompts while the sandbox's
-///   blocked-path protections and the user's bash deny rules still apply. This is the typed form of
-///   the legacy `full_access` run setting.
+///   and file access the sandbox allows outright — reads and writes
+///   inside the run's workspace. For unattended agent runs where the
+///   user has accepted that contract.
+/// - `Bypass`: skips approval and trust prompts for bounded tools while
+///   the sandbox's blocked-path protections and the user's bash deny
+///   rules still apply. Shell commands and Python scripts still ask,
+///   call by call. This is the typed form of the legacy `full_access`
+///   run setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionMode {
