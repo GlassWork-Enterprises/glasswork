@@ -616,7 +616,7 @@ fn pid_alive(_pid: u32) -> bool {
 /// database still has a migration ahead of it. A unit test pins it to
 /// the real sequence, so forgetting the bump fails `cargo test` instead
 /// of silently skipping the pre-migration backup.
-const LATEST_MIGRATION_ID: i64 = 78;
+const LATEST_MIGRATION_ID: i64 = 79;
 
 fn backup_database_before_migrations(
     db_path: &Path,
@@ -2554,6 +2554,62 @@ pub fn run_migrations(conn: &Connection) -> Result<(), Box<dyn std::error::Error
         "add_provider_follows_app_to_sessions",
         &["ALTER TABLE sessions ADD COLUMN provider_follows_app INTEGER NOT NULL DEFAULT 0
            CHECK (provider_follows_app IN (0, 1) AND (provider_follows_app = 0 OR provider_pinned = 0))"],
+    )?;
+
+    // Migration 79: index every foreign-key child column that had none.
+    // Deleting a parent looks up its children by that column, so without an
+    // index each deleted row scanned the whole child table, and purging one
+    // thread slowed with every other thread's history. Nullable columns get
+    // a partial index: most hold NULL, and a NULL row then costs no write.
+    // `tests/migration_round_trip.rs` holds later migrations to this
+    // (FK INDEX LOCK).
+    apply_migration_multi(
+        conn,
+        79,
+        "index_foreign_key_child_columns",
+        &[
+            "CREATE INDEX IF NOT EXISTS idx_conversation_ledger_events_causal_event_id_fk
+                ON conversation_ledger_events(causal_event_id)
+                WHERE causal_event_id IS NOT NULL",
+            "CREATE INDEX IF NOT EXISTS idx_conversation_ledger_events_parent_event_id_fk
+                ON conversation_ledger_events(parent_event_id)
+                WHERE parent_event_id IS NOT NULL",
+            "CREATE INDEX IF NOT EXISTS idx_conversations_session_id_fk
+                ON conversations(session_id)",
+            "CREATE INDEX IF NOT EXISTS idx_execution_traces_session_id_fk
+                ON execution_traces(session_id)",
+            "CREATE INDEX IF NOT EXISTS idx_messages_session_id_fk
+                ON messages(session_id)",
+            "CREATE INDEX IF NOT EXISTS idx_run_events_parent_event_id_fk
+                ON run_events(parent_event_id)
+                WHERE parent_event_id IS NOT NULL",
+            "CREATE INDEX IF NOT EXISTS idx_sessions_project_id_fk
+                ON sessions(project_id)
+                WHERE project_id IS NOT NULL",
+            "CREATE INDEX IF NOT EXISTS idx_thread_branches_active_leaf_message_id_fk
+                ON thread_branches(active_leaf_message_id)
+                WHERE active_leaf_message_id IS NOT NULL",
+            "CREATE INDEX IF NOT EXISTS idx_thread_branches_forked_from_message_id_fk
+                ON thread_branches(forked_from_message_id)
+                WHERE forked_from_message_id IS NOT NULL",
+            "CREATE INDEX IF NOT EXISTS idx_thread_branches_parent_branch_id_fk
+                ON thread_branches(parent_branch_id)
+                WHERE parent_branch_id IS NOT NULL",
+            "CREATE INDEX IF NOT EXISTS idx_thread_branches_root_message_id_fk
+                ON thread_branches(root_message_id)
+                WHERE root_message_id IS NOT NULL",
+            "CREATE INDEX IF NOT EXISTS idx_thread_messages_retry_of_message_id_fk
+                ON thread_messages(retry_of_message_id)
+                WHERE retry_of_message_id IS NOT NULL",
+            "CREATE INDEX IF NOT EXISTS idx_thread_runs_assistant_message_id_fk
+                ON thread_runs(assistant_message_id)
+                WHERE assistant_message_id IS NOT NULL",
+            "CREATE INDEX IF NOT EXISTS idx_thread_runs_user_message_id_fk
+                ON thread_runs(user_message_id)",
+            "CREATE INDEX IF NOT EXISTS idx_workroom_artifacts_action_id_fk
+                ON workroom_artifacts(action_id)
+                WHERE action_id IS NOT NULL",
+        ],
     )?;
 
     tracing::info!("Database migrations complete");

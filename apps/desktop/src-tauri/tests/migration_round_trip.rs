@@ -1379,3 +1379,47 @@ fn migration_75_leaves_legacy_sessions_unpinned() {
         "the stored provider columns are untouched"
     );
 }
+
+/// FK INDEX LOCK: deleting a parent row makes SQLite look up its children by
+/// every foreign-key column. A column that no index serves turns each deleted
+/// row into a full scan of the child table, so one thread's purge slowed with
+/// every other thread's history. The columns come from the live schema, so a
+/// foreign key added by any later migration is held to the same rule.
+#[test]
+fn every_foreign_key_child_lookup_uses_an_index() {
+    let conn = fresh_db();
+    glasswork_lib::storage::db::run_migrations(&conn).expect("migrations failed");
+    let keys: Vec<(String, String)> = conn
+        .prepare(
+            "SELECT child.name, group_concat(quote(key.\"from\") || ' = ?', ' AND ')
+             FROM sqlite_schema AS child, pragma_foreign_key_list(child.name) AS key
+             WHERE child.type = 'table'
+             GROUP BY child.name, key.id",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(!keys.is_empty(), "the schema declares foreign keys");
+
+    let mut scans = Vec::new();
+    for (table, columns) in keys {
+        let lookup = columns.replace('\'', "\"");
+        let plan: String = conn
+            .query_row(
+                &format!("EXPLAIN QUERY PLAN SELECT 1 FROM \"{table}\" WHERE {lookup}"),
+                rusqlite::params_from_iter(lookup.matches('?').map(|_| "id")),
+                |row| row.get(3),
+            )
+            .unwrap();
+        if !plan.starts_with("SEARCH") {
+            scans.push(format!("{table}: {lookup}"));
+        }
+    }
+    assert!(
+        scans.is_empty(),
+        "add an index that starts with each of these foreign-key columns:\n{}",
+        scans.join("\n")
+    );
+}
