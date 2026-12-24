@@ -11,7 +11,6 @@ import type {
   CloudDatabase,
   CreateApiTokenInput,
   DesktopAuthCodeInput,
-  DesktopAuthCodeRecord,
   DownloadEventInput,
   IdentityProvider,
   IdentityUserInput,
@@ -105,7 +104,7 @@ export class BaseFakeCloudDatabase implements CloudDatabase {
     ['workos:workos-user-1', { id: 'user-1', email: 'test@example.com' }],
     ['clerk:clerk-user-1', { id: 'user-1', email: 'test@example.com' }],
   ]);
-  desktopAuthCodes = new Map<string, DesktopAuthCodeRecord>();
+  desktopAuthCodes = new Map<string, Omit<DesktopAuthCodeInput, 'codeHash'>>();
 
   async ready(): Promise<void> {
     if (this.readyError) throw this.readyError;
@@ -197,6 +196,10 @@ export class BaseFakeCloudDatabase implements CloudDatabase {
     this.organizationEntitlements.push({ workosOrganizationId, entitlements, source });
   }
 
+  async hasWorkOsEvent(id: string): Promise<boolean> {
+    return this.workOsEvents.some((event) => event.id === id);
+  }
+
   async recordWorkOsEvent(input: WorkOsEventInput): Promise<boolean> {
     if (this.workOsEvents.some((event) => event.id === input.id)) return false;
     this.workOsEvents.push(input);
@@ -220,16 +223,17 @@ export class BaseFakeCloudDatabase implements CloudDatabase {
 
   async createDesktopAuthCode(input: DesktopAuthCodeInput): Promise<void> {
     this.desktopAuthCodes.set(input.codeHash, {
-      token: input.token,
+      userId: input.userId,
       state: input.state,
       expiresAt: input.expiresAt,
     });
   }
 
-  async consumeDesktopAuthCode(codeHash: string): Promise<DesktopAuthCodeRecord | null> {
-    const record = this.desktopAuthCodes.get(codeHash) ?? null;
+  async consumeDesktopAuthCode(codeHash: string, state: string): Promise<string | null> {
+    const record = this.desktopAuthCodes.get(codeHash);
+    if (!record || record.state !== state || record.expiresAt <= new Date()) return null;
     this.desktopAuthCodes.delete(codeHash);
-    return record;
+    return record.userId;
   }
 
   async deleteExpiredDesktopAuthCodes(at = new Date()): Promise<void> {

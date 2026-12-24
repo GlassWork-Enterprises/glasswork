@@ -32,7 +32,7 @@ async function extractHandoffCallbackUrl(res: Response): Promise<URL> {
 }
 
 function decodeState(state: string): Record<string, unknown> {
-  return JSON.parse(Buffer.from(state, 'base64url').toString('utf8')) as Record<string, unknown>;
+  return JSON.parse(Buffer.from(state.split('.')[1]!, 'base64url').toString('utf8')) as Record<string, unknown>;
 }
 
 describe('desktop auth routes', () => {
@@ -180,10 +180,9 @@ describe('desktop auth routes', () => {
     assert.equal(database.identityUsers.length, 1);
     assert.equal(database.identityUsers[0]?.provider, 'workos');
     assert.equal(database.identityUsers[0]?.identityId, 'workos-user-1');
-    assert.equal(database.tokensCreated.length, 1);
-    assert.equal(database.tokensCreated[0]?.tokenHash, hashApiToken('gw_test_abc123def456'));
-    assert.equal(database.tokensCreated[0]?.label, 'Desktop');
-    assert.equal(database.tokensCreated[0]?.userId, 'user-1');
+    // No token exists until the desktop exchanges the code.
+    assert.equal(database.tokensCreated.length, 0);
+    assert.deepEqual([...database.desktopAuthCodes.values()].map(({ userId, state }) => ({ userId, state })), [{ userId: 'user-1', state: 'xyz' }]);
 
     const exchange = await app.fetch(new Request('http://localhost/auth/desktop-token', {
       method: 'POST',
@@ -192,6 +191,9 @@ describe('desktop auth routes', () => {
     }));
     assert.equal(exchange.status, 200);
     assert.deepEqual(await exchange.json(), { token: 'gw_test_abc123def456' });
+    assert.deepEqual(database.tokensCreated, [
+      { userId: 'user-1', tokenHash: hashApiToken('gw_test_abc123def456'), label: 'Desktop' },
+    ]);
 
     const replay = await app.fetch(new Request('http://localhost/auth/desktop-token', {
       method: 'POST',
@@ -199,6 +201,7 @@ describe('desktop auth routes', () => {
       body: JSON.stringify({ code, state: 'xyz' }),
     }));
     assert.equal(replay.status, 400);
+    assert.equal(database.tokensCreated.length, 1);
   });
 
   it('GET /auth/workos/callback redirects web Pro signups to Stripe checkout', async () => {
@@ -213,7 +216,11 @@ describe('desktop auth routes', () => {
     const state = new URL(start.headers.get('location')!).searchParams.get('state');
     assert.ok(state);
 
-    const callback = await app.fetch(new Request(`http://localhost/auth/workos/callback?code=real&state=${state}`));
+    const cookie = start.headers.get('set-cookie')!;
+    assert.match(cookie, /^gw_web_signup=[0-9a-f]{32};.*HttpOnly; Secure; SameSite=Lax/);
+    const callback = await app.fetch(new Request(`http://localhost/auth/workos/callback?code=real&state=${state}`, {
+      headers: { cookie: cookie.split(';')[0]! },
+    }));
     assert.equal(callback.status, 302);
     const location = new URL(callback.headers.get('location')!);
     assert.equal(location.origin + location.pathname, 'https://buy.stripe.com/test_123');
@@ -222,7 +229,55 @@ describe('desktop auth routes', () => {
     assert.equal(database.tokensCreated.length, 0);
   });
 
-  it('POST /auth/desktop-token rejects state mismatches', async () => {
+  it('GET /auth/workos/callback returns a web signup to the page it came from', async () => {
+    const app = createApp({ database: new AuthFakeDb(), enableLogger: false, authenticateWorkOsCode: async () => fakeWorkOsIdentity() });
+    const follow = async (returnTo: string) => {
+      const start = await app.fetch(new Request(`http://localhost/auth/web-start?returnTo=${encodeURIComponent(returnTo)}`));
+      const state = new URL(start.headers.get('location')!).searchParams.get('state');
+      const callback = await app.fetch(new Request(`http://localhost/auth/workos/callback?code=real&state=${state}`, {
+        headers: { cookie: start.headers.get('set-cookie')!.split(';')[0]! },
+      }));
+      return callback.headers.get('location');
+    };
+    assert.equal(await follow('/download?from=signup'), 'https://www.glasswork.app/download?from=signup');
+    assert.equal(await follow('https://evil.example/'), 'https://www.glasswork.app/pricing?signup=complete');
+  });
+
+  it('GET /auth/workos/callback refuses a web state it did not sign or issue to this browser', async () => {
+    const database = new AuthFakeDb();
+    let authenticated = 0;
+    const app = createApp({
+      database,
+      enableLogger: false,
+      authenticateWorkOsCode: async () => {
+        authenticated += 1;
+        return fakeWorkOsIdentity();
+      },
+    });
+    const start = await app.fetch(new Request('http://localhost/auth/web-start'));
+    const issued = new URL(start.headers.get('location')!).searchParams.get('state')!;
+    const cookie = start.headers.get('set-cookie')!.split(';')[0]!;
+    const { nonce } = decodeState(issued);
+    const payload = Buffer.from(JSON.stringify({ nonce, plan: 'free', returnTo: 'https://evil.example/' })).toString('base64url');
+    for (const [name, state, headers] of [
+      ['rewritten payload', `web.${payload}.${issued.split('.')[2]}`, { cookie }],
+      ['no signature', `web.${payload}`, { cookie }],
+      ['another browser', issued, {}],
+      ['another sign-up', issued, { cookie: 'gw_web_signup=0123456789abcdef0123456789abcdef' }],
+    ] as Array<[string, string, Record<string, string>]>) {
+      const res = await app.fetch(new Request(`http://localhost/auth/workos/callback?code=real&state=${state}`, { headers }));
+      assert.equal(res.headers.get('location'), 'https://www.glasswork.app/pricing?signup=expired', name);
+    }
+    assert.equal(authenticated, 0);
+
+    // The unsigned state this service used to issue is no web state now: it
+    // can only end at the desktop, never at the page it names.
+    const unsigned = Buffer.from(JSON.stringify({ flow: 'web', nonce, plan: 'free', returnTo: 'https://evil.example/' })).toString('base64url');
+    const old = await app.fetch(new Request(`http://localhost/auth/workos/callback?code=real&state=${unsigned}`, { headers: { cookie } }));
+    assert.equal((await extractHandoffCallbackUrl(old)).protocol, 'glasswork:');
+  });
+
+  it('POST /auth/desktop-token rejects a wrong state without using up the code', async () => {
     const database = new AuthFakeDb();
     const app = createApp({
       database,
@@ -239,6 +294,15 @@ describe('desktop auth routes', () => {
       body: JSON.stringify({ code, state: 'wrong' }),
     }));
     assert.equal(exchange.status, 400);
+    assert.equal(database.tokensCreated.length, 0);
+
+    const rightful = await app.fetch(new Request('http://localhost/auth/desktop-token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, state: 'right' }),
+    }));
+    assert.equal(rightful.status, 200);
+    assert.deepEqual(await rightful.json(), { token: 'gw_test_state' });
   });
 
   it('OPTIONS /auth/desktop-token allows desktop webview exchange requests', async () => {
@@ -289,6 +353,6 @@ describe('desktop auth routes', () => {
     assert.equal(callbackUrl.hostname + callbackUrl.pathname, 'auth/callback');
     assert.equal(database.identityUsers.length, 1);
     assert.equal(database.identityUsers[0]?.identityId, 'workos-new');
-    assert.equal(database.tokensCreated.length, 1);
+    assert.equal(database.desktopAuthCodes.size, 1);
   });
 });

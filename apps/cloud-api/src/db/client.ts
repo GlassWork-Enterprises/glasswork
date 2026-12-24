@@ -18,6 +18,7 @@ export interface IdentityUserInput {
   identityId: string;
   email: string;
   name?: string | null;
+  /** Absent or null: keep the stored plan (a new row starts `free`). */
   plan?: string | null;
   planSource?: string | null;
   stripeCustomerId?: string | null;
@@ -42,6 +43,7 @@ export interface AccountSummary {
 export interface OrganizationInput {
   workosOrganizationId: string;
   name: string;
+  /** Absent or null: keep the stored plan (a new row starts `free`). */
   plan?: string | null;
   planSource?: string | null;
   stripeCustomerId?: string | null;
@@ -92,13 +94,7 @@ export interface CreateApiTokenInput {
 
 export interface DesktopAuthCodeInput {
   codeHash: string;
-  token: string;
-  state: string;
-  expiresAt: Date;
-}
-
-export interface DesktopAuthCodeRecord {
-  token: string;
+  userId: string;
   state: string;
   expiresAt: Date;
 }
@@ -337,11 +333,14 @@ export interface CloudDatabase {
   upsertOrganizationMembership(input: OrganizationMembershipInput): Promise<void>;
   markOrganizationMembershipDeleted(workosMembershipId: string): Promise<void>;
   setOrganizationEntitlements(workosOrganizationId: string, entitlements: readonly string[], source?: string): Promise<void>;
+  hasWorkOsEvent(id: string): Promise<boolean>;
   recordWorkOsEvent(input: WorkOsEventInput): Promise<boolean>;
   listApiTokens(userId: string): Promise<ApiTokenRecord[]>;
   createApiToken(input: CreateApiTokenInput): Promise<ApiTokenRecord>;
   createDesktopAuthCode(input: DesktopAuthCodeInput): Promise<void>;
-  consumeDesktopAuthCode(codeHash: string): Promise<DesktopAuthCodeRecord | null>;
+  /** Use up an unexpired code issued for `state` and name its user; any
+   *  other code or state changes nothing and answers null. */
+  consumeDesktopAuthCode(codeHash: string, state: string): Promise<string | null>;
   deleteExpiredDesktopAuthCodes(at?: Date): Promise<void>;
   createAlphaRequest(input: AlphaRequestInput): Promise<void>;
   recordProductEvents(userId: string, events: ProductAnalyticsEventInput[]): Promise<void>;
@@ -366,12 +365,6 @@ interface ApiTokenUserRow extends QueryResultRow {
   email: string;
   token_id: string;
   token_hash: string;
-}
-
-interface DesktopAuthCodeRow extends QueryResultRow {
-  token: string;
-  state: string;
-  expires_at: string | Date;
 }
 
 export class PostgresCloudDatabase implements CloudDatabase {
@@ -411,13 +404,13 @@ export class PostgresCloudDatabase implements CloudDatabase {
           deleted_at,
           updated_at
         )
-        VALUES ($1, $2, lower($3), $4, $5, $6, $7, $8, NULL, now())
+        VALUES ($1, $2, lower($3), $4, COALESCE($5, 'free'), $6, $7, $8, NULL, now())
         ON CONFLICT (${column}) WHERE ${column} IS NOT NULL DO UPDATE SET
           identity_provider = EXCLUDED.identity_provider,
           email = EXCLUDED.email,
           name = COALESCE(EXCLUDED.name, users.name),
-          plan = COALESCE(EXCLUDED.plan, users.plan),
-          plan_source = COALESCE(EXCLUDED.plan_source, users.plan_source),
+          plan = COALESCE($5, users.plan),
+          plan_source = CASE WHEN $5::text IS NULL THEN users.plan_source ELSE EXCLUDED.plan_source END,
           stripe_customer_id = COALESCE(EXCLUDED.stripe_customer_id, users.stripe_customer_id),
           last_signed_in_at = COALESCE(EXCLUDED.last_signed_in_at, users.last_signed_in_at),
           deleted_at = NULL,
@@ -429,7 +422,7 @@ export class PostgresCloudDatabase implements CloudDatabase {
         input.identityId,
         input.email,
         input.name ?? null,
-        input.plan || 'free',
+        input.plan ?? null,
         input.planSource || 'workos',
         input.stripeCustomerId ?? null,
         input.lastSignedInAt?.toISOString() ?? null,
@@ -615,11 +608,11 @@ export class PostgresCloudDatabase implements CloudDatabase {
           deleted_at,
           updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, NULL, now())
+        VALUES ($1, $2, COALESCE($3, 'free'), $4, $5, $6::jsonb, $7::jsonb, NULL, now())
         ON CONFLICT (workos_organization_id) DO UPDATE SET
           name = EXCLUDED.name,
-          plan = COALESCE(EXCLUDED.plan, organizations.plan),
-          plan_source = COALESCE(EXCLUDED.plan_source, organizations.plan_source),
+          plan = COALESCE($3, organizations.plan),
+          plan_source = CASE WHEN $3::text IS NULL THEN organizations.plan_source ELSE EXCLUDED.plan_source END,
           stripe_customer_id = COALESCE(EXCLUDED.stripe_customer_id, organizations.stripe_customer_id),
           domains = EXCLUDED.domains,
           metadata = EXCLUDED.metadata,
@@ -630,7 +623,7 @@ export class PostgresCloudDatabase implements CloudDatabase {
       [
         input.workosOrganizationId,
         input.name,
-        input.plan || 'free',
+        input.plan ?? null,
         input.planSource || 'workos',
         input.stripeCustomerId ?? null,
         JSON.stringify(input.domains ?? []),
@@ -775,6 +768,11 @@ export class PostgresCloudDatabase implements CloudDatabase {
     }
   }
 
+  async hasWorkOsEvent(id: string): Promise<boolean> {
+    const result = await this.pool.query('SELECT 1 FROM workos_events WHERE id = $1', [id]);
+    return (result.rowCount || 0) > 0;
+  }
+
   async recordWorkOsEvent(input: WorkOsEventInput): Promise<boolean> {
     const result = await this.pool.query(
       `
@@ -901,34 +899,28 @@ export class PostgresCloudDatabase implements CloudDatabase {
   async createDesktopAuthCode(input: DesktopAuthCodeInput): Promise<void> {
     await this.pool.query(
       `
-        INSERT INTO desktop_auth_codes (code_hash, token, state, expires_at)
+        INSERT INTO desktop_auth_codes (code_hash, user_id, state, expires_at)
         VALUES ($1, $2, $3, $4)
       `,
       [
         input.codeHash,
-        input.token,
+        input.userId,
         input.state,
         input.expiresAt.toISOString(),
       ]
     );
   }
 
-  async consumeDesktopAuthCode(codeHash: string): Promise<DesktopAuthCodeRecord | null> {
-    const res = await this.pool.query<DesktopAuthCodeRow>(
+  async consumeDesktopAuthCode(codeHash: string, state: string): Promise<string | null> {
+    const res = await this.pool.query<{ user_id: string }>(
       `
         DELETE FROM desktop_auth_codes
-        WHERE code_hash = $1
-        RETURNING token, state, expires_at
+        WHERE code_hash = $1 AND state = $2 AND expires_at > now()
+        RETURNING user_id
       `,
-      [codeHash]
+      [codeHash, state]
     );
-    const row = res.rows[0];
-    if (!row) return null;
-    return {
-      token: row.token,
-      state: row.state,
-      expiresAt: new Date(row.expires_at),
-    };
+    return res.rows[0]?.user_id ?? null;
   }
 
   async deleteExpiredDesktopAuthCodes(at = new Date()): Promise<void> {
