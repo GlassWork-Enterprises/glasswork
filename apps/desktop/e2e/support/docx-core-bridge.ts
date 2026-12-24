@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { zipPart } from './slides-core-bridge';
 
 /**
  * The REAL GlassDocx core behind the e2e IPC mock.
@@ -359,7 +360,7 @@ export async function startDocxCoreBridge(fixture: string): Promise<DocxCoreBrid
     url: `http://127.0.0.1:${address.port}`,
     sourcePath,
     imagePath,
-    part: (path, name) => execFileSync('unzip', ['-p', path, name], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }),
+    part: zipPart,
     inspect,
     sha,
     close: () => new Promise<void>((done) => server.close(() => {
