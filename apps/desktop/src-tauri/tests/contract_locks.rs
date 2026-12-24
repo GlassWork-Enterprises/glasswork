@@ -1451,7 +1451,7 @@ fn top_level_entries(text: &str) -> Vec<String> {
 /// just errors in the built app. For every registered command, every call
 /// site must send an object literal whose keys are the command's parameters
 /// (an `Option` may be left out). Injected parameters (state, app handle,
-/// window, channel) are not arguments.
+/// window) are not arguments; a `Channel` is one, sent under its own name.
 #[test]
 fn every_invoke_names_the_parameters_its_command_takes() {
     let rust: String = rust_sources()
@@ -1459,7 +1459,7 @@ fn every_invoke_names_the_parameters_its_command_takes() {
         .map(|(_, text)| text + "\n")
         .collect();
     let files = frontend_files();
-    let injected = regex::Regex::new(r"State<|AppHandle|Window|Channel<").unwrap();
+    let injected = regex::Regex::new(r"State<|AppHandle|Window").unwrap();
     let mut problems: Vec<String> = Vec::new();
     let mut calls = 0;
 
