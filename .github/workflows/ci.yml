@@ -212,8 +212,15 @@ jobs:
             speech-dispatcher \
             patchelf
 
+      # Pinned: a floating `stable` adds Clippy lints with each Rust release,
+      # and under `-D warnings` one new lint turns main red with no change
+      # here (1.101.0 did, 2026-12-22). Raise the version on purpose, with
+      # the fixes it asks for. A pinned toolchain installs with the minimal
+      # profile, so the components this job runs are named.
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.101.0
+        with:
+          components: rustfmt, clippy
 
 
       - name: Cache Cargo
