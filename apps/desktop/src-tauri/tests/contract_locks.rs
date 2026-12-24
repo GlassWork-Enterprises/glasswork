@@ -127,11 +127,32 @@ fn step_env(step: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The gates and the installers use one compiler, so a release is never built
+/// by a Rust the tests did not run on.
+#[test]
+fn ci_and_release_use_one_rust_toolchain() {
+    let action = regex::Regex::new(r"dtolnay/rust-toolchain@(\S+)").unwrap();
+    let sources = [workflow("ci.yml"), workflow("release.yml")];
+    let versions: BTreeSet<&str> = sources
+        .iter()
+        .flat_map(|source| action.captures_iter(source))
+        .map(|found| found.get(1).unwrap().as_str())
+        .collect();
+    assert_eq!(versions.len(), 1, "one pinned Rust version: {versions:?}");
+    assert!(
+        versions
+            .iter()
+            .all(|version| version.starts_with(|first: char| first.is_ascii_digit())),
+        "a version, not a channel: {versions:?}"
+    );
+}
+
 /// Release preflight runs the same e2e and license gates as every push:
 /// CI's real-core setup (without it pdf-reader-real-core.spec.ts skips),
 /// CI's npm and THIRD_PARTY_LICENSES.md checks (that file ships in every
-/// installer), and CI's cargo-deny license job plus the bans that fence the
-/// version-wide zip and quick-xml ignores `cargo audit` reads, step for step.
+/// installer), CI's advisory, cloud API, eval corpus and grader checks, and
+/// CI's cargo-deny license job plus the bans that fence the version-wide zip
+/// and quick-xml ignores `cargo audit` reads, step for step.
 #[test]
 fn release_preflight_repeats_cis_e2e_and_license_gates() {
     let ci = workflow("ci.yml");
@@ -162,6 +183,49 @@ fn release_preflight_repeats_cis_e2e_and_license_gates() {
             workflow_step(&release_web, name),
             workflow_step(&workflow_steps(&workflow_job(&ci, job)), name),
             "release.yml preflight-web must repeat ci.yml {job} `{name}`"
+        );
+    }
+    for (release_job, job, name) in [
+        (
+            "preflight-rust-checks",
+            "rust-audit",
+            "Audit Rust dependencies",
+        ),
+        (
+            "preflight-rust-checks",
+            "rust-audit",
+            "Audit the other Cargo workspaces",
+        ),
+        (
+            "preflight-cloud-and-graders",
+            "cloud-api",
+            "TypeScript type check (cloud-api)",
+        ),
+        (
+            "preflight-cloud-and-graders",
+            "cloud-api",
+            "Cloud API tests",
+        ),
+        (
+            "preflight-cloud-and-graders",
+            "test",
+            "Validate eval task corpus",
+        ),
+        (
+            "preflight-cloud-and-graders",
+            "eval-grader",
+            "Grader self-test",
+        ),
+        (
+            "preflight-cloud-and-graders",
+            "eval-grader",
+            "Safety gate self-tests",
+        ),
+    ] {
+        assert_eq!(
+            workflow_step(&workflow_steps(&workflow_job(&release, release_job)), name),
+            workflow_step(&workflow_steps(&workflow_job(&ci, job)), name),
+            "release.yml {release_job} must repeat ci.yml {job} `{name}`"
         );
     }
     let bans = "Check reviewed parents of old zip and quick-xml copies";
@@ -305,6 +369,17 @@ fn the_latency_gates_run_in_a_workflow_and_stay_out_of_the_default_e2e_run() {
         assert!(
             job.contains(&format!("- browser: {browser}\n")),
             "substrate-latency.yml no longer runs the gates in {browser}"
+        );
+    }
+    // The bundle under test is built from every workspace package it names.
+    let paths = workflow("substrate-latency.yml");
+    let package = regex::Regex::new(r#""@glasswork/([a-z-]+)": "workspace:"#).unwrap();
+    for found in package.captures_iter(&read("../package.json")) {
+        let filter = format!("      - 'packages/{}/**'\n", &found[1]);
+        assert_eq!(
+            paths.matches(&filter).count(),
+            2,
+            "substrate-latency.yml must run on pushes and pull requests that touch {filter}"
         );
     }
     // A pull request also builds the base's bundle and hands it to the

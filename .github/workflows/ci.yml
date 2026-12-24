@@ -704,7 +704,7 @@ jobs:
       # inside the first test, cold, against its timeout: prebuilt, they
       # cannot spend a retry on a compile.
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -779,7 +779,7 @@ jobs:
           version: 10.28.1
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -974,7 +974,7 @@ jobs:
           version: 10.28.1
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -1046,7 +1046,7 @@ jobs:
           version: 10.28.1
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -1136,7 +1136,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -1182,7 +1182,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -1207,7 +1207,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Setup Node.js
         uses: actions/setup-node@v6

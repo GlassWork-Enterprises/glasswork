@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -27,14 +27,18 @@ jobs:
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"
           echo "Checking commits ${BASE_SHA}..${HEAD_SHA}"
 
+          # Listed first: a failure inside `< <(...)` would leave the loop no
+          # commits and pass the check.
+          commits="$(git rev-list --no-merges "${BASE_SHA}..${HEAD_SHA}")"
+
           missing=0
-          while IFS= read -r sha; do
+          for sha in $commits; do
             if ! git log -1 --format=%B "$sha" | grep -qiE '^Signed-off-by: .+ <.+@.+>$'; then
               echo "::error::Commit $sha is missing a Signed-off-by line."
               echo "  Subject: $(git log -1 --format=%s "$sha")"
               missing=$((missing + 1))
             fi
-          done < <(git rev-list --no-merges "${BASE_SHA}..${HEAD_SHA}")
+          done
 
           if [ "$missing" -gt 0 ]; then
             echo ""
