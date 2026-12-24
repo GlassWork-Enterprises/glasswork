@@ -244,6 +244,9 @@ fn a_program_that_ignores_its_input_blocks_no_other_terminal() {
     manager.write("b", b"still here\n").unwrap();
     other.wait_for_text("still here");
     assert_closes_promptly(&manager, "a");
-    assert!(writer.join().unwrap(), "the write should fail on close");
+    assert!(
+        super::join_within(writer, PROMPT, "close did not release the writer"),
+        "the write should fail on close"
+    );
     manager.close_session("b");
 }

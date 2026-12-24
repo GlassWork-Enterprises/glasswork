@@ -60,6 +60,8 @@ pub struct ShellRequest {
 /// ignores its input, and must not hold up a resize or a close.
 struct PtySession {
     writer: Mutex<Box<dyn Write + Send>>,
+    #[cfg(unix)]
+    cancel_io: std::os::unix::net::UnixStream,
     /// None once closed.
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
@@ -75,9 +77,14 @@ impl PtySession {
             pixel_width: 0,
             pixel_height: 0,
         })?;
+        #[cfg(unix)]
+        let (io, cancel_io) = super::unix_io::TerminalIo::open(&*pair.master)?;
+        #[cfg(unix)]
+        let (reader, writer): (Box<dyn Read + Send>, Box<dyn Write + Send>) =
+            (Box::new(io.clone()), Box::new(io));
         let child = pair.slave.spawn_command(request.command)?;
-        let reader = pair.master.try_clone_reader()?;
-        let writer = pair.master.take_writer()?;
+        #[cfg(not(unix))]
+        let (reader, writer) = (pair.master.try_clone_reader()?, pair.master.take_writer()?);
 
         let output = Arc::new(OutputFlow::default());
         output.attach(view);
@@ -86,6 +93,8 @@ impl PtySession {
 
         Ok(Self {
             writer: Mutex::new(writer),
+            #[cfg(unix)]
+            cancel_io,
             master: Mutex::new(Some(pair.master)),
             child: Mutex::new(child),
             output,
@@ -123,9 +132,11 @@ impl PtySession {
 
     /// Ends the shell without waiting for the threads. A program that left the
     /// shell's session can hold the terminal open for as long as it likes; the
-    /// reader drains it until then.
+    /// Unix I/O wakes on close even if the program keeps its terminal open.
     fn close(self: Arc<Self>) {
         self.output.close();
+        #[cfg(unix)]
+        let _ = self.cancel_io.shutdown(std::net::Shutdown::Both);
         if self.is_live() {
             let _ = self.child.lock().kill();
         }

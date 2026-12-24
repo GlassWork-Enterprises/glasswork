@@ -238,7 +238,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
             assert!(!reader.is_finished());
             release(&flow);
-            assert_eq!(reader.join().unwrap(), READ_BYTES);
+            assert_eq!(
+                crate::pty::join_within(reader, Duration::from_secs(20), "reader did not wake"),
+                READ_BYTES
+            );
         }
     }
 
