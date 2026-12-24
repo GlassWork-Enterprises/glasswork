@@ -496,6 +496,13 @@ impl AgentEvent {
 pub trait EventSink: Send + Sync {
     async fn emit(&self, event: AgentEvent);
 
+    /// Emit a call's end and its result, which always arrive together, so a
+    /// ledger can save both in one transaction.
+    async fn emit_tool_outcome(&self, finished: AgentEvent, result: AgentEvent) {
+        self.emit(finished).await;
+        self.emit(result).await;
+    }
+
     /// Finish earlier activity writes before the host finalizes this run.
     async fn flush(&self) {}
 }
@@ -526,7 +533,7 @@ pub struct LedgerEventSink {
 }
 
 enum LedgerWrite {
-    Event(Arc<AgentEvent>, Option<oneshot::Sender<()>>),
+    Events(Arc<Vec<AgentEvent>>, Option<oneshot::Sender<()>>),
     Flush(oneshot::Sender<()>),
 }
 
@@ -570,21 +577,22 @@ impl LedgerEventSink {
                         LedgerWrite::Flush(done) => {
                             let _ = done.send(());
                         }
-                        LedgerWrite::Event(event, done) => {
-                            let db_event = event.clone();
+                        LedgerWrite::Events(events, done) => {
+                            let db_events = events.clone();
                             let run = ledger.clone();
                             // SQLite may wait for the connection or for another writer.
-                            let notices =
-                                match tokio::task::spawn_blocking(move || run.persist(&db_event))
-                                    .await
-                                {
-                                    Ok(notices) => notices,
-                                    Err(error) => ledger
-                                        .history_warning(&event, "write activity", error)
-                                        .into_iter()
-                                        .collect(),
-                                };
-                            drop(event);
+                            let notices = match tokio::task::spawn_blocking(move || {
+                                run.persist_all(&db_events)
+                            })
+                            .await
+                            {
+                                Ok(notices) => notices,
+                                Err(error) => ledger
+                                    .history_warning(&events[0], "write activity", error)
+                                    .into_iter()
+                                    .collect(),
+                            };
+                            drop(events);
                             for notice in notices {
                                 ledger.inner.emit(notice).await;
                             }
@@ -1241,6 +1249,35 @@ impl RunLedger {
 }
 
 impl RunLedger {
+    /// Several events are one tool outcome: save them in one transaction. If
+    /// that fails it rolls back whole, and each event is saved on its own, so
+    /// one bad row cannot take the other's evidence with it.
+    fn persist_all(&self, events: &[AgentEvent]) -> Vec<AgentEvent> {
+        if events.len() > 1 {
+            let saved = store::with_activity_write(|conn| {
+                let mut notices = Vec::new();
+                for event in events {
+                    let run_event = store::append_run_event_conn(conn, self.to_run_event(event))?;
+                    if let Some(input) = self.to_tool_call(event, &run_event) {
+                        store::record_tool_call_conn(conn, input)?;
+                    }
+                    notices.push(ledger_notice(run_event));
+                }
+                Ok(notices)
+            });
+            match saved {
+                Ok(notices) => return notices,
+                Err(error) => {
+                    tracing::warn!(target: "agent::event_sink", run_id = %self.run_id, %error, "tool outcome not saved together; saving each event alone");
+                }
+            }
+        }
+        events
+            .iter()
+            .flat_map(|event| self.persist(event))
+            .collect()
+    }
+
     fn persist(&self, event: &AgentEvent) -> Vec<AgentEvent> {
         let mut notices = Vec::new();
         // A user stop has one durable row: the loop's `RunStopped`
@@ -1312,16 +1349,32 @@ impl EventSink for LedgerEventSink {
         }
         // Only progress is a live status that may be shown before persistence.
         // Approvals, tool evidence and terminal events keep their write acknowledgement.
-        let event = Arc::new(event);
-        let acknowledgement = if matches!(&*event, AgentEvent::Progress { .. }) {
-            None
-        } else {
-            Some(oneshot::channel())
-        };
+        let acknowledge = !matches!(event, AgentEvent::Progress { .. });
+        self.save_then_emit(vec![event], acknowledge).await;
+    }
+
+    async fn emit_tool_outcome(&self, finished: AgentEvent, result: AgentEvent) {
+        self.save_then_emit(vec![finished, result], true).await;
+    }
+
+    async fn flush(&self) {
+        if let Some(writer) = self.writer.get() {
+            let (done, wait) = oneshot::channel();
+            if writer.send(LedgerWrite::Flush(done)).await.is_ok() {
+                let _ = wait.await;
+            }
+        }
+    }
+}
+
+impl LedgerEventSink {
+    async fn save_then_emit(&self, events: Vec<AgentEvent>, acknowledge: bool) {
+        let events = Arc::new(events);
+        let acknowledgement = acknowledge.then(oneshot::channel);
         let (done, wait) = acknowledgement.unzip();
         let queued = self
             .writer()
-            .send(LedgerWrite::Event(event.clone(), done))
+            .send(LedgerWrite::Events(events.clone(), done))
             .await
             .is_ok();
         let acknowledged = match wait {
@@ -1331,20 +1384,13 @@ impl EventSink for LedgerEventSink {
         if !acknowledged {
             if let Some(warning) =
                 self.ledger
-                    .history_warning(&event, "write run activity", "writer closed")
+                    .history_warning(&events[0], "write run activity", "writer closed")
             {
                 self.ledger.inner.emit(warning).await;
             }
         }
-        self.ledger.inner.emit(Arc::unwrap_or_clone(event)).await;
-    }
-
-    async fn flush(&self) {
-        if let Some(writer) = self.writer.get() {
-            let (done, wait) = oneshot::channel();
-            if writer.send(LedgerWrite::Flush(done)).await.is_ok() {
-                let _ = wait.await;
-            }
+        for event in Arc::unwrap_or_clone(events) {
+            self.ledger.inner.emit(event).await;
         }
     }
 }
