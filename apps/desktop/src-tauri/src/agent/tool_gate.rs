@@ -618,12 +618,14 @@ impl ToolGate {
 
         // AcceptEdits: "I'm watching — don't ask me to confirm every edit
         // in this project." It promotes at exactly ONE juncture, the trust
-        // layer, and that promotion is what keeps ordinary development
-        // promptless: the shell trust refinement
+        // layer, so a bounded tool whose trust policy would ask runs. The
+        // shell trust refinement
         // (`security::execution_policy::classify_shell_risk`) marks
         // installs, `git commit`, `git push`, `curl -o` and output
-        // redirects as Write-risk NeedsApproval, and this is what lets
-        // them run without a card.
+        // redirects as Write-risk NeedsApproval and they pass this
+        // juncture too, but they do NOT run without a card: `decision`
+        // narrows every raw-execution Allow to an approval of the exact
+        // call.
         //
         // It deliberately does NOT promote at the other two junctures:
         //
@@ -648,9 +650,11 @@ impl ToolGate {
                 BashDecision::Allowed => {}
                 // Refused above, in every mode.
                 BashDecision::Denied => {}
-                // Auto: risky commands run without asking, but fall
-                // through instead of returning so the trust layer's
+                // Auto: a risky command is not asked about here, but
+                // falls through instead of returning so the trust layer's
                 // resource deny rules still see the command text.
+                // `decision` then asks for the exact call, as it does
+                // for every raw command.
                 // AcceptEdits is absent on purpose — see its binding above.
                 BashDecision::NeedsApproval if auto || exact_call_approved => {}
                 BashDecision::NeedsApproval if matches!(mode, PermissionMode::DontAsk) => {
@@ -714,12 +718,12 @@ impl ToolGate {
             // remove of a source THIS run added is allowed in every mode:
             // the add was the consent (run→source bookkeeping).
             //
-            // This is the ONE juncture AcceptEdits promotes at, and it is
-            // what keeps a coding session workable: the shell refinement
-            // returns NeedsApproval for every Write-risk command, so
-            // `pnpm install`, `pip install`, `git commit`, `git push` and
-            // `curl -o` run here without a card. The commands that destroy
-            // work were already stopped at the bash juncture above.
+            // This is the ONE juncture AcceptEdits promotes at. The shell
+            // refinement returns NeedsApproval for every Write-risk
+            // command, so `pnpm install`, `pip install`, `git commit`,
+            // `git push` and `curl -o` pass here; `decision` still asks
+            // for each exact call. The commands that destroy work were
+            // already stopped at the bash juncture above.
             //
             // A connector call that is not a known read is not promoted. It
             // can send, publish or delete on a service GlassWork cannot undo,
@@ -783,8 +787,9 @@ impl ToolGate {
         }
 
         // Destructive backstop. In production the Destructive category
-        // is risky shell (`classify_shell_command` escalation), which
-        // the auto position runs without asking (product decision, 2026-08-12).
+        // is risky shell (`classify_shell_command` escalation). The auto
+        // position skips this prompt (product decision, 2026-08-12);
+        // `decision` asks for the exact call instead, as for all raw code.
         if !exact_call_approved && !auto && Self::requires_approval(intent.category) {
             return if matches!(mode, PermissionMode::DontAsk) {
                 ToolGateDecision::Denied(
@@ -2034,10 +2039,11 @@ mod tests {
     /// AcceptEdits, juncture by juncture — and the Auto regression that
     /// matters most: Work mode's posture is unchanged by any of it.
     ///
-    /// AcceptEdits promotes at the TRUST juncture only. That is what keeps
-    /// a coding session workable (installs, `git commit`, `git push` are
-    /// Write-risk there and run), while the two junctures it no longer
-    /// promotes keep the mode honest: a bash rule — deletion, or one of
+    /// AcceptEdits promotes at the TRUST juncture only, which is what lets
+    /// an in-workspace edit run. Raw commands ask whatever that juncture
+    /// says: installs, `git commit` and `git push` are promoted there and
+    /// still need approval of the exact call. The two junctures it does
+    /// not promote keep the mode honest: a bash rule — deletion, or one of
     /// the git commands that discards work — and a mutating path outside
     /// the run's workspace both still ask.
     #[test]
@@ -2090,7 +2096,8 @@ mod tests {
             )
         };
 
-        // Promoted at the trust juncture: the everyday coding commands.
+        // The everyday coding commands: promoted at the trust juncture,
+        // but raw execution, so the exact call still asks.
         for command in ["git push origin main", "pnpm install", "git commit -m x"] {
             assert!(
                 matches!(
@@ -2108,7 +2115,8 @@ mod tests {
             "an in-workspace edit is the whole point of AcceptEdits"
         );
 
-        // NOT promoted: bash rules, and mutations outside the workspace.
+        // Not promoted at all: bash rules, and mutations outside the
+        // workspace.
         for command in ["rm file.txt", "git reset --hard HEAD~1", "rm -rf build"] {
             assert!(
                 matches!(
@@ -2126,7 +2134,7 @@ mod tests {
             "a write outside the run's workspace is not an accepted edit"
         );
 
-        // Default is the contrast: even the promoted commands ask there.
+        // Default asks before the same commands.
         assert!(matches!(
             shell(PermissionMode::Default, "git push origin main"),
             ToolGateDecision::NeedsApproval(_)

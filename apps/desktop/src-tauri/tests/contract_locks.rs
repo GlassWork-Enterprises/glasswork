@@ -3627,9 +3627,10 @@ fn no_prose_restates_a_profile_tool_count_wrongly() {
 /// Code descriptions repeat the prompt's sentence word for word, and Work's
 /// Ask-first description names spreadsheet writes and connector calls, then
 /// Code's Ask-first list, so a change to what asks fails here until all three
-/// agree. Work's Auto-apply description says the run works without approval
-/// prompts; `tool_gate`'s `work_auto_apply_runs_every_class_without_asking`
-/// reads it and checks that against the gate.
+/// agree. Work's Auto-apply description says raw execution and connector
+/// writes ask and other tools run; `tool_gate`'s
+/// `work_auto_apply_asks_for_raw_execution_and_keeps_bounded_work` reads it
+/// and checks that against the gate.
 #[test]
 fn auto_apply_descriptions_state_the_prompts_approvals() {
     let prompts = read("src/agent/profile_prompts.rs");
