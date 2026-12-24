@@ -5,6 +5,8 @@ import type { ApiTokenUser, CloudDatabase } from '../src/db/client.js';
 import { fakeApiTokenUser } from './helpers/fakeCloudDatabase.js';
 import {
   createCloudJobRoutes,
+  staleLockSeconds,
+  type CloudJobClaim,
   type CloudJobRow,
   type CloudJobStore,
   type CompleteCloudJobInput,
@@ -114,17 +116,17 @@ class FakeCloudJobStore implements CloudJobStore {
     return claimable;
   }
 
-  async complete(id: string, input: CompleteCloudJobInput): Promise<CloudJobRow | null> {
-    const job = this.jobs.get(id);
-    if (!job) return null;
-    job.status = input.status;
+  async complete(claim: CloudJobClaim, input: CompleteCloudJobInput): Promise<CloudJobRow | null> {
+    const job = this.jobs.get(claim.id);
+    if (!job || job.status !== 'running' || job.attempts !== claim.attempts) return null;
+    job.status = input.status === 'queued' && job.attempts >= job.max_attempts ? 'failed' : input.status;
     job.result = input.result ?? job.result;
     job.error = input.error ?? null;
     job.locked_at = null;
     job.locked_by = null;
     job.updated_at = new Date();
     if (input.retryAt) job.scheduled_for = input.retryAt;
-    job.completed_at = ['completed', 'failed'].includes(input.status) ? new Date() : null;
+    job.completed_at = ['completed', 'failed'].includes(job.status) ? new Date() : null;
     return job;
   }
 }
@@ -224,6 +226,7 @@ describe('cloud job routes', () => {
     assert.equal(claimed.jobs[0]?.lockedBy, 'worker-1');
 
     const complete = await app.fetch(worker(`/${claimed.jobs[0]!.id}/complete`, {
+      attempt: 1,
       status: 'completed',
       result: { ok: true },
     }));
@@ -258,6 +261,48 @@ describe('cloud job routes', () => {
     assert.equal(body.jobs[0]?.lockedBy, 'worker-2');
   });
 
+  it('refuses a result from a claim that is over', async () => {
+    const store = new FakeCloudJobStore();
+    const app = createCloudJobRoutes({ database: new FakeDatabase() as unknown as CloudDatabase, store });
+    const ready = async () => {
+      const created = (await (await app.fetch(authed('/', 'POST', { prompt: 'Job.' }))).json()) as { job: { id: string } };
+      await app.fetch(worker('/claim', { workerId: 'worker-1' }));
+      return created.job.id;
+    };
+    const complete = (id: string, attempt: number) =>
+      app.fetch(worker(`/${id}/complete`, { attempt, status: 'completed', result: { from: attempt } }));
+
+    const cancelled = await ready();
+    await app.fetch(authed(`/${cancelled}/cancel`, 'POST'));
+    assert.equal((await complete(cancelled, 1)).status, 409);
+    assert.equal(store.jobs.get(cancelled)!.status, 'cancelled');
+
+    // Claimed again after worker-1 went quiet: only the newer claim may end it.
+    const taken = await ready();
+    store.jobs.get(taken)!.locked_at = new Date(Date.now() - 20 * 60 * 1000);
+    await app.fetch(worker('/claim', { workerId: 'worker-2' }));
+    assert.equal((await complete(taken, 1)).status, 409);
+    assert.equal((await complete(taken, 2)).status, 200);
+    assert.deepEqual(store.jobs.get(taken)!.result, { from: 2 });
+    assert.equal((await complete(taken, 2)).status, 409);
+  });
+
+  it('never calls a lock stale while its worker may still be on the job', () => {
+    const saved = [process.env.CLOUD_JOBS_STALE_LOCK_SECONDS, process.env.GLASSWORK_WORKER_JOB_TIMEOUT_MS] as const;
+    try {
+      delete process.env.CLOUD_JOBS_STALE_LOCK_SECONDS;
+      delete process.env.GLASSWORK_WORKER_JOB_TIMEOUT_MS;
+      assert.equal(staleLockSeconds(), 15 * 60);
+      process.env.GLASSWORK_WORKER_JOB_TIMEOUT_MS = String(30 * 60_000);
+      assert.equal(staleLockSeconds(), 31 * 60);
+    } finally {
+      for (const [index, key] of ['CLOUD_JOBS_STALE_LOCK_SECONDS', 'GLASSWORK_WORKER_JOB_TIMEOUT_MS'].entries()) {
+        if (saved[index] === undefined) delete process.env[key];
+        else process.env[key] = saved[index];
+      }
+    }
+  });
+
   it('finalizes exhausted retries instead of leaving jobs stuck queued', async () => {
     const store = new FakeCloudJobStore();
     const app = createCloudJobRoutes({ database: new FakeDatabase() as unknown as CloudDatabase, store });
@@ -272,6 +317,7 @@ describe('cloud job routes', () => {
     assert.equal(claim.status, 200);
 
     const complete = await app.fetch(worker(`/${created.job.id}/complete`, {
+      attempt: 1,
       status: 'queued',
       error: 'temporary failure',
     }));
@@ -301,7 +347,9 @@ describe('cloud job routes', () => {
     }));
     const created = (await create.json()) as { job: { id: string } };
 
+    await app.fetch(worker('/claim', { workerId: 'worker-1' }));
     const complete = await app.fetch(worker(`/${created.job.id}/complete`, {
+      attempt: 1,
       status: 'completed',
       result: { ok: true },
     }));

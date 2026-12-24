@@ -96,7 +96,9 @@ export function createApp(deps: AppDeps = {}): Hono {
   if (process.env.GLASSWORK_ENABLE_BACKGROUND_JOBS === 'true') {
     app.route('/api/jobs', createCloudJobRoutes({ database }));
   }
-  app.route('/knowledge', createKnowledgeRoutes({ database }));
+  if (process.env.GLASSWORK_ENABLE_KNOWLEDGE === 'true') {
+    app.route('/knowledge', createKnowledgeRoutes({ database }));
+  }
   app.route('/connectors', createConnectorRoutes({ database, pipes }));
   app.route('/auth', createDesktopAuthRoutes({
     database,

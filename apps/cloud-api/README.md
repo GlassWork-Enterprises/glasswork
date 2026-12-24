@@ -46,7 +46,8 @@ curl https://api.glasswork.app/ready
 - `WORKOS_WEBHOOK_SECRET`
 - `APP_URL` for the public cloud API origin, e.g. `https://api.glasswork.app`
 - `GLASSWORK_WEB_URL` for the public website origin, e.g. `https://www.glasswork.app`
-- `OPENAI_API_KEY` or `KNOWLEDGE_OPENAI_API_KEY` when Grounded Research account-service helpers are enabled
+- `GLASSWORK_ENABLE_KNOWLEDGE=true` only to serve the Grounded Research helpers under `/knowledge`. No client calls them; embeddings spend the server's OpenAI key
+- `OPENAI_API_KEY` or `KNOWLEDGE_OPENAI_API_KEY` when those helpers are enabled
 - `KNOWLEDGE_CONNECTOR_SECRET` before storing connector tokens
 - Provider OAuth credentials as connectors become available:
   - `GOOGLE_CONNECTOR_CLIENT_ID`

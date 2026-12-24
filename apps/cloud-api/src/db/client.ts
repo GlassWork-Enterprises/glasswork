@@ -1422,15 +1422,34 @@ export class PostgresCloudDatabase implements CloudDatabase {
   async deleteUserAccount(userId: string): Promise<void> {
     // Limited account cleanup; see docs/legal/GDPR_DELETION.md. The transaction
     // prevents a partial local update. It tombstones the user row and deletes
-    // account tokens/product events, but does not orchestrate other processors
-    // or every user-linked table.
+    // what this service stores under it, but does not orchestrate other
+    // processors.
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(`DELETE FROM api_tokens WHERE user_id = $1`, [userId]);
-      await client.query(`DELETE FROM product_events WHERE user_id = $1`, [userId]);
+      for (const table of ['api_tokens', 'desktop_auth_codes', 'product_events', 'cloud_jobs']) {
+        await client.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
+      }
+      // The connector tables are created on their first use, with text ids.
+      for (const table of ['knowledge_connector_accounts', 'knowledge_connector_auth_requests']) {
+        const found = await client.query<{ found: boolean }>('SELECT to_regclass($1) IS NOT NULL AS found', [table]);
+        if (found.rows[0]?.found) {
+          await client.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
+        }
+      }
+      // Keep each event's id, which stops a replay, and drop what it said.
       await client.query(
-        `UPDATE users SET deleted_at = now(), email = 'deleted-' || id WHERE id = $1`,
+        `
+          UPDATE workos_events
+          SET payload = '{}'::jsonb
+          FROM users
+          WHERE users.id = $1
+            AND users.workos_user_id IN (payload->'data'->>'id', payload->'data'->>'userId')
+        `,
+        [userId]
+      );
+      await client.query(
+        `UPDATE users SET deleted_at = now(), email = 'deleted-' || id, name = NULL WHERE id = $1`,
         [userId]
       );
       await client.query('COMMIT');

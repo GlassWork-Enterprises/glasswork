@@ -19,10 +19,11 @@ Authorization: Bearer <account token>
 
 For a current GlassWork user, `deleteUserAccount` performs one database transaction:
 
-1. Delete the user's GlassWork API-token rows.
-2. Delete the user's product-event rows.
-3. Set `users.deleted_at` and replace the email with `deleted-<user-id>`.
-4. Commit, or roll back every change if any statement fails.
+1. Delete the user's GlassWork API tokens, unused desktop sign-in codes, product events and cloud jobs.
+2. Delete the user's Grounded Research connector accounts (with their encrypted provider tokens) and connector authorization requests, where those tables exist.
+3. Empty the stored payload of every WorkOS event about the user, keeping the event id that stops a replay.
+4. Set `users.deleted_at`, clear the name and replace the email with `deleted-<user-id>`.
+5. Commit, or roll back every change if any statement fails.
 
 The route returns `204 No Content`. It also returns `204` when the authenticated identity no longer maps to a current user, so repeated calls are safe at the route boundary.
 
@@ -30,9 +31,10 @@ The route returns `204 No Content`. It also returns `204` when the authenticated
 
 The endpoint does not by itself:
 
-- Delete the WorkOS AuthKit identity or organization membership.
+- Delete the WorkOS AuthKit identity or organization membership. The tombstoned row keeps the WorkOS user id and any Stripe customer id, and a later sign-in or WorkOS event for that identity restores the row.
+- Revoke the access a connector provider granted; only GlassWork's copy of its tokens is deleted.
 - Notify GlassRouter or Stripe or request their applicable deletion/redaction workflows.
-- Delete or anonymize authentication-security events, cloud jobs, connector accounts, connector authorization requests, webhook payloads, download events, alpha-access submissions, or infrastructure logs.
+- Delete or anonymize authentication-security events (IP address, device id, email), download events, alpha-access submissions, or infrastructure logs.
 - Delete local desktop conversations, project files, traces, audit logs, settings, or credential-vault entries on the user's devices.
 - Export account, event, cloud-job, connector, or local desktop data.
 - Implement `GET /api/account/export`; that route does not exist.
@@ -75,4 +77,4 @@ The account route tests currently establish only that:
 - An authenticated delete request delegates to the database cleanup method and returns `204`.
 - A request whose identity no longer maps to a current user returns `204`.
 
-These tests do not prove deletion from WorkOS, GlassRouter, Stripe, local devices, connectors, cloud jobs, security logs, infrastructure logs, or backups. Expand coverage alongside any expansion of the implementation.
+These tests do not prove deletion from WorkOS, GlassRouter, Stripe, local devices, connector providers, security logs, infrastructure logs, or backups. Expand coverage alongside any expansion of the implementation.

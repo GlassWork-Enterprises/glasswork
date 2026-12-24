@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { CloudDatabase } from '../src/db/client.js';
 import type { ChatGateway, ChatGatewayResult } from '../src/gateway/types.js';
-import type { CloudJobRow, CloudJobStore, CompleteCloudJobInput } from '../src/routes/jobs.js';
+import type {
+  CloudJobClaim,
+  CloudJobRow,
+  CloudJobStore,
+  CompleteCloudJobInput,
+  EnqueueCloudJobInput,
+} from '../src/routes/jobs.js';
 import {
   CloudJobWorker,
   executeCloudJob,
@@ -51,8 +57,16 @@ class FakeStore implements CloudJobStore {
     return [...this.jobs.values()];
   }
 
-  async enqueue(): Promise<CloudJobRow> {
-    throw new Error('enqueue not used');
+  async enqueue(input: EnqueueCloudJobInput): Promise<CloudJobRow> {
+    const next = job({
+      id: `job-${this.jobs.size + 1}`,
+      status: 'scheduled',
+      payload: input.payload,
+      scheduled_for: input.scheduledFor!,
+      idempotency_key: input.idempotencyKey ?? null,
+    });
+    this.jobs.set(next.id, next);
+    return next;
   }
 
   async cancel(): Promise<CloudJobRow | null> {
@@ -68,14 +82,14 @@ class FakeStore implements CloudJobStore {
         job.attempts += 1;
         job.locked_by = workerId;
         job.locked_at = new Date();
-        return job;
+        return { ...job };
       });
   }
 
-  async complete(id: string, input: CompleteCloudJobInput): Promise<CloudJobRow | null> {
-    const job = this.jobs.get(id);
-    if (!job) return null;
-    this.completed.push({ id, input });
+  async complete(claim: CloudJobClaim, input: CompleteCloudJobInput): Promise<CloudJobRow | null> {
+    const job = this.jobs.get(claim.id);
+    if (!job || job.status !== 'running' || job.attempts !== claim.attempts) return null;
+    this.completed.push({ id: claim.id, input });
     job.status = input.status;
     job.result = input.result ?? job.result;
     job.error = input.error ?? null;
@@ -113,6 +127,69 @@ function job(overrides: Partial<CloudJobRow> = {}): CloudJobRow {
 }
 
 describe('cloud job worker', () => {
+  it('queues the next run of a recurring routine it completes', async () => {
+    const store = new FakeStore();
+    store.jobs.set('job-1', job({ payload: { workflowId: 'workflow-1', cron: '0 * * * *', recurring: true } }));
+    const worker = new CloudJobWorker({
+      database: new FakeDatabase() as unknown as CloudDatabase,
+      gateway: new FakeGateway(),
+      store,
+      logger: silentLogger(),
+    });
+
+    await worker.runOnce();
+
+    const next = store.jobs.get('job-2');
+    assert.ok(next, 'the next run is queued');
+    assert.equal((next.payload as Record<string, unknown>).previousJobId, 'job-1');
+    assert.ok(next.idempotency_key?.startsWith('routine:workflow-1:'));
+    assert.ok(Date.parse(String(next.scheduled_for)) > Date.now());
+  });
+
+  it('claims each job only when it is ready to run it', async () => {
+    const store = new FakeStore();
+    for (const id of ['job-1', 'job-2', 'job-3']) store.jobs.set(id, job({ id }));
+    const running: number[] = [];
+    const gateway = new FakeGateway();
+    const completeChat = gateway.completeChat.bind(gateway);
+    gateway.completeChat = async (payload: unknown) => {
+      running.push([...store.jobs.values()].filter((item) => item.status === 'running').length);
+      return completeChat(payload);
+    };
+    const worker = new CloudJobWorker({
+      database: new FakeDatabase() as unknown as CloudDatabase,
+      gateway,
+      store,
+      claimLimit: 2,
+      logger: silentLogger(),
+    });
+
+    assert.equal(await worker.runOnce(), 2);
+    assert.deepEqual(running, [1, 1]);
+    assert.equal(store.jobs.get('job-3')?.status, 'queued');
+  });
+
+  it('drops the result of a job cancelled while it ran', async () => {
+    const store = new FakeStore();
+    store.jobs.set('job-1', job());
+    const gateway = new FakeGateway();
+    const completeChat = gateway.completeChat.bind(gateway);
+    gateway.completeChat = async (payload: unknown) => {
+      store.jobs.get('job-1')!.status = 'cancelled';
+      return completeChat(payload);
+    };
+    const worker = new CloudJobWorker({
+      database: new FakeDatabase() as unknown as CloudDatabase,
+      gateway,
+      store,
+      logger: silentLogger(),
+    });
+
+    await worker.runOnce();
+    assert.equal(store.jobs.get('job-1')?.status, 'cancelled');
+    assert.equal(worker.metrics.jobsCompleted, 0);
+  });
+
   it('executes prompt jobs through the gateway without local payment accounting', async () => {
     const database = new FakeDatabase();
     const gateway = new FakeGateway();
