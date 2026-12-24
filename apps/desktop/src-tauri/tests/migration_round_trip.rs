@@ -19,6 +19,49 @@ fn fresh_db() -> Connection {
     Connection::open_in_memory().expect("failed to open in-memory sqlite")
 }
 
+/// Child columns that migration 79 indexes, by the era that created them. A
+/// synthetic snapshot that stamps an era as applied must hold its columns.
+const PRE_LEDGER_CHILDREN: &[(&str, &str)] = &[
+    ("sessions", "project_id"),
+    ("messages", "session_id"),
+    ("conversations", "session_id"),
+    ("execution_traces", "session_id"),
+    ("workroom_artifacts", "action_id"),
+];
+const LEDGER_CHILDREN: &[(&str, &str)] = &[
+    ("thread_messages", "retry_of_message_id"),
+    ("thread_runs", "assistant_message_id"),
+    ("thread_runs", "user_message_id"),
+    ("run_events", "parent_event_id"),
+    ("conversation_ledger_events", "causal_event_id"),
+    ("conversation_ledger_events", "parent_event_id"),
+    ("thread_branches", "active_leaf_message_id"),
+    ("thread_branches", "forked_from_message_id"),
+    ("thread_branches", "root_message_id"),
+    ("thread_branches", "parent_branch_id"),
+];
+
+/// Add the columns a snapshot does not already declare.
+fn seed_foreign_key_children(conn: &Connection, children: &[(&str, &str)]) {
+    for (table, column) in children {
+        conn.execute_batch(&format!(
+            "CREATE TABLE IF NOT EXISTS {table} (id TEXT PRIMARY KEY)"
+        ))
+        .expect("seed child table");
+        let declared: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+                [table, column],
+                |row| row.get(0),
+            )
+            .unwrap();
+        if !declared {
+            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"))
+                .expect("seed child column");
+        }
+    }
+}
+
 #[test]
 fn all_migrations_apply_cleanly_on_fresh_db() {
     let conn = fresh_db();
@@ -619,6 +662,7 @@ fn legacy_resource_policies_migrate_to_neutral_table() {
         tx.commit().expect("failed to commit seeded policy");
     }
 
+    seed_foreign_key_children(&conn, PRE_LEDGER_CHILDREN);
     glasswork_lib::storage::db::run_migrations(&conn).expect("migration 47 failed");
 
     let copied: String = conn
@@ -779,6 +823,7 @@ fn trusted_only_toggle_stamps_project_web_policies() {
     let conn = fresh_db();
     seed_pre_60_db(&conn, "true");
 
+    seed_foreign_key_children(&conn, PRE_LEDGER_CHILDREN);
     glasswork_lib::storage::db::run_migrations(&conn).expect("migration 60 failed");
 
     // any_domain fails closed to approved_domains; lists survive.
@@ -834,6 +879,7 @@ fn spreadsheet_model_source_hash_and_truncated_columns_exist() {
 
     let snapshot = fresh_db();
     seed_pre_60_db(&snapshot, "false");
+    seed_foreign_key_children(&snapshot, PRE_LEDGER_CHILDREN);
     glasswork_lib::storage::db::run_migrations(&snapshot).expect("snapshot migrations failed");
     let columns = column_names(&snapshot);
     for column in ["source_package_path", "source_hash", "truncated"] {
@@ -866,6 +912,7 @@ fn trusted_only_off_leaves_project_web_policies_alone() {
     let conn = fresh_db();
     seed_pre_60_db(&conn, "false");
 
+    seed_foreign_key_children(&conn, PRE_LEDGER_CHILDREN);
     glasswork_lib::storage::db::run_migrations(&conn).expect("migration 60 failed");
 
     assert_eq!(
@@ -1043,6 +1090,7 @@ fn session_surface_backfill_migrates_terminal_and_gr_rows() {
     )
     .expect("failed to seed work tree annotation");
 
+    seed_foreign_key_children(&conn, PRE_LEDGER_CHILDREN);
     glasswork_lib::storage::db::run_migrations(&conn).expect("migration 45 failed");
 
     let rows = conn
@@ -1206,6 +1254,8 @@ fn migration_73_drops_the_file_changes_session_foreign_key() {
     )
     .expect("failed to seed file change");
 
+    seed_foreign_key_children(&conn, PRE_LEDGER_CHILDREN);
+    seed_foreign_key_children(&conn, LEDGER_CHILDREN);
     glasswork_lib::storage::db::run_migrations(&conn).expect("migration 73 failed");
 
     // The rebuild copies every column, primary key included.
@@ -1358,6 +1408,8 @@ fn migration_75_leaves_legacy_sessions_unpinned() {
     )
     .expect("failed to seed legacy task");
 
+    seed_foreign_key_children(&conn, PRE_LEDGER_CHILDREN);
+    seed_foreign_key_children(&conn, LEDGER_CHILDREN);
     glasswork_lib::storage::db::run_migrations(&conn).expect("migration 75 failed");
 
     let (pinned, follows_app, provider_type, model): (i64, bool, String, String) = conn
@@ -1377,5 +1429,49 @@ fn migration_75_leaves_legacy_sessions_unpinned() {
         (provider_type.as_str(), model.as_str()),
         ("openai", "gpt-4o"),
         "the stored provider columns are untouched"
+    );
+}
+
+/// FK INDEX LOCK: deleting a parent row makes SQLite look up its children by
+/// every foreign-key column. A column that no index serves turns each deleted
+/// row into a full scan of the child table, so one thread's purge slowed with
+/// every other thread's history. The columns come from the live schema, so a
+/// foreign key added by any later migration is held to the same rule.
+#[test]
+fn every_foreign_key_child_lookup_uses_an_index() {
+    let conn = fresh_db();
+    glasswork_lib::storage::db::run_migrations(&conn).expect("migrations failed");
+    let keys: Vec<(String, String)> = conn
+        .prepare(
+            "SELECT child.name, group_concat(quote(key.\"from\") || ' = ?', ' AND ')
+             FROM sqlite_schema AS child, pragma_foreign_key_list(child.name) AS key
+             WHERE child.type = 'table'
+             GROUP BY child.name, key.id",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(!keys.is_empty(), "the schema declares foreign keys");
+
+    let mut scans = Vec::new();
+    for (table, columns) in keys {
+        let lookup = columns.replace('\'', "\"");
+        let plan: String = conn
+            .query_row(
+                &format!("EXPLAIN QUERY PLAN SELECT 1 FROM \"{table}\" WHERE {lookup}"),
+                rusqlite::params_from_iter(lookup.matches('?').map(|_| "id")),
+                |row| row.get(3),
+            )
+            .unwrap();
+        if !plan.starts_with("SEARCH") {
+            scans.push(format!("{table}: {lookup}"));
+        }
+    }
+    assert!(
+        scans.is_empty(),
+        "add an index that starts with each of these foreign-key columns:\n{}",
+        scans.join("\n")
     );
 }

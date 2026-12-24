@@ -4,6 +4,7 @@ use crate::{conversation::store, storage::db};
 use async_trait::async_trait;
 use rusqlite::Connection;
 use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
@@ -23,6 +24,46 @@ fn progress(content: &str) -> AgentEvent {
         phase: "model_waiting".into(),
         content: content.into(),
     }
+}
+
+async fn emit_outcome(sink: &LedgerEventSink) {
+    let (session_id, tool_name, result) =
+        ("s".to_string(), "inspect".to_string(), "Found".to_string());
+    sink.emit_tool_outcome(
+        AgentEvent::ToolExecutionEnd {
+            session_id: session_id.clone(),
+            tool_name: tool_name.clone(),
+            result: result.clone(),
+            activity: json!({}),
+            is_error: false,
+            duration_ms: 1,
+        },
+        AgentEvent::ToolResult {
+            session_id,
+            tool_name,
+            result,
+            activity: json!({}),
+            is_error: false,
+            executed: true,
+        },
+    )
+    .await;
+}
+
+fn outcome_phases(run_id: &str) -> Vec<String> {
+    store::load_run_events(run_id)
+        .unwrap()
+        .iter()
+        .filter(|row| row.event_type == "tool_result")
+        .map(|row| row.detail["phase"].as_str().unwrap().to_string())
+        .collect()
+}
+
+static COMMITS: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "C" fn count_commit(_: *mut std::ffi::c_void) -> std::ffi::c_int {
+    COMMITS.fetch_add(1, Ordering::Relaxed);
+    0
 }
 
 fn done() -> AgentEvent {
@@ -153,6 +194,44 @@ async fn held_writer_preserves_live_previews_durable_order_and_terminal_drain() 
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].tool_name, "inspect");
     assert_eq!(calls[0].status, "running");
+
+    // The end and the result of a call share one commit, in order.
+    db::with_db(|conn| {
+        // SAFETY: the hook takes no context, and the connection lives for the process.
+        unsafe {
+            rusqlite::ffi::sqlite3_commit_hook(
+                conn.handle(),
+                Some(count_commit),
+                std::ptr::null_mut(),
+            );
+        }
+        Ok(())
+    })
+    .unwrap();
+    emit_outcome(&sink).await;
+    assert_eq!(COMMITS.load(Ordering::Relaxed), 1);
+    assert_eq!(outcome_phases(&run.id), ["finished", "result"]);
+    let calls = store::list_tool_calls(&run.id).unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].status, "complete");
+    assert_eq!(calls[0].input_json, json!({}));
+
+    // A result that cannot be saved does not take the call's end with it.
+    db::with_db(|conn| {
+        conn.execute_batch(
+            "CREATE TEMP TRIGGER refuse_result BEFORE INSERT ON main.run_events
+             WHEN json_extract(NEW.detail_json, '$.phase') = 'result'
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let refused =
+        LedgerEventSink::new(Arc::new(Live::default()), thread.id.clone(), run.id.clone());
+    emit_outcome(&refused).await;
+    db::with_db(|conn| Ok(conn.execute_batch("DROP TRIGGER refuse_result")?)).unwrap();
+    assert_eq!(outcome_phases(&run.id), ["finished", "result", "finished"]);
+
     sink.emit(done()).await;
     let rows = store::load_run_events(&run.id).unwrap();
     let progress_rows: Vec<_> = rows

@@ -530,7 +530,7 @@ pub fn get_run(run_id: &str) -> StoreResult<Option<ThreadRun>> {
 // Reserve the writer before reading the run and its next activity sequence.
 // Otherwise concurrent writers could choose the same position before either
 // starts the nested ledger/projection savepoints.
-fn with_activity_write<T>(
+pub(crate) fn with_activity_write<T>(
     operation: impl FnOnce(&rusqlite::Connection) -> StoreResult<T>,
 ) -> StoreResult<T> {
     with_db(|conn| ledger::with_conversation_savepoint(conn, || operation(conn)))
@@ -2679,7 +2679,7 @@ fn running_run_for_thread_conn(
     .map_err(Into::into)
 }
 
-fn append_run_event_conn(
+pub(crate) fn append_run_event_conn(
     conn: &rusqlite::Connection,
     input: AppendRunEventInput,
 ) -> StoreResult<RunEvent> {
@@ -2970,7 +2970,7 @@ fn list_thread_outputs_conn(
     Ok(rows)
 }
 
-fn record_tool_call_conn(
+pub(crate) fn record_tool_call_conn(
     conn: &rusqlite::Connection,
     input: RecordToolCallInput,
 ) -> StoreResult<ToolCallRecord> {

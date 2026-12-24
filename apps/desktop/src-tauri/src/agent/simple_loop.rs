@@ -4091,20 +4091,12 @@ impl SimpleLoop {
         }
         self.withhold_unbounded_tool_previews(&mut result_payload, &mut images)
             .await;
-        self.emit_tool_execution_end(
+        self.emit_tool_outcome(
             &call.function.name,
             &result_payload,
             &activity,
             !success,
             duration_ms,
-        )
-        .await;
-        self.emit_tool_result_with_activity(
-            &call.function.name,
-            &result_payload,
-            &activity,
-            !success,
-            true,
         )
         .await;
         self.record_work_tree_node(
@@ -4412,7 +4404,8 @@ impl SimpleLoop {
         .await;
     }
 
-    async fn emit_tool_execution_end(
+    /// The end of an executed call and its result, saved as one write.
+    async fn emit_tool_outcome(
         &self,
         tool_name: &str,
         result: &str,
@@ -4420,37 +4413,37 @@ impl SimpleLoop {
         is_error: bool,
         duration_ms: u64,
     ) {
-        self.emit_event(AgentEvent::ToolExecutionEnd {
-            session_id: self.session_id.clone(),
-            tool_name: tool_name.to_string(),
-            result: result.to_string(),
-            activity: activity.clone(),
-            is_error,
-            duration_ms,
-        })
-        .await;
-    }
-
-    async fn emit_tool_result(&self, tool_name: &str, result: &str, is_error: bool) {
-        self.emit_tool_result_with_activity(tool_name, result, &Value::Null, is_error, false)
+        self.event_sink
+            .emit_tool_outcome(
+                AgentEvent::ToolExecutionEnd {
+                    session_id: self.session_id.clone(),
+                    tool_name: tool_name.to_string(),
+                    result: result.to_string(),
+                    activity: activity.clone(),
+                    is_error,
+                    duration_ms,
+                },
+                AgentEvent::ToolResult {
+                    session_id: self.session_id.clone(),
+                    tool_name: tool_name.to_string(),
+                    result: result.to_string(),
+                    activity: activity.clone(),
+                    is_error,
+                    executed: true,
+                },
+            )
             .await;
     }
 
-    async fn emit_tool_result_with_activity(
-        &self,
-        tool_name: &str,
-        result: &str,
-        activity: &Value,
-        is_error: bool,
-        executed: bool,
-    ) {
+    /// The result of a call that never ran.
+    async fn emit_tool_result(&self, tool_name: &str, result: &str, is_error: bool) {
         self.emit_event(AgentEvent::ToolResult {
             session_id: self.session_id.clone(),
             tool_name: tool_name.to_string(),
             result: result.to_string(),
-            activity: activity.clone(),
+            activity: Value::Null,
             is_error,
-            executed,
+            executed: false,
         })
         .await;
     }
