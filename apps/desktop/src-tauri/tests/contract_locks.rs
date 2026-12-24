@@ -145,6 +145,20 @@ fn ci_and_release_use_one_rust_toolchain() {
             .all(|version| version.starts_with(|first: char| first.is_ascii_digit())),
         "a version, not a channel: {versions:?}"
     );
+    // A pinned version comes without the rustfmt and Clippy the runner's own
+    // stable has. The host tests format generated Rust.
+    for (source, job, components) in [
+        (&sources[0], "cargo-check", "rustfmt, clippy"),
+        (&sources[0], "cargo-test", "rustfmt"),
+        (&sources[1], "preflight-rust-checks", "rustfmt, clippy"),
+        (&sources[1], "preflight-rust-tests", "rustfmt"),
+    ] {
+        let steps = workflow_steps(&workflow_job(source, job));
+        assert!(
+            workflow_step(&steps, "Setup Rust").contains(&format!("components: {components}")),
+            "{job} must install {components}"
+        );
+    }
 }
 
 /// Release preflight runs the same e2e and license gates as every push:

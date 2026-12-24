@@ -249,6 +249,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: rustfmt, clippy
 
 
       - name: Rust cache
@@ -420,6 +422,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: rustfmt
 
 
       - name: Rust cache
