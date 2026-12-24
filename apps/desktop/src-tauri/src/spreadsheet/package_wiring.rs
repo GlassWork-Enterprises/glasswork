@@ -333,7 +333,7 @@ pub(crate) fn verify_workbook_package(
     let file = std::fs::File::open(path).map_err(|error| refused(error.to_string()))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|error| refused(error.to_string()))?;
     let names: HashSet<String> = crate::ooxml::zip_names(&mut archive)
-        .map_err(&refused)?
+        .map_err(refused)?
         .into_iter()
         .map(|name| name.to_ascii_lowercase())
         .collect();
