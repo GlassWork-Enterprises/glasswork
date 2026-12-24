@@ -127,9 +127,6 @@ in the frontend (`apps/desktop/src/hooks/useTerminal.ts`). There is no
 other terminal backend, and the app does not parse terminal output into
 prompts or commands.
 
-`resources/shell-integration/` holds OSC 133 snippets for bash, zsh and
-fish. Nothing in the app reads those marks or loads the snippets today.
-
 ### Building for Production
 
 ```bash
