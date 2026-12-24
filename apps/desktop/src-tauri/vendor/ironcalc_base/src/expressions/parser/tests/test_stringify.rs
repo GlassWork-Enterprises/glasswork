@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. A right-hand sum keeps its parentheses; see
+// ../../../../PATCHES.md (patch 13). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 #![allow(clippy::panic)]
 
 use std::collections::HashMap;
@@ -65,7 +70,8 @@ fn correct_parenthesis() {
     );
 
     let t = parser.parse("1 + (3+5)", &cell_reference);
-    assert_eq!(to_english_localized_string(&t, &cell_reference), "1+3+5");
+    // GlassWork patch 13: upstream printed `1+3+5`, which can round differently.
+    assert_eq!(to_english_localized_string(&t, &cell_reference), "1+(3+5)");
 
     let t = parser.parse("1 - (3+5)", &cell_reference);
     assert_eq!(to_english_localized_string(&t, &cell_reference), "1-(3+5)");

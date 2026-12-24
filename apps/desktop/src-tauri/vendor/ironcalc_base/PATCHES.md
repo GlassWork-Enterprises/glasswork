@@ -16,7 +16,7 @@ notice travel with the code. Keep the election if the fork stays patched.
 GlassWork carries the engine patches below, each marked in its files.
 Patches 1, 2 and 5 are tested through the host adapter
 (`src/calc/ironcalc_engine.rs`); patches 3 and 4 by tests inside this crate;
-patch 7 by both.
+patches 7, 13 and 14 by both.
 
 1. **Incremental evaluation API** (`src/model.rs`).
    `Model::evaluate_dirty_cells` invalidates and recursively evaluates a
@@ -139,6 +139,28 @@ patch 7 by both.
     release) and watches `build.rs` alone. A test inside this crate asserts
     the value; it fails on upstream's script.
 
+13. **A printed formula keeps the parentheses that carry meaning**
+    (`src/expressions/parser/stringify.rs`). Upstream (0.9.1 included) decides
+    parentheses per operator and misses cases: `(A1+2)%` printed as `A1+2%`,
+    `"x"&(1<>2)` as `"x"&1<>2`, `(1<2)=(3<4)` as `1<2=3<4`. The model stores
+    the printed text, re-parses it on every sheet change, and gives cells
+    whose text matches one shared tree, so a lost pair changed values as well
+    as the text the host saves. The patch compares one precedence table with
+    the level at which the parser reads each operand. Right-hand sums keep
+    their pair too (`A1+(B1+C1)`), because regrouping changes floating-point
+    results. `^` keeps upstream's list, which only errs toward extra pairs.
+    A test nests every operator in every other and requires the printed text
+    to parse back to the same tree. `move_formula.rs`, a second printer that
+    only cut-and-paste uses and the host never calls, is unpatched.
+
+14. **Arithmetic without a finite result is an error** (`src/arithmetic.rs`,
+    `src/model.rs`, `src/functions/math_and_trigonometry/mathematical.rs`).
+    Upstream returned infinity and NaN as numbers: they show as `#NUM!`, but
+    IFERROR and ISERROR do not see an error, and `1/(0^-1)` was 0. Operators
+    now return `#NUM!`, and `^` and POWER share one function: 0 to a negative
+    power is `#DIV/0!`; 0^0 and overflow are `#NUM!`. Upstream 0.9.1 also
+    types `^`, but reports overflow as `#DIV/0!`.
+
 Prefer upstreaming each patch and removing it from this fork when a
 compatible release contains the behavior.
 
@@ -150,14 +172,23 @@ without being listed here, when a modified Rust source lacks the GlassWork
 notice at its top, or when a listed file no longer differs.
 
 - `src/formatter/format.rs` — patch 9 and its unit regressions.
-- `src/model.rs` — patches 1 and 2.
+- `src/model.rs` — patches 1, 2 and 14.
 - `src/functions/util.rs` — patch 8 and its unit regressions.
 - `src/functions/financial/financial_util.rs` — patch 11 and its unit regressions; retains the earlier IRR invalid-root guard.
 - `src/expressions/utils/mod.rs` — patch 3, plus unit assertions.
 - `src/formatter/lexer.rs` — patches 4 and 5.
 - `src/expressions/lexer/ranges.rs` — patch 6.
 - `src/expressions/lexer/test/test_ranges.rs` — tests for patch 6.
-- `src/expressions/parser/stringify.rs` — patch 7.
+- `src/expressions/parser/stringify.rs` — patches 7 and 13.
+- `src/expressions/parser/tests/test_print_round_trip.rs` — added: tests for
+  patch 13.
+- `src/expressions/parser/tests/test_stringify.rs` — patch 13; upstream's
+  `1 + (3+5)` case now keeps its parentheses.
+- `src/expressions/parser/tests/mod.rs` — registers patch 13's tests.
+- `src/arithmetic.rs` — patch 14.
+- `src/functions/math_and_trigonometry/mathematical.rs` — patch 14.
+- `src/test/test_operator_semantics.rs` — added: tests for patches 13 and 14.
+- `src/test/mod.rs` — registers them.
 - `src/expressions/parser/static_analysis.rs` — patch 10.
 - `src/test/test_actions.rs` — tests for patch 7; upstream's
   `test_delete_columns` FIXME now asserts Excel's `SUM(D4:K4)`.
