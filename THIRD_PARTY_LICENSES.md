@@ -118,7 +118,7 @@ Vendored and modified third-party source:
     the MIT license and redistributes the vendored fork under MIT alone. The
     full MIT text ships in the vendored directory as LICENSE-MIT; upstream's
     LICENSE-Apache-2.0 is retained there unmodified for reference.
-    The modifications are nine engine patches: an added method,
+    The modifications are fourteen patches, among them an added method,
     `Model::evaluate_dirty_cells`, which evaluates a caller-supplied dirty
     formula set incrementally instead of walking every occupied cell;
     external-workbook references evaluated as unavailable (#N/IMPL!) rather
@@ -126,7 +126,9 @@ Vendored and modified third-party source:
     identifiers; case-insensitive date and time format tokens; literal x/X
     numeric-format tokens; standard omitted-zero R1C1 references; deletion of
     rows or columns shrinking affected ranges; literal tilde wildcard
-    criteria; and preservation of negative signs at the displayed precision.
+    criteria; preservation of negative signs at the displayed precision;
+    printed formulas that keep the parentheses their meaning needs; and
+    arithmetic without a finite result evaluated as an error.
     vendor/ironcalc_base/PATCHES.md describes each patch and lists every file
     that differs from the published 0.8.3 crate; each modified Rust source
     file carries a modification notice at its top. A test
