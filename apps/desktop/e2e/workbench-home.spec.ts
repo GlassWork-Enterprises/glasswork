@@ -1880,7 +1880,7 @@ test.describe('Workbench home', () => {
     // The core refuses a stale revision with its own message; the reader
     // shows it verbatim and the session is not touched.
     await mockTauriCommand(page, 'glass_docx_apply', () => {
-      throw new Error('transaction refused: it was composed against revision mock-docx-hash (2309 bytes) but the document is revision other (2400 bytes). Inspect again and recompose.');
+      throw new Error('transaction refused: it was composed against revision mock-docx-hash-2 (2400 bytes) but the document is revision other (2500 bytes). Inspect again and recompose.');
     });
     await expect(reader.getByTestId('glass-docx-reject-all')).toBeEnabled();
     await reader.getByTestId('glass-docx-reject-all').click();
@@ -1889,7 +1889,11 @@ test.describe('Workbench home', () => {
     const rejectCall = (await getTauriCalls(page)).filter((call) => call.cmd === 'glass_docx_apply').at(-1);
     expect(
       (rejectCall?.args as { request?: { transaction?: unknown } }).request?.transaction
-    ).toEqual(FACADE_TRANSACTIONS.reject);
+    ).toEqual({
+      ...(FACADE_TRANSACTIONS.reject as object),
+      // Composed against the version accept-all wrote, not the one it opened.
+      base_revision: { byte_size: 2400, content_hash: 'mock-docx-hash-2' },
+    });
     expect(
       (await getTauriCalls(page)).filter((call) => call.cmd === 'workbench_upsert_session')
     ).toHaveLength(1);
