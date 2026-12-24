@@ -1719,7 +1719,9 @@ fn slides_core_bridge_refusals_are_the_hosts() {
         "the bridge's revision refusal no longer reads {prefix:?}"
     );
     let actions = captures(r"requireRevision\(.*, '([^']+)'\);");
-    let quoted = captures(r"new Error\('([^']+)'\)");
+    // A command the bridge does not run refuses in its own words.
+    let mut quoted = captures(r"new Error\('([^']+)'\)");
+    quoted.retain(|message| !message.starts_with("not bridged: "));
     assert_eq!(
         (actions.len(), quoted.len()),
         (2, 1),

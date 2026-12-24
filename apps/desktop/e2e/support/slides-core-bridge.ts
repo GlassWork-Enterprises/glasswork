@@ -6,6 +6,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
+import { assertFreshCli } from './core-cli';
 
 /**
  * The REAL GlassSlides core behind the e2e IPC mock.
@@ -26,7 +27,8 @@ import type { Page } from '@playwright/test';
  * its process, which the CLI does not, so this bridge keeps the working
  * version's bytes before and after each batch instead: a spec can prove the
  * reader steps the live revision and rereads the restored file, while the
- * host's own test proves it restores the exact bytes.
+ * host's own test proves it restores the exact bytes. Every other
+ * `glass_slides_*` command refuses as "not bridged".
  */
 const here = dirname(fileURLToPath(import.meta.url));
 const sdk = resolve(here, '../../../../packages/glassslides');
@@ -60,6 +62,8 @@ export function buildSlidesCli(): string {
   if (builtCli) return builtCli;
   if (process.env.GLASSSLIDES_CLI) {
     if (!existsSync(process.env.GLASSSLIDES_CLI)) throw new Error(`GLASSSLIDES_CLI does not exist: ${process.env.GLASSSLIDES_CLI}`);
+    assertFreshCli(process.env.GLASSSLIDES_CLI, 'GLASSSLIDES_CLI', 'glassslides',
+      ['glassdocx/crates/glass-opc', ...['core', 'agent', 'cli'].map((name) => `glassslides/crates/glassslides-${name}`)]);
     return (builtCli = process.env.GLASSSLIDES_CLI);
   }
   const cargo = process.env.CARGO ?? join(homedir(), '.cargo', 'bin', process.platform === 'win32' ? 'cargo.exe' : 'cargo');
@@ -239,6 +243,15 @@ export const slidesCoreHandlers = {
   glass_slides_undo: (args: Record<string, unknown>) => (window as any).__glassSlidesBridge('glass_slides_undo', args.request),
   glass_slides_redo: (args: Record<string, unknown>) => (window as any).__glassSlidesBridge('glass_slides_redo', args.request),
   artifact_mode_create: (args: Record<string, unknown>) => (window as any).__glassSlidesBridge('artifact_mode_create', args.request),
+  // Not bridged. The default mock would answer from constants (its layout
+  // oracle always agrees); these refuse so a real-core spec that reaches
+  // one fails and names it.
+  glass_slides_check_assertions: () => { throw new Error('not bridged: glass_slides_check_assertions'); },
+  glass_slides_export_pdf: () => { throw new Error('not bridged: glass_slides_export_pdf'); },
+  glass_slides_insert_image: () => { throw new Error('not bridged: glass_slides_insert_image'); },
+  glass_slides_layout_oracle: () => { throw new Error('not bridged: glass_slides_layout_oracle'); },
+  glass_slides_open_external: () => { throw new Error('not bridged: glass_slides_open_external'); },
+  glass_slides_resolve_anchor: () => { throw new Error('not bridged: glass_slides_resolve_anchor'); },
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */
 

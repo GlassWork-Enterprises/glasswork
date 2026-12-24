@@ -1508,6 +1508,32 @@ fn registered_commands() -> Vec<String> {
         .collect()
 }
 
+/// The real-core e2e bridges name every command of their substrate, run or
+/// refused: one they miss would fall back to the default mock and answer a
+/// real file with constants.
+#[test]
+fn real_core_bridges_name_every_command_of_their_substrate() {
+    let commands = registered_commands();
+    for substrate in ["docx", "slides", "pdf"] {
+        let bridge = read(&format!("../e2e/support/{substrate}-core-bridge.ts"));
+        let (_, handlers) = bridge
+            .split_once(&format!("export const {substrate}CoreHandlers = {{\n"))
+            .unwrap_or_else(|| panic!("{substrate}-core-bridge.ts exports its handlers"));
+        let handlers = handlers.split("\n};").next().unwrap();
+        let prefix = format!("glass_{substrate}_");
+        let missing: Vec<&String> = commands
+            .iter()
+            .filter(|command| command.starts_with(&prefix))
+            .filter(|command| !handlers.contains(&format!("\n  {command}: (")))
+            .filter(|command| !handlers.starts_with(&format!("  {command}: (")))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{substrate}-core-bridge.ts neither runs nor refuses {missing:?}"
+        );
+    }
+}
+
 /// COMMAND LOCK — every registered command must be reachable from the
 /// frontend.
 ///

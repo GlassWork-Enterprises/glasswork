@@ -5,6 +5,7 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertFreshCli } from './core-cli';
 
 /**
  * The REAL GlassPDF core behind the e2e IPC mock.
@@ -80,6 +81,8 @@ export function glassPdfCli(): { cli: string } | { skip: string } {
     };
   }
   if (!existsSync(cli)) throw new Error(`GLASSPDF_CLI does not exist: ${cli}`);
+  assertFreshCli(cli, 'GLASSPDF_CLI', 'glasspdf',
+    ['glassdocx/crates/glass-tabular', 'glasspdf/vendor/pdfium-render', ...['core', 'agent', 'cli'].map((name) => `glasspdf/crates/glasspdf-${name}`)]);
   return { cli };
 }
 
