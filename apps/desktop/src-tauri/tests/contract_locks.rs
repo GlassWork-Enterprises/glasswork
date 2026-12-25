@@ -127,24 +127,41 @@ fn step_env(step: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The gates and the installers use one compiler, so a release is never built
-/// by a Rust the tests did not run on.
+/// The tests and the installers use one compiler, so a release is never built
+/// by a Rust the tests did not run on. Only the lint jobs differ: CI's Clippy
+/// version is raised on its own, and release preflight lints with the same.
 #[test]
-fn ci_and_release_use_one_rust_toolchain() {
+fn ci_and_release_pin_the_same_rust_toolchains() {
     let action = regex::Regex::new(r"dtolnay/rust-toolchain@(\S+)").unwrap();
     let sources = [workflow("ci.yml"), workflow("release.yml")];
-    let versions: BTreeSet<&str> = sources
-        .iter()
-        .flat_map(|source| action.captures_iter(source))
-        .map(|found| found.get(1).unwrap().as_str())
-        .collect();
-    assert_eq!(versions.len(), 1, "one pinned Rust version: {versions:?}");
-    assert!(
-        versions
-            .iter()
-            .all(|version| version.starts_with(|first: char| first.is_ascii_digit())),
-        "a version, not a channel: {versions:?}"
-    );
+    let (mut lint, mut build) = (BTreeSet::new(), BTreeSet::new());
+    let mut lint_jobs = Vec::new();
+    for source in &sources {
+        for (job, body) in workflow_jobs(source) {
+            let lints = body.contains("cargo clippy");
+            if lints {
+                lint_jobs.push(job.clone());
+            }
+            for found in action.captures_iter(&body) {
+                let versions = if lints { &mut lint } else { &mut build };
+                versions.insert(found[1].to_string());
+            }
+        }
+    }
+    assert_eq!(lint_jobs, ["cargo-check", "preflight-rust-checks"]);
+    for (jobs, versions) in [("lint", &lint), ("test and build", &build)] {
+        assert_eq!(
+            versions.len(),
+            1,
+            "one pinned Rust version for the {jobs} jobs: {versions:?}"
+        );
+        assert!(
+            versions
+                .iter()
+                .all(|version| version.starts_with(|first: char| first.is_ascii_digit())),
+            "a version, not a channel: {versions:?}"
+        );
+    }
     // A pinned version comes without the rustfmt and Clippy the runner's own
     // stable has. The host tests format generated Rust.
     for (source, job, components) in [
