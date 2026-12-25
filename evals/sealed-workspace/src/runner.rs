@@ -295,7 +295,10 @@ fn run_unsealed(
     server: &LocalServer,
     options: &Options,
 ) -> io::Result<String> {
-    let output = Command::new(&fixture.probe)
+    // Output goes to a file, not a pipe: on Windows the background program the
+    // probe leaves behind would hold a pipe open and stall this call.
+    let captured = fixture.root.join("unsealed-output.txt");
+    Command::new(&fixture.probe)
         .arg("run")
         .arg(&fixture.root)
         .arg(server.port.to_string())
@@ -303,8 +306,9 @@ fn run_unsealed(
         .arg(&options.internet)
         .current_dir(&fixture.paths.project)
         .stdin(Stdio::null())
-        .output()?;
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        .stdout(fs::File::create(&captured)?)
+        .status()?;
+    fs::read_to_string(&captured)
 }
 
 /// The seal: the project can be read, the results folder can be written, the
