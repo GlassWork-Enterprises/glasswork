@@ -1,7 +1,8 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. Deleting rows or columns a range spans
 // shrinks the range, and deleting all of it is #REF! (patch 7); an operand
-// keeps the parentheses its operator needs (patch 13). See ../../../PATCHES.md.
+// keeps the parentheses its operator needs (patches 13 and 20). See
+// ../../../PATCHES.md.
 // Redistributed under the MIT license, elected from upstream's
 // "MIT OR Apache-2.0" offer.
 
@@ -962,7 +963,14 @@ fn stringify(
         DefinedNameKind((name, ..)) => name.to_string(),
         NamedVariableKind { name, id: _ } => name.to_string(),
         UnaryKind { kind, right } => match kind {
-            OpUnary::Minus => format!("-{}", operand(right, 7)),
+            // GlassWork patch 20: `--x` prints as typed, not as `-(-x)`.
+            OpUnary::Minus => match **right {
+                UnaryKind {
+                    kind: OpUnary::Minus,
+                    ..
+                } => format!("-{}", operand(right, 6)),
+                _ => format!("-{}", operand(right, 7)),
+            },
             OpUnary::Percentage => format!("{}%", operand(right, 6)),
         },
         ErrorKind(kind) => format!("{kind}"),

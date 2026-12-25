@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. It keeps every minus sign in front of a value.
+// See ../../../PATCHES.md (patch 19). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 /*!
 # GRAMMAR
 
@@ -551,11 +556,14 @@ impl<'a> Parser<'a> {
 
     fn parse_power(&mut self) -> Node {
         let mut next_token = self.lexer.peek_token();
-        let mut sign = 1;
+        // GlassWork patch 20, from IronCalc 0.9.1: every minus is kept. Two of
+        // them do not cancel out, `--x` turns `x` into a number. A plus does
+        // nothing at all.
+        let mut minus_count = 0;
         while let TokenType::Addition(op) = next_token {
             self.lexer.advance_token();
             if op == token::OpSum::Minus {
-                sign = -sign;
+                minus_count += 1;
             }
             next_token = self.lexer.peek_token();
         }
@@ -564,7 +572,7 @@ impl<'a> Parser<'a> {
         if let Node::ParseErrorKind { .. } = t {
             return t;
         }
-        if sign == -1 {
+        for _ in 0..minus_count {
             t = Node::UnaryKind {
                 kind: token::OpUnary::Minus,
                 right: Box::new(t),

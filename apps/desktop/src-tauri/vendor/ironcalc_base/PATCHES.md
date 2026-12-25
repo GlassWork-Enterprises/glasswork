@@ -218,10 +218,21 @@ patches 7, 13, 14 and later ones by both.
     column of a wide reference, so `SUMPRODUCT(COLUMN(A1:C1))` was 1, not 6.
     Inside a SUMPRODUCT argument it is now a row with each column number; `@`
     and referenced cells still give one value. IronCalc 0.9.1 returns the array
-    everywhere, but 0.8.3 rejects arrays as single-value arguments and panics
-    when IFS or SWITCH returns one, so elsewhere COLUMN still gives the first
+    everywhere, but 0.8.3 rejects arrays as single-value arguments, as in
+    `INDEX(A1:C1,1,COLUMN(B1:C1))`, so elsewhere COLUMN still gives the first
     column. ROW has the same limit and is unpatched. A function that takes no
     array, such as MOD, is `#N/IMPL!` over such a COLUMN in SUMPRODUCT.
+
+20. **Unary minus and results of IFS and SWITCH** (`src/model.rs`,
+    `src/expressions/parser/mod.rs`, `src/expressions/parser/stringify.rs`,
+    `src/expressions/parser/static_analysis.rs`). The parser dropped every pair
+    of minus signs, from the formula text too, so `SUMPRODUCT(--(A1:C1=2),A1:C1)`
+    was 0. Each minus is now kept, as in IronCalc 0.9.1, and unary minus and `%`
+    work on each element of an array, which was `#N/IMPL!`. IFS and SWITCH were
+    declared to return one value, so `IFS(TRUE,A1:C1)` was `#VALUE!`, or a panic
+    in debug builds; they now spill like IF. Moving a formula
+    (`move_formula.rs`, which the host does not use) still loses some
+    parentheses, as upstream does.
 
 Prefer upstreaming each patch and removing it from this fork when a
 compatible release contains the behavior.
@@ -234,7 +245,7 @@ without being listed here, when a modified Rust source lacks the GlassWork
 notice at its top, or when a listed file no longer differs.
 
 - `src/formatter/format.rs` — patch 9 and its unit regressions.
-- `src/model.rs` — patches 1, 2, 14 and 19.
+- `src/model.rs` — patches 1, 2, 14, 19 and 20.
 - `src/new_empty.rs` — patch 19.
 - `src/functions/math_and_trigonometry/sumproduct.rs` — patch 19.
 - `src/functions/lookup_and_reference/mod.rs` — patch 19.
@@ -244,7 +255,8 @@ notice at its top, or when a listed file no longer differs.
 - `src/formatter/lexer.rs` — patches 4 and 5.
 - `src/expressions/lexer/ranges.rs` — patch 6.
 - `src/expressions/lexer/test/test_ranges.rs` — tests for patch 6.
-- `src/expressions/parser/stringify.rs` — patches 7 and 13.
+- `src/expressions/parser/stringify.rs` — patches 7, 13 and 20.
+- `src/expressions/parser/mod.rs` — patch 20.
 - `src/expressions/parser/tests/test_print_round_trip.rs` — added: tests for
   patch 13.
 - `src/expressions/parser/tests/test_stringify.rs` — patch 13; upstream's
@@ -271,7 +283,7 @@ notice at its top, or when a listed file no longer differs.
 - `src/test/test_formula_semantics.rs` — added: tests from patch 15 on.
 - `src/test/test_operator_semantics.rs` — added: tests for patches 13 and 14.
 - `src/test/mod.rs` — registers them.
-- `src/expressions/parser/static_analysis.rs` — patch 10.
+- `src/expressions/parser/static_analysis.rs` — patches 10 and 20.
 - `src/test/test_actions.rs` — tests for patch 7; upstream's
   `test_delete_columns` FIXME now asserts Excel's `SUM(D4:K4)`.
 - `src/test/test_sheets.rs` — test for patch 3.

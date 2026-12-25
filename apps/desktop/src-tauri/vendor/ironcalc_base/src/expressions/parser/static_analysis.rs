@@ -1,6 +1,7 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. It makes `run_static_analysis_on_node`
-// public; see ../../../PATCHES.md (patch 10). Redistributed under the MIT
+// public, and IFS and SWITCH can return a range; see ../../../PATCHES.md
+// (patches 10 and 20). Redistributed under the MIT
 // license, retained in ../../../LICENSE-MIT.
 use crate::functions::Function;
 
@@ -396,7 +397,7 @@ pub fn run_static_analysis_on_node(node: &Node) -> StaticResult {
 
 // If all the arguments are scalars the function will return a scalar
 // If any of the arguments is a range or an array it will return an array
-fn scalar_arguments(args: &[Node]) -> StaticResult {
+fn scalar_arguments<'a>(args: impl IntoIterator<Item = &'a Node>) -> StaticResult {
     let mut n = 0;
     let mut m = 0;
     for arg in args {
@@ -420,6 +421,18 @@ fn scalar_arguments(args: &[Node]) -> StaticResult {
 // We only care if the function can return a range or not
 fn not_implemented(_args: &[Node]) -> StaticResult {
     StaticResult::Scalar
+}
+
+/// GlassWork patch 20: IFS returns one of its values, which follow the conditions.
+fn static_analysis_ifs(args: &[Node]) -> StaticResult {
+    scalar_arguments(args.iter().skip(1).step_by(2))
+}
+
+/// GlassWork patch 20: SWITCH returns the result after the case that matches, or
+/// the default, which is last when the number of arguments is even.
+fn static_analysis_switch(args: &[Node]) -> StaticResult {
+    let default = args.last().filter(|_| args.len().is_multiple_of(2));
+    scalar_arguments(args.iter().skip(2).step_by(2).chain(default))
 }
 
 /// SUMIF spills according to the shape of its criteria argument (`args[1]`); the
@@ -1640,12 +1653,12 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
         Function::If => scalar_arguments(args),
         Function::Iferror => scalar_arguments(args),
         Function::Ifna => scalar_arguments(args),
-        Function::Ifs => not_implemented(args),
+        Function::Ifs => static_analysis_ifs(args),
         Function::Lambda => StaticResult::Unknown,
         Function::Let => StaticResult::Unknown,
         Function::Not => StaticResult::Scalar,
         Function::Or => StaticResult::Scalar,
-        Function::Switch => not_implemented(args),
+        Function::Switch => static_analysis_switch(args),
         Function::True => StaticResult::Scalar,
         Function::Xor => StaticResult::Scalar,
         Function::Abs => scalar_arguments(args),

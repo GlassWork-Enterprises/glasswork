@@ -770,5 +770,73 @@
       }
     },
     "known_fail": false
+  },
+  {
+    "name": "sumproduct_double_minus_condition",
+    "cells": {
+      "A1": "1",
+      "B1": "2",
+      "C1": "3",
+      "Z1": "=SUMPRODUCT(--(A1:C1=2),A1:C1)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 2.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "sumproduct_double_minus_counts",
+    "cells": {
+      "A1": "1",
+      "B1": "2",
+      "C1": "3",
+      "Z1": "=SUMPRODUCT(--(A1:C1>1))"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 2.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "sum_of_negated_range",
+    "cells": {
+      "A1": "1",
+      "B1": "2",
+      "C1": "3",
+      "Z1": "=SUM(-A1:C1)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -6.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "subtract_negative_cell",
+    "cells": {
+      "A1": "1",
+      "B1": "2",
+      "C1": "3",
+      "Z1": "=C1--A1"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 4.0
+      }
+    },
+    "known_fail": false
   }
 ]

@@ -1,8 +1,8 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. It adds `Model::evaluate_dirty_cells`, and it
 // evaluates external-workbook references as #N/IMPL! instead of #REF!, `^`
-// types its errors, and it tracks SUMPRODUCT arguments; see ../PATCHES.md
-// (patches 1, 2, 14 and 19). Redistributed
+// types its errors, it tracks SUMPRODUCT arguments, and unary minus and `%`
+// take arrays; see ../PATCHES.md (patches 1, 2, 14, 19 and 20). Redistributed
 // under the MIT license, elected from upstream's "MIT OR Apache-2.0" offer.
 
 #![deny(missing_docs)]
@@ -792,18 +792,11 @@ impl<'a> Model<'a> {
                 format!("Variable name \"{name}\" not found."),
             ),
             CompareKind { kind, left, right } => self.handle_comparison(left, right, cell, kind),
-            UnaryKind { kind, right } => {
-                let r = match self.get_number(right, cell) {
-                    Ok(f) => f,
-                    Err(s) => {
-                        return s;
-                    }
-                };
-                match kind {
-                    OpUnary::Minus => CalcResult::Number(-r),
-                    OpUnary::Percentage => CalcResult::Number(r / 100.0),
-                }
-            }
+            // GlassWork patch 20: both work on each element of an array.
+            UnaryKind { kind, right } => match kind {
+                OpUnary::Minus => self.apply_number_unary(right, cell, |f| Ok(-f)),
+                OpUnary::Percentage => self.apply_number_unary(right, cell, |f| Ok(f / 100.0)),
+            },
             ErrorKind(kind) => CalcResult::new_error(kind.clone(), cell, "".to_string()),
             ParseErrorKind {
                 formula, message, ..

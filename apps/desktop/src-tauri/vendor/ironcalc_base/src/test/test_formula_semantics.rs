@@ -356,3 +356,75 @@ fn column_outside_sumproduct_is_one_number() {
         ],
     );
 }
+
+#[test]
+fn unary_minus_makes_numbers_of_each_element() {
+    check(
+        &[
+            ("A1", "1"),
+            ("B1", "2"),
+            ("C1", "3"),
+            ("A2", "'5"),
+            ("B2", "TRUE"),
+        ],
+        &[
+            ("=SUMPRODUCT(--(A1:C1=2),A1:C1)", "2"),
+            ("=SUMPRODUCT(--(A1:C1>1))", "2"),
+            ("=SUMPRODUCT(--(COLUMN(A1:C1)=2),A1:C1)", "2"),
+            ("=SUM(--(A1:C1>1))", "2"),
+            ("=SUM(-A1:C1)", "-6"),
+            ("=SUM({100,200}%)", "3"),
+            ("=SUM(--{1,\"a\"})", "#VALUE!"),
+            // One value
+            ("=ISNUMBER(--A2)", "TRUE"),
+            ("=--A2", "5"),
+            ("=--B2", "1"),
+            ("=---A1", "-1"),
+            ("=1--A1", "2"),
+            ("=--\"a\"", "#VALUE!"),
+            ("=-INDEX(A1:C1,1,2)", "-2"),
+            // A plus still changes nothing
+            ("=ISTEXT(+A2)", "TRUE"),
+        ],
+    );
+}
+
+#[test]
+fn double_minus_stays_in_the_formula() {
+    let mut model = new_empty_model();
+    model._set("A5", "=SUMPRODUCT(--(A1:C1=2),A1:C1)");
+    model.evaluate();
+    assert_eq!(
+        model._get_formula("A5"),
+        "=SUMPRODUCT(--(A1:C1=2),A1:C1)".to_string()
+    );
+}
+
+#[test]
+fn ifs_and_switch_can_return_a_range() {
+    for formula in [
+        "=IFS(TRUE,A1:C1)",
+        "=IFS(FALSE,1,TRUE,{1,2,3})",
+        "=SWITCH(1,1,A1:C1)",
+        "=SWITCH(2,1,0,A1:C1)",
+        "=-IFS(TRUE,-A1:C1)",
+        "=IFS(TRUE,INDEX(A1:C1,1,0))",
+    ] {
+        let mut model = new_empty_model();
+        model._set("A1", "1");
+        model._set("B1", "2");
+        model._set("C1", "3");
+        model._set("E5", formula);
+        model.evaluate();
+        let shown = ["E5", "F5", "G5", "H5"].map(|cell| model._get_text(cell));
+        assert_eq!(shown, ["1", "2", "3", ""], "{formula}");
+    }
+    check(
+        &[("A1", "1"), ("B1", "2")],
+        &[
+            ("=IFS(A1=2,\"x\",TRUE,B1)", "2"),
+            ("=SWITCH(A1,1,\"one\",\"other\")", "one"),
+            ("=SUM(IFS(TRUE,A1:B1))", "3"),
+        ],
+    );
+}
