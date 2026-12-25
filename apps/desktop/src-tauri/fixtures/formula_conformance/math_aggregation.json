@@ -570,5 +570,107 @@
       }
     },
     "known_fail": false
+  },
+  {
+    "name": "iferror_sees_exp_overflow",
+    "cells": {
+      "Z1": "=IFERROR(EXP(1000),\"e\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "e"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "iferror_sees_sum_overflow",
+    "cells": {
+      "Z1": "=IFERROR(SUM(1E308,1E308),\"e\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "e"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "iferror_sees_product_overflow",
+    "cells": {
+      "Z1": "=IFERROR(PRODUCT(1E308,10),\"e\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "e"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "overflow_is_num_error",
+    "cells": {
+      "Z1": "=EXP(1000)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#NUM!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_propagates_overflow",
+    "cells": {
+      "Z1": "=MAX(5,EXP(1000))"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#NUM!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "min_propagates_overflow",
+    "cells": {
+      "Z1": "=MIN(5,EXP(1000))"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#NUM!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_propagates_overflow_from_a_cell",
+    "cells": {
+      "A1": "=EXP(1000)",
+      "A2": "5",
+      "Z1": "=MAX(A1:A2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#NUM!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "iferror_sees_overflow_inside_an_array",
+    "cells": {
+      "Z1": "=SUM(IFERROR(EXP({1000,0}),5))"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 6.0
+      }
+    },
+    "known_fail": false
   }
 ]

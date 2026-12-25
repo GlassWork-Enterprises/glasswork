@@ -175,6 +175,15 @@ patches 7, 13, 14 and later ones by both.
     is TRUE where Excel reports `#VALUE!`. MAX and MIN share one body, adapted
     from IronCalc 0.9.1.
 
+16. **A function result that is not finite is an error**
+    (`src/functions/mod.rs`, `src/calc_result.rs`,
+    `src/functions/math_and_trigonometry/mathematical.rs`). Patch 14 covers
+    operators; functions still returned infinity and NaN as numbers, so
+    `IFERROR(EXP(1000),"e")` showed `#NUM!` and `MAX(5,EXP(1000))` was 0.
+    `Model::evaluate_function`, which every function call goes through, now
+    turns such a result into `#NUM!`, also element by element in an array.
+    MAX and MIN return 0 only when there were no numbers.
+
 Prefer upstreaming each patch and removing it from this fork when a
 compatible release contains the behavior.
 
@@ -200,7 +209,9 @@ notice at its top, or when a listed file no longer differs.
   `1 + (3+5)` case now keeps its parentheses.
 - `src/expressions/parser/tests/mod.rs` — registers patch 13's tests.
 - `src/arithmetic.rs` — patch 14.
-- `src/functions/math_and_trigonometry/mathematical.rs` — patches 14 and 15.
+- `src/functions/math_and_trigonometry/mathematical.rs` — patches 14 to 16.
+- `src/functions/mod.rs` — patch 16.
+- `src/calc_result.rs` — patch 16.
 - `src/cast.rs` — patch 15.
 - `src/functions/logical/and_or_xor_not.rs` — patch 15.
 - `src/test/test_fn_or_xor.rs` — patch 15; upstream's `OR("",TRUE)`,

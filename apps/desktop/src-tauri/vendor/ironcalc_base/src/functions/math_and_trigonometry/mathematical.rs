@@ -1,7 +1,7 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. POWER shares its rules with the `^` operator,
 // and MAX and MIN convert values given directly.
-// See ../../../PATCHES.md (patches 14 and 15). Redistributed under the MIT license,
+// See ../../../PATCHES.md (patches 14 to 16). Redistributed under the MIT license,
 // elected from upstream's "MIT OR Apache-2.0" offer.
 
 use crate::arithmetic::power;
@@ -106,7 +106,9 @@ impl<'a> Model<'a> {
                 CalcResult::EmptyCell | CalcResult::EmptyArg | CalcResult::Lambda(_) => {}
             };
         }
-        if result.is_nan() || result.is_infinite() {
+        // Still NaN: there were no numbers. Infinity stays, to become `#NUM!`
+        // (patch 16).
+        if result.is_nan() {
             return CalcResult::Number(0.0);
         }
         CalcResult::Number(result)

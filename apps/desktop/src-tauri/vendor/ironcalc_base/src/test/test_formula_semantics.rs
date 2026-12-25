@@ -1,6 +1,7 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3, which does not have it; see
+// ../../PATCHES.md (patch 15 onwards).
 #![allow(clippy::unwrap_used)]
-
-// Tests for GlassWork patches 15 onwards (see PATCHES.md).
 
 use crate::test::util::new_empty_model;
 
@@ -123,4 +124,40 @@ fn and_or_xor_reject_direct_text() {
             ("=AND(A1)", "#VALUE!"),
         ],
     );
+}
+
+// Patch 16
+
+#[test]
+fn function_results_that_overflow_are_errors() {
+    check(
+        &[("A1", "=EXP(1000)"), ("A2", "1"), ("A3", "1E308")],
+        &[
+            (r#"=IFERROR(EXP(1000),"e")"#, "e"),
+            (r#"=IFERROR(SUM(1E308,1E308),"e")"#, "e"),
+            (r#"=IFERROR(PRODUCT(1E308,10),"e")"#, "e"),
+            ("=EXP(1000)", "#NUM!"),
+            ("=ISERROR(EXP(1000))", "TRUE"),
+            ("=ISNUMBER(EXP(1000))", "FALSE"),
+            ("=MAX(5,EXP(1000))", "#NUM!"),
+            ("=MIN(5,EXP(1000))", "#NUM!"),
+            ("=MAX(A1:A2)", "#NUM!"),
+            ("=SUM(A3,A3)", "#NUM!"),
+            ("=COUNT(A1:A2)", "1"),
+            // Element by element in arrays
+            (r#"=SUM(IFERROR(EXP({1000,0}),5))"#, "6"),
+            ("=MAX(EXP({0,1000}))", "#NUM!"),
+            ("=EXP(0)", "1"),
+        ],
+    );
+}
+
+#[test]
+fn one_overflowing_element_leaves_the_others() {
+    let mut model = new_empty_model();
+    model._set("A1", "=EXP({0,1000,0})");
+    model.evaluate();
+    assert_eq!(model._get_text("A1"), *"1");
+    assert_eq!(model._get_text("B1"), *"#NUM!");
+    assert_eq!(model._get_text("C1"), *"1");
 }
