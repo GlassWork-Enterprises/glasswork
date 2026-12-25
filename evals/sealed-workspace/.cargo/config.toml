@@ -1,0 +1,6 @@
+# MXC release builds on Windows report use to Microsoft unless this variable
+# is set and empty at build time (MXC docs/telemetry.md). build.rs refuses a
+# Windows build without it, because this file only applies when cargo runs
+# from inside this folder.
+[env]
+MXC_TELEMETRY_COMPONENT_PATH = { value = "", force = true }
