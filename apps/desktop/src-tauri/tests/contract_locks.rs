@@ -535,6 +535,7 @@ fn the_latency_doc_states_the_bounds_the_browser_gates_enforce() {
         value[..value.find([';', ',', ' ', '}']).unwrap()].to_string()
     };
     let bold = set(&docx, "const BOLD_GROWTH_BOUND = ");
+    let patch = set(&docx, "const PATCH_SHARE = ");
     let pair = set(
         &read("../e2e-latency/support/bundles.ts"),
         "export const PAIR_ALLOWANCE = ",
@@ -551,6 +552,7 @@ fn the_latency_doc_states_the_bounds_the_browser_gates_enforce() {
             "`grid @gate`, growth",
             format!("{chromium}x in Chromium, {webkit}x in WebKit, plus {floor} ms"),
         ),
+        ("`docx @gate`, patch", format!("{patch}x")),
         ("`docx @gate`, paired", format!("{pair}x")),
         ("`grid @gate`, paired", format!("{pair}x plus {floor} ms")),
     ] {

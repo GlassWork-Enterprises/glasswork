@@ -186,14 +186,30 @@ A memo without page breaks renders as one tall page section; a "paged" memo
 starts a new page about every 500 words, so the reader builds one section
 and one sidebar thumbnail a page.
 
-- **A Bold freezes the reader for as long as opening the document does, or
-  longer**: 1.3 s against 0.9 s in Chromium and 4.5 s against 3.8 s in
-  WebKit at 300 pages, paged.
-- **Every thumbnail is drawn twice per Bold**: 402 refreshes for 201
-  thumbnails.
-- **The viewer's own render is under half of the freeze**: 618 ms of
-  1,317 ms in Chromium and 1,318 ms of 4,486 ms in WebKit at 300 pages,
-  paged.
+The table predates `patchParagraphs`: every Bold in it laid the whole
+document out again. A Bold in a few plain body paragraphs now redraws those
+alone. Before and after, on 2026-12-23, in Chromium on a 4-core Linux
+container (another machine than the table's, so compare within this table
+only; one run per side, `latency:probe docx`; WebKit not measured):
+
+| Document | Bold: blocked (longest gap), before | After | Viewer, before | After |
+|---|---:|---:|---:|---:|
+| memo-10p | 0.0 (50.0) ms | 0.0 (49.9) ms | 41.9 ms | 20.3 ms |
+| memo-100p | 800 (333) ms | 517 (283) ms | 208 ms | 100 ms |
+| memo-300p | 2,300 (1,000) ms | 1,867 (917) ms | 697 ms | 167 ms |
+| memo-10p-paged | 0.0 (33.3) ms | 0.0 (33.3) ms | 30.5 ms | 18.9 ms |
+| memo-100p-paged | 217 (217) ms | 83.3 (83.3) ms | 222 ms | 98.9 ms |
+| memo-300p-paged | 800 (633) ms | 400 (233) ms | 572 ms | 226 ms |
+
+- **A patched Bold still grows with the document**: the saved file is parsed
+  whole, and typing is switched on again over every paragraph.
+- **A memo without page breaks gains least**: it is one page section, so its
+  one thumbnail is a copy of the whole document (316 ms of script in one
+  profile at 300 pages), and the browser lays that one page out again.
+- **An edit the patch refuses costs what it did, or slightly more**: a Bold
+  in a table cell at 300 pages, paged, froze 1.14x as long as on the base in
+  one paired run (683 ms against 600 ms), just past the 1.09x that two builds
+  of one tree have measured.
 - **A key costs more in a longer document**: 4.5 ms at 10 pages and 26.5 ms
   at 300 in Chromium, paged.
 
@@ -240,7 +256,7 @@ milliseconds.
 | Measure | Runs from | To the frame after | Stages |
 |---|---|---|---|
 | `glasswork:docx:open` | The reader asks for the document | The viewer renders it | `readMs`: opening the document and reading its bytes; `renderMs`: the viewer's render |
-| `glasswork:docx:edit` | A ribbon or dialog edit starts | The re-rendered pages replace the old ones | `applyMs`: the edit, its save included; `renderMs` |
+| `glasswork:docx:edit` | A ribbon or dialog edit starts | The page shows the edit: the paragraphs it changed are redrawn, or re-rendered pages replace the old ones | `applyMs`: the edit, its save included; `renderMs`: the viewer's patch or render |
 | `glasswork:pdf:open` | The reader asks for the document | The first page image loads | `openMs`: the open command |
 | `glasswork:pdf:edit` | An edit starts | The first page image of the version it wrote loads | `applyMs`; `openMs`: reopening that version |
 | `glasswork:slides:open` | The reader asks for the deck | The slide image is decoded | `openMs` |
@@ -281,9 +297,10 @@ several rounds.
 
 | Gate | Compares | Bound |
 |---|---|---|
-| `docx @gate`, growth (`apps/desktop/e2e-latency/docx.spec.ts`) | Dropped-frame time of one Bold in a 300-page memo (201 page sections) against a 75-page memo (52): the fastest of up to three rounds, stopping at the first that fits | 8x |
+| `docx @gate`, growth (`apps/desktop/e2e-latency/docx.spec.ts`) | Dropped-frame time of one Bold in a table cell, which is drawn by a full render, in a 300-page memo (201 page sections) against a 75-page memo (52): the fastest of up to three rounds, stopping at the first that fits | 8x |
 | `grid @gate`, growth (`grid.spec.ts`) | An arrow key's dispatch in a window showing 851 cells against 322, in four alternating rounds of 12 keys | 2.0x in Chromium, 1.8x in WebKit, plus 0.5 ms |
-| `docx @gate`, paired | The 300-page Bold on this bundle against the base's: two alternating rounds, the faster of each side | 1.5x |
+| `docx @gate`, patch | In a 300-page memo, a Bold in the body, which redraws its paragraph alone, against one in a table cell: two alternating rounds, the faster of each side | 0.75x |
+| `docx @gate`, paired | The 300-page Bold on this bundle against the base's, in the body and in a table cell: two alternating rounds, the faster of each side | 1.5x |
 | `grid @gate`, paired | An arrow key at 851 cells on this bundle against the base's, in four alternating rounds of 12 keys | 1.5x plus 0.5 ms |
 | `marks @gate` (`marks.spec.ts`) | Nothing: it checks the instruments | Each surface records its open and its edit, with their stages |
 | `costs_keep_their_growth_class` (`packages/glassdocx/crates/glassdocx-core/tests/perf.rs`) | Open, and one typing edit, at 4,000 paragraphs against 1,000; one typing edit against opening the same document | 8x; 8x; 2.7 opens |
@@ -315,8 +332,15 @@ change, and needs a base to compare with.
 - **The DOCX growth bound is the repo's linear class**: for a 4x step, the
   geometric midpoint of linear growth (4x) and quadratic (16x). The freeze
   grows 5.6x to 6.0x in Chromium and 5.2x to 5.3x in WebKit on a quiet
-  machine, so the bound sits above both and under twice either. Work
-  proportional to the edit would give 1x.
+  machine, so the bound sits above both and under twice either.
+- **The DOCX growth gate bolds a table cell**, which still takes a full
+  render. In the body the patch leaves the 75-page memo 0 to 33 ms of dropped
+  frames, too few to divide by: with nothing slower, that ratio read 6.0x to
+  infinity over six runs on 2026-12-23 and failed three. In a table cell it
+  read 3.2x to 5.7x over five runs, so the bound stays.
+- **The DOCX patch bound tells a patch from a full render.** Over three runs
+  a Bold in the body froze 0.31x to 0.41x as long as one in a table cell;
+  on a bundle without the patch, 1.06x.
 - **The DOCX growth gate takes up to three rounds.** While another build
   and test run shared the machine, one round read up to 7.4x in Chromium
   and 6.9x in WebKit: the long document's freeze stretched more than the
@@ -344,8 +368,9 @@ package (`compact_interactive_phase_reports_the_costs_a_first_edit_hides`).
 ### Mutation tests
 
 Each gate was seeded with a regression, shown to fail, and the seed removed:
-the grid gates on 2026-12-04, the DOCX gates in their final form on
-2026-12-19. A uniform seed makes the interaction twice as slow at every
+the grid gates on 2026-12-04, the DOCX growth and paired gates on
+2026-12-19 (their Bold was in the body, and drawn in full), the DOCX patch
+gate on 2026-12-23. A uniform seed makes the interaction twice as slow at every
 size; a size-dependent seed makes it twice as slow at the large size and
 less at the small one.
 
@@ -360,6 +385,8 @@ less at the small one.
 | DOCX, growth | None, five runs | 5.64x to 7.42x | 5.16x to 6.94x | Pass |
 | | Size-dependent | 11.77x after three rounds | 10.07x after three rounds | Fail |
 | | Uniform | 7.70x | 4.46x | Pass: it cannot see it |
+| DOCX, patch | None, three runs | 0.31x to 0.41x | Not measured | Pass |
+| | The patch absent | 1.06x | Not measured | Fail |
 | DOCX, paired | None, five runs | 0.91x to 1.09x | 0.95x to 1.01x | Pass |
 | | Size-dependent | 2.28x | 2.10x | Fail |
 | | Uniform | 2.46x | 2.10x | Fail |

@@ -220,6 +220,9 @@ function typable(text: string): string {
 }
 
 export class GlassDocxEditing {
+  /** The paragraphs an input left the caret in: what they hold is no longer
+   *  what the renderer drew, even when it reads the same. */
+  readonly typedIn = new Set<HTMLElement>();
   private readonly bound = new Map<HTMLElement, Bound>();
   /** By `data-docx-part`: the header and footer parts typed in since the
    *  page was drawn, each held by one copy (`claim`). */
@@ -275,6 +278,8 @@ export class GlassDocxEditing {
           const node = this.editableParagraph(this.liveRange()?.startContainer ?? null);
           if (node) this.claim(node);
         }
+        const typed = this.editableParagraph(this.liveRange()?.startContainer ?? null);
+        if (typed) this.typedIn.add(typed);
         this.releaseClaims();
         if (!this.composing) this.host.onInput();
       }],
@@ -451,8 +456,8 @@ export class GlassDocxEditing {
     // focus goes first, so a key typed there is still answered.
     const host = node.getAttribute('contenteditable') === 'plaintext-only' ? node : this.container;
     if (this.container.ownerDocument.activeElement !== host) host.focus({ preventScroll: true });
-    const start = locate(node, target.start);
-    const end = target.end === target.start ? start : locate(node, target.end);
+    const start = locateDocxOffset(node, target.start);
+    const end = target.end === target.start ? start : locateDocxOffset(node, target.end);
     const range = this.container.ownerDocument.createRange();
     range.setStart(start.node, start.offset);
     range.setEnd(end.node, end.offset);
@@ -716,7 +721,7 @@ export class GlassDocxEditing {
     if (!next || !bound || renderedDocxText(next) !== '') return false;
     const edgeOffset = step === 1 ? Array.from(renderedDocxText(node)).length : 0;
     if (this.offsetIn(node, live.startContainer, live.startOffset) !== edgeOffset) {
-      const edge = locate(node, edgeOffset);
+      const edge = locateDocxOffset(node, edgeOffset);
       const range = node.ownerDocument.createRange();
       range.setStart(edge.node, edge.offset);
       range.collapse(true);
@@ -1518,7 +1523,7 @@ function ensurePlaceholder(node: HTMLElement): void {
 
 /** The DOM position `offset` scalars into a paragraph, walking exactly the
  * tokens `renderedDocxText` reads: text, tab stops and breaks. */
-function locate(paragraph: HTMLElement, offset: number): { node: Node; offset: number } {
+export function locateDocxOffset(paragraph: HTMLElement, offset: number): { node: Node; offset: number } {
   let remaining = offset;
   let last: { node: Node; offset: number } = { node: paragraph, offset: 0 };
   const visit = (node: Node): { node: Node; offset: number } | null => {

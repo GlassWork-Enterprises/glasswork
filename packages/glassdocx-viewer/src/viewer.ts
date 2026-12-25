@@ -7,9 +7,13 @@ import type {
   DocxRun,
 } from '@glasswork/glassdocx/types';
 import { exactDocxTextRange, renderedDocxText } from './selection.js';
-import { GlassDocxEditing, type GlassDocxEditingHost } from './editing.js';
+import { GlassDocxEditing, locateDocxOffset, type GlassDocxEditingHost } from './editing.js';
 import { normalizeSectionPageBreaks } from './sectionBreaks.js';
 import { blankUndeclaredFirstPageHeaderFooters, headerFooterPlace, hideEvenPageHeaderFooters, markHeaderFooterParagraphs, type HeaderFooterModel } from './headerFooter.js';
+import {
+  PAGE_BREAK_PROBE, PATCH_LIMIT, bodyModel, changedBlocks, changedParagraphs, drawnParagraphs, isPlainModel, isPlainNode, isPlainParagraph,
+  keepsPlace, markBodyParagraphs, numberingClass, readDrawnDocument, takeBodyMarks, trackedOrdinals, type DrawnDocument,
+} from './patch.js';
 
 export interface DocxRenderedPage {
   pageNumber: number;
@@ -39,6 +43,26 @@ export type DocxSelectionTarget =
   | { status: 'spans_paragraphs' }
   | { status: 'ready'; part: string; paragraphId: string; selectedText: string; range: DocxTextRange | null; rangeBlocker: string | null };
 
+const RENDER_OPTIONS: Partial<Options> = {
+  className: 'glassdocx',
+  inWrapper: false,
+  breakPages: true,
+  ignoreLastRenderedPageBreak: false,
+  renderHeaders: true,
+  renderFooters: true,
+  renderFootnotes: true,
+  renderEndnotes: true,
+  renderComments: true,
+  renderChanges: true,
+  renderAltChunks: false,
+  experimental: true,
+  useBase64URL: true,
+};
+
+/** What a session drew, kept for `patchParagraphs`: the document, and each
+ *  top-level block's paragraph nodes. */
+interface Drawn { document: DrawnDocument; nodes: Map<number, HTMLElement[]> }
+
 /**
  * Browser layout adapter for GlassDocx. The host owns controls; this module owns
  * docx-preview, DOM mapping, stable-anchor resolution, links, highlighting,
@@ -50,7 +74,10 @@ export class GlassDocxViewerSession {
   private highlighted: HTMLElement[] = [];
   private scale = 1;
   private editing: GlassDocxEditing | null = null;
-  private readonly thumbnails = new Set<() => void>();
+  /** Each mounted thumbnail by its cleanup: its page, and how to copy it again. */
+  private readonly thumbnails = new Map<() => void, { page: HTMLElement; redraw: () => void }>();
+  /** Paragraphs typed in since they were last drawn from a file. */
+  private readonly typedIn = new Set<HTMLElement>();
 
   private constructor(
     private readonly container: HTMLElement,
@@ -58,6 +85,7 @@ export class GlassDocxViewerSession {
     private readonly paragraphs: DocxParagraph[],
     options: GlassDocxViewerOptions,
     private readonly evidence: DocxRenderEvidence,
+    private drawn: Drawn,
   ) {
     this.pages = pages;
     this.clickListener = (event) => {
@@ -125,29 +153,18 @@ export class GlassDocxViewerSession {
     const renderedSourceRevision = await sourceRevision(ownedSource);
     container.style.zoom = '1';
     container.style.setProperty('--glass-docx-scale', '1');
-    const renderOptions: Partial<Options> = {
-      className: 'glassdocx',
-      inWrapper: false,
-      breakPages: true,
-      ignoreLastRenderedPageBreak: false,
-      renderHeaders: true,
-      renderFooters: true,
-      renderFootnotes: true,
-      renderEndnotes: true,
-      renderComments: true,
-      renderChanges: true,
-      renderAltChunks: false,
-      experimental: true,
-      useBase64URL: true,
-    };
     // docx-preview's renderAsync, with the parsed model marked in between.
-    const parsed = await parseAsync(ownedSource, renderOptions);
+    const parsed = await parseAsync(ownedSource, RENDER_OPTIONS);
+    const document = readDrawnDocument(parsed);
+    markBodyParagraphs(parsed);
     normalizeSectionPageBreaks(parsed);
     if (!evenPagesMayShow(descriptor)) hideEvenPageHeaderFooters(parsed);
     blankUndeclaredFirstPageHeaderFooters(parsed);
     markInlineObjects(parsed);
     const headerFooters = markHeaderFooterParagraphs(parsed);
-    container.replaceChildren(...await renderDocument(parsed, renderOptions));
+    const rendered = await renderDocument(parsed, RENDER_OPTIONS);
+    const drawn: Drawn = { document, nodes: takeBodyMarks(rendered) };
+    container.replaceChildren(...rendered);
     const pages = Array.from(
       container.querySelectorAll<HTMLElement>('section.glassdocx')
     );
@@ -190,8 +207,7 @@ export class GlassDocxViewerSession {
         pageNumber: index + 1,
         width: rect.width,
         height: rect.height,
-        anchors: Array.from(page.querySelectorAll<HTMLElement>('[data-docx-paragraph-id]'))
-          .map((element) => ({ part: element.dataset.docxPart ?? '', paragraphId: element.dataset.docxParagraphId ?? '' })),
+        anchors: pageAnchors(page),
       };
     });
     const revisionMatches = renderedSourceRevision !== null && renderedSourceRevision.byteSize === descriptor.revision.byteSize
@@ -220,10 +236,10 @@ export class GlassDocxViewerSession {
     };
     // Owned: `adoptParagraphs` replaces the contents, and the caller's
     // descriptor must not change underneath it.
-    return new GlassDocxViewerSession(container, pages, [...descriptor.paragraphs], options, evidence);
+    return new GlassDocxViewerSession(container, pages, [...descriptor.paragraphs], options, evidence, drawn);
   }
 
-  /** Immutable measurements from the completed render, before UI zoom or hiding. */
+  /** A copy of the measurements of the last render or patch, before UI zoom or hiding. */
   renderEvidence(): DocxRenderEvidence {
     return structuredClone(this.evidence);
   }
@@ -326,7 +342,14 @@ export class GlassDocxViewerSession {
       host.style.cssText = originalStyle;
       this.thumbnails.delete(cleanup);
     };
-    this.thumbnails.add(cleanup);
+    this.thumbnails.set(cleanup, {
+      page,
+      redraw: () => {
+        observer.takeRecords();
+        if (frame) cancelAnimationFrame(frame);
+        refresh();
+      },
+    });
     refresh();
     return cleanup;
   }
@@ -490,12 +513,13 @@ export class GlassDocxViewerSession {
   /** Let the user click into the rendered pages and type. The host turns
    * what changed into retained operations; see `GlassDocxEditing`. */
   enableEditing(host: GlassDocxEditingHost): GlassDocxEditing {
-    this.editing?.dispose();
+    this.disableEditing();
     this.editing = new GlassDocxEditing(this.container, this.paragraphs, host);
     return this.editing;
   }
 
   disableEditing(): void {
+    this.editing?.typedIn.forEach((node) => this.typedIn.add(node));
     this.editing?.dispose();
     this.editing = null;
   }
@@ -508,6 +532,147 @@ export class GlassDocxViewerSession {
     return adopted;
   }
 
+  /**
+   * Show a save that changed a few plain body paragraphs by redrawing those
+   * paragraphs alone. `source` and `descriptor` are the saved file. True when
+   * the pages now show it, exactly as a full render would; false when they
+   * were not touched, and the host renders the file in full.
+   *
+   * False on any doubt: another part, the page setup, a table or the number
+   * of paragraphs changed; more than `PATCH_LIMIT` paragraphs did, or none; or
+   * one of them is not plain text drawn once, directly in the body. Also
+   * while editing is on, or when `isCurrent`, asked right before the pages
+   * are touched, says the host no longer wants this save shown.
+   *
+   * What typing has changed since the last render is redrawn with the rest.
+   * The selection is put back where it was, character for character.
+   */
+  async patchParagraphs(source: Uint8Array, descriptor: DocxDescriptor, isCurrent: () => boolean = () => true): Promise<boolean> {
+    if (this.editing) return false;
+    const started = performance.now();
+    // What the descriptors alone can refuse, before the file is parsed.
+    const differing = changedParagraphs(this.paragraphs, descriptor.paragraphs);
+    if (!differing?.length || differing.length > PATCH_LIMIT || !differing.every(isPlainParagraph)) return false;
+    const owned = new Uint8Array(source);
+    const revision = await sourceRevision(owned);
+    if (revision?.contentHash !== descriptor.revision.contentHash || revision.byteSize !== descriptor.revision.byteSize) return false;
+    const parsed = await parseAsync(owned, RENDER_OPTIONS);
+    const document = readDrawnDocument(parsed);
+    const blocks = changedBlocks(this.drawn.document, document);
+    const before = drawnParagraphs(this.paragraphs);
+    const after = drawnParagraphs(descriptor.paragraphs);
+    if (!blocks || after.length !== document.paragraphCount || before.length !== after.length) return false;
+
+    // Everything the core, the renderer's model or typing says changed.
+    const changed = new Set(blocks);
+    for (const paragraph of differing) changed.add(document.places.indexOf(after.indexOf(paragraph)));
+    for (const typed of this.typedIn) changed.add([...this.drawn.nodes].find(([, nodes]) => nodes.includes(typed))?.[0] ?? -1);
+    if (changed.size > PATCH_LIMIT) return false;
+    const tracked = trackedOrdinals(descriptor);
+    const model = bodyModel(parsed);
+    const patches: { index: number; old: HTMLElement; paragraph: DocxParagraph }[] = [];
+    for (const index of [...changed].sort((left, right) => left - right)) {
+      const place = document.places[index];
+      const nodes = this.drawn.nodes.get(index);
+      if (place == null || nodes?.length !== 1) return false;
+      const [old] = nodes;
+      const paragraph = after[place];
+      if (old.dataset.docxOrdinal !== String(paragraph.ordinal) || tracked.has(paragraph.ordinal)
+        || !isPlainParagraph(before[place]) || !isPlainParagraph(paragraph)
+        || !isPlainModel(model.children[index]) || !isPlainNode(old, before[place])
+        || !keepsPlace(before[place], paragraph, old)) return false;
+      patches.push({ index, old, paragraph });
+    }
+
+    model.children = patches.flatMap(({ index }) => [PAGE_BREAK_PROBE(), model.children[index]]);
+    // Notes, headers and fonts are drawn already. Comments are off because
+    // drawing them replaces the page's one comment highlight registry.
+    const sections = (await renderDocument(parsed, {
+      ...RENDER_OPTIONS, ignoreFonts: true, renderHeaders: false, renderFooters: false, renderFootnotes: false, renderEndnotes: false, renderComments: false,
+    })).filter((node): node is HTMLElement => node instanceof HTMLElement && node.matches('section'));
+    const drawn = sections.length === 1 ? Array.from(sections[0].querySelectorAll<HTMLElement>('article > p')) : [];
+    if (drawn.length !== patches.length * 2) return false;
+    const fresh = patches.map((_, position) => drawn[position * 2 + 1]);
+    if (patches.some(({ old, paragraph }, position) => numberingClass(old) !== numberingClass(fresh[position]) || !isPlainNode(fresh[position], paragraph))) return false;
+    // The pages could have been typed in, or let go of, during the awaits.
+    if (this.editing || !isCurrent()) return false;
+    const mapped = [...this.drawn.nodes.values()].flat();
+    if (mapped.some((node) => !this.container.contains(node))) return false;
+
+    const restoreSelection = this.holdSelection(new Map(patches.map(({ old }, position) => [old, fresh[position]])));
+    const pages = new Set<number>();
+    patches.forEach(({ index, old, paragraph }, position) => {
+      const node = fresh[position];
+      markParagraph(node, paragraph);
+      if (this.highlighted.includes(old)) {
+        node.classList.add('glass-docx-anchor-highlight');
+        this.highlighted = this.highlighted.map((element) => (element === old ? node : element));
+      }
+      pages.add(this.pages.findIndex((page) => page.contains(old)));
+      old.replaceWith(node);
+      this.drawn.nodes.set(index, [node]);
+    });
+    restoreSelection();
+    this.drawn.document = document;
+    this.typedIn.clear();
+    this.paragraphs.splice(0, this.paragraphs.length, ...descriptor.paragraphs);
+    this.measurePages([...pages]);
+    this.evidence.descriptorRevision = { ...revision };
+    this.evidence.renderedSourceRevision = { ...revision };
+    this.evidence.renderMillis = performance.now() - started;
+    // Now, while the pages take no typing: a refresh after it starts again
+    // would wait for the focus to leave them.
+    for (const { page, redraw } of this.thumbnails.values()) if (pages.has(this.pages.indexOf(page))) redraw();
+    return true;
+  }
+
+  /** Remember where the selection is, by character, in the paragraphs about
+   *  to be replaced; the returned function puts it back in the new ones. */
+  private holdSelection(replaced: Map<HTMLElement, HTMLElement>): () => void {
+    const selection = this.container.ownerDocument.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    if (!selection || !range) return () => undefined;
+    const backward = selection.anchorNode === range.endContainer && selection.anchorOffset === range.endOffset && !range.collapsed;
+    const hold = (node: Node, offset: number): (() => { node: Node; offset: number }) => {
+      const old = [...replaced.keys()].find((paragraph) => paragraph.contains(node));
+      if (!old) return () => ({ node, offset });
+      const prefix = document.createRange();
+      prefix.setStart(old, 0);
+      prefix.setEnd(node, offset);
+      const scalars = Array.from(renderedDocxText(prefix.cloneContents())).length;
+      return () => locateDocxOffset(replaced.get(old)!, scalars);
+    };
+    if (![...replaced.keys()].some((paragraph) => range.intersectsNode(paragraph))) return () => undefined;
+    const start = hold(range.startContainer, range.startOffset);
+    const end = hold(range.endContainer, range.endOffset);
+    return () => {
+      const [from, to] = backward ? [end(), start()] : [start(), end()];
+      selection.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
+    };
+  }
+
+  /** Measure pages again after their paragraphs changed, at the size a full
+   *  render gives them: whole, shown and unscaled. */
+  private measurePages(indexes: number[]): void {
+    const states = indexes.map((index) => {
+      const page = this.pages[index];
+      const hidden = page.hidden;
+      page.hidden = false;
+      page.style.contentVisibility = 'visible';
+      return { index, page, hidden };
+    });
+    const sizes = states.map(({ page }) => page.getBoundingClientRect());
+    states.forEach(({ index, page, hidden }, position) => {
+      const measured = this.evidence.pages[index];
+      measured.width = sizes[position].width / this.scale;
+      measured.height = sizes[position].height / this.scale;
+      measured.anchors = pageAnchors(page);
+      page.style.contentVisibility = 'auto';
+      page.style.containIntrinsicSize = `auto ${Math.max(1, measured.height)}px`;
+      page.hidden = hidden;
+    });
+  }
+
   dispose(): void {
     this.detach();
     this.container.replaceChildren();
@@ -516,7 +681,7 @@ export class GlassDocxViewerSession {
   /** Let go of the container without clearing it: a newer session has
    * already rendered into it, and the pages there are no longer this one's. */
   detach(): void {
-    for (const cleanup of this.thumbnails) cleanup();
+    for (const cleanup of [...this.thumbnails.keys()]) cleanup();
     this.disableEditing();
     this.container.removeEventListener('click', this.clickListener);
     this.highlight(null);
@@ -547,6 +712,11 @@ export class GlassDocxViewerSession {
 }
 
 let thumbnailId = 0;
+
+function pageAnchors(page: HTMLElement): { part: string; paragraphId: string }[] {
+  return Array.from(page.querySelectorAll<HTMLElement>('[data-docx-paragraph-id]'))
+    .map((element) => ({ part: element.dataset.docxPart ?? '', paragraphId: element.dataset.docxParagraphId ?? '' }));
+}
 
 /** Keep painted content, but give the snapshot no document/edit identities. */
 function isolateThumbnail(page: HTMLElement, prefix: string): void {
