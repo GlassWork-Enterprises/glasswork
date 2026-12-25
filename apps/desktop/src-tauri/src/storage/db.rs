@@ -418,19 +418,34 @@ fn get_db_path(app: &AppHandle) -> Result<PathBuf, Box<dyn std::error::Error + S
     Ok(app_data_dir.join("glasswork.db"))
 }
 
-/// True when the current executable is a cargo test/bench harness. Cargo
-/// places those — and nothing it ever launches directly for the app — in a
-/// `deps` directory (`target/<profile>/deps/<name>-<hash>`); the packaged
-/// app and the `tauri dev` binary live elsewhere. The unit test below runs
-/// inside a harness, so it fails loudly if this detection ever rots.
+/// True when the current executable is a cargo test/bench harness. The unit
+/// tests below run inside one, so they fail loudly if cargo moves it again.
 fn running_in_cargo_test_harness() -> bool {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| {
-            exe.parent()
-                .map(|dir| dir.file_name() == Some(std::ffi::OsStr::new("deps")))
-        })
-        .unwrap_or(false)
+    std::env::current_exe().is_ok_and(|exe| is_cargo_test_harness_path(&exe.to_string_lossy()))
+}
+
+/// Cargo names a harness `<name>-<hash>` and keeps it in one of two places:
+/// - `target/<profile>/deps/`, before Cargo 1.100;
+/// - `target/<profile>/build/<package>/<hash>/out/`, since. The app's own
+///   binary is built in such a folder too, but without a hash in its name.
+///
+/// Splits on both separators so every platform's tests cover both.
+fn is_cargo_test_harness_path(exe: &str) -> bool {
+    let mut parts = exe.rsplit(['/', '\\']);
+    let file = parts.next().unwrap_or_default();
+    let stem = file.strip_suffix(".exe").unwrap_or(file);
+    let Some((_, hash)) = stem.rsplit_once('-') else {
+        return false;
+    };
+    if hash.len() != 16 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    match parts.next() {
+        Some("deps") => true,
+        // Skips `<package>`, between the hash and `build`.
+        Some("out") => parts.next() == Some(hash) && parts.nth(1) == Some("build"),
+        _ => false,
+    }
 }
 
 pub async fn init(app: &AppHandle) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -3491,11 +3506,56 @@ mod tests {
     #[test]
     fn the_test_harness_guard_fires_inside_cargo_test() {
         // This test process IS a cargo test harness, so the detector must
-        // fire here. If cargo ever stops placing harness binaries in
-        // `deps`, this fails and the guard in get_db_path must be
-        // re-derived — silently losing it would let a future test with an
-        // AppHandle open the developer's real database.
+        // fire here. If cargo ever moves harness binaries again, this fails
+        // and the guard in get_db_path must be re-derived — silently losing
+        // it would let a future test with an AppHandle open the developer's
+        // real database.
         assert!(running_in_cargo_test_harness());
+    }
+
+    #[test]
+    fn the_test_harness_guard_knows_both_cargo_layouts() {
+        for harness in [
+            // Unit, then integration, in the `deps` layout.
+            "/w/target/debug/deps/glasswork_lib-23b1f34fed31ddba",
+            "/w/target/release/deps/contract_locks-a3ede0b285574456",
+            r"C:\w\target\debug\deps\glasswork_lib-23b1f34fed31ddba.exe",
+            r"C:\w\target\debug\deps\contract_locks-a3ede0b285574456.exe",
+            // The same in the `build` layout.
+            "/w/target/debug/build/glasswork/23b1f34fed31ddba/out/glasswork_lib-23b1f34fed31ddba",
+            "/w/target/release/build/glasswork/a3ede0b285574456/out/contract_locks-a3ede0b285574456",
+            r"C:\w\target\debug\build\glasswork\23b1f34fed31ddba\out\glasswork_lib-23b1f34fed31ddba.exe",
+            r"C:\w\target\debug\build\glasswork\a3ede0b285574456\out\contract_locks-a3ede0b285574456.exe",
+        ] {
+            assert!(is_cargo_test_harness_path(harness), "{harness}");
+        }
+    }
+
+    #[test]
+    fn the_test_harness_guard_never_matches_the_app() {
+        for app in [
+            // Packaged.
+            "/Applications/GlassWork.app/Contents/MacOS/glasswork",
+            "/usr/bin/glasswork",
+            "/tmp/.mount_GlassWabc123/usr/bin/glasswork",
+            r"C:\Users\a\AppData\Local\GlassWork\glasswork.exe",
+            // `tauri dev`, and a local release build.
+            "/w/target/debug/glasswork",
+            "/w/target/aarch64-apple-darwin/release/glasswork",
+            r"C:\w\target\debug\glasswork.exe",
+            // The app where the `build` layout links it, before cargo
+            // places it in `target/<profile>`.
+            "/w/target/debug/build/glasswork/876c5199760ca13a/out/glasswork",
+            r"C:\w\target\debug\build\glasswork\876c5199760ca13a\out\glasswork.exe",
+            // Installed under folders that only resemble cargo's.
+            "/home/a/build/glasswork/1.0/out/glasswork",
+            "/home/a/out/glasswork",
+            "/home/a/deps/glasswork",
+            "glasswork",
+            "",
+        ] {
+            assert!(!is_cargo_test_harness_path(app), "{app}");
+        }
     }
 
     /// `Connection::execute` once ran the first statement and dropped the

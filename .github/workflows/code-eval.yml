@@ -105,10 +105,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ../dist
-          cargo test --lib --no-run
-          test_binary="$(find target/debug/deps -maxdepth 1 -type f -name 'glasswork_lib-*' -perm -111 -print -quit)"
-          test -n "$test_binary"
-          echo "TEST_BINARY=$PWD/$test_binary" >> "$GITHUB_ENV"
+          # Cargo reports where it put the binary, as an absolute path; its
+          # folder layout is not stable.
+          test_binary="$(
+            cargo test --lib --no-run --message-format=json-render-diagnostics |
+              jq -rs '
+                [.[] | select(.reason == "compiler-artifact" and .target.name == "glasswork_lib" and .profile.test) | .executable]
+                | if length == 1 and .[0] != null then .[0]
+                  else "Expected exactly one glasswork_lib test binary from Cargo, got \(length): \(.)\n" | halt_error(1) end
+              '
+          )"
+          echo "Test binary: $test_binary"
+          echo "TEST_BINARY=$test_binary" >> "$GITHUB_ENV"
 
       # A key in the eval step's environment would sit in the test process's
       # /proc/<pid>/environ, which the model's shell can read. Hand it over
