@@ -1,0 +1,92 @@
+name: Sealed workspace test
+
+# A test of Microsoft MXC's seal, in evals/sealed-workspace. It runs only when
+# that folder changes and is not one of the app's gates.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'evals/sealed-workspace/**'
+      - 'apps/desktop/src-tauri/Entitlements.plist'
+      - '.github/workflows/sealed-workspace.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'evals/sealed-workspace/**'
+      - 'apps/desktop/src-tauri/Entitlements.plist'
+      - '.github/workflows/sealed-workspace.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  seal:
+    name: Seal (${{ matrix.os }}${{ matrix.allow-userns && ', user namespaces allowed' || '' }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    # A "report" leg may be unable to seal. It then ends red on purpose, so
+    # "not proven" is never shown as a pass, without failing the workflow.
+    continue-on-error: ${{ matrix.expect == 'report' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, expect: hold }
+          # Stock Ubuntu 24.04 stops bubblewrap creating its sandbox (AppArmor).
+          - { os: ubuntu-24.04, expect: report }
+          # The same machine after the one administrator setting that allows it.
+          - { os: ubuntu-24.04, expect: hold, allow-userns: true }
+          - { os: macos-15, expect: hold }
+          # Windows Server: no Process Isolation, so it cannot seal.
+          - { os: windows-2025, expect: report }
+          # Windows 11 on ARM64. GitHub offers no Windows 11 x64 machine.
+          - { os: windows-11-arm, expect: hold }
+    defaults:
+      run:
+        shell: bash
+        working-directory: evals/sealed-workspace
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install bubblewrap
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+
+      - name: Allow unprivileged user namespaces (administrator setting)
+        if: matrix.allow-userns
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Windows build does not route telemetry to Microsoft
+        if: runner.os == 'Windows'
+        # Reads what MXC's build script told the compiler; "=0" means unrouted.
+        run: |
+          flag="$(grep -rhI "rustc-env=MXC_BUILD_REQUIRED_COLLECTION_ELIGIBLE=" target/release/build)"
+          echo "$flag"
+          [ "$flag" = "cargo::rustc-env=MXC_BUILD_REQUIRED_COLLECTION_ELIGIBLE=0" ]
+
+      - name: Run the test
+        run: |
+          set +e
+          ./target/release/seal-runner --fixture-parent "$RUNNER_TEMP" | tee -a "$GITHUB_STEP_SUMMARY"
+          code=${PIPESTATUS[0]}
+          if [ "$code" = 3 ]; then
+            echo "::warning::NOT PROVEN on ${{ matrix.os }}: this machine cannot seal. Not a pass."
+            echo "### Self-check of the test itself, unsealed" >> "$GITHUB_STEP_SUMMARY"
+            ./target/release/seal-runner --fixture-parent "$RUNNER_TEMP" --unsealed-only | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$code"
+
+      - name: Run it inside a signed app bundle (ad-hoc signature, no certificate)
+        if: runner.os == 'macOS'
+        run: ./macos-bundle-check.sh | tee -a "$GITHUB_STEP_SUMMARY"

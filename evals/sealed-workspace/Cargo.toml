@@ -1,0 +1,24 @@
+# Sealed-workspace test. Standalone on purpose: the empty [workspace] keeps it
+# out of every other build, and nothing in the app depends on it.
+[package]
+name = "sealed-workspace-test"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+build = "build.rs"
+
+[workspace]
+
+[[bin]]
+name = "seal-probe"
+path = "src/probe.rs"
+
+[[bin]]
+name = "seal-runner"
+path = "src/runner.rs"
+
+[dependencies]
+# Microsoft MXC (MIT), https://github.com/microsoft/mxc. Exact pin: a new
+# version is a new test result, so bump it deliberately and re-run everywhere.
+mxc-sdk = "=1.3.0"
