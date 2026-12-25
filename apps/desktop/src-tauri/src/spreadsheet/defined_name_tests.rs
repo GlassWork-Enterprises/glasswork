@@ -416,3 +416,154 @@ fn an_in_place_export_writes_the_names_of_copied_sheets() {
     assert_eq!(display(&reimported, "Data2", "C1"), "105");
     assert_eq!(names(&reimported), names(&model_id));
 }
+
+#[test]
+fn absolute_names_follow_axis_edits_in_the_retained_package() {
+    use SpreadsheetModelOperation::{DeleteCols, DeleteRows, InsertCols, InsertRows};
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.xlsx");
+    let mut workbook = Workbook::new();
+    workbook
+        .add_worksheet()
+        .set_name("North's Desk")
+        .unwrap()
+        .write_number(2, 2, 5)
+        .unwrap();
+    workbook
+        .add_worksheet()
+        .set_name("Calc")
+        .unwrap()
+        .write_formula(0, 0, "=SUM(Amount)")
+        .unwrap();
+    let original = "'North''s Desk'!$B$2:$D$4";
+    for name in ["Amount", "Calc!Amount", "Alias"] {
+        workbook.define_name(name, original).unwrap();
+    }
+    workbook.save(&source).unwrap();
+    for (rows, insert, at, count, expected) in [
+        (true, true, 1, 1, "$B$3:$D$5"),
+        (true, true, 3, 1, "$B$2:$D$5"),
+        (true, true, 5, 1, "$B$2:$D$4"),
+        (false, true, 1, 1, "$C$2:$E$4"),
+        (false, true, 3, 1, "$B$2:$E$4"),
+        (false, true, 5, 1, "$B$2:$D$4"),
+        (true, false, 1, 1, "$B$1:$D$3"),
+        (true, false, 3, 1, "$B$2:$D$3"),
+        (true, false, 5, 1, "$B$2:$D$4"),
+        (false, false, 1, 1, "$A$2:$C$4"),
+        (false, false, 3, 1, "$B$2:$C$4"),
+        (false, false, 5, 1, "$B$2:$D$4"),
+        (true, false, 2, 3, "#REF!"),
+        (false, false, 2, 3, "#REF!"),
+    ] {
+        let trial = tempfile::tempdir().unwrap();
+        let id = import(trial.path(), &source);
+        let sheet_name = "North's Desk".into();
+        let op = match (rows, insert) {
+            (true, true) => InsertRows {
+                sheet_name,
+                row: at,
+                count,
+            },
+            (true, false) => DeleteRows {
+                sheet_name,
+                row: at,
+                count,
+            },
+            (false, true) => InsertCols {
+                sheet_name,
+                col: at,
+                count,
+            },
+            (false, false) => DeleteCols {
+                sheet_name,
+                col: at,
+                count,
+            },
+        };
+        apply(&id, op);
+        let expected = if expected == "#REF!" {
+            expected.to_string()
+        } else {
+            format!("'North''s Desk'!{expected}")
+        };
+        let check = |id: &str, range: &str| {
+            let actual = names(id);
+            assert_eq!(
+                actual,
+                [
+                    ("Alias".into(), range.into(), None),
+                    ("Amount".into(), range.into(), None),
+                    ("Amount".into(), range.into(), Some("Calc".into())),
+                ],
+                "rows={rows} insert={insert} at={at} count={count}"
+            );
+        };
+        check(&id, &expected);
+        undo(&id).unwrap();
+        check(&id, original);
+        super::apply::redo(&id).unwrap();
+        check(&id, &expected);
+        let mut current = id;
+        for round in 0..2 {
+            let saved = trial.path().join(format!("round-{round}.xlsx"));
+            export_model_xlsx(&current, None, &saved, false).unwrap();
+            evict_session(&current);
+            current = import(trial.path(), &saved);
+            check(&current, &expected);
+        }
+        evict_session(&current);
+    }
+}
+
+#[test]
+fn saved_total_matches_direct_sum_on_a_fresh_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.xlsx");
+    let mut workbook = Workbook::new();
+    let rows = workbook.add_worksheet().set_name("Rows").unwrap();
+    for (r, value) in [1, 2, 4, 8].into_iter().enumerate() {
+        rows.write_number(r as u32, 0, value).unwrap();
+    }
+    let sums = workbook.add_worksheet().set_name("Calc").unwrap();
+    for (r, formula) in ["=SUM(Total)", "=SUM(Rows!$A$1:$A$3)"]
+        .into_iter()
+        .enumerate()
+    {
+        sums.write_formula(r as u32, 0, Formula::new(formula).set_result("7"))
+            .unwrap();
+    }
+    workbook.define_name("Total", "=Rows!$A$1:$A$3").unwrap();
+    workbook.save(&source).unwrap();
+    let original = std::fs::read(&source).unwrap();
+    let id = import(dir.path(), &source);
+    assert_eq!(displays(&id), ["7", "7"]);
+    apply(
+        &id,
+        SpreadsheetModelOperation::DeleteRows {
+            sheet_name: "Rows".into(),
+            row: 3,
+            count: 1,
+        },
+    );
+    assert_eq!(displays(&id), ["3", "3"]);
+    let saved = dir.path().join("saved.xlsx");
+    std::fs::write(&saved, b"existing destination").unwrap();
+    assert!(export_model_xlsx(&id, None, &saved, false).is_err());
+    assert_eq!(std::fs::read(&saved).unwrap(), b"existing destination");
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+    let saved = dir.path().join("new.xlsx");
+    export_model_xlsx(&id, None, &saved, false).unwrap();
+    assert!(
+        workbook_xml(&saved).contains(r#"<definedName name="Total">Rows!$A$1:$A$2</definedName>"#)
+    );
+    assert_eq!(
+        &cached_calc_column(&saved)[..2],
+        &[Data::Float(3.0), Data::Float(3.0)]
+    );
+    evict_session(&id);
+    let fresh = import(dir.path(), &saved);
+    assert_ne!(fresh, id);
+    assert_eq!(displays(&fresh), ["3", "3"]);
+    evict_session(&fresh);
+}

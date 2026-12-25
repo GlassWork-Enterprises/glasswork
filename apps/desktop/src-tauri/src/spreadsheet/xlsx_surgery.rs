@@ -1042,12 +1042,20 @@ pub fn export_model_with_surgery(
         .filter(|(_, (_, origin))| origin.is_none())
         .filter_map(|(position, _)| Some((position, added_sheets.next()?)))
         .collect();
-    if !added_positions.is_empty() {
-        updated_workbook = add_scoped_defined_names(
-            &updated_workbook,
-            &model_named_ranges(model_id)?,
-            &added_positions,
-        )?;
+    if !moved_sheets.is_empty() || !added_positions.is_empty() {
+        let names = model_named_ranges(model_id)?;
+        if !moved_sheets.is_empty() {
+            let moved: HashSet<_> = moved_source_sheets
+                .iter()
+                .map(|s| s.current.to_lowercase())
+                .collect();
+            updated_workbook =
+                sync_structural_names(&updated_workbook, &names, &moved, &mut kept_anchors)?;
+        }
+        if !added_positions.is_empty() {
+            updated_workbook =
+                add_scoped_defined_names(&updated_workbook, &names, &added_positions)?;
+        }
     }
 
     if let Some(updated) = shared_strings.updated_xml() {
@@ -4020,6 +4028,69 @@ fn remap_defined_names(
         }
     }
     Ok(result)
+}
+
+/// Write the same scoped absolute references that supplied the calculated cells.
+/// The engine has already applied every operation (including undo) in order.
+fn sync_structural_names(
+    xml: &str,
+    names: &[SpreadsheetNamedRange],
+    moved: &HashSet<String>,
+    warnings: &mut Vec<KeptAnchorWarning>,
+) -> SurgeryResult<String> {
+    let sheets = parse_workbook_sheets(xml)?;
+    let projected: HashMap<_, _> = names
+        .iter()
+        .map(|n| {
+            (
+                (n.name.as_str(), n.scope_sheet_name.as_deref()),
+                n.range_ref.as_str(),
+            )
+        })
+        .collect();
+    let mut resolved = HashSet::new();
+    let mut retained = HashSet::new();
+    let mut output = String::with_capacity(xml.len());
+    let mut cursor = 0;
+    for node in qualified::root_grandchildren(xml, "definedName")? {
+        let attrs = start_tag_attributes(&xml[node.open.clone()])?;
+        let Some(name) = attribute(&attrs, "name") else {
+            continue;
+        };
+        let Some(close) = node.close else { continue };
+        let content = node.open.end..close.start;
+        let formula = quick_xml::escape::unescape(&xml[content.clone()])?;
+        let replacement = (|| {
+            let target = super::xlsx_import::absolute_name_target(&formula)?;
+            if name.starts_with("_xlnm.") || !moved.contains(&target.to_lowercase()) {
+                return None;
+            }
+            let scope = match attribute(&attrs, "localSheetId") {
+                Some(index) => Some(sheets.get(index.parse::<usize>().ok()?)?.name.as_str()),
+                None => None,
+            };
+            projected.get(&(name, scope)).copied()
+        })();
+        if let Some(current) = replacement {
+            resolved.insert(name.to_owned());
+            if current != formula {
+                output.push_str(&xml[cursor..content.start]);
+                output.push_str(&escape_xml(current));
+                cursor = content.end;
+            }
+        } else {
+            retained.insert(name.to_owned());
+        }
+    }
+    output.push_str(&xml[cursor..]);
+    // Warnings do not carry scope. Keep one if a same-named local definition
+    // was outside the modeled subset.
+    warnings.retain(|w| {
+        w.anchor != KeptAnchor::DefinedName
+            || !resolved.contains(&w.subject)
+            || retained.contains(&w.subject)
+    });
+    Ok(output)
 }
 
 /// The value of a sheet-index attribute (`marker` is `name="`) in the start
@@ -8343,6 +8414,55 @@ mod tests {
             replaced,
             r#"<workbook><bookViews/><sheets><sheet name="B" sheetId="1" r:id="rId1"/></sheets><calcPr/></workbook>"#
         );
+    }
+
+    #[test]
+    fn structural_name_sync_preserves_opaque_definitions_and_scope_metadata() {
+        let xml = concat!(
+            r#"<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>"#,
+            r#"<sheet name="Rows" sheetId="1" r:id="rId1"/><sheet name="Other" sheetId="2" r:id="rId2"/>"#,
+            r#"</sheets><definedNames>"#,
+            r#"<definedName name="Total" comment="keep">Rows!$A$1:$A$3</definedName>"#,
+            r#"<definedName localSheetId="1" hidden="1" name="Total">Rows!$B$3</definedName>"#,
+            r#"<definedName name="_xlnm.Print_Area" localSheetId="0">Rows!$A$1:$A$3</definedName>"#,
+            r#"<definedName name="Dynamic">OFFSET(Rows!$A$3,0,0)</definedName>"#,
+            r#"<definedName name="External">'[1]Rows'!$A$3</definedName>"#,
+            r#"<definedName name="Unrelated">Other!$A$3</definedName></definedNames></workbook>"#
+        );
+        let names = [
+            ("Total", None, "Rows!$A$1:$A$2"),
+            ("Total", Some("Other"), "#REF!"),
+            ("_xlnm.Print_Area", Some("Rows"), "ignored"),
+            ("Dynamic", None, "ignored"),
+            ("External", None, "ignored"),
+            ("Unrelated", None, "ignored"),
+        ]
+        .map(|(name, scope, formula)| SpreadsheetNamedRange {
+            name: name.into(),
+            scope_sheet_name: scope.map(str::to_owned),
+            sheet_name: "Rows".into(),
+            hidden: false,
+            range_ref: formula.into(),
+        });
+        let warning = |subject: &str| KeptAnchorWarning {
+            sheet: "Rows".into(),
+            anchor: KeptAnchor::DefinedName,
+            subject: subject.into(),
+        };
+        let mut warnings = vec![
+            warning("Total"),
+            warning("_xlnm.Print_Area"),
+            warning("Dynamic"),
+        ];
+        let result =
+            sync_structural_names(xml, &names, &HashSet::from(["rows".into()]), &mut warnings)
+                .unwrap();
+        assert_eq!(
+            result,
+            xml.replacen("Rows!$A$1:$A$3", "Rows!$A$1:$A$2", 1)
+                .replace("Rows!$B$3", "#REF!")
+        );
+        assert_eq!(warnings, [warning("_xlnm.Print_Area"), warning("Dynamic")]);
     }
 
     #[test]
