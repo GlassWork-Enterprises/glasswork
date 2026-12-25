@@ -459,6 +459,18 @@ fn a_wide_batch_writes_only_the_derived_rows_it_changes() {
     warm_session(&model_id).unwrap();
     let edit = set("Data", &[("A1", Some(json!(4)), None)]);
     assert_eq!(rows_written(&model_id, || apply(&model_id, edit)), [0, 0]);
+    // The size DuckDB plans the comparison by: this batch, not this batch and
+    // the index build before it.
+    let connection = open_duckdb(&get_model_record(&model_id).unwrap().duckdb_path).unwrap();
+    let planned: i64 = connection
+        .lock()
+        .query_row(
+            "SELECT estimated_size FROM duckdb_tables() WHERE table_name = 'stage_dependencies'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(planned, 40);
 
     // The same batch recalculates forty and changes the text of two, one of
     // which moves its dependency.

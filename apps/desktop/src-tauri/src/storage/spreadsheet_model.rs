@@ -5435,6 +5435,17 @@ pub(crate) fn replace_dependency_projection(
     write_staged_dependencies(conn)
 }
 
+/// Made anew for each batch, not emptied: DuckDB still counts deleted rows when
+/// it plans a join, so after the first index build an emptied table reads as
+/// 100k rows and a five-row comparison hashes every stored dependency.
+const CREATE_STAGE_DEPENDENCIES: &str = "CREATE OR REPLACE TEMP TABLE stage_dependencies (
+    id TEXT, model_id TEXT, sheet_id TEXT, cell_ref TEXT,
+    depends_on_sheet_id TEXT, depends_on_cell_ref TEXT,
+    depends_on_cell_end TEXT, depends_on_first_row BIGINT,
+    depends_on_last_row BIGINT, depends_on_first_col BIGINT,
+    depends_on_last_col BIGINT, dependency_kind TEXT, updated_at TEXT
+)";
+
 /// Stream dependency rows into one connection-local staging table, replacing
 /// what it held, and return how many it now holds. Both initial warm-up and
 /// later recalculation use this path; row-at-a-time DuckDB statements turn a
@@ -5445,7 +5456,7 @@ fn stage_dependencies(
     dependencies: &[SpreadsheetPostDependency],
     now: &str,
 ) -> StorageResult<usize> {
-    conn.execute("DELETE FROM stage_dependencies", [])?;
+    conn.execute_batch(CREATE_STAGE_DEPENDENCIES)?;
     // A formula referencing the same range twice derives the same id;
     // identical rows collapse before the keyed set insert.
     let mut seen = HashSet::with_capacity(dependencies.len());
@@ -8875,13 +8886,6 @@ pub(crate) fn open_duckdb(path: &str) -> StorageResult<SharedDuckConnection> {
         );
         CREATE TEMP TABLE IF NOT EXISTS stage_removed (sheet_id TEXT, cell_ref TEXT);
         CREATE TEMP TABLE IF NOT EXISTS stage_cell_keys (sheet_id TEXT, cell_ref TEXT);
-        CREATE TEMP TABLE IF NOT EXISTS stage_dependencies (
-            id TEXT, model_id TEXT, sheet_id TEXT, cell_ref TEXT,
-            depends_on_sheet_id TEXT, depends_on_cell_ref TEXT,
-            depends_on_cell_end TEXT, depends_on_first_row BIGINT,
-            depends_on_last_row BIGINT, depends_on_first_col BIGINT,
-            depends_on_last_col BIGINT, dependency_kind TEXT, updated_at TEXT
-        );
         CREATE TEMP TABLE IF NOT EXISTS stage_diagnostics (
             id TEXT, model_id TEXT, sheet_id TEXT, cell_ref TEXT,
             diagnostic_kind TEXT, severity TEXT, message TEXT, created_at TEXT
