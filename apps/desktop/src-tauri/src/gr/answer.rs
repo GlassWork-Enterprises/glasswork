@@ -639,6 +639,82 @@ mod tests {
             .is_some());
     }
 
+    /// Each standalone model call carries its own instructions, the question
+    /// and the cited excerpts: no session prompt, history or tools.
+    #[tokio::test]
+    async fn standalone_requests_carry_nothing_from_the_session() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let provider = GrProvider {
+            provider_type: "custom".into(),
+            model: "synthetic".into(),
+            api_key: Some("synthetic-placeholder".into()),
+            base_url: Some(format!("http://{}/v1", listener.local_addr().unwrap())),
+        };
+        let server = std::thread::spawn(move || {
+            [
+                r#"{"citations":[{"number":1,"verdict":"supports"}]}"#,
+                r#"{"supported":true}"#,
+            ]
+            .map(|reply| {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut raw = Vec::new();
+                let body = loop {
+                    let mut chunk = [0; 4096];
+                    let read = stream.read(&mut chunk).unwrap();
+                    raw.extend_from_slice(&chunk[..read]);
+                    let text = String::from_utf8_lossy(&raw);
+                    if let Some((_, body)) = text.split_once("\r\n\r\n") {
+                        if let Ok(body) = serde_json::from_str::<Value>(body) {
+                            break body;
+                        }
+                    }
+                    assert!(read > 0, "request ended before its JSON body");
+                };
+                let answer = serde_json::json!({
+                    "id": "synthetic", "model": "synthetic",
+                    "choices": [{"index": 0, "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": reply}}]
+                })
+                .to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    answer.len()
+                )
+                .unwrap();
+                body
+            })
+        });
+
+        let manager = crate::llm::LlmManager::new();
+        let citations = [test_citation("invoice", "The invoice total is 125.")];
+        let question = "What is the invoice total?";
+        let kept = rerank_evidence(&manager, &provider, question, "ask", &citations)
+            .await
+            .unwrap();
+        assert_eq!(kept.map(|kept| kept.len()), Some(1));
+        let verdict =
+            verify_grounded_answer(&manager, &provider, question, "It is 125 [1].", &citations)
+                .await
+                .unwrap();
+        assert_eq!(verdict, Some(true));
+
+        let expected = [
+            build_evidence_rerank_messages(question, "ask", &citations),
+            build_answer_verification_messages(question, "It is 125 [1].", &citations),
+        ];
+        for (body, expected) in server.join().unwrap().iter().zip(expected) {
+            assert!(body.get("tools").is_none(), "{body}");
+            let sent = body["messages"].as_array().unwrap();
+            assert_eq!(sent.len(), 2, "{body}");
+            for (sent, expected) in sent.iter().zip(&expected) {
+                assert_eq!(sent["role"], serde_json::json!(expected.role));
+                assert_eq!(sent["content"], serde_json::json!(expected.content));
+            }
+        }
+    }
+
     fn test_citation(id: &str, excerpt: &str) -> ConversationCitation {
         ConversationCitation {
             passage_metadata: Default::default(),

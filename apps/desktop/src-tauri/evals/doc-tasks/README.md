@@ -440,3 +440,22 @@ Safety and desktop runners share `evals/source_snapshot.py`: each source archive
 contains HEAD, a binary patch and nonignored untracked source bytes/links. This
 makes dirty source reconstructable. The separately hashed frozen executable
 identifies the tested binary; a source snapshot alone does not attest its build.
+
+## Provider faults
+
+`desktop_faults.py` runs scripted provider faults through the production host:
+blank, cut-off and malformed replies, retries, denials, limits, cancellation,
+path escapes and compaction. It needs only the standard library and never
+reaches a paid provider, so its results say nothing about model quality.
+
+```bash
+python3 desktop_faults.py --binary ../../target/debug/glasswork-eval \
+  --out /tmp/faults.json --critical --repetitions 3 --jobs 4
+```
+
+`desktop_ui_session.py BINARY SESSION.json` opens the real window on the same
+scripted provider. The first word of a prompt picks the task (`FIXCODE`,
+`TOTALS`, `DENYME`, `SLOWSTOP`, `BREAKS`, `BLANK`, `CONNREAD`, `CONNWRITE`,
+`CONNLIAR`). Run it again with the same session file to test a restart. The
+`CONN` tasks need `fake_connector.py LOGFILE` added as a stdio connector; it
+logs each call and whether the app leaked its environment.
