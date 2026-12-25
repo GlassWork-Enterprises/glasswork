@@ -1,9 +1,11 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { terminalTheme } from '@glasswork/design-system/tokens';
+import { isMac } from '@/lib/keyboard';
 
 export interface TerminalOptions {
   fontSize?: number;
@@ -19,6 +21,21 @@ const DEFAULT_OPTIONS: TerminalOptions = {
   scrollback: 10000,
 };
 
+/**
+ * What Alt+Left/Right sends. xterm.js 5 mapped them to word movement; version 6
+ * sends CSI 1;3 D/C, which stock zsh and bash leave unbound. Keep the old bytes.
+ */
+export function altArrowSequence(
+  event: Pick<KeyboardEvent, 'type' | 'key' | 'altKey' | 'ctrlKey' | 'shiftKey' | 'metaKey'>,
+  mac: boolean = isMac,
+): string | null {
+  if (event.type !== 'keydown' || !event.altKey) return null;
+  if (event.ctrlKey || event.shiftKey || event.metaKey) return null;
+  if (event.key === 'ArrowLeft') return mac ? '\x1bb' : '\x1b[1;5D';
+  if (event.key === 'ArrowRight') return mac ? '\x1bf' : '\x1b[1;5C';
+  return null;
+}
+
 export function createTerminal(options: TerminalOptions = {}): Terminal {
   const opts = { ...DEFAULT_OPTIONS, ...options };
 
@@ -29,6 +46,18 @@ export function createTerminal(options: TerminalOptions = {}): Terminal {
     scrollback: opts.scrollback,
     theme: terminalTheme,
     allowProposedApi: true,
+  });
+
+  // Unicode 11 widths before any output: emoji take two columns, as CLI programs count them.
+  terminal.loadAddon(new Unicode11Addon());
+  terminal.unicode.activeVersion = '11';
+
+  terminal.attachCustomKeyEventHandler((event) => {
+    const sequence = altArrowSequence(event);
+    if (sequence === null) return true;
+    event.preventDefault();
+    terminal.input(sequence);
+    return false;
   });
 
   return terminal;
@@ -57,7 +86,7 @@ export function setupTerminalAddons(
     });
     terminal.loadAddon(webglAddon);
   } catch (e) {
-    console.warn('WebGL addon failed to load, using canvas renderer');
+    console.warn('WebGL addon failed to load, using DOM renderer');
   }
 
   // Add web links addon

@@ -100,10 +100,6 @@
   padding: 8px;
 }
 
-.xterm-viewport {
-  overflow-y: auto !important;
-}
-
 /* Disable text selection during drag */
 .no-select {
   user-select: none;

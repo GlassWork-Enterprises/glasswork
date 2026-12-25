@@ -74,9 +74,6 @@ CI fails while the file is stale.
 - **CMake** (`brew install cmake` on macOS, `apt-get install cmake` on
   Linux) — required to compile the bundled whisper.cpp speech-to-text
   engine. Build-time only; the app ships with it statically linked.
-- **Zig** 0.15.x only when building the optional
-  `ghostty-vt-spike` feature. Normal development uses the
-  `alacritty_terminal` fallback backend and does not require Zig.
 - Tauri's [platform prerequisites](https://tauri.app/start/prerequisites/)
   for your OS (e.g. WebKitGTK on Linux, Xcode CLI tools on macOS,
   WebView2 on Windows).
