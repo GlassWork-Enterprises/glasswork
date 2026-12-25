@@ -1200,6 +1200,9 @@ async fn import_pdf(
                     None,
                     "PDF preview · Enter its password in the reader".to_string(),
                 ),
+                Err(error) if error.kind == PdfErrorKind::BackendUnavailable => {
+                    return Err("GW-IMPORT-PDF-BACKEND-UNAVAILABLE".into());
+                }
                 Err(error) => return Err(format!("Could not open PDF in Workbench: {error}")),
             };
         let mut response = response_from_text(request, text);
@@ -3010,6 +3013,34 @@ mod tests {
         assert_eq!(imported.document.unwrap().page_count, None);
         assert!(imported.text_preview.is_empty());
         assert!(imported.summary.contains("password in the reader"));
+    }
+
+    #[tokio::test]
+    async fn pdf_reader_import_identifies_an_unavailable_backend() {
+        // The backend switch is process-wide. Leave parallel imports undisturbed.
+        if std::env::var("GLASSPDF_DISABLE_PDFIUM").as_deref() != Ok("1") {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "artifact_import::tests::pdf_reader_import_identifies_an_unavailable_backend",
+                ])
+                .env("GLASSPDF_DISABLE_PDFIUM", "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let error = import_pdf(pdf_import_request(directory.path(), "tagged.pdf"))
+            .await
+            .unwrap_err();
+        assert_eq!(error, "GW-IMPORT-PDF-BACKEND-UNAVAILABLE");
     }
 
     #[tokio::test]

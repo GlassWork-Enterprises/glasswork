@@ -48,6 +48,7 @@ export type ErrorCategory =
   | 'file'
   | 'permission'
   | 'not_found'
+  | 'pdf_backend_unavailable'
   | 'disk_full'
   | 'blocked'
   | 'validation'
@@ -55,6 +56,8 @@ export type ErrorCategory =
 
 export function categorizeError(error: unknown): ErrorCategory {
   const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+
+  if (message === 'gw-import-pdf-backend-unavailable') return 'pdf_backend_unavailable';
 
   if (
     message.includes('network') ||
@@ -132,6 +135,7 @@ function getFriendlyMessage(category: ErrorCategory, originalMessage?: string): 
     rate_limit: 'Too many requests. Please wait a moment and try again.',
     permission: 'Permission denied. You may not have access to this file or folder.',
     not_found: 'The file or folder was not found. It may have been moved or deleted.',
+    pdf_backend_unavailable: 'GlassWork could not start its PDF reader. Restart GlassWork and try again. If the problem persists, check your GlassWork installation.',
     disk_full: 'Not enough disk space. Please free up some space and try again.',
     blocked: 'The app blocked this action.',
     file: 'A file operation failed. Please try again.',

@@ -172,6 +172,18 @@ describe('categorizeError', () => {
       })
     );
   });
+  it('distinguishes an unavailable PDF reader from a missing PDF in the import dialog and toast', () => {
+    const code = 'GW-IMPORT-PDF-BACKEND-UNAVAILABLE';
+    const host = readFileSync(new URL('../../src-tauri/src/artifact_import.rs', import.meta.url), 'utf8');
+    expect(host).toContain(`"${code}"`);
+    const guidance = describeErrorSafely(code, 'Could not add this source.');
+    expect(guidance).toContain('GlassWork could not start its PDF reader.');
+    const missing = `Document file does not exist: /tmp/${code}.pdf`;
+    expect(describeErrorSafely(missing, 'Failed')).toContain('moved or deleted');
+    useNavigationStore.setState({ activeTab: 'workbench' });
+    showError(new Error(code), 'Import failed');
+    expect(toastMock.error).toHaveBeenCalledWith('Import failed', expect.objectContaining({ description: guidance }));
+  });
   it('renders controlled What-If preservation guidance without generic file classification', () => {
     const message = 'Export blocked to protect a what-if data table. Undo the conflicting edit, then export again. To keep that edit, use Excel and import the workbook again. Nothing was written. Reference: GW-EXPORT-WHATIF.';
     expect(categorizeError(new Error(message))).toBe('unknown');
