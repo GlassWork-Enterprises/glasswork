@@ -1162,7 +1162,7 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | zvariant_derive | 5.12.0 | MIT | https://crates.io/crates/zvariant_derive/5.12.0 | [473](#text-473) |
 | zvariant_utils | 3.4.0 | MIT | https://crates.io/crates/zvariant_utils/3.4.0 | [3](#text-3) |
 
-## npm packages (204)
+## npm packages (205)
 
 Production dependencies of the desktop frontend and the workspace packages it bundles.
 
@@ -1248,11 +1248,12 @@ Production dependencies of the desktop frontend and the workspace packages it bu
 | @types/react-dom | 19.2.5 | MIT | https://www.npmjs.com/package/@types/react-dom/v/19.2.5 | [467](#text-467) |
 | @uiw/codemirror-extensions-basic-setup | 4.25.10 | MIT | https://www.npmjs.com/package/@uiw/codemirror-extensions-basic-setup/v/4.25.10 | [507](#text-507) |
 | @uiw/react-codemirror | 4.25.10 | MIT | https://www.npmjs.com/package/@uiw/react-codemirror/v/4.25.10 | [508](#text-508) |
-| @xterm/addon-fit | 0.10.0 | MIT | https://www.npmjs.com/package/@xterm/addon-fit/v/0.10.0 | [509](#text-509) |
+| @xterm/addon-fit | 0.11.0 | MIT | https://www.npmjs.com/package/@xterm/addon-fit/v/0.11.0 | [509](#text-509) |
 | @xterm/addon-search | 0.16.0 | MIT | https://www.npmjs.com/package/@xterm/addon-search/v/0.16.0 | [510](#text-510) |
-| @xterm/addon-web-links | 0.11.0 | MIT | https://www.npmjs.com/package/@xterm/addon-web-links/v/0.11.0 | [510](#text-510) |
-| @xterm/addon-webgl | 0.18.0 | MIT | https://www.npmjs.com/package/@xterm/addon-webgl/v/0.18.0 | [511](#text-511) |
-| @xterm/xterm | 5.5.0 | MIT | https://www.npmjs.com/package/@xterm/xterm/v/5.5.0 | [512](#text-512) |
+| @xterm/addon-unicode11 | 0.9.0 | MIT | https://www.npmjs.com/package/@xterm/addon-unicode11/v/0.9.0 | [509](#text-509) |
+| @xterm/addon-web-links | 0.12.0 | MIT | https://www.npmjs.com/package/@xterm/addon-web-links/v/0.12.0 | [510](#text-510) |
+| @xterm/addon-webgl | 0.19.0 | MIT | https://www.npmjs.com/package/@xterm/addon-webgl/v/0.19.0 | [511](#text-511) |
+| @xterm/xterm | 6.0.0 | MIT | https://www.npmjs.com/package/@xterm/xterm/v/6.0.0 | [512](#text-512) |
 | ansi-regex | 6.2.2 | MIT | https://www.npmjs.com/package/ansi-regex/v/6.2.2 | [513](#text-513) |
 | ansi-styles | 6.2.3 | MIT | https://www.npmjs.com/package/ansi-styles/v/6.2.3 | [513](#text-513) |
 | aria-hidden | 1.2.6 | MIT | https://www.npmjs.com/package/aria-hidden/v/1.2.6 | [514](#text-514) |
@@ -29294,7 +29295,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### Text 509: LICENSE
 <a id="text-509"></a>
 
-Used by @xterm/addon-fit 0.10.0.
+Used by 2 packages.
 
 ```text
 Copyright (c) 2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
@@ -29348,7 +29349,7 @@ THE SOFTWARE.
 ### Text 511: LICENSE
 <a id="text-511"></a>
 
-Used by @xterm/addon-webgl 0.18.0.
+Used by @xterm/addon-webgl 0.19.0.
 
 ```text
 Copyright (c) 2018, The xterm.js authors (https://github.com/xtermjs/xterm.js)
@@ -29375,7 +29376,7 @@ THE SOFTWARE.
 ### Text 512: LICENSE
 <a id="text-512"></a>
 
-Used by @xterm/xterm 5.5.0.
+Used by @xterm/xterm 6.0.0.
 
 ```text
 Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
