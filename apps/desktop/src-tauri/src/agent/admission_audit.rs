@@ -28,7 +28,7 @@ impl TestAdmissionAudit {
             connection: parking_lot::Mutex::new(conn),
         }
     }
-    fn entries(&self) -> Vec<crate::security::AuditEntry> {
+    pub(crate) fn entries(&self) -> Vec<crate::security::AuditEntry> {
         crate::storage::trust_store::load_recent_audit_entries_on(&self.connection.lock(), 1000)
             .expect("fixture audit rows")
     }

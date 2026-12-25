@@ -851,6 +851,15 @@ impl ToolGate {
         tool: &(dyn Tool + Send + Sync),
         input: &serde_json::Value,
     ) {
+        // The call never runs, so a failed write has nothing left to block.
+        if let Err(error) = self.admission_audit.record(
+            &self.session_id,
+            tool.name(),
+            "approval_response",
+            "gate:denied",
+        ) {
+            tracing::error!("could not record a denied approval: {error}");
+        }
         if Self::is_raw_code(tool, &tool.intent(input)) {
             self.denied_raw_calls
                 .lock()
@@ -4044,6 +4053,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_user_denial_is_written_to_the_audit_log() {
+        let audit = Arc::new(crate::agent::admission_audit::TestAdmissionAudit::new());
+        let gate = ToolGate::for_test(AgentConfig::default(), "s".into(), vec![], None, None)
+            .with_test_admission_audit(audit.clone());
+        let connector = TestTool {
+            name: "connector_call",
+            category: ToolCategory::Write,
+        };
+        gate.note_user_denial(&connector, &serde_json::json!({"tool": "update_ticket"}));
+        let entries = audit.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].tool_name, "connector_call");
+        assert_eq!(entries[0].action, "approval_response");
+        assert_eq!(entries[0].decision, "gate:denied");
     }
 
     #[test]
