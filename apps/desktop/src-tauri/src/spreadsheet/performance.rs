@@ -36,6 +36,7 @@ use super::render::{render_model_with_context, RenderRequest};
 use super::{
     apply_operations_with_context, export_model_xlsx_with_context, undo, SpreadsheetApplyOutcome,
 };
+use crate::calc::{CalcEngine, CellScalar, IronCalcEngine};
 use crate::storage::db::init_with_connection;
 use crate::storage::spreadsheet_grid::fetch_range;
 use crate::storage::spreadsheet_model::{
@@ -139,6 +140,17 @@ fn corpus() -> Vec<WorkloadDefinition> {
             "scheduled",
             2_048 * MIB,
         ),
+        (
+            "V-driver-100k",
+            100_002,
+            83_335,
+            0,
+            16_667,
+            6,
+            18,
+            "scheduled",
+            2_048 * MIB,
+        ),
     ]
     .into_iter()
     .map(
@@ -182,16 +194,20 @@ enum GeneratedWorkload {
     Sparse,
     Style,
     Mixed,
+    /// One input, `A1`, feeds every formula. The other workloads' formulas
+    /// read their own row only, so none shows what a wide edit costs.
+    Driver,
 }
 
 impl GeneratedWorkload {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::SmallFinance,
         Self::Formula100k,
         Self::Dense,
         Self::Sparse,
         Self::Style,
         Self::Mixed,
+        Self::Driver,
     ];
 
     fn definition_index(self) -> usize {
@@ -202,13 +218,14 @@ impl GeneratedWorkload {
             Self::Sparse => 3,
             Self::Style => 4,
             Self::Mixed => 6,
+            Self::Driver => 7,
         }
     }
 
     fn columns(self) -> usize {
         match self {
             Self::SmallFinance => 5,
-            Self::Formula100k => 6,
+            Self::Formula100k | Self::Driver => 6,
             Self::Dense | Self::Style => 20,
             Self::Sparse => 10,
             Self::Mixed => 22,
@@ -295,6 +312,24 @@ impl GeneratedWorkload {
                     _ => unreachable!(),
                 };
                 GeneratedCell::number(row, column, value, formula).styled(index < 10_000, index)
+            }
+            Self::Driver => {
+                let row = index / 6 + 1;
+                let column = index % 6 + 1;
+                let input = row as u64;
+                // B:D read the driver; E and F read other formulas, so an
+                // edit of A1 also crosses levels thousands of cells wide.
+                let (value, formula) = match column {
+                    1 => (input, None),
+                    2..=4 => (
+                        input + column as u64,
+                        Some(format!("=$A$1*A{row}+{column}")),
+                    ),
+                    5 => (2 * input + 5, Some(format!("=B{row}+C{row}"))),
+                    6 => (3 * input + 9, Some(format!("=D{row}+E{row}"))),
+                    _ => unreachable!(),
+                };
+                GeneratedCell::number(row, column, value, formula)
             }
         }
     }
@@ -492,7 +527,8 @@ const LAUNCH_SIZE_RUNS: InteractiveRuns = InteractiveRuns {
     fetches: 40,
     source_checks: 20,
 };
-/// Enough to run every path of the phase on each pull request.
+/// Enough to run every path of the phase on each pull request, and to time
+/// the driver workload, whose every edit takes seconds.
 const COMPACT_RUNS: InteractiveRuns = InteractiveRuns {
     edits: 4,
     formula_edits: 2,
@@ -559,7 +595,8 @@ struct InteractiveReport {
     /// `None` for a generated workbook, which retains none.
     retained_package_bytes: Option<u64>,
     strategy: String,
-    /// Value edits to distinct input cells, each changing its cell.
+    /// Value edits, each changing its cell: to distinct input cells, or to
+    /// the one driver of the driver workload.
     steady_edit_ms: Spread,
     /// The median of each apply stage across those edits.
     steady_edit_stages_ms: BTreeMap<&'static str, f64>,
@@ -600,6 +637,16 @@ fn warm(model_id: &str) {
     } else {
         super::apply::warm_projection_dependencies(model_id).unwrap();
     }
+}
+
+/// The value edit number `index` of a run writes. Rows differ so that each
+/// edit changes its cell; the driver workload edits its one driver instead.
+fn steady_edit(workload: GeneratedWorkload, index: usize) -> SpreadsheetModelOperation {
+    let row = match workload {
+        GeneratedWorkload::Driver => 1,
+        _ => EDIT_FIRST_ROW + index,
+    };
+    set_value(row, EDIT_BASE_VALUE + index as u64)
 }
 
 fn set_value(row: usize, value: u64) -> SpreadsheetModelOperation {
@@ -650,7 +697,7 @@ fn measure_interactive(
     let mut steady = Vec::new();
     let mut stages: BTreeMap<&'static str, Vec<f64>> = BTreeMap::new();
     for index in 0..runs.edits {
-        let edit = set_value(EDIT_FIRST_ROW + index, EDIT_BASE_VALUE + index as u64);
+        let edit = steady_edit(workload, index);
         let (elapsed, outcome) = measured_edit(model_id, edit, true, context);
         steady.push(elapsed);
         strategy = outcome.metrics.strategy;
@@ -660,7 +707,12 @@ fn measure_interactive(
     }
     let unchanged: Vec<f64> = (0..runs.edits)
         .map(|index| {
-            let edit = set_value(EDIT_FIRST_ROW + index, EDIT_BASE_VALUE + index as u64);
+            // The driver holds the last value written to it.
+            let held = match workload {
+                GeneratedWorkload::Driver => runs.edits - 1,
+                _ => index,
+            };
+            let edit = steady_edit(workload, held);
             measured_edit(model_id, edit, false, context).0
         })
         .collect();
@@ -1206,19 +1258,24 @@ fn run_lifecycle(
         &mut phase_peaks,
     );
     assert!(!apply.metrics.full_workbook_scan);
-    assert!(apply.metrics.engine_cells_read <= 8);
+    let cells_read_limit = match workload {
+        GeneratedWorkload::Driver => expected.formula_cells + 1,
+        _ => 8,
+    };
+    assert!(apply.metrics.engine_cells_read <= cells_read_limit);
 
     // Undo could hide a missed recalculation: verify the committed edited
     // row before restoring it, outside the measured edit/undo intervals.
     if matches!(
         workload,
-        GeneratedWorkload::Formula100k | GeneratedWorkload::Mixed
+        GeneratedWorkload::Formula100k | GeneratedWorkload::Mixed | GeneratedWorkload::Driver
     ) {
         let edited = fetch_range(&created.model_id, 0, 1, 1, 1, workload.columns() as u32).unwrap();
         for cell in &edited.cells {
             let original = workload.cell(cell.c as usize - 1);
             let expected_value = match workload {
                 GeneratedWorkload::Formula100k => 0,
+                GeneratedWorkload::Driver => [0, 2, 3, 4, 5, 9][cell.c as usize - 1],
                 GeneratedWorkload::Mixed if cell.c == 1 => 0,
                 GeneratedWorkload::Mixed if cell.c == 21 => 2,
                 GeneratedWorkload::Mixed => original.value_json.as_u64().unwrap(),
@@ -1330,7 +1387,10 @@ fn run_lifecycle(
 
     // The oracles above have passed and the lifecycle's peak RSS is taken:
     // from here the workbooks are edited freely.
-    let runs = if actual_cells == definition.occupied_cells as usize {
+    // One driver edit rewrites 83,335 formula cells, so a few are enough.
+    let runs = if actual_cells == definition.occupied_cells as usize
+        && workload != GeneratedWorkload::Driver
+    {
         &LAUNCH_SIZE_RUNS
     } else {
         &COMPACT_RUNS
@@ -1426,7 +1486,7 @@ fn certify(workload: GeneratedWorkload) {
 #[test]
 fn corpus_definitions_and_oracles_are_stable() {
     let definitions = corpus();
-    assert_eq!(definitions.len(), 7);
+    assert_eq!(definitions.len(), 8);
     assert_eq!(definitions[2].id, "D-dense-1m");
     assert_eq!(definitions[2].occupied_cells, 1_000_000);
     assert_eq!(definitions[3].logical_rows, 1_000_000);
@@ -1495,6 +1555,7 @@ fn print_latency_tables() {
         GeneratedWorkload::Dense,
         GeneratedWorkload::Sparse,
         GeneratedWorkload::Mixed,
+        GeneratedWorkload::Driver,
     ]
     .into_iter()
     .map(|workload| {
@@ -1542,6 +1603,173 @@ fn certify_generated_m0_style_lifecycle() {
 #[ignore = "scheduled mixed million-value/100k-formula lifecycle gate"]
 fn certify_generated_m0_mixed_lifecycle() {
     certify(GeneratedWorkload::Mixed);
+}
+
+#[test]
+#[ignore = "scheduled one-driver 83k-formula lifecycle gate"]
+fn certify_generated_m0_driver_lifecycle() {
+    certify(GeneratedWorkload::Driver);
+}
+
+/// A cold driver workbook of `rows` rows, its dependency index built.
+fn cold_driver_model(directory: &Path, rows: usize) -> String {
+    let workload = GeneratedWorkload::Driver;
+    let created = create_model_streaming(
+        directory,
+        SpreadsheetModelStreamInput {
+            project_id: None,
+            session_id: None,
+            title: format!("Driver {rows}"),
+            source_path: None,
+            format: "xlsx".to_string(),
+            sheets: vec![SpreadsheetModelStreamSheet {
+                name: "Data".to_string(),
+                start_row: 1,
+                start_column: 1,
+            }],
+            sources: Vec::new(),
+            imported_metadata: BTreeMap::new(),
+        },
+        &SpreadsheetOperationContext::default(),
+        |sink| {
+            for index in 0..rows * workload.columns() {
+                sink(workload.cell(index).into_stream_cell())?;
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    super::session::install_lazy_session_for_test(&created.model_id).unwrap();
+    super::apply::warm_projection_dependencies(&created.model_id).unwrap();
+    created.model_id
+}
+
+/// Every stored cell against a complete recalculation of the same formulas
+/// by an engine that holds the whole workbook.
+fn assert_matches_full_engine(
+    model_id: &str,
+    engine: &IronCalcEngine,
+    expected_cells: usize,
+    step: &str,
+) {
+    let mut cells = 0usize;
+    stream_model_for_export(model_id, |event| {
+        if let SpreadsheetModelExportEvent::Cell(cell) = event {
+            let (row, column) = (cell.row as i32 + 1, i32::from(cell.column) + 1);
+            let CellScalar::Number(calculated) = engine.cell_value(0, row, column).unwrap() else {
+                panic!("{step}: the engine holds no number at row {row}, column {column}");
+            };
+            assert_eq!(
+                cell.value_json.as_ref().and_then(Value::as_f64),
+                Some(calculated),
+                "{step}: row {row}, column {column}"
+            );
+            assert_eq!(
+                cell.formula,
+                engine.cell_formula(0, row, column).unwrap(),
+                "{step}: row {row}, column {column}"
+            );
+            cells += 1;
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(cells, expected_cells, "{step}");
+}
+
+fn driver_edit_undo_and_redo_match_the_full_engine(rows: usize) {
+    let _ = init_with_connection(Connection::open_in_memory().unwrap());
+    let directory = tempdir().unwrap();
+    let model_id = cold_driver_model(directory.path(), rows);
+
+    let mut engine = IronCalcEngine::new_empty().unwrap();
+    engine.rename_sheet("Sheet1", "Data").unwrap();
+    for index in 0..rows * GeneratedWorkload::Driver.columns() {
+        let cell = GeneratedWorkload::Driver.cell(index);
+        let input = cell.formula.unwrap_or(cell.display_value);
+        engine
+            .set_input(0, cell.row as i32, cell.column as i32, &input)
+            .unwrap();
+    }
+
+    let context = SpreadsheetOperationContext::default();
+    for (step, driver) in [("edit", "7"), ("undo", "1"), ("redo", "7")] {
+        let started = Instant::now();
+        let outcome = match step {
+            "edit" => measured_edit(&model_id, set_value(1, 7), true, &context).1,
+            "undo" => undo(&model_id).unwrap(),
+            _ => super::redo(&model_id).unwrap(),
+        };
+        println!(
+            "[bench driver {step}, {rows} rows] {:.0} ms {:?}",
+            elapsed_ms(started),
+            outcome.metrics.stages
+        );
+        assert_eq!(outcome.metrics.strategy, "cold-value-island");
+        assert_eq!(outcome.metrics.affected_formula_cells, rows * 5);
+        engine.set_input(0, 1, 1, driver).unwrap();
+        engine.evaluate();
+        let cells = rows * GeneratedWorkload::Driver.columns();
+        assert_matches_full_engine(&model_id, &engine, cells, step);
+    }
+    delete_model(&model_id).unwrap();
+}
+
+#[test]
+fn compact_driver_edit_undo_and_redo_match_the_full_engine() {
+    driver_edit_undo_and_redo_match_the_full_engine(1_000);
+}
+
+/// 100,002 cells, just past the size a workbook loads into the engine whole.
+#[test]
+#[ignore = "launch-size driver oracle; minutes with an unoptimized DuckDB, so run it in release"]
+fn certify_generated_m0_driver_matches_the_full_engine() {
+    driver_edit_undo_and_redo_match_the_full_engine(16_667);
+}
+
+/// Growth, not a wall-clock budget: 4x the rows is 4x the work when an edit
+/// costs what it changes and 16x when it multiplies the two. The bound is
+/// their midpoint, and each size keeps its fastest round. The part before the
+/// write is held to it alone too, and to twice the write: a scan for each cell
+/// is slow at both sizes, so growth alone passed one that cost 24 writes.
+#[test]
+fn driver_edit_cost_grows_with_the_cells_it_changes() {
+    let _ = init_with_connection(Connection::open_in_memory().unwrap());
+    let directory = tempdir().unwrap();
+    let context = SpreadsheetOperationContext::default();
+    let models = [500, 2_000].map(|rows| cold_driver_model(directory.path(), rows));
+    let mut whole = [f64::INFINITY; 2];
+    let mut before_write = [f64::INFINITY; 2];
+    let mut writes = [f64::INFINITY; 2];
+    for round in 0..3 {
+        for (size, model_id) in models.iter().enumerate() {
+            let edit = set_value(1, EDIT_BASE_VALUE + round);
+            let (elapsed, outcome) = measured_edit(model_id, edit, true, &context);
+            assert_eq!(outcome.metrics.strategy, "cold-value-island");
+            let stages = outcome.metrics.stages;
+            let write = (stages.ledger_append + stages.projection.total).as_secs_f64() * 1_000.0;
+            whole[size] = whole[size].min(elapsed);
+            writes[size] = writes[size].min(write);
+            before_write[size] = before_write[size].min(elapsed - write);
+        }
+    }
+    for (part, [small, large]) in [("edit", whole), ("before the write", before_write)] {
+        println!("[bench driver growth, {part}] 500 rows {small:.1} ms, 2,000 rows {large:.1} ms");
+        assert!(
+            large < small * 8.0,
+            "{part}: 4x the rows cost {:.1}x: {small:.1} ms, then {large:.1} ms",
+            large / small
+        );
+    }
+    assert!(
+        before_write[1] < writes[1] * 2.0,
+        "finding and recalculating the cells took {:.1} ms, writing them {:.1} ms",
+        before_write[1],
+        writes[1]
+    );
+    for model_id in models {
+        delete_model(&model_id).unwrap();
+    }
 }
 
 /// Opt-in phase attribution for a supplied local workbook. Only aggregate

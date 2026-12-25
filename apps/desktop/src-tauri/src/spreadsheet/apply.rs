@@ -44,8 +44,8 @@ use crate::storage::spreadsheet_model::{
     change_batch_payload, chart_row, charts_for_model, comments_for_sheet,
     derived_projection_counts, get_model_record, latest_batch_sequence_after,
     latest_event_sequence, list_change_batches, materialization_for_operation, open_duckdb,
-    sheet_names_in_order, sheet_tab_colors_in_order, ProjectionWriteStages,
-    SpreadsheetBatchEventPayload, SpreadsheetBatchPostState,
+    projected_cell_id, sheet_names_in_order, sheet_tab_colors_in_order, stage_cell_keys,
+    ProjectionWriteStages, SpreadsheetBatchEventPayload, SpreadsheetBatchPostState,
     SpreadsheetModelOperationMaterialization, SpreadsheetModelRecord, SpreadsheetPostCell,
     SpreadsheetPostCellRef, SpreadsheetPostColumnWidth, SpreadsheetPostDefinedName,
     SpreadsheetPostDefinedNames, SpreadsheetPostDependency, SpreadsheetPostDiagnostic,
@@ -1089,7 +1089,6 @@ fn try_apply_cold_formula_batch(
             return Ok(None);
         }
         edit.cell_ref = cell_ref.clone();
-        let previous = projected_cell_from_duckdb(&conn, &record.model_id, &sheet.id, &cell_ref)?;
         let precedent_index =
             formula_precedents_for_cell(&formula, &sheet.name, row, col, &session.sheets);
         if precedent_index.blocks_projection_edits() {
@@ -1104,10 +1103,16 @@ fn try_apply_cold_formula_batch(
             row,
             col,
             edit,
-            previous,
+            previous: None,
         });
         formula_indexes.push(precedent_index);
     }
+    load_previous_cells(
+        &conn,
+        &record.model_id,
+        session.canonical_cell_ids,
+        &mut prepared,
+    )?;
 
     let dependencies = session
         .formula_dependencies
@@ -1257,23 +1262,17 @@ fn try_apply_cold_formula_batch(
     }
 
     let mut affected_previous = Vec::new();
-    for position in &affected_formulas {
-        if edited_position_set.contains(position) {
-            continue;
-        }
-        let Some(sheet) = session.sheets.get(position.sheet_index) else {
-            return Ok(None);
-        };
-        let cell_ref = format!(
-            "{}{}",
-            column_label_one_based(position.col as usize),
-            position.row
-        );
-        let Some(previous) =
-            projected_cell_from_duckdb(&conn, &record.model_id, &sheet.id, &cell_ref)?
-        else {
-            continue;
-        };
+    let recalculated = affected_formulas
+        .iter()
+        .copied()
+        .filter(|position| !edited_position_set.contains(position))
+        .collect::<Vec<_>>();
+    let Some(recalculated) =
+        projected_cells_at_positions(&conn, &record.model_id, session, &recalculated)?
+    else {
+        return Ok(None);
+    };
+    for (position, cell_ref, previous) in recalculated {
         let Some(formula) = previous.formula.as_deref() else {
             // A stale dependency edge can mark a former formula cell whose
             // formula was later plugged with a constant. The precedent load
@@ -1317,7 +1316,7 @@ fn try_apply_cold_formula_batch(
                 format,
             )?;
         }
-        affected_previous.push((*position, cell_ref, previous));
+        affected_previous.push((position, cell_ref, previous));
     }
 
     if !checkable_assertions.is_empty() {
@@ -1742,7 +1741,6 @@ fn try_apply_projection_only_batch(
             return Ok(None);
         }
         edit.cell_ref = cell_ref.clone();
-        let previous = projected_cell_from_duckdb(&conn, &record.model_id, &sheet.id, &cell_ref)?;
         prepared.push(ProjectionOnlyEdit {
             operation_index,
             sheet_index: position,
@@ -1752,9 +1750,15 @@ fn try_apply_projection_only_batch(
             row: row as i32,
             col: col as i32,
             edit,
-            previous,
+            previous: None,
         });
     }
+    load_previous_cells(
+        &conn,
+        &record.model_id,
+        session.canonical_cell_ids,
+        &mut prepared,
+    )?;
 
     // Build a conservative AST index once. Independent edits need no formula
     // work; precedent edits receive the exact downstream formula island.
@@ -2047,19 +2051,10 @@ fn append_cold_formula_island(
     }
 
     let mut formulas = Vec::with_capacity(affected.len());
-    for position in affected {
-        let Some(sheet) = session.sheets.get(position.sheet_index) else {
-            return Ok(false);
-        };
-        let cell_ref = format!(
-            "{}{}",
-            column_label_one_based(position.col as usize),
-            position.row
-        );
-        let Some(previous) = projected_cell_from_duckdb(conn, model_id, &sheet.id, &cell_ref)?
-        else {
-            continue;
-        };
+    let Some(cells) = projected_cells_at_positions(conn, model_id, session, affected)? else {
+        return Ok(false);
+    };
+    for (position, cell_ref, previous) in cells {
         if previous.formula.is_some() {
             // A recalculated formula cell can change out of (or stay in) an
             // error state; record its pre-batch code for the SL5 triage.
@@ -2068,11 +2063,11 @@ fn append_cold_formula_island(
                 previous.value_type.as_deref(),
             ) {
                 pre_errors
-                    .entry(sheet.id.clone())
+                    .entry(session.sheets[position.sheet_index].id.clone())
                     .or_default()
                     .insert((position.row, position.col), code.to_string());
             }
-            formulas.push((*position, cell_ref, previous));
+            formulas.push((position, cell_ref, previous));
         }
     }
     // Stale conservative edges can survive formula removal. Recalculating an
@@ -2650,22 +2645,16 @@ fn full_derived_projection(
     Ok((dependencies, diagnostics))
 }
 
-fn projected_cell_from_duckdb(
-    conn: &DuckConnection,
-    model_id: &str,
-    sheet_id: &str,
-    cell_ref: &str,
-) -> DomainResult<Option<ProjectedCell>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT COALESCE(display_value, ''), value_json, formula, number_format, value_type
-         FROM cells WHERE model_id = ?1 AND sheet_id = ?2 AND cell_ref = ?3",
-    )?;
-    let mut rows = stmt.query(duck_params![model_id, sheet_id, cell_ref])?;
-    let Some(row) = rows.next()? else {
-        return Ok(None);
-    };
+/// Above this many cells one join costs less than a lookup each.
+const POINT_READ_CELL_LIMIT: usize = 16;
+
+/// The columns `projected_cell_from_row` reads, in its order.
+const PROJECTED_CELL_COLUMNS: &str =
+    "COALESCE(c.display_value, ''), c.value_json, c.formula, c.number_format, c.value_type";
+
+fn projected_cell_from_row(row: &duckdb::Row<'_>) -> DomainResult<ProjectedCell> {
     let value_json_text: Option<String> = row.get(1)?;
-    Ok(Some(ProjectedCell {
+    Ok(ProjectedCell {
         display: row.get(0)?,
         value_json: value_json_text
             .as_deref()
@@ -2676,7 +2665,114 @@ fn projected_cell_from_duckdb(
             .filter(|formula| !formula.trim().is_empty()),
         number_format: row.get(3)?,
         value_type: row.get(4)?,
-    }))
+    })
+}
+
+/// Read distinct cells, given as (sheet id, cell reference), in the order
+/// asked; `None` for a cell the file does not hold.
+///
+/// DuckDB uses an index for an equality on one column only, so a filter on
+/// model, sheet and reference scans the table. The primary key does not, and
+/// many cells are read in one join on it. `canonical_ids` is false for a file
+/// whose keys are not `projected_cell_id`: there each cell pays its scan.
+fn projected_cells_from_duckdb(
+    conn: &DuckConnection,
+    model_id: &str,
+    canonical_ids: bool,
+    cells: &[(&str, &str)],
+) -> DomainResult<Vec<Option<ProjectedCell>>> {
+    if canonical_ids && cells.len() > POINT_READ_CELL_LIMIT {
+        // Rolled back when dropped. Keys left staged double the commit of the
+        // write that follows, which clears them inside its own transaction.
+        let staging = conn.unchecked_transaction()?;
+        stage_cell_keys(&staging, cells.iter().copied())?;
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {PROJECTED_CELL_COLUMNS}, c.sheet_id, c.cell_ref
+             FROM stage_cell_keys k
+             JOIN cells c ON c.id = ?1 || '_' || k.sheet_id || '_' || k.cell_ref"
+        ))?;
+        let mut rows = stmt.query(duck_params![model_id])?;
+        let mut found: HashMap<(String, String), ProjectedCell> =
+            HashMap::with_capacity(cells.len());
+        while let Some(row) = rows.next()? {
+            found.insert((row.get(5)?, row.get(6)?), projected_cell_from_row(row)?);
+        }
+        return Ok(cells
+            .iter()
+            .map(|(sheet_id, cell_ref)| found.remove(&(sheet_id.to_string(), cell_ref.to_string())))
+            .collect());
+    }
+    let filter = if canonical_ids {
+        "c.id = ?1"
+    } else {
+        "c.model_id = ?1 AND c.sheet_id = ?2 AND c.cell_ref = ?3"
+    };
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {PROJECTED_CELL_COLUMNS} FROM cells c WHERE {filter}"
+    ))?;
+    cells
+        .iter()
+        .map(|(sheet_id, cell_ref)| {
+            let mut rows = if canonical_ids {
+                stmt.query(duck_params![projected_cell_id(
+                    model_id, sheet_id, cell_ref
+                )])?
+            } else {
+                stmt.query(duck_params![model_id, sheet_id, cell_ref])?
+            };
+            rows.next()?.map(projected_cell_from_row).transpose()
+        })
+        .collect()
+}
+
+/// Fill in what each edited cell holds before the batch.
+fn load_previous_cells(
+    conn: &DuckConnection,
+    model_id: &str,
+    canonical_ids: bool,
+    edits: &mut [ProjectionOnlyEdit],
+) -> DomainResult<()> {
+    let keys = edits
+        .iter()
+        .map(|edit| (edit.sheet_id.as_str(), edit.cell_ref.as_str()))
+        .collect::<Vec<_>>();
+    let previous = projected_cells_from_duckdb(conn, model_id, canonical_ids, &keys)?;
+    for (edit, previous) in edits.iter_mut().zip(previous) {
+        edit.previous = previous;
+    }
+    Ok(())
+}
+
+/// The stored cells at `positions`, in that order, with their references; a
+/// position that holds no cell is left out. `None` when a position names a
+/// sheet the session does not have.
+fn projected_cells_at_positions(
+    conn: &DuckConnection,
+    model_id: &str,
+    session: &ModelSession,
+    positions: &[FormulaCellPosition],
+) -> DomainResult<Option<Vec<(FormulaCellPosition, String, ProjectedCell)>>> {
+    let mut refs = Vec::with_capacity(positions.len());
+    for position in positions {
+        let Some(sheet) = session.sheets.get(position.sheet_index) else {
+            return Ok(None);
+        };
+        let column = column_label_one_based(position.col as usize);
+        refs.push((sheet.id.as_str(), format!("{column}{}", position.row)));
+    }
+    let keys = refs
+        .iter()
+        .map(|(sheet_id, cell_ref)| (*sheet_id, cell_ref.as_str()))
+        .collect::<Vec<_>>();
+    let cells = projected_cells_from_duckdb(conn, model_id, session.canonical_cell_ids, &keys)?;
+    Ok(Some(
+        positions
+            .iter()
+            .zip(refs)
+            .zip(cells)
+            .filter_map(|((position, (_, cell_ref)), cell)| Some((*position, cell_ref, cell?)))
+            .collect(),
+    ))
 }
 
 fn projection_pre_image(cell_ref: &str, previous: Option<&ProjectedCell>) -> SpreadsheetCellEdit {
@@ -7948,6 +8044,190 @@ mod tests {
         );
         assert_eq!(sheet_cell_row(&model_id, "tlog", "C1").unwrap().0, "100");
         assert!(!session.lock().hydrated);
+        evict_session(&model_id);
+    }
+
+    /// Every row of `cells`, `updated_at` and the generated ids aside.
+    /// `query_model` stops at 5,000 rows, so this reads the file.
+    fn stored_cells(model_id: &str) -> Vec<[Option<String>; 9]> {
+        let record = get_model_record(model_id).unwrap();
+        let conn = open_duckdb(&record.duckdb_path).unwrap();
+        let conn = conn.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT sheet_name, cell_ref, display_value, value_json, value_type, formula,
+                        number_format, row_index::TEXT, column_index::TEXT
+                 FROM cells ORDER BY sheet_name, row_index, column_index",
+            )
+            .unwrap();
+        let mut rows = stmt.query([]).unwrap();
+        let mut cells = Vec::new();
+        while let Some(row) = rows.next().unwrap() {
+            cells.push(std::array::from_fn(|column| row.get(column).unwrap()));
+        }
+        cells
+    }
+
+    /// The same edits with the primary-key reads and with the lookup by sheet
+    /// and reference they replaced: one cell at a time and as a batch, for
+    /// values and for formulas, through undo and redo.
+    #[test]
+    fn cold_batches_read_by_primary_key_as_they_did_by_reference() {
+        const ROWS: usize = 2_100;
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let dir = tempdir().unwrap();
+        let sheet = |name: &str, rows: usize| {
+            let mut formulas = BTreeMap::new();
+            for row in 1..=rows {
+                formulas.insert(format!("C{row}"), format!("=B{row}*2"));
+                if row <= 100 {
+                    formulas.insert(format!("D{row}"), format!("=C{row}+1"));
+                }
+            }
+            SpreadsheetModelSheetInput {
+                name: name.to_string(),
+                rows: (1..=rows)
+                    .map(|row| vec![format!("r{row}"), row.to_string()])
+                    .collect(),
+                formulas,
+                number_formats: BTreeMap::from([("B3".to_string(), "0.00".to_string())]),
+                start_row: Some(1),
+                start_column: Some(1),
+            }
+        };
+        let run = |canonical: bool| {
+            let model_id = model_with(dir.path(), vec![sheet("Data", ROWS), sheet("Other", 8)]);
+            let record = get_model_record(&model_id).unwrap();
+            {
+                let conn = open_duckdb(&record.duckdb_path).unwrap();
+                // A stored formula that is blank reads as no formula.
+                conn.lock()
+                    .execute("UPDATE cells SET formula = ' ' WHERE cell_ref = 'C5'", [])
+                    .unwrap();
+            }
+            let session = install_lazy_session_for_test(&model_id).unwrap();
+            assert!(session.lock().canonical_cell_ids);
+            session.lock().canonical_cell_ids = canonical;
+            warm_projection_dependencies(&model_id).unwrap();
+
+            let batch =
+                |first: usize, count: usize, formula: bool| SpreadsheetModelOperation::SetCells {
+                    sheet_name: "Data".to_string(),
+                    cells: (first..first + count)
+                        .map(|row| SpreadsheetCellEdit {
+                            cached_value_type: None,
+                            cell_ref: format!("B{row}"),
+                            value: (!formula).then(|| json!(row * 10)),
+                            formula: formula.then(|| format!("=E{row}+{row}")),
+                            number_format: None,
+                        })
+                        .collect(),
+                };
+            let mut states = Vec::new();
+            let mut apply = |operation| {
+                let outcome = apply_operations(&model_id, "user", vec![operation]).unwrap();
+                states.push((outcome.changed_cell_count, stored_cells(&model_id)));
+                // The largest batches skip their history: it repeats these
+                // reads and an unoptimized DuckDB takes a minute to write it.
+                if outcome.changed_cell_count > 2_000 {
+                    return;
+                }
+                for step in [undo, redo] {
+                    let outcome = step(&model_id).unwrap();
+                    states.push((outcome.changed_cell_count, stored_cells(&model_id)));
+                }
+            };
+            // A former formula cell that now holds a constant.
+            apply(set_cells("Data", &[("C7", Some(json!(100)), None)]));
+            // Batches apart: an undo that restores values and formulas
+            // together takes the full engine.
+            for (first, count) in [(1, 1), (2, 20), (22, 2_000)] {
+                apply(batch(first, count, false));
+            }
+            for (first, count) in [(1, 1), (2, 20), (22, 2_000)] {
+                apply(batch(first, count, true));
+            }
+            // Cells the file does not hold yet, then cells it no longer does.
+            let blank = |value: Option<Value>| SpreadsheetModelOperation::SetCells {
+                sheet_name: "Other".to_string(),
+                cells: (1..=20)
+                    .map(|row| SpreadsheetCellEdit {
+                        cached_value_type: None,
+                        cell_ref: format!("H{row}"),
+                        value: value.clone(),
+                        formula: None,
+                        number_format: None,
+                    })
+                    .collect(),
+            };
+            apply(blank(Some(json!("new"))));
+            apply(blank(None));
+            assert!(!session.lock().hydrated);
+            evict_session(&model_id);
+            states
+        };
+        let (by_key, by_reference) = (run(true), run(false));
+        assert_eq!(by_key.len(), by_reference.len());
+        for (step, (by_key, by_reference)) in by_key.iter().zip(&by_reference).enumerate() {
+            assert!(by_key == by_reference, "step {step} differs");
+        }
+        let display = |step: usize, cell_ref: &str| {
+            by_key[step]
+                .1
+                .iter()
+                .find(|cell| {
+                    cell[0].as_deref() == Some("Data") && cell[1].as_deref() == Some(cell_ref)
+                })
+                .and_then(|cell| cell[2].as_deref())
+        };
+        assert_eq!(display(9, "C2000"), Some("40000"));
+        assert_eq!(display(9, "D7"), Some("101"));
+        assert_eq!(display(16, "C2000"), Some("4000"));
+    }
+
+    /// A file from a build that spelled its cell ids otherwise keeps the
+    /// lookup by reference: read by key, each of its cells would look empty.
+    #[test]
+    fn a_file_with_other_cell_ids_keeps_the_lookup_by_reference() {
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let dir = tempdir().unwrap();
+        let values = (1..=20).map(|row| row.to_string()).collect::<Vec<_>>();
+        let values = values.iter().map(String::as_str).collect::<Vec<_>>();
+        let model_id = model_with(
+            dir.path(),
+            vec![simple_sheet("Sheet1", &values, &[("C1", "=B1*2")])],
+        );
+        let record = get_model_record(&model_id).unwrap();
+        {
+            let conn = open_duckdb(&record.duckdb_path).unwrap();
+            conn.lock()
+                .execute(
+                    "UPDATE cells SET id = 'old_' || id WHERE cell_ref = 'B20'",
+                    [],
+                )
+                .unwrap();
+        }
+        let session = install_lazy_session_for_test(&model_id).unwrap();
+        assert!(!session.lock().canonical_cell_ids);
+        let sheet_id = session.lock().sheets[0].id.clone();
+        let refs = (1..=20).map(|row| format!("B{row}")).collect::<Vec<_>>();
+        let keys = refs
+            .iter()
+            .map(|cell_ref| (sheet_id.as_str(), cell_ref.as_str()))
+            .collect::<Vec<_>>();
+        let conn = open_duckdb(&record.duckdb_path).unwrap();
+        let conn = conn.lock();
+        let cells = projected_cells_from_duckdb(&conn, &model_id, false, &keys).unwrap();
+        assert_eq!(
+            cells
+                .iter()
+                .map(|cell| cell.as_ref().unwrap().display.as_str())
+                .collect::<Vec<_>>(),
+            values
+        );
+        let by_key = projected_cells_from_duckdb(&conn, &model_id, true, &keys).unwrap();
+        assert_eq!(by_key[19], None, "the check is what keeps this cell");
+        drop(conn);
         evict_session(&model_id);
     }
 
