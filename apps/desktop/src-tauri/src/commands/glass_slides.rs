@@ -1,4 +1,5 @@
 mod sessions;
+mod shown;
 
 use crate::glass_slides::{
     slide_face_css, SlideFaceEmbedding, SlideRender, SlidesAnchor, SlidesAssertionResult,
@@ -10,10 +11,10 @@ use crate::glass_slides_pdf::{PdfBrowser, PinnedChromium, SlidesPdfExport};
 use crate::headless::ChromiumStatus;
 use serde::{Deserialize, Serialize};
 use sessions::{refused, save_working_version, WorkingSessions, HISTORY_RELEASED};
-use std::borrow::Cow;
+use shown::{FileStamp, ShownDecks};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -162,6 +163,11 @@ fn working_sessions() -> &'static Mutex<WorkingSessions> {
     SESSIONS.get_or_init(Default::default)
 }
 
+fn shown_decks() -> &'static Mutex<ShownDecks> {
+    static DECKS: OnceLock<Mutex<ShownDecks>> = OnceLock::new();
+    DECKS.get_or_init(Default::default)
+}
+
 fn lock(
     sessions: &Mutex<WorkingSessions>,
 ) -> Result<std::sync::MutexGuard<'_, WorkingSessions>, String> {
@@ -218,31 +224,135 @@ fn read(value: &str) -> Result<SlidesDocument, String> {
     .map_err(|error| error.to_string())
 }
 
-fn open(value: &str) -> Result<SlidesDescriptor, SlidesOpenError> {
+/// Open the presentation and keep the document for the renders that follow,
+/// unless it is a working version, whose history holds one already.
+fn open(
+    value: &str,
+    sessions: &Mutex<WorkingSessions>,
+    decks: &Mutex<ShownDecks>,
+) -> Result<SlidesDescriptor, SlidesOpenError> {
     if matches!(Path::new(value.trim()).try_exists(), Ok(false)) {
         return Err(SlidesOpenError::Missing);
     }
-    read(value)
-        .map(|document| document.descriptor().clone())
-        .map_err(|message| SlidesOpenError::Failed { message })
+    let opened = || {
+        let source = path(value)?;
+        let stamp = FileStamp::settled(&source);
+        let document = SlidesDocument::open(
+            std::fs::read(&source).map_err(|error| crate::utils::describe_read_error(&error))?,
+        )
+        .map_err(|error| error.to_string())?;
+        let descriptor = document.descriptor().clone();
+        if let Ok(mut decks) = decks.lock() {
+            decks.checked(&source, stamp, &descriptor.revision);
+            if sessions
+                .try_lock()
+                .is_ok_and(|sessions| !sessions.is_forked(&source))
+            {
+                decks.hold(&source, document);
+            }
+        }
+        Ok(descriptor)
+    };
+    opened().map_err(|message| SlidesOpenError::Failed { message })
 }
 
-/// The document the reader shows, from `bytes` just read at `revision`:
+/// How a read learned that the file is the revision the caller shows.
+enum Checked {
+    /// It has the size and modified time it had when it last hashed to it.
+    Unchanged,
+    /// Its bytes, just read, hash to it.
+    Read(Vec<u8>),
+}
+
+/// Whether the file at `source` is `expected`, or `None` when it is another
+/// revision. Reads and hashes the file unless its size and modified time are
+/// those it was last hashed with (`shown`).
+fn check(
+    source: &Path,
+    expected: &SlidesRevision,
+    decks: &Mutex<ShownDecks>,
+) -> Result<Option<Checked>, String> {
+    let stamp = FileStamp::settled(source);
+    let known = decks
+        .lock()
+        .ok()
+        .and_then(|decks| decks.revision(source, stamp).cloned());
+    if let Some(known) = known {
+        return Ok((&known == expected).then_some(Checked::Unchanged));
+    }
+    let bytes = std::fs::read(source).map_err(|error| crate::utils::describe_read_error(&error))?;
+    let revision = SlidesRevision::of(&bytes);
+    if let Ok(mut decks) = decks.lock() {
+        decks.checked(source, stamp, &revision);
+    }
+    Ok((&revision == expected).then_some(Checked::Read(bytes)))
+}
+
+/// The document a read works on: a working version's, borrowed from its
+/// history, or one opened from the file and shared with `ShownDecks`.
+enum Shown<'a> {
+    Working(&'a SlidesDocument),
+    Opened(Arc<SlidesDocument>),
+}
+
+impl std::ops::Deref for Shown<'_> {
+    type Target = SlidesDocument;
+    fn deref(&self) -> &SlidesDocument {
+        match self {
+            Self::Working(document) => document,
+            Self::Opened(document) => document,
+        }
+    }
+}
+
+impl Shown<'_> {
+    /// The document, for use after the sessions are released.
+    fn into_shared(self) -> Arc<SlidesDocument> {
+        match self {
+            Self::Working(document) => Arc::new(document.clone()),
+            Self::Opened(document) => document,
+        }
+    }
+}
+
+/// The document the reader shows, for a file `checked` to be `revision`:
 /// borrowed from `held` when that is a working version whose history this
-/// process holds at the same revision, else reopened from `bytes`. The
-/// opened source and a released history are always reopened.
+/// process holds at that revision, else the one `decks` holds for it, else
+/// opened from the file and held there. `changed` is the refusal when the
+/// file turns out to be another revision after all.
 fn shown<'a>(
     held: Option<&'a WorkingSessions>,
+    decks: &Mutex<ShownDecks>,
     source: &Path,
     revision: &SlidesRevision,
-    bytes: Vec<u8>,
-) -> Result<Cow<'a, SlidesDocument>, String> {
+    checked: Checked,
+    changed: &str,
+) -> Result<Shown<'a>, String> {
     if let Some(document) = held.and_then(|held| held.held(source, revision)) {
-        return Ok(Cow::Borrowed(document));
+        return Ok(Shown::Working(document));
     }
-    SlidesDocument::open(bytes)
-        .map(Cow::Owned)
-        .map_err(|error| error.to_string())
+    let kept = decks
+        .lock()
+        .ok()
+        .and_then(|mut decks| decks.document(source, revision));
+    if let Some(document) = kept {
+        return Ok(Shown::Opened(document));
+    }
+    let bytes = match checked {
+        Checked::Read(bytes) => bytes,
+        Checked::Unchanged => {
+            std::fs::read(source).map_err(|error| crate::utils::describe_read_error(&error))?
+        }
+    };
+    let document = SlidesDocument::open(bytes).map_err(|error| error.to_string())?;
+    // Opening hashed the bytes: a file trusted by its stamp is still checked.
+    if document.revision() != revision {
+        return Err(changed.into());
+    }
+    Ok(Shown::Opened(match decks.lock() {
+        Ok(mut decks) => decks.hold(source, document),
+        Err(_) => Arc::new(document),
+    }))
 }
 
 #[tauri::command]
@@ -250,11 +360,13 @@ fn shown<'a>(
 pub async fn glass_slides_open(
     request: SlidesPathRequest,
 ) -> Result<SlidesDescriptor, SlidesOpenError> {
-    tauri::async_runtime::spawn_blocking(move || open(&request.path))
-        .await
-        .map_err(|error| SlidesOpenError::Failed {
-            message: error.to_string(),
-        })?
+    tauri::async_runtime::spawn_blocking(move || {
+        open(&request.path, working_sessions(), shown_decks())
+    })
+    .await
+    .map_err(|error| SlidesOpenError::Failed {
+        message: error.to_string(),
+    })?
 }
 
 #[tauri::command]
@@ -262,33 +374,39 @@ pub async fn glass_slides_open(
 pub async fn glass_slides_render(
     request: SlidesRenderRequest,
 ) -> Result<SlidesRenderResponse, String> {
-    tauri::async_runtime::spawn_blocking(move || render(request, working_sessions()))
+    tauri::async_runtime::spawn_blocking(move || render(request, working_sessions(), shown_decks()))
         .await
         .map_err(|error| error.to_string())?
 }
 
 /// Render a slide of the file the caller shows. A working version whose
-/// history is held renders from it; anything else is reopened. The render
-/// never waits for an apply or undo holding the sessions: it reopens.
+/// history is held renders from it; anything else renders from the document
+/// `decks` holds for it, opened once. The render never waits for an apply or
+/// undo holding the sessions: it uses `decks` instead.
 fn render(
     request: SlidesRenderRequest,
     sessions: &Mutex<WorkingSessions>,
+    decks: &Mutex<ShownDecks>,
 ) -> Result<SlidesRenderResponse, String> {
     let source = path(&request.path)?;
-    let bytes =
-        std::fs::read(&source).map_err(|error| crate::utils::describe_read_error(&error))?;
-    if SlidesRevision::of(&bytes) != request.expected_revision {
-        return Err("Presentation changed outside GlassWork; reload before rendering".into());
-    }
+    let changed = "Presentation changed outside GlassWork; reload before rendering";
+    let checked = check(&source, &request.expected_revision, decks)?.ok_or(changed)?;
     // Hold the guard only while rendering from it: a reopen must not delay
     // an apply or undo.
     let held = sessions
         .try_lock()
         .ok()
         .filter(|held| held.held(&source, &request.expected_revision).is_some());
-    let render = shown(held.as_deref(), &source, &request.expected_revision, bytes)?
-        .render_with(request.slide_index, SlideFaceEmbedding::Referenced)
-        .map_err(|error| error.to_string())?;
+    let render = shown(
+        held.as_deref(),
+        decks,
+        &source,
+        &request.expected_revision,
+        checked,
+        changed,
+    )?
+    .render_with(request.slide_index, SlideFaceEmbedding::Referenced)
+    .map_err(|error| error.to_string())?;
     drop(held);
     let face_css = render
         .faces
@@ -304,37 +422,41 @@ fn render(
 }
 
 /// Evaluate every assertion the deck stores against the revision the caller
-/// shows, as the Review tab lists them. A working version whose history is
-/// held is evaluated from it; anything else is reopened. Refuses when the
-/// file is no longer that revision.
+/// shows, as the Review tab lists them, from the document a render of it
+/// uses (`shown`). Refuses when the file is no longer that revision.
 #[tauri::command]
 #[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub async fn glass_slides_check_assertions(
     request: SlidesRevisionRequest,
 ) -> Result<Vec<SlidesAssertionResult>, String> {
-    tauri::async_runtime::spawn_blocking(move || check_assertions(request, working_sessions()))
-        .await
-        .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        check_assertions(request, working_sessions(), shown_decks())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 fn check_assertions(
     request: SlidesRevisionRequest,
     sessions: &Mutex<WorkingSessions>,
+    decks: &Mutex<ShownDecks>,
 ) -> Result<Vec<SlidesAssertionResult>, String> {
     let source = path(&request.path)?;
-    let bytes =
-        std::fs::read(&source).map_err(|error| crate::utils::describe_read_error(&error))?;
-    if SlidesRevision::of(&bytes) != request.expected_revision {
-        return Err(
-            "Presentation changed outside GlassWork; reload before checking its assertions".into(),
-        );
-    }
+    let changed = "Presentation changed outside GlassWork; reload before checking its assertions";
+    let checked = check(&source, &request.expected_revision, decks)?.ok_or(changed)?;
     let held = sessions
         .try_lock()
         .ok()
         .filter(|held| held.held(&source, &request.expected_revision).is_some());
-    let results =
-        shown(held.as_deref(), &source, &request.expected_revision, bytes)?.evaluate_assertions();
+    let results = shown(
+        held.as_deref(),
+        decks,
+        &source,
+        &request.expected_revision,
+        checked,
+        changed,
+    )?
+    .evaluate_assertions();
     Ok(results)
 }
 
@@ -352,7 +474,7 @@ pub async fn glass_slides_layout_oracle(
     request: SlidesLayoutOracleRequest,
 ) -> Result<SlidesOracleReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        layout_oracle(request, working_sessions(), || {
+        layout_oracle(request, working_sessions(), shown_decks(), || {
             crate::headless::chromium::resolve(true)
         })
     })
@@ -360,30 +482,33 @@ pub async fn glass_slides_layout_oracle(
     .map_err(|error| error.to_string())?
 }
 
-/// Render and pair the slide's lines from the shown revision (a held
-/// working version, else reopened), then release the sessions before the
+/// Render and pair the slide's lines from the shown revision (`shown`),
+/// then release the sessions before the
 /// browser runs, so its bounded wait never delays an apply or undo. `probe`
 /// resolves the browser only once the request passed its checks and the
 /// slide has lines to compare.
 fn layout_oracle(
     request: SlidesLayoutOracleRequest,
     sessions: &Mutex<WorkingSessions>,
+    decks: &Mutex<ShownDecks>,
     probe: impl FnOnce() -> ChromiumStatus,
 ) -> Result<SlidesOracleReport, String> {
     let source = path(&request.path)?;
-    let bytes =
-        std::fs::read(&source).map_err(|error| crate::utils::describe_read_error(&error))?;
-    if SlidesRevision::of(&bytes) != request.expected_revision {
-        return Err(
-            "Presentation changed outside GlassWork; reload before checking its layout".into(),
-        );
-    }
+    let changed = "Presentation changed outside GlassWork; reload before checking its layout";
+    let checked = check(&source, &request.expected_revision, decks)?.ok_or(changed)?;
     let held = sessions
         .try_lock()
         .ok()
         .filter(|held| held.held(&source, &request.expected_revision).is_some());
     let input = glass_slides_oracle::prepare(
-        &*shown(held.as_deref(), &source, &request.expected_revision, bytes)?,
+        &*shown(
+            held.as_deref(),
+            decks,
+            &source,
+            &request.expected_revision,
+            checked,
+            changed,
+        )?,
         request.slide_index,
     )?;
     drop(held);
@@ -401,31 +526,37 @@ pub async fn glass_slides_export_pdf(
     request: SlidesExportPdfRequest,
 ) -> Result<SlidesPdfExport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        export_pdf(request, working_sessions(), &PinnedChromium)
+        export_pdf(request, working_sessions(), shown_decks(), &PinnedChromium)
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
-/// Export the shown revision (a held working version, else reopened). The
-/// held document is copied so the sessions are released before the browser
-/// runs: printing never delays an apply or undo.
+/// Export the shown revision (`shown`). A working version's document is
+/// copied so the sessions are released before the browser runs: printing
+/// never delays an apply or undo.
 fn export_pdf(
     request: SlidesExportPdfRequest,
     sessions: &Mutex<WorkingSessions>,
+    decks: &Mutex<ShownDecks>,
     browser: &dyn PdfBrowser,
 ) -> Result<SlidesPdfExport, String> {
     let source = path(&request.path)?;
-    let bytes =
-        std::fs::read(&source).map_err(|error| crate::utils::describe_read_error(&error))?;
-    if SlidesRevision::of(&bytes) != request.expected_revision {
-        return Err("Presentation changed outside GlassWork; reload before exporting".into());
-    }
+    let changed = "Presentation changed outside GlassWork; reload before exporting";
+    let checked = check(&source, &request.expected_revision, decks)?.ok_or(changed)?;
     let held = sessions
         .try_lock()
         .ok()
         .filter(|held| held.held(&source, &request.expected_revision).is_some());
-    let document = shown(held.as_deref(), &source, &request.expected_revision, bytes)?.into_owned();
+    let document = shown(
+        held.as_deref(),
+        decks,
+        &source,
+        &request.expected_revision,
+        checked,
+        changed,
+    )?
+    .into_shared();
     drop(held);
     crate::glass_slides_pdf::export(&document, &source, request.allow_gaps, browser)
 }
@@ -456,21 +587,30 @@ fn resolve_anchor(request: SlidesResolveAnchorRequest) -> Result<SlidesResolvedA
 #[tauri::command]
 #[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub async fn glass_slides_file_status(request: SlidesRevisionRequest) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        if !PathBuf::from(&request.path).exists() {
-            return Ok("missing".to_string());
-        }
-        let bytes = std::fs::read(path(&request.path)?)
-            .map_err(|error| crate::utils::describe_read_error(&error))?;
-        Ok(if SlidesRevision::of(&bytes) == request.expected_revision {
+    tauri::async_runtime::spawn_blocking(move || file_status(request, shown_decks()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Whether the file is still the revision the caller shows, asked each time
+/// the window gets focus: answered from its size and modified time while
+/// they are those it was last hashed with, as `glass_docx`'s is.
+fn file_status(
+    request: SlidesRevisionRequest,
+    decks: &Mutex<ShownDecks>,
+) -> Result<String, String> {
+    if !PathBuf::from(&request.path).exists() {
+        return Ok("missing".to_string());
+    }
+    let source = path(&request.path)?;
+    Ok(
+        if check(&source, &request.expected_revision, decks)?.is_some() {
             "unchanged"
         } else {
             "changed"
         }
-        .to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())?
+        .to_string(),
+    )
 }
 
 #[tauri::command]
@@ -864,6 +1004,7 @@ mod tests {
                     slide_index,
                 },
                 working_sessions(),
+                shown_decks(),
                 || {
                     probes.set(probes.get() + 1);
                     ChromiumStatus::NotInstalled {
@@ -928,6 +1069,7 @@ mod tests {
                     allow_gaps: false,
                 },
                 working_sessions(),
+                shown_decks(),
                 &browser,
             )
         };
@@ -1266,6 +1408,7 @@ mod session_tests {
                 cached_faces: Vec::new(),
             },
             sessions,
+            &Mutex::new(ShownDecks::default()),
         )
     }
 
@@ -1276,11 +1419,13 @@ mod session_tests {
         matches!(
             shown(
                 Some(&held),
+                &Mutex::new(ShownDecks::default()),
                 Path::new(path),
                 &SlidesRevision::of(&file),
-                file
+                Checked::Read(file),
+                "changed",
             ),
-            Ok(Cow::Borrowed(_))
+            Ok(Shown::Working(_))
         )
     }
 
@@ -1320,7 +1465,7 @@ mod session_tests {
             slide_index: 0,
             cached_faces: Vec::new(),
         };
-        assert!(render(stale, &sessions)
+        assert!(render(stale, &sessions, &Mutex::new(ShownDecks::default()))
             .unwrap_err()
             .contains("changed outside GlassWork"));
 
@@ -1531,13 +1676,287 @@ mod session_tests {
     }
 }
 
+/// Moving between the slides of an opened presentation: the file is opened
+/// once and trusted by its size and modified time, a change on disk still
+/// refuses, and what is held stays inside its bounds.
+#[cfg(test)]
+mod shown_tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    const REPORT: &[u8] = include_bytes!("../../fixtures/slides/report.pptx");
+    const CHANGED: &str = "Presentation changed outside GlassWork; reload before rendering";
+
+    /// `bytes` at `name`, last modified `age_secs` ago.
+    fn deck(dir: &tempfile::TempDir, name: &str, bytes: &[u8], age_secs: u64) -> String {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        aged(&path, age_secs);
+        path.to_string_lossy().into_owned()
+    }
+
+    fn aged(path: &Path, age_secs: u64) {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(age_secs))
+            .unwrap();
+    }
+
+    /// REPORT with slide 1 retitled: another revision of the same deck.
+    fn retitled(text: &str) -> Vec<u8> {
+        let document = SlidesDocument::open(REPORT.to_vec()).unwrap();
+        let anchor = document.descriptor().slides[0]
+            .shapes
+            .iter()
+            .find(|shape| shape.editable_text)
+            .unwrap()
+            .anchor
+            .clone();
+        let transaction = SlidesTransaction {
+            base_revision: document.revision().clone(),
+            actor: None,
+            edits: vec![SlidesOperation::SetText {
+                anchor,
+                text: text.into(),
+            }],
+        };
+        document
+            .apply(&transaction)
+            .unwrap()
+            .0
+            .source_bytes()
+            .to_vec()
+    }
+
+    struct Reader {
+        sessions: Mutex<WorkingSessions>,
+        decks: Mutex<ShownDecks>,
+    }
+
+    impl Reader {
+        fn new(decks: ShownDecks) -> Self {
+            Self {
+                sessions: Mutex::new(WorkingSessions::default()),
+                decks: Mutex::new(decks),
+            }
+        }
+        fn open(&self, path: &str) -> SlidesDescriptor {
+            open(path, &self.sessions, &self.decks).unwrap()
+        }
+        fn render(
+            &self,
+            path: &str,
+            revision: &SlidesRevision,
+            slide_index: usize,
+        ) -> Result<SlidesRenderResponse, String> {
+            render(
+                SlidesRenderRequest {
+                    path: path.into(),
+                    expected_revision: revision.clone(),
+                    slide_index,
+                    cached_faces: Vec::new(),
+                },
+                &self.sessions,
+                &self.decks,
+            )
+        }
+        fn status(&self, path: &str, revision: &SlidesRevision) -> String {
+            let request = SlidesRevisionRequest {
+                path: path.into(),
+                expected_revision: revision.clone(),
+            };
+            file_status(request, &self.decks).unwrap()
+        }
+        /// (files hashed, documents opened) for reading so far.
+        fn counts(&self) -> (usize, usize) {
+            self.decks.lock().unwrap().counts()
+        }
+    }
+
+    /// Opening reads, hashes and opens the file once. Ten slide changes, the
+    /// deck's checks and a focus then do none of the three, and each slide
+    /// is the one a fresh open of the file draws.
+    #[test]
+    fn ten_slide_changes_of_an_unedited_deck_open_its_file_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = deck(&dir, "board.pptx", REPORT, 60);
+        let reader = Reader::new(ShownDecks::default());
+        let descriptor = reader.open(&path);
+        assert_eq!(reader.counts(), (1, 1));
+        let fresh = SlidesDocument::open(REPORT.to_vec()).unwrap();
+        let slides = descriptor.slides.len();
+        assert!(slides > 1);
+        for change in 1..=10 {
+            let slide = change % slides;
+            let shown = reader.render(&path, &descriptor.revision, slide).unwrap();
+            let reopened = fresh
+                .render_with(slide, SlideFaceEmbedding::Referenced)
+                .unwrap();
+            assert_eq!(shown.render.svg, reopened.svg, "slide {slide}");
+        }
+        let request = SlidesRevisionRequest {
+            path: path.clone(),
+            expected_revision: descriptor.revision.clone(),
+        };
+        check_assertions(request, &reader.sessions, &reader.decks).unwrap();
+        assert_eq!(reader.status(&path, &descriptor.revision), "unchanged");
+        assert_eq!(
+            reader.counts(),
+            (1, 1),
+            "a slide change hashed or reopened the file"
+        );
+    }
+
+    /// A file another program saved over is refused on the next slide
+    /// change with the message a full hash gives, and its status is
+    /// `changed`: by a newer modified time, by another size under the old
+    /// time, and when it was saved too recently to be trusted by its stamp.
+    #[test]
+    fn a_file_changed_on_disk_refuses_the_next_slide_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = deck(&dir, "board.pptx", REPORT, 60);
+        let reader = Reader::new(ShownDecks::default());
+        let revision = reader.open(&path).revision;
+        reader.render(&path, &revision, 1).unwrap();
+
+        // Saved over just now.
+        let theirs = retitled("Saved by another program");
+        std::fs::write(&path, &theirs).unwrap();
+        assert_eq!(reader.render(&path, &revision, 0).unwrap_err(), CHANGED);
+        assert_eq!(reader.status(&path, &revision), "changed");
+        // The reader reloads: their revision renders, ours stays refused.
+        let reloaded = reader.open(&path).revision;
+        assert_eq!(reloaded, SlidesRevision::of(&theirs));
+        reader.render(&path, &reloaded, 0).unwrap();
+        assert_eq!(reader.render(&path, &revision, 0).unwrap_err(), CHANGED);
+
+        // Another size under a modified time put back to the old one.
+        let other = deck(&dir, "other.pptx", REPORT, 60);
+        let modified = std::fs::metadata(&other).unwrap().modified().unwrap();
+        let revision = reader.open(&other).revision;
+        reader.render(&other, &revision, 1).unwrap();
+        assert_ne!(theirs.len(), REPORT.len());
+        std::fs::write(&other, &theirs).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&other)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert_eq!(reader.render(&other, &revision, 0).unwrap_err(), CHANGED);
+
+        // A file saved a moment ago is hashed on every read, so a second
+        // save in the same clock tick cannot pass as the first.
+        let recent = deck(&dir, "recent.pptx", REPORT, 0);
+        let revision = reader.open(&recent).revision;
+        let (hashed, opened) = reader.counts();
+        reader.render(&recent, &revision, 1).unwrap();
+        reader.render(&recent, &revision, 0).unwrap();
+        assert_eq!(reader.counts(), (hashed + 2, opened));
+    }
+
+    /// Three decks shown in turn: no more than the bounds allow are held,
+    /// the least recently shown goes first, and a deck that was let go
+    /// still renders, reopened from its file.
+    #[test]
+    fn three_decks_stay_inside_the_document_and_byte_bounds() {
+        assert_eq!((shown::MAX_SHOWN, shown::MAX_SHOWN_BYTES), (2, 256 << 20));
+        // Two decks at the engine's source ceiling fit the byte bound.
+        const { assert!(2 * crate::glass_slides::MAX_SOURCE_BYTES <= shown::MAX_SHOWN_BYTES) };
+        let dir = tempfile::tempdir().unwrap();
+        let paths: Vec<String> = ["a.pptx", "b.pptx", "c.pptx"]
+            .iter()
+            .map(|name| deck(&dir, name, REPORT, 60))
+            .collect();
+        let held = |reader: &Reader| -> Vec<String> {
+            let decks = reader.decks.lock().unwrap();
+            assert!(decks.held_bytes() <= 5 * REPORT.len() / 2);
+            decks
+                .held()
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect()
+        };
+
+        // Room for two documents.
+        let reader = Reader::new(ShownDecks::new(2, usize::MAX));
+        let revision = reader.open(&paths[0]).revision;
+        reader.open(&paths[1]);
+        // Showing the first again makes the second the least recently used.
+        reader.render(&paths[0], &revision, 1).unwrap();
+        reader.open(&paths[2]);
+        assert_eq!(held(&reader), [paths[0].clone(), paths[2].clone()]);
+        let (_, opened) = reader.counts();
+        reader.render(&paths[1], &revision, 1).unwrap();
+        assert_eq!(reader.counts().1, opened + 1, "the released deck reopens");
+        assert_eq!(held(&reader), [paths[2].clone(), paths[1].clone()]);
+
+        // Room for the bytes of two and a half: the byte bound alone holds
+        // two of three, then one once the bound is one and a half.
+        for (budget, kept) in [(5 * REPORT.len() / 2, 2), (3 * REPORT.len() / 2, 1)] {
+            let reader = Reader::new(ShownDecks::new(usize::MAX, budget));
+            for path in &paths {
+                reader.open(path);
+                assert!(reader.decks.lock().unwrap().held_bytes() <= budget);
+            }
+            assert_eq!(held(&reader), paths[3 - kept..]);
+        }
+
+        // A deck larger than the whole bound is shown and not held.
+        let reader = Reader::new(ShownDecks::new(2, REPORT.len() - 1));
+        let revision = reader.open(&paths[0]).revision;
+        assert!(held(&reader).is_empty());
+        reader.render(&paths[0], &revision, 1).unwrap();
+        assert!(held(&reader).is_empty());
+    }
+
+    /// A working version keeps rendering from its undo history, apart from
+    /// the held documents: forking one neither holds it twice nor lets go
+    /// of the deck it was forked from.
+    #[test]
+    fn a_working_version_is_held_by_its_history_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = deck(&dir, "board.pptx", REPORT, 60);
+        let reader = Reader::new(ShownDecks::default());
+        let descriptor = reader.open(&source);
+        let title = descriptor.slides[0]
+            .shapes
+            .iter()
+            .find(|shape| shape.editable_text)
+            .unwrap();
+        let request = SlidesApplyRequest {
+            path: source.clone(),
+            transaction: SlidesTransaction {
+                base_revision: descriptor.revision.clone(),
+                actor: None,
+                edits: vec![SlidesOperation::SetText {
+                    anchor: title.anchor.clone(),
+                    text: "Edited".into(),
+                }],
+            },
+            save: SlidesSaveMode::WorkingVersion,
+        };
+        let fork = apply(request, &reader.sessions).unwrap().path;
+        let forked = reader.open(&fork);
+        reader.render(&fork, &forked.revision, 0).unwrap();
+        let decks = reader.decks.lock().unwrap();
+        assert_eq!(decks.held(), [Path::new(&source)]);
+        assert_eq!(decks.counts().1, 1);
+    }
+}
+
 #[cfg(test)]
 mod perf {
-    //! What the slides commands cost end to end. Every call re-reads the
-    //! file: open, apply and a render of the opened file reopen it, a render
-    //! of a working version whose history is held
-    //! (`render_working_version_command_ms`) hashes it and renders from that
-    //! history, and file_status hashes it. Every response crosses IPC as JSON. A render's payload is timed
+    //! What the slides commands cost end to end. Open and apply read and
+    //! open the file; a render of the opened file uses the document `shown`
+    //! holds, and file_status its size and modified time, once the file has
+    //! been left alone for two seconds (these decks are written just before
+    //! they are timed, so `record_command_costs` times the hashing path; see
+    //! `record_slide_change_costs`). A render of a working version whose
+    //! history is held (`render_working_version_command_ms`) hashes the file
+    //! and renders from that history. Every response crosses IPC as JSON. A render's payload is timed
     //! and sized with its faces already cached, as every render after the
     //! first of each face is; `first_render_payload_bytes` carries them.
     //! This records the numbers behind
@@ -1599,6 +2018,151 @@ mod perf {
             document = document.apply(&transaction).unwrap().0;
         }
         document.source_bytes().to_vec()
+    }
+
+    /// A deck of `slides` slides, each under one noise JPEG of about
+    /// `photo_bytes`: what a photo deck costs to read, hash and open.
+    fn photo_deck(slides: usize, photo_bytes: usize) -> Vec<u8> {
+        // JPEG keeps about 1.86 bytes per pixel of noise at this quality.
+        let side = (photo_bytes as f64 / 1.86).sqrt() as u32;
+        let mut document = SlidesDocument::open(created(slides)).unwrap();
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        for index in 0..slides {
+            let pixels = image::RgbImage::from_fn(side, side, |_, _| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                image::Rgb([seed as u8, (seed >> 8) as u8, (seed >> 16) as u8])
+            });
+            let mut bytes = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90)
+                .encode_image(&pixels)
+                .unwrap();
+            let transaction = SlidesTransaction {
+                base_revision: document.revision().clone(),
+                actor: None,
+                edits: vec![SlidesOperation::InsertImage {
+                    part: document.descriptor().slides[index].part.clone(),
+                    rect: None,
+                    image: crate::glass_slides::SlidesImageSpec {
+                        bytes,
+                        alt_text: format!("Photo {}", index + 1),
+                    },
+                }],
+            };
+            document = document.apply(&transaction).unwrap().0;
+        }
+        document.source_bytes().to_vec()
+    }
+
+    /// What moving between the slides of an opened, unedited deck costs:
+    /// each sample renders the next slide, as a thumbnail click does, and
+    /// one focus asks for the file's status. `GLASSSLIDES_PHOTO_DECK`
+    /// names a real deck to time beside the generated ones.
+    #[test]
+    #[ignore = "records slide-change costs; run it in release with --ignored --nocapture"]
+    fn record_slide_change_costs() {
+        let dir = tempfile::tempdir().unwrap();
+        let report = std::fs::read(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/slides/report.pptx"),
+        )
+        .unwrap();
+        let mut decks = vec![
+            ("report".to_string(), report),
+            ("photos-25mb".to_string(), photo_deck(10, 2_500_000)),
+        ];
+        if let Ok(real) = std::env::var("GLASSSLIDES_PHOTO_DECK") {
+            decks.push((real.clone(), std::fs::read(real).unwrap()));
+        }
+        for (label, bytes) in decks {
+            let path = dir.path().join("deck.pptx");
+            std::fs::write(&path, &bytes).unwrap();
+            // A deck saved a minute ago, as an opened one usually is.
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+                .unwrap();
+            let path = path.to_string_lossy().into_owned();
+            let descriptor =
+                block_on(glass_slides_open(SlidesPathRequest { path: path.clone() })).unwrap();
+            let revision = descriptor.revision.clone();
+            let render = |slide_index: usize, cached_faces: &[String]| {
+                block_on(glass_slides_render(SlidesRenderRequest {
+                    path: path.clone(),
+                    expected_revision: revision.clone(),
+                    slide_index,
+                    cached_faces: cached_faces.to_vec(),
+                }))
+                .unwrap()
+            };
+            let first = Instant::now();
+            let faces = render(0, &[]).render.faces;
+            let first_ms = first.elapsed().as_secs_f64() * 1000.0;
+            let mut slide = 0;
+            let change = millis(|| {
+                slide = (slide + 1) % descriptor.slides.len();
+                render(slide, &faces)
+            });
+            let line = json!({
+                "deck": label,
+                "slides": descriptor.slides.len(),
+                "source_bytes": bytes.len(),
+                "first_render_command_ms": first_ms,
+                "slide_change_command_ms": change,
+                "slide_change_payload_bytes": serde_json::to_vec(&render(1, &faces)).unwrap().len(),
+                "file_status_command_ms": millis(|| {
+                    block_on(glass_slides_file_status(SlidesRevisionRequest {
+                        path: path.clone(),
+                        expected_revision: revision.clone(),
+                    }))
+                    .unwrap()
+                }),
+            });
+            println!("GLASSSLIDES_SLIDE_CHANGE_COST {line}");
+        }
+    }
+
+    /// The bounds `shown_tests` proves with small decks, at their real
+    /// size: three decks near 100 MB opened in turn leave two held, within
+    /// 256 MiB, and the first still renders, reopened.
+    #[test]
+    #[ignore = "opens three decks near 100 MB; run it in release with --ignored --nocapture"]
+    fn three_large_decks_stay_inside_the_real_bounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = photo_deck(14, 7_000_000);
+        let sessions = Mutex::new(WorkingSessions::default());
+        let decks = Mutex::new(ShownDecks::default());
+        let mut revision = None;
+        for name in ["a.pptx", "b.pptx", "c.pptx"] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, &bytes).unwrap();
+            revision = Some(
+                open(&path.to_string_lossy(), &sessions, &decks)
+                    .unwrap()
+                    .revision,
+            );
+            let decks = decks.lock().unwrap();
+            println!(
+                "GLASSSLIDES_SHOWN_DECKS {}",
+                json!({ "opened": name, "deck_bytes": bytes.len(), "held": decks.held().len(), "held_bytes": decks.held_bytes() })
+            );
+            assert!(decks.held().len() <= shown::MAX_SHOWN);
+            assert!(decks.held_bytes() <= shown::MAX_SHOWN_BYTES);
+        }
+        let expected = (shown::MAX_SHOWN_BYTES / bytes.len()).min(shown::MAX_SHOWN);
+        assert_eq!(decks.lock().unwrap().held().len(), expected);
+        let request = SlidesRenderRequest {
+            path: dir.path().join("a.pptx").to_string_lossy().into_owned(),
+            expected_revision: revision.unwrap(),
+            slide_index: 1,
+            cached_faces: Vec::new(),
+        };
+        render(request, &sessions, &decks).unwrap();
+        let decks = decks.lock().unwrap();
+        assert!(decks.held().len() <= shown::MAX_SHOWN);
+        assert!(decks.held_bytes() <= shown::MAX_SHOWN_BYTES);
     }
 
     #[test]
@@ -1710,7 +2274,14 @@ mod open_tests {
     fn open_refuses_a_presentation_that_is_not_on_disk_as_missing() {
         let dir = tempfile::tempdir().unwrap();
         let gone = dir.path().join("board_v02.pptx");
-        let refusal = open(&gone.to_string_lossy()).unwrap_err();
+        let open = |path: &Path| {
+            open(
+                &path.to_string_lossy(),
+                &Mutex::new(WorkingSessions::default()),
+                &Mutex::new(ShownDecks::default()),
+            )
+        };
+        let refusal = open(&gone).unwrap_err();
         assert_eq!(refusal, SlidesOpenError::Missing);
         assert_eq!(
             serde_json::to_value(&refusal).unwrap(),
@@ -1719,7 +2290,7 @@ mod open_tests {
 
         let broken = dir.path().join("board.pptx");
         std::fs::write(&broken, b"not a zip").unwrap();
-        let refusal = serde_json::to_value(open(&broken.to_string_lossy()).unwrap_err()).unwrap();
+        let refusal = serde_json::to_value(open(&broken).unwrap_err()).unwrap();
         assert_eq!(refusal["kind"], "failed");
         assert!(!refusal["message"].as_str().unwrap().is_empty());
     }

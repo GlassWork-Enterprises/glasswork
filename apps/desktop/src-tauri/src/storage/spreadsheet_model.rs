@@ -5338,6 +5338,12 @@ fn apply_batch_post_state(
                 duck_params![model_id, sheet_id.as_str()],
             )?;
         }
+        // Apart from the loop: assertion rectangles are definition state.
+        conn.execute(
+            "DELETE FROM dependencies
+             WHERE model_id = ?1 AND sheet_id = ?2 AND dependency_kind <> 'assertion'",
+            duck_params![model_id, sheet_id.as_str()],
+        )?;
         conn.execute(
             "DELETE FROM sheets WHERE model_id = ?1 AND id = ?2",
             duck_params![model_id, sheet_id.as_str()],
@@ -5429,28 +5435,37 @@ pub(crate) fn replace_dependency_projection(
          WHERE model_id = ?1 AND dependency_kind <> 'assertion'",
         duck_params![model_id],
     )?;
-    append_dependency_projection(conn, model_id, dependencies, now)
+    stage_dependencies(conn, model_id, dependencies, now)?;
+    write_staged_dependencies(conn)
 }
 
-/// Stream dependency rows through one connection-local staging table and
-/// commit them with one set-based statement. Both initial warm-up and later
-/// recalculation use this path; row-at-a-time DuckDB statements turn a
+/// Made anew for each batch, not emptied: DuckDB still counts deleted rows when
+/// it plans a join, so after the first index build an emptied table reads as
+/// 100k rows and a five-row comparison hashes every stored dependency.
+const CREATE_STAGE_DEPENDENCIES: &str = "CREATE OR REPLACE TEMP TABLE stage_dependencies (
+    id TEXT, model_id TEXT, sheet_id TEXT, cell_ref TEXT,
+    depends_on_sheet_id TEXT, depends_on_cell_ref TEXT,
+    depends_on_cell_end TEXT, depends_on_first_row BIGINT,
+    depends_on_last_row BIGINT, depends_on_first_col BIGINT,
+    depends_on_last_col BIGINT, dependency_kind TEXT, updated_at TEXT
+)";
+
+/// Stream dependency rows into one connection-local staging table, replacing
+/// what it held, and return how many it now holds. Both initial warm-up and
+/// later recalculation use this path; row-at-a-time DuckDB statements turn a
 /// 100k-formula proof into minutes of hidden work.
-fn append_dependency_projection(
+fn stage_dependencies(
     conn: &DuckConnection,
     model_id: &str,
     dependencies: &[SpreadsheetPostDependency],
     now: &str,
-) -> StorageResult<()> {
-    if dependencies.is_empty() {
-        return Ok(());
-    }
-    conn.execute("DELETE FROM stage_dependencies", [])?;
+) -> StorageResult<usize> {
+    conn.execute_batch(CREATE_STAGE_DEPENDENCIES)?;
+    // A formula referencing the same range twice derives the same id;
+    // identical rows collapse before the keyed set insert.
+    let mut seen = HashSet::with_capacity(dependencies.len());
     {
         let mut appender = conn.appender_to_catalog_and_db("stage_dependencies", "temp", "main")?;
-        // A formula referencing the same range twice derives the same id;
-        // identical rows collapse before the keyed set insert.
-        let mut seen = HashSet::with_capacity(dependencies.len());
         for dependency in dependencies {
             let id = format!(
                 "dep_{model_id}_{}_{}_{}_{}_{}",
@@ -5481,20 +5496,80 @@ fn append_dependency_projection(
         }
         appender.flush()?;
     }
+    Ok(seen.len())
+}
+
+/// The stored row `d` is the staged row `s`. The id spells out both ends of
+/// the edge; rows from before the rectangle columns hold nulls there, which
+/// equal nothing, so those are written again.
+const SAME_DEPENDENCY: &str = "d.id = s.id AND d.dependency_kind = s.dependency_kind
+     AND d.depends_on_first_row = s.depends_on_first_row
+     AND d.depends_on_last_row = s.depends_on_last_row
+     AND d.depends_on_first_col = s.depends_on_first_col
+     AND d.depends_on_last_col = s.depends_on_last_col";
+
+/// Store every staged dependency row the table does not already hold.
+fn write_staged_dependencies(conn: &DuckConnection) -> StorageResult<()> {
     conn.execute(
-        "INSERT OR REPLACE INTO dependencies (
-            id, model_id, sheet_id, cell_ref, depends_on_sheet_id,
-            depends_on_cell_ref, depends_on_cell_end, depends_on_first_row,
-            depends_on_last_row, depends_on_first_col, depends_on_last_col,
-            dependency_kind, updated_at
-         )
-         SELECT id, model_id, sheet_id, cell_ref, depends_on_sheet_id,
+        &format!(
+            "INSERT OR REPLACE INTO dependencies (
+                id, model_id, sheet_id, cell_ref, depends_on_sheet_id,
                 depends_on_cell_ref, depends_on_cell_end, depends_on_first_row,
                 depends_on_last_row, depends_on_first_col, depends_on_last_col,
                 dependency_kind, updated_at
-         FROM stage_dependencies",
+             )
+             SELECT id, model_id, sheet_id, cell_ref, depends_on_sheet_id,
+                    depends_on_cell_ref, depends_on_cell_end, depends_on_first_row,
+                    depends_on_last_row, depends_on_first_col, depends_on_last_col,
+                    dependency_kind, updated_at
+             FROM stage_dependencies
+             WHERE id NOT IN (
+                 SELECT s.id FROM stage_dependencies s
+                 JOIN dependencies d
+                   ON d.cell_ref = s.cell_ref AND d.sheet_id = s.sheet_id AND {SAME_DEPENDENCY})"
+        ),
         [],
     )?;
+    Ok(())
+}
+
+/// Make the stored dependency rows of the cells in `stage_cell_keys` the
+/// recorded ones. The rows themselves are compared, not the formula text:
+/// adding or deleting a sheet changes what the same text depends on. An edit
+/// that only changes values ends at the first read, whose two counts each read
+/// few columns: one join for both costs an ordinary edit twice as much.
+fn update_dependency_projection(
+    conn: &DuckConnection,
+    model_id: &str,
+    dependencies: &[SpreadsheetPostDependency],
+    now: &str,
+) -> StorageResult<()> {
+    let staged = stage_dependencies(conn, model_id, dependencies, now)?;
+    let (stored, unchanged): (i64, i64) = conn.query_row(
+        &format!(
+            "SELECT (SELECT COUNT(*) FROM dependencies d
+                     JOIN stage_cell_keys changed
+                       ON d.sheet_id = changed.sheet_id AND d.cell_ref = changed.cell_ref
+                     WHERE d.model_id = ?1),
+                    (SELECT COUNT(*) FROM stage_dependencies s
+                     JOIN dependencies d ON {SAME_DEPENDENCY})"
+        ),
+        duck_params![model_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if unchanged < stored {
+        conn.execute(
+            "DELETE FROM dependencies USING stage_cell_keys changed
+             WHERE dependencies.model_id = ?1
+               AND dependencies.sheet_id = changed.sheet_id
+               AND dependencies.cell_ref = changed.cell_ref
+               AND dependencies.id NOT IN (SELECT id FROM stage_dependencies)",
+            duck_params![model_id],
+        )?;
+    }
+    if unchanged < staged as i64 {
+        write_staged_dependencies(conn)?;
+    }
     Ok(())
 }
 
@@ -5543,13 +5618,9 @@ fn apply_derived_projection(
     if post.rebuild_derived_projection {
         // Assertion precedent rectangles are definition state written by
         // the AddAssertion op, not derived formula state — an assertion's
-        // formula is fixed text, so its rectangles never move. Deleting
-        // them here would blind every later batch's intersection check.
-        conn.execute(
-            "DELETE FROM dependencies
-             WHERE model_id = ?1 AND dependency_kind <> 'assertion'",
-            duck_params![model_id],
-        )?;
+        // formula is fixed text, so its rectangles never move. This keeps
+        // them: deleting them would blind every later batch's intersection check.
+        replace_dependency_projection(conn, model_id, &post.dependencies, now)?;
         // INVARIANT: this delete must stay kind-scoped to 'formula_error'.
         // The diagnostics table is multi-purpose — assertion_* rows (one
         // current row per declared assertion) and check_* audit rows live
@@ -5573,18 +5644,12 @@ fn apply_derived_projection(
             .collect::<Vec<_>>();
         keys.sort_unstable();
         keys.dedup();
-        if !keys.is_empty() {
+        if !keys.is_empty() || !post.dependencies.is_empty() {
             // The same coordinate set invalidates both derived tables.
             // Stream it once: per-cell execute calls dominate structural
             // edits even when both tables are empty (40k calls for 20k cells).
             stage_cell_keys(conn, keys)?;
-            conn.execute(
-                "DELETE FROM dependencies USING stage_cell_keys changed
-                 WHERE dependencies.model_id = ?1
-                   AND dependencies.sheet_id = changed.sheet_id
-                   AND dependencies.cell_ref = changed.cell_ref",
-                duck_params![model_id],
-            )?;
+            update_dependency_projection(conn, model_id, &post.dependencies, now)?;
             // Kind-scoped as before: assertion_* and check_* rows belong
             // to their own owners and must survive ordinary cell edits.
             conn.execute(
@@ -5607,9 +5672,6 @@ fn apply_derived_projection(
             start.elapsed()
         );
     }
-    // Initial warm-up and later reconciliations share the same bounded,
-    // set-based dependency writer.
-    append_dependency_projection(conn, model_id, &post.dependencies, now)?;
 
     if !post.diagnostics.is_empty() {
         conn.execute("DELETE FROM stage_diagnostics", [])?;
@@ -5954,6 +6016,9 @@ fn apply_removed_cells(
     Ok(())
 }
 
+/// Above this many formulas one join costs less than a key lookup each.
+const FORMULA_KEY_LOOKUP_LIMIT: usize = 16;
+
 /// Upsert changed cells into cells/cell_values/formulas, set-based: rows
 /// stream into the `stage_cells` temp table through the appender, then a
 /// fixed handful of set statements lands them regardless of batch size.
@@ -6061,24 +6126,59 @@ fn apply_upserted_cells(
            AND s.sheet_id = formulas.sheet_id AND s.cell_ref = formulas.cell_ref",
         [],
     )?;
-    conn.execute(
-        "INSERT OR REPLACE INTO formulas (
-            id, model_id, sheet_id, cell_ref, formula, normalized_formula, updated_at
-         )
-         SELECT 'formula_' || s.id, s.model_id, s.sheet_id, s.cell_ref, s.formula,
-                s.normalized_formula, ?1
-         FROM stage_cells s WHERE s.formula IS NOT NULL",
-        duck_params![now],
+    // A recalculated cell usually keeps its formula: drop the staged rows the
+    // table already holds and write the rest.
+    let formula_ids = upserts
+        .iter()
+        .filter(|cell| {
+            cell.formula
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty())
+        })
+        .map(|cell| {
+            let id = projected_cell_id(model_id, &cell.sheet_id, &cell.cell_ref);
+            format!("formula_{id}")
+        })
+        .collect::<Vec<_>>();
+    if formula_ids.is_empty() {
+        return Ok(());
+    }
+    // A join scans the table; a few literal keys go through its index.
+    let few = formula_ids.len() <= FORMULA_KEY_LOOKUP_LIMIT;
+    let (lookup, keys) = if few {
+        let marks = vec!["?"; formula_ids.len()].join(", ");
+        (format!("AND f.id IN ({marks})"), formula_ids.as_slice())
+    } else {
+        (String::new(), [].as_slice())
+    };
+    let unchanged = conn.execute(
+        &format!(
+            "DELETE FROM stage_cells s USING formulas f
+             WHERE f.id = 'formula_' || s.id AND f.formula = s.formula
+               AND f.normalized_formula = s.normalized_formula {lookup}"
+        ),
+        duckdb::params_from_iter(keys),
     )?;
+    if unchanged < formula_ids.len() {
+        conn.execute(
+            "INSERT OR REPLACE INTO formulas (
+                id, model_id, sheet_id, cell_ref, formula, normalized_formula, updated_at
+             )
+             SELECT 'formula_' || s.id, s.model_id, s.sheet_id, s.cell_ref, s.formula,
+                    s.normalized_formula, ?1
+             FROM stage_cells s WHERE s.formula IS NOT NULL",
+            duck_params![now],
+        )?;
+    }
     Ok(())
 }
 
 #[cfg(test)]
 thread_local! {
-    // Fails this thread's next projection write once: the fault that
+    // Fails this many of this thread's next projection writes: the fault that
     // leaves an event in the ledger with its projection delta unwritten.
-    pub(crate) static FAIL_NEXT_PROJECTION_WRITE: std::cell::Cell<bool> =
-        const { std::cell::Cell::new(false) };
+    pub(crate) static FAIL_PROJECTION_WRITES: std::cell::Cell<u32> =
+        const { std::cell::Cell::new(0) };
 }
 
 /// Writes one recorded engine-batch event to DuckDB: projection delta first,
@@ -6099,7 +6199,7 @@ pub(crate) fn apply_batch_event_to_duckdb(
     // A failure rolls the whole projection delta back; replay self-heals
     // from the already-appended event.
     #[cfg(test)]
-    if FAIL_NEXT_PROJECTION_WRITE.with(|fail| fail.replace(false)) {
+    if FAIL_PROJECTION_WRITES.with(|left| left.replace(left.get().saturating_sub(1))) > 0 {
         return Err("injected projection write failure".into());
     }
     let mut stages = ProjectionWriteStages::default();
@@ -8791,13 +8891,6 @@ pub(crate) fn open_duckdb(path: &str) -> StorageResult<SharedDuckConnection> {
         );
         CREATE TEMP TABLE IF NOT EXISTS stage_removed (sheet_id TEXT, cell_ref TEXT);
         CREATE TEMP TABLE IF NOT EXISTS stage_cell_keys (sheet_id TEXT, cell_ref TEXT);
-        CREATE TEMP TABLE IF NOT EXISTS stage_dependencies (
-            id TEXT, model_id TEXT, sheet_id TEXT, cell_ref TEXT,
-            depends_on_sheet_id TEXT, depends_on_cell_ref TEXT,
-            depends_on_cell_end TEXT, depends_on_first_row BIGINT,
-            depends_on_last_row BIGINT, depends_on_first_col BIGINT,
-            depends_on_last_col BIGINT, dependency_kind TEXT, updated_at TEXT
-        );
         CREATE TEMP TABLE IF NOT EXISTS stage_diagnostics (
             id TEXT, model_id TEXT, sheet_id TEXT, cell_ref TEXT,
             diagnostic_kind TEXT, severity TEXT, message TEXT, created_at TEXT
@@ -9709,7 +9802,7 @@ fn clean_title(value: &str) -> String {
     }
 }
 
-fn normalize_formula(formula: &str) -> String {
+pub(crate) fn normalize_formula(formula: &str) -> String {
     let trimmed = formula.trim();
     if trimmed.starts_with('=') {
         trimmed.to_string()

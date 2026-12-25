@@ -2376,6 +2376,19 @@ pub(crate) fn warm_projection_dependencies(model_id: &str) -> DomainResult<()> {
     Ok(())
 }
 
+/// The dependency rows a full rebuild writes for the stored cells.
+#[cfg(test)]
+pub(super) fn rebuilt_dependencies(model_id: &str) -> Vec<SpreadsheetPostDependency> {
+    let session = session_for(model_id).unwrap();
+    let session = session.lock();
+    let record = get_model_record(model_id).unwrap();
+    let conn = open_duckdb(&record.duckdb_path).unwrap();
+    let conn = conn.lock();
+    let mut rows = Vec::new();
+    formula_dependency_index(&conn, model_id, &session.sheets, Some(&mut rows)).unwrap();
+    rows
+}
+
 pub(super) fn formula_precedents_for_cell(
     formula: &str,
     sheet_name: &str,
@@ -8464,7 +8477,7 @@ mod tests {
         let inserted = semantic_state(&model_id);
         assert_ne!(inserted, before);
 
-        crate::storage::spreadsheet_model::FAIL_NEXT_PROJECTION_WRITE.with(|fail| fail.set(true));
+        crate::storage::spreadsheet_model::FAIL_PROJECTION_WRITES.with(|left| left.set(1));
         assert!(undo(&model_id).is_err());
         assert_eq!(
             semantic_state(&model_id),
@@ -8479,7 +8492,7 @@ mod tests {
         assert_eq!(semantic_state(&model_id), before);
 
         // The same fault on the redo: it happened, and one undo reverses it.
-        crate::storage::spreadsheet_model::FAIL_NEXT_PROJECTION_WRITE.with(|fail| fail.set(true));
+        crate::storage::spreadsheet_model::FAIL_PROJECTION_WRITES.with(|left| left.set(1));
         assert!(redo(&model_id).is_err());
         assert_eq!(semantic_state(&model_id), inserted);
         assert!(redo(&model_id).is_err(), "nothing is left to redo");
@@ -8529,7 +8542,7 @@ mod tests {
         let before = semantic_state(&model_id);
         let inserted = apply_operations(&model_id, "user", insert_row_at_top()).unwrap();
 
-        crate::storage::spreadsheet_model::FAIL_NEXT_PROJECTION_WRITE.with(|fail| fail.set(true));
+        crate::storage::spreadsheet_model::FAIL_PROJECTION_WRITES.with(|left| left.set(1));
         assert!(revert_batch(&model_id, inserted.sequence, "user").is_err());
         assert_eq!(
             semantic_state(&model_id),
@@ -8571,7 +8584,7 @@ mod tests {
         .unwrap();
         undo(&model_id).unwrap();
 
-        crate::storage::spreadsheet_model::FAIL_NEXT_PROJECTION_WRITE.with(|fail| fail.set(true));
+        crate::storage::spreadsheet_model::FAIL_PROJECTION_WRITES.with(|left| left.set(1));
         assert!(apply_operations(&model_id, "user", insert_row_at_top()).is_err());
         let recovered = semantic_state(&model_id);
         assert_eq!(

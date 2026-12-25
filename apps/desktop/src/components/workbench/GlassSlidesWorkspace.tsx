@@ -18,6 +18,7 @@ import {
 import { MissingFileRecovery } from './MissingFileRecovery';
 import { SlidesCheckList } from './SlidesCheckList';
 import { SlidesCommentList } from './SlidesCommentList';
+import { SlideImages } from './slideImages';
 import {
   capitalized, chartSummary, checkLabel, checkScope, editBlocker, newCheckId, emptyTableRows, historyStepBlocker, newChartRect, newObjectRect, newTableRect, notesLockReason, slideSelectionLabel, slideTextFormat, stagedFor, stagedLabel, stagedTextFormat,
   stageSlidesEdit, stageTextFormat, tableCellBoxes, textFormatSummary, zOrderRefusal, Z_ORDER_SUMMARIES, type SlidesCheckTarget, type SlidesTextFormatValues, type StagedSlidesEdit,
@@ -37,6 +38,35 @@ function messageOf(cause: unknown): string {
 function slidesFormat(path: string): SlidesFormat {
   const suffix = path.split('.').pop()?.toLowerCase();
   return suffix === 'pptm' ? 'pptm' : suffix === 'potx' ? 'potx' : 'pptx';
+}
+
+/** A slide rendered and decoded: what the stage shows, kept in `SlideImages`. */
+interface SlideImage { render: SlideRender; url: string; decoded: HTMLImageElement }
+
+// A Blob URL, not a percent-encoded data URL: encoding and decoding the
+// embedded faces doubled the webview's cost of showing a slide.
+async function loadSlideImage(path: string, descriptor: SlidesDescriptor, slideIndex: number): Promise<SlideImage> {
+  const render = await glassSlidesService.render(path, descriptor, slideIndex);
+  const url = URL.createObjectURL(new Blob([render.svg], { type: 'image/svg+xml' }));
+  const decoded = new Image();
+  decoded.src = url;
+  const image = { render, url, decoded };
+  // Decode before publishing: WebKit can otherwise paint the SVG's shapes
+  // before its embedded font/image resources and leave text blank. The
+  // decoded element is kept with the URL, so showing the slide again finds
+  // it decoded.
+  try {
+    await decoded.decode();
+  } catch (cause) {
+    releaseSlideImage(image);
+    throw new Error(`The slide preview could not be displayed: ${messageOf(cause)}`);
+  }
+  return image;
+}
+
+function releaseSlideImage({ url, decoded }: SlideImage) {
+  decoded.removeAttribute('src');
+  URL.revokeObjectURL(url);
 }
 
 type SlidesRibbonTab = 'file' | 'home' | 'insert' | 'layout' | 'review' | 'view';
@@ -59,7 +89,6 @@ export function GlassSlidesWorkspace({ path, onDocumentSaved, onHistoryStep, onF
   onFindEarlierVersion: FindEarlierVersion;
 }) {
   const [descriptor, setDescriptor] = useState<SlidesDescriptor | null>(null);
-  const [render, setRender] = useState<SlideRender | null>(null);
   const [slideIndex, setSlideIndex] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // The table cell picked on the slide or from a search hit, for the table
@@ -140,7 +169,7 @@ export function GlassSlidesWorkspace({ path, onDocumentSaved, onHistoryStep, onF
       ?? { interaction: 'open', started: performance.now(), stages: {} };
     pendingLatency.current = opening;
     const openStarted = performance.now();
-    setDescriptor(null); setRender(null); setError(null); setMissingFor(null); setStaged([]); stagedRef.current = []; setStatus('unchanged'); setBusy(false);
+    setDescriptor(null); setError(null); setMissingFor(null); setStaged([]); stagedRef.current = []; setStatus('unchanged'); setBusy(false);
     void glassSlidesService.open(path).then((opened) => {
       if (cancelled) return;
       opening.stages.openMs = performance.now() - openStarted;
@@ -160,15 +189,35 @@ export function GlassSlidesWorkspace({ path, onDocumentSaved, onHistoryStep, onF
     };
   }, [path, reload]);
 
+  // The slide images of the revision shown. A new revision starts empty,
+  // and the old one's images are released with it.
+  const images = useMemo(() => descriptor && new SlideImages<SlideImage>(
+    (index) => loadSlideImage(path, descriptor, index), releaseSlideImage), [path, descriptor]);
+  useEffect(() => () => images?.clear(), [images]);
+  // Bumped when the open slide's image lands, to show it.
+  const [, setImagesLoaded] = useState(0);
   useEffect(() => {
-    if (!descriptor) return;
+    if (!images || !descriptor) return;
     let cancelled = false;
-    setRender(null);
-    void glassSlidesService.render(path, descriptor, slideIndex).then((image) => {
-      if (!cancelled) setRender(image);
-    }).catch((cause) => { if (!cancelled) setError(String(cause)); });
+    void images.get(slideIndex).then(() => {
+      if (cancelled) return;
+      setImagesLoaded((count) => count + 1);
+      const shown = pendingLatency.current;
+      if (shown) {
+        pendingLatency.current = null;
+        recordToPaint('slides', shown);
+      }
+      // With this slide up, prepare the next. A failure is reported when
+      // that slide is opened, which asks again.
+      if (slideIndex + 1 < descriptor.slides.length) void images.get(slideIndex + 1).catch(() => {});
+    }).catch((cause) => { if (!cancelled) setError(messageOf(cause)); });
     return () => { cancelled = true; };
-  }, [path, descriptor, slideIndex]);
+  }, [images, descriptor, slideIndex]);
+  // Read by slide number from this revision's images, so the stage never
+  // shows one slide's image under another's number.
+  const slideImage = images?.peek(slideIndex);
+  const render = slideImage?.render ?? null;
+  const imageUrl = slideImage?.url;
 
   // Every revision shown re-runs the deck's checks: the host evaluates them
   // all, whoever made the last change.
@@ -230,36 +279,6 @@ export function GlassSlidesWorkspace({ path, onDocumentSaved, onHistoryStep, onF
   // A gone file, not an unreadable one: ask for an earlier version.
   const missingPath = missingFor === path ? path : null;
   const recovery = useEarlierVersionRecovery(missingPath, onFindEarlierVersion);
-  // A Blob URL, not a percent-encoded data URL: encoding and decoding the
-  // embedded faces doubled the webview's cost of showing a slide.
-  const [imageUrl, setImageUrl] = useState<string>();
-  useEffect(() => {
-    setImageUrl(undefined);
-    if (!render) return;
-    let cancelled = false;
-    const url = URL.createObjectURL(new Blob([render.svg], { type: 'image/svg+xml' }));
-    const image = new Image();
-    image.src = url;
-    // Decode before publishing: WebKit can otherwise paint the SVG's
-    // shapes before its embedded font/image resources and leave text blank.
-    void image.decode().then(() => {
-      if (cancelled) return;
-      setImageUrl(url);
-      const shown = pendingLatency.current;
-      if (shown) {
-        pendingLatency.current = null;
-        recordToPaint('slides', shown);
-      }
-    }).catch((cause) => {
-      if (!cancelled) setError(`The slide preview could not be displayed: ${messageOf(cause)}`);
-    });
-    return () => {
-      cancelled = true;
-      image.removeAttribute('src');
-      URL.revokeObjectURL(url);
-    };
-  }, [render]);
-
   const stage = (op: SlidesOperation) => {
     const id = nextStagedId.current++;
     return updateStaged((batch) => stageSlidesEdit(batch, { id, op }));
