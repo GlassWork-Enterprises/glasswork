@@ -11,7 +11,7 @@ variants:
   - name: scale
     file: variants/scale.xlsx
 work_file: workbook.xlsx
-prompt: "In workbook.xlsx, on the Current sheet, add a YoY growth column C with header 'YoY' in C1. Each row computes =B2/'Prior Year'!B2-1 (adjusted per row). Format column C as percent."
+prompt: "In workbook.xlsx, on the Current sheet, add a YoY growth column C with header 'YoY' in C1. Use a formula on each data row to calculate current revenue divided by the matching month's revenue on 'Prior Year', minus one. Match month labels even when rows move. Return N/A (text or the #N/A error) if that month is missing. Apply percentage formatting to each growth formula cell."
 budget:
   max_tool_calls: 14
 assertions:
@@ -19,11 +19,12 @@ assertions:
     sheet: "Current"
     cell: "C1"
     equals: "YoY"
-  - kind: filled_formula
+  - kind: keyed_growth
     sheet: "Current"
     first_cell: "C2"
     seed_key_column: "A"
-    formula: "=B2/'Prior Year'!B2-1"
+    value_column: "B"
+    prior_sheet: "Prior Year"
   - kind: percentage_column
     sheet: "Current"
     first_cell: "C2"
