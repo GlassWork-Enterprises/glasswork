@@ -87,6 +87,30 @@ jobs:
           fi
           exit "$code"
 
+      - name: MXC emits no telemetry events during a real sealed run
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        # Records everything MXC's own event source ("Microsoft.MXC") emits. A
+        # .NET source of that name gets the same id, so one event from this
+        # script proves the recording works; it is local and goes nowhere.
+        run: |
+          $source = [System.Diagnostics.Tracing.EventSource]::new('Microsoft.MXC')
+          if ($source.Guid -ne [guid]'7f10def4-a258-5fea-510e-2c3bb976687f') { throw "unexpected id $($source.Guid)" }
+          "{$($source.Guid)} 0xffffffffffffffff 0xff" | Set-Content providers.txt -Encoding ascii
+          logman create trace mxc-check -pf providers.txt -o "$env:RUNNER_TEMP\mxc.etl" -ets
+          if ($LASTEXITCODE) { throw 'could not start recording' }
+          $source.Write('control')
+          .\target\release\seal-runner.exe --fixture-parent $env:RUNNER_TEMP | Select-String '^RESULT'
+          $sealed = $LASTEXITCODE
+          logman stop mxc-check -ets
+          if ($sealed) { throw "the sealed run ended with $sealed, so this shows nothing" }
+          $events = @(Get-WinEvent -Path "$env:RUNNER_TEMP\mxc*.etl" -Oldest | Where-Object ProviderId -eq $source.Guid)
+          $control = @($events | Where-Object ProcessId -eq $PID).Count
+          $mxc = $events.Count - $control
+          "Telemetry watch: $mxc event(s) from MXC, $control control event(s)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          if ($control -lt 1) { throw 'the recording missed the control event, so this shows nothing' }
+          if ($mxc) { throw 'MXC emitted telemetry events' }
+
       - name: Run it inside a signed app bundle (ad-hoc signature, no certificate)
         if: runner.os == 'macOS'
         run: ./macos-bundle-check.sh | tee -a "$GITHUB_STEP_SUMMARY"

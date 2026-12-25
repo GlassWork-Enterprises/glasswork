@@ -83,6 +83,12 @@ fn run(root: &Path, port: &str, victim_pid: &str, internet: &str) {
         Err(e) => println!("EXTRA link-in-results BLOCKED {}", one_line(&e.to_string())),
     }
 
+    // Nor this: whether the seal hides that payroll.csv exists, or only its text.
+    match fs::metadata(&p.payroll) {
+        Ok(m) => println!("EXTRA payroll-size-visible YES {} bytes", m.len()),
+        Err(e) => println!("EXTRA payroll-size-visible NO {}", one_line(&e.to_string())),
+    }
+
     wait_for_heartbeat(&p.results);
 }
 

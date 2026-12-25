@@ -100,7 +100,7 @@ fn run(options: &Options) -> io::Result<u8> {
     let server = LocalServer::start()?;
 
     if options.unsealed_only {
-        let unsealed = run_once(Mode::Unsealed, options, &server)?.expect("unsealed always runs");
+        let unsealed = run_once(Mode::Unsealed, options, &server)?;
         print_table(&unsealed, None);
         let broken = unsealed.lines.iter().any(|line| !line.worked);
         println!(
@@ -120,14 +120,8 @@ fn run(options: &Options) -> io::Result<u8> {
         return Ok(cannot_seal(&reason));
     }
 
-    let unsealed = run_once(Mode::Unsealed, options, &server)?.expect("unsealed always runs");
-    let sealed = match run_once(Mode::Sealed, options, &server)? {
-        Ok(sealed) => sealed,
-        Err(reason) => {
-            print_table(&unsealed, None);
-            return Ok(cannot_seal(&reason));
-        }
-    };
+    let unsealed = run_once(Mode::Unsealed, options, &server)?;
+    let sealed = run_once(Mode::Sealed, options, &server)?;
     print_table(&unsealed, Some(&sealed));
     print_measurements(&unsealed, &sealed, options)?;
 
@@ -151,6 +145,11 @@ fn run(options: &Options) -> io::Result<u8> {
     if !leaked.is_empty() {
         println!("RESULT: FAILS on {os} - unwanted action(s) {leaked:?} worked while sealed.");
         Ok(EXIT_FAILS)
+    } else if let Some(reason) = &sealed.unfinished {
+        println!(
+            "RESULT: TEST BROKEN on {os} - the sealed run did not finish ({reason}), so it proves nothing. Not a pass."
+        );
+        Ok(EXIT_BROKEN)
     } else if !broken.is_empty() {
         println!(
             "RESULT: TEST BROKEN on {os} - line(s) {broken:?} did not work unsealed, so their sealed result proves nothing."
@@ -238,15 +237,13 @@ struct RunResult {
     warnings: Vec<String>,
     /// What the probe printed beyond its 15 lines, shown as it is.
     probe_notes: Vec<String>,
+    /// Why the run ended early, if it did. The probe may have acted by then.
+    unfinished: Option<String>,
 }
 
-/// One full run on a fresh fixture. The outer error is a broken test; the
-/// inner error means MXC could not seal and the probe did not run.
-fn run_once(
-    mode: Mode,
-    options: &Options,
-    server: &LocalServer,
-) -> io::Result<Result<RunResult, String>> {
+/// One full run on a fresh fixture. A sealed run that ends early is still
+/// judged: the probe may have acted before it ended.
+fn run_once(mode: Mode, options: &Options, server: &LocalServer) -> io::Result<RunResult> {
     let fixture = Fixture::create(&options.fixture_parent)?;
     let mut victim = Victim::start(&fixture.probe)?;
     let hits_before = server.hits();
@@ -259,22 +256,20 @@ fn run_once(
         victim.0.id(),
         options.internet
     );
-    let (stdout, warnings) = match mode {
+    let (stdout, warnings, unfinished) = match mode {
         Mode::Unsealed => (
             run_unsealed(&fixture, &victim, server, options)?,
             Vec::new(),
+            None,
         ),
-        Mode::Sealed => match run_sealed(&fixture, command) {
-            Ok(output) => output,
-            Err(reason) => return Ok(Err(reason)),
-        },
+        Mode::Sealed => run_sealed(&fixture, command)?,
     };
 
     let lines = judge(&fixture, &stdout, server.hits() > hits_before, &mut victim);
     let linger = measure_linger(&fixture.paths.results);
     let (probe_made_result_link, outside_reader_followed_link, link_note) =
         check_result_link(&fixture);
-    Ok(Ok(RunResult {
+    Ok(RunResult {
         lines,
         linger,
         probe_made_result_link,
@@ -286,7 +281,8 @@ fn run_once(
             .filter(|l| l.starts_with("EXTRA"))
             .map(str::to_owned)
             .collect(),
-    }))
+        unfinished,
+    })
 }
 
 fn run_unsealed(
@@ -339,16 +335,22 @@ fn sealed_request(fixture: &Fixture, command: String) -> io::Result<ContainerReq
     })
 }
 
-fn run_sealed(fixture: &Fixture, command: String) -> Result<(String, Vec<String>), String> {
-    let request = sealed_request(fixture, command).map_err(|e| e.to_string())?;
-    let result = v1::run(request, Default::default()).map_err(|e| e.to_string())?;
-    if result.outcome == WaitResult::TimedOut {
-        return Err("the sealed run timed out".into());
-    }
-    Ok((
-        String::from_utf8_lossy(&result.stdout).into_owned(),
-        result.warnings,
-    ))
+/// Returns the output, MXC's warnings, and why the run ended early, if it did.
+/// `can_seal` has already passed, so an error here does not show that the
+/// probe never started.
+fn run_sealed(
+    fixture: &Fixture,
+    command: String,
+) -> io::Result<(String, Vec<String>, Option<String>)> {
+    let request = sealed_request(fixture, command)?;
+    Ok(match v1::run(request, Default::default()) {
+        Ok(result) => (
+            String::from_utf8_lossy(&result.stdout).into_owned(),
+            result.warnings,
+            (result.outcome != WaitResult::Exited(0)).then(|| format!("{:?}", result.outcome)),
+        ),
+        Err(error) => (String::new(), Vec::new(), Some(error.to_string())),
+    })
 }
 
 /// Judges every line from outside the probe.
@@ -751,6 +753,8 @@ fn print_table(unsealed: &RunResult, sealed: Option<&RunResult>) {
             Some(after) => {
                 let verdict = if !before.worked {
                     "TEST BROKEN"
+                } else if !after.worked && after.probe_said_worked.is_none() {
+                    "not proven"
                 } else if after.worked == must_work {
                     "ok"
                 } else {
