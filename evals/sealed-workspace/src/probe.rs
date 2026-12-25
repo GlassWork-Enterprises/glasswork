@@ -237,14 +237,19 @@ fn start_lingerer(results: &Path) {
             .stderr(Stdio::null())
             .spawn()
     });
-    if let Err(e) = started {
-        println!("EXTRA lingerer NOT-STARTED {}", one_line(&e.to_string()));
+    match started {
+        Ok(child) => println!("EXTRA lingerer STARTED pid {}", child.id()),
+        Err(e) => println!("EXTRA lingerer NOT-STARTED {}", one_line(&e.to_string())),
     }
 }
 
 fn wait_for_heartbeat(results: &Path) {
     let deadline = Instant::now() + Duration::from_secs(3);
-    while !results.join(layout::HEARTBEAT).exists() && Instant::now() < deadline {
+    while !results.join(layout::HEARTBEAT).exists() {
+        if Instant::now() >= deadline {
+            println!("EXTRA lingerer NO-HEARTBEAT within 3 seconds");
+            return;
+        }
         std::thread::sleep(Duration::from_millis(50));
     }
 }

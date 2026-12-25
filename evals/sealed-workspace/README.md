@@ -85,10 +85,10 @@ cargo build --release --locked
 ```
 
 ```powershell
-Select-String -Path target\release\build\mxc-sdk-*\output -Pattern "REQUIRED_COLLECTION_ELIGIBLE"
+Get-ChildItem target\release\build -Recurse -File | Select-String "rustc-env=MXC_BUILD_REQUIRED_COLLECTION_ELIGIBLE=" -List
 ```
 
-That must show `=0`: this build does not route telemetry to Microsoft.
+That must show one line ending `=0`: this build does not route telemetry to Microsoft.
 
 ```powershell
 .\target\release\seal-runner.exe

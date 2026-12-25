@@ -60,9 +60,11 @@ jobs:
 
       - name: Windows build does not route telemetry to Microsoft
         if: runner.os == 'Windows'
+        # Reads what MXC's build script told the compiler; "=0" means unrouted.
         run: |
-          grep -h "MXC_BUILD_REQUIRED_COLLECTION_ELIGIBLE" target/release/build/mxc-sdk-*/output
-          grep -hq "MXC_BUILD_REQUIRED_COLLECTION_ELIGIBLE=0" target/release/build/mxc-sdk-*/output
+          flag="$(grep -rhI "rustc-env=MXC_BUILD_REQUIRED_COLLECTION_ELIGIBLE=" target/release/build)"
+          echo "$flag"
+          [ "$flag" = "cargo::rustc-env=MXC_BUILD_REQUIRED_COLLECTION_ELIGIBLE=0" ]
 
       - name: Run the test
         run: |

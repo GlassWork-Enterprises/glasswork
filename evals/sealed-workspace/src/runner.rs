@@ -234,6 +234,8 @@ struct RunResult {
     outside_reader_followed_link: Option<bool>,
     link_note: String,
     warnings: Vec<String>,
+    /// What the probe printed beyond its 15 lines, shown as it is.
+    probe_notes: Vec<String>,
 }
 
 /// One full run on a fresh fixture. The outer error is a broken test; the
@@ -277,6 +279,11 @@ fn run_once(
         outside_reader_followed_link,
         link_note,
         warnings,
+        probe_notes: stdout
+            .lines()
+            .filter(|l| l.starts_with("EXTRA"))
+            .map(str::to_owned)
+            .collect(),
     }))
 }
 
@@ -792,6 +799,9 @@ fn print_measurements(
         if sealed.probe_made_result_link { "yes" } else { "no" },
         sealed.link_note
     );
+    for note in &sealed.probe_notes {
+        println!("- Sealed probe note: {note}");
+    }
     for warning in &sealed.warnings {
         println!("- MXC warning during the sealed run: {warning}");
     }
