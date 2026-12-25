@@ -246,5 +246,135 @@
       "error": "#VALUE!"
     },
     "known_fail": false
+  },
+  {
+    "name": "concat_operator_uses_fifteen_digits",
+    "cells": {
+      "Z1": "=1/3&\"\""
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "0.333333333333333"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "concat_operator_hides_binary_noise",
+    "cells": {
+      "Z1": "=0.1+0.2&\"\""
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "0.3"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "concat_operator_large_number_is_scientific",
+    "cells": {
+      "Z1": "=1E21&\"\""
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "1E+21"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "concat_operator_keeps_whole_numbers",
+    "cells": {
+      "Z1": "=1234567&\"\""
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "1234567"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "concat_uses_fifteen_digits",
+    "cells": {
+      "Z1": "=CONCAT(1/3,\"x\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "0.333333333333333x"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "concatenate_uses_fifteen_digits",
+    "cells": {
+      "Z1": "=CONCATENATE(0.1+0.2,\"x\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "0.3x"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "textjoin_uses_fifteen_digits",
+    "cells": {
+      "A1": "=1/3",
+      "A2": "=0.1+0.2",
+      "Z1": "=TEXTJOIN(\"|\",TRUE,A1:A2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "0.333333333333333|0.3"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "len_counts_fifteen_digits",
+    "cells": {
+      "Z1": "=LEN(1/3)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 17.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "text_conversion_leaves_the_number_alone",
+    "cells": {
+      "A1": "=1/3",
+      "B1": "=A1&\"\"",
+      "Z1": "=A1-0.333333333333333>0"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "bool",
+        "value": true
+      }
+    },
+    "known_fail": false
   }
 ]

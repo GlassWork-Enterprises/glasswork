@@ -1,7 +1,13 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. Number headers match as text at 15 digits.
+// See ../../PATCHES.md (patch 17). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use crate::{
     calc_result::CalcResult,
     expressions::{parser::Node, token::Error, types::CellReferenceIndex},
     formatter::format::parse_formatted_number,
+    number_format::number_to_text,
     Model,
 };
 
@@ -574,7 +580,7 @@ impl<'a> Model<'a> {
                     }
                 }
                 CalcResult::Number(n) => {
-                    if field_column_name == n.to_string() {
+                    if field_column_name == number_to_text(*n).to_lowercase() {
                         return Ok(column);
                     }
                 }

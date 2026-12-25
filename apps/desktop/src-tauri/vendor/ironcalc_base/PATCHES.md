@@ -184,6 +184,21 @@ patches 7, 13, 14 and later ones by both.
     turns such a result into `#NUM!`, also element by element in an array.
     MAX and MIN return 0 only when there were no numbers.
 
+17. **Numbers become text at 15 significant digits** (`src/number_format.rs`,
+    `src/cast.rs`, `src/functions/text/`, `src/functions/database.rs`,
+    `src/functions/lookup_and_reference/xmatch.rs`,
+    `src/functions/engineering/complex.rs`). Upstream printed every digit, so
+    `1/3&""` had 16 decimals, `0.1+0.2&""` was `0.30000000000000004` and
+    `1E21&""` was written out. `number_to_text` replaces each copy of that
+    conversion: `&`, CONCAT, CONCATENATE, TEXTJOIN, LEN, TRIM, UNICODE,
+    TEXTSPLIT, ARRAYTOTEXT, XMATCH's regex mode, number headers in the database
+    functions, and every function that asks for text. The existing
+    `to_precision_str` was not enough: it writes `1e21` and `1e-5`. The points
+    where scientific notation starts are those Apache POI records from Excel.
+    Stored numbers and formula text do not change; complex-number functions
+    read a number argument directly, so it keeps its digits. As in Excel, a
+    criterion built with `&`, such as `">="&A1`, now carries 15 digits.
+
 Prefer upstreaming each patch and removing it from this fork when a
 compatible release contains the behavior.
 
@@ -212,7 +227,14 @@ notice at its top, or when a listed file no longer differs.
 - `src/functions/math_and_trigonometry/mathematical.rs` — patches 14 to 16.
 - `src/functions/mod.rs` — patch 16.
 - `src/calc_result.rs` — patch 16.
-- `src/cast.rs` — patch 15.
+- `src/cast.rs` — patches 15 and 17.
+- `src/number_format.rs` — patch 17 and its unit regression.
+- `src/functions/text/common.rs` — patch 17.
+- `src/functions/text/textsplit.rs` — patch 17.
+- `src/functions/text/arraytotext.rs` — patch 17.
+- `src/functions/lookup_and_reference/xmatch.rs` — patch 17.
+- `src/functions/database.rs` — patch 17.
+- `src/functions/engineering/complex.rs` — patch 17.
 - `src/functions/logical/and_or_xor_not.rs` — patch 15.
 - `src/test/test_fn_or_xor.rs` — patch 15; upstream's `OR("",TRUE)`,
   `OR("",FALSE)` and the XOR pair now expect `#VALUE!`.

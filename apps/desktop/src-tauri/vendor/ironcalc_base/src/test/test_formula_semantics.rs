@@ -161,3 +161,61 @@ fn one_overflowing_element_leaves_the_others() {
     assert_eq!(model._get_text("B1"), *"#NUM!");
     assert_eq!(model._get_text("C1"), *"1");
 }
+
+// Patch 17
+
+#[test]
+fn numbers_become_text_at_fifteen_digits() {
+    check(
+        &[("A1", "=1/3"), ("A2", "=0.1+0.2"), ("A3", "x")],
+        &[
+            (r#"=1/3&"""#, "0.333333333333333"),
+            (r#"=0.1+0.2&"""#, "0.3"),
+            (r#"=1E21&"""#, "1E+21"),
+            (r#"=-1/3&"""#, "-0.333333333333333"),
+            (r#"=0.00001&"""#, "0.00001"),
+            (r#"=1/30000&"""#, "3.33333333333333E-05"),
+            (r#"=-0&"""#, "0"),
+            (r#"=1234567&"""#, "1234567"),
+            ("=A1&A3", "0.333333333333333x"),
+            (
+                r#"=CONCAT(A1,"|",A1:A2)"#,
+                "0.333333333333333|0.3333333333333330.3",
+            ),
+            ("=CONCATENATE(1/3,A3)", "0.333333333333333x"),
+            (
+                r#"=TEXTJOIN("|",TRUE,1/3,A1:A2)"#,
+                "0.333333333333333|0.333333333333333|0.3",
+            ),
+            ("=LEN(1/3)", "17"),
+            ("=LEFT(0.1+0.2,5)", "0.3"),
+            ("=TRIM(0.1+0.2)", "0.3"),
+            ("=VALUETOTEXT(0.1+0.2)", "0.3"),
+            ("=ARRAYTOTEXT(A1:A2)", "0.333333333333333, 0.3"),
+            ("=UPPER(1/3)", "0.333333333333333"),
+            (r#"=INDEX({1,2}/3&"",1)"#, "0.333333333333333"),
+            ("=SUBSTITUTE(1/3,\".\",\",\")", "0,333333333333333"),
+            // Functions that read the text back
+            ("=NUMBERVALUE(1/30000)*30000", "1"),
+            ("=IMREAL(1/3)=1/3", "TRUE"),
+            ("=IMCOS(1/30000)", "0.999999999444444"),
+            // The number itself is unchanged
+            ("=A1*3=1", "TRUE"),
+            ("=A1-0.333333333333333>0", "TRUE"),
+        ],
+    );
+}
+
+#[test]
+fn text_conversion_leaves_values_and_formulas_alone() {
+    let mut model = new_empty_model();
+    model._set("A1", "0.12345678901234567");
+    model._set("A2", "=A1&\"\"");
+    model.evaluate();
+    assert_eq!(
+        model.get_cell_value_by_ref("Sheet1!A1"),
+        Ok(crate::cell::CellValue::Number(0.12345678901234567))
+    );
+    assert_eq!(model._get_formula("A2"), "=A1&\"\"");
+    assert_eq!(model._get_text("A2"), *"0.123456789012346");
+}

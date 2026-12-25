@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. Numbers become text at 15 digits.
+// See ../../../PATCHES.md (patch 17). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 #[cfg(not(target_arch = "wasm32"))]
 use regex::Regex;
 #[cfg(target_arch = "wasm32")]
@@ -7,6 +12,7 @@ use crate::constants::{LAST_COLUMN, LAST_ROW};
 use crate::expressions::types::CellReferenceIndex;
 use crate::{
     calc_result::CalcResult, expressions::parser::Node, expressions::token::Error, model::Model,
+    number_format::number_to_text,
 };
 
 use crate::functions::{
@@ -121,7 +127,7 @@ fn linear_search(
                 let idx = item(i);
                 let text = match &array[idx] {
                     CalcResult::String(s) => s.clone(),
-                    CalcResult::Number(n) => n.to_string(),
+                    CalcResult::Number(n) => number_to_text(*n),
                     CalcResult::Boolean(b) => b.to_string(),
                     _ => continue,
                 };
