@@ -1,3 +1,9 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. It tells values given directly to a function
+// from values read through a reference.
+// See ../PATCHES.md (patch 15). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use crate::{
     calc_result::{CalcResult, Range},
     expressions::{
@@ -6,6 +12,7 @@ use crate::{
         types::CellReferenceIndex,
     },
     formatter::format::parse_formatted_number,
+    functions::Function,
     model::Model,
 };
 
@@ -381,6 +388,60 @@ impl<'a> Model<'a> {
                 origin: cell,
                 message: "Arrays not supported yet".to_string(),
             }),
+        }
+    }
+
+    /// GlassWork patch 15: whether the text or boolean that `node` evaluated to
+    /// was read from a cell. Excel's aggregates ignore such a value, but convert
+    /// or reject one given directly.
+    ///
+    /// Evaluation returns a cell's value without saying where it came from, so
+    /// this follows the node: through `@`, and through the functions that return
+    /// a reference. A LET or LAMBDA variable counts as a reference, because its
+    /// origin is not recorded. IFS, SWITCH and XLOOKUP count when any result
+    /// they can return is a reference.
+    pub(crate) fn comes_from_reference(&mut self, node: &Node, cell: CellReferenceIndex) -> bool {
+        match node {
+            Node::ReferenceKind { .. }
+            | Node::RangeKind { .. }
+            | Node::OpRangeKind { .. }
+            | Node::SpillRangeOperator { .. }
+            | Node::DefinedNameKind(_)
+            | Node::NamedVariableKind { .. } => true,
+            Node::ImplicitIntersection { child, .. } => self.comes_from_reference(child, cell),
+            Node::FunctionKind { kind, args } => match kind {
+                Function::Index => args
+                    .first()
+                    .is_some_and(|array| self.comes_from_reference(array, cell)),
+                Function::Offset | Function::Indirect => true,
+                Function::Xlookup => args
+                    .get(2)
+                    .is_some_and(|array| self.comes_from_reference(array, cell)),
+                Function::If => {
+                    let branch = match args.first().map(|test| self.get_boolean(test, cell)) {
+                        Some(Ok(true)) => args.get(1),
+                        Some(Ok(false)) => args.get(2),
+                        _ => None,
+                    };
+                    branch.is_some_and(|branch| self.comes_from_reference(branch, cell))
+                }
+                Function::Ifs => args
+                    .iter()
+                    .skip(1)
+                    .step_by(2)
+                    .any(|value| self.comes_from_reference(value, cell)),
+                Function::Switch => {
+                    // SWITCH(value, case, result, ..., [default])
+                    let default = args.len().is_multiple_of(2).then(|| args.last()).flatten();
+                    args.iter()
+                        .skip(2)
+                        .step_by(2)
+                        .chain(default)
+                        .any(|value| self.comes_from_reference(value, cell))
+                }
+                _ => false,
+            },
+            _ => false,
         }
     }
 

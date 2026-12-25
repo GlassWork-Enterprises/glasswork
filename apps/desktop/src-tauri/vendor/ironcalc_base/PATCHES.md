@@ -16,7 +16,7 @@ notice travel with the code. Keep the election if the fork stays patched.
 GlassWork carries the engine patches below, each marked in its files.
 Patches 1, 2 and 5 are tested through the host adapter
 (`src/calc/ironcalc_engine.rs`); patches 3 and 4 by tests inside this crate;
-patches 7, 13 and 14 by both.
+patches 7, 13, 14 and later ones by both.
 
 1. **Incremental evaluation API** (`src/model.rs`).
    `Model::evaluate_dirty_cells` invalidates and recursively evaluates a
@@ -161,6 +161,20 @@ patches 7, 13 and 14 by both.
     power is `#DIV/0!`; 0^0 and overflow are `#NUM!`. Upstream 0.9.1 also
     types `^`, but reports overflow as `#DIV/0!`.
 
+15. **Text given directly to a function is not ignored** (`src/cast.rs`,
+    `src/functions/math_and_trigonometry/mathematical.rs`,
+    `src/functions/logical/and_or_xor_not.rs`). Upstream skipped it as if it
+    came from a cell, so `MAX(1,"a")` was 1 and `OR("x",TRUE)` was TRUE.
+    MAX and MIN now convert direct booleans and numeric text and reject other
+    text with `#VALUE!`; AND, OR and XOR reject text other than "TRUE" and
+    "FALSE". Text and booleans read from a reference or an array are still
+    ignored, also through a defined name, `@`, INDEX, OFFSET, INDIRECT,
+    CHOOSE, XLOOKUP, IF, IFS or SWITCH (`Model::comes_from_reference`). A LET
+    or LAMBDA variable counts as a reference, as its origin is not recorded.
+    AND and OR still stop at the first deciding argument, so `OR(TRUE,"x")`
+    is TRUE where Excel reports `#VALUE!`. MAX and MIN share one body, adapted
+    from IronCalc 0.9.1.
+
 Prefer upstreaming each patch and removing it from this fork when a
 compatible release contains the behavior.
 
@@ -186,7 +200,12 @@ notice at its top, or when a listed file no longer differs.
   `1 + (3+5)` case now keeps its parentheses.
 - `src/expressions/parser/tests/mod.rs` — registers patch 13's tests.
 - `src/arithmetic.rs` — patch 14.
-- `src/functions/math_and_trigonometry/mathematical.rs` — patch 14.
+- `src/functions/math_and_trigonometry/mathematical.rs` — patches 14 and 15.
+- `src/cast.rs` — patch 15.
+- `src/functions/logical/and_or_xor_not.rs` — patch 15.
+- `src/test/test_fn_or_xor.rs` — patch 15; upstream's `OR("",TRUE)`,
+  `OR("",FALSE)` and the XOR pair now expect `#VALUE!`.
+- `src/test/test_formula_semantics.rs` — added: tests from patch 15 on.
 - `src/test/test_operator_semantics.rs` — added: tests for patches 13 and 14.
 - `src/test/mod.rs` — registers them.
 - `src/expressions/parser/static_analysis.rs` — patch 10.

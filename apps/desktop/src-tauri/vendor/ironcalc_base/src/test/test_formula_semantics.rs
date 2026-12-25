@@ -1,0 +1,126 @@
+#![allow(clippy::unwrap_used)]
+
+// Tests for GlassWork patches 15 onwards (see PATCHES.md).
+
+use crate::test::util::new_empty_model;
+
+/// Evaluates each formula in its own cell (column Z) beside the given inputs
+/// and compares what the cell shows.
+fn check(inputs: &[(&str, &str)], cases: &[(&str, &str)]) {
+    let mut model = new_empty_model();
+    for (cell, value) in inputs {
+        model._set(cell, value);
+    }
+    for (index, (formula, _)) in cases.iter().enumerate() {
+        model._set(&format!("Z{}", index + 1), formula);
+    }
+    model.evaluate();
+    let mut failures = Vec::new();
+    for (index, (formula, expected)) in cases.iter().enumerate() {
+        let actual = model._get_text(&format!("Z{}", index + 1));
+        if actual != *expected {
+            failures.push(format!("{formula}: expected {expected}, got {actual}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+// Patch 15
+
+const REFERENCED_TEXT: &[(&str, &str)] = &[
+    ("A1", "a"),
+    ("A2", "TRUE"),
+    ("A3", "'5"),
+    ("A4", "2"),
+    ("A5", "'TRUE"),
+];
+
+#[test]
+fn max_and_min_convert_direct_arguments() {
+    check(
+        &[],
+        &[
+            (r#"=MAX(1,"a")"#, "#VALUE!"),
+            (r#"=MIN(1,"a")"#, "#VALUE!"),
+            (r#"=MAX(1,"")"#, "#VALUE!"),
+            (r#"=MAX(1,"nan")"#, "#VALUE!"),
+            (r#"=MAX(1,"inf")"#, "#VALUE!"),
+            (r#"=MAX(1,"5")"#, "5"),
+            (r#"=MIN(1,"-5")"#, "-5"),
+            ("=MAX(0,TRUE)", "1"),
+            ("=MIN(1,FALSE)", "0"),
+            ("=MAX(0,2>1)", "1"),
+            (r#"=MAX(1,"a"&"b")"#, "#VALUE!"),
+            (r#"=MAX(1,IF(TRUE,"a",A1))"#, "#VALUE!"),
+            ("=MAX()", "0"),
+        ],
+    );
+}
+
+#[test]
+fn max_and_min_ignore_referenced_text_and_booleans() {
+    check(
+        REFERENCED_TEXT,
+        &[
+            ("=MAX(1,A1)", "1"),
+            ("=MIN(1,A1)", "1"),
+            ("=MAX(0,A2)", "0"),
+            ("=MAX(1,A3)", "1"),
+            ("=MAX(A1:A5)", "2"),
+            ("=MIN(A1:A5)", "2"),
+            (r#"=MAX({1,"a",TRUE,"5"})"#, "1"),
+            // No numbers at all
+            ("=MAX(A1)", "0"),
+            ("=MIN(A1:A3)", "0"),
+            (r#"=MAX({"a"})"#, "0"),
+            // Functions and operators that return a reference
+            ("=MAX(1,INDEX(A1:A5,1))", "1"),
+            ("=MAX(1,OFFSET(A4,-3,0))", "1"),
+            ("=MAX(1,INDIRECT(\"A1\"))", "1"),
+            ("=MAX(1,CHOOSE(2,5,A1))", "1"),
+            ("=MAX(1,IF(TRUE,A1,5))", "1"),
+            ("=MAX(1,IF(FALSE,5,A1))", "1"),
+            ("=MAX(1,XLOOKUP(2,A4:A4,A1:A1))", "1"),
+            ("=MAX(1,LET(x,A1,MAX(3,x)))", "3"),
+            ("=MAX(1,1/0)", "#DIV/0!"),
+        ],
+    );
+}
+
+#[test]
+fn defined_names_count_as_references() {
+    let mut model = new_empty_model();
+    model._set("A1", "a");
+    model
+        .new_defined_name("label", None, "Sheet1!$A$1")
+        .unwrap();
+    model._set("B1", "=MAX(1,label)");
+    model._set("B2", "=OR(label,TRUE)");
+    model.evaluate();
+    assert_eq!(model._get_text("B1"), *"1");
+    assert_eq!(model._get_text("B2"), *"TRUE");
+}
+
+#[test]
+fn and_or_xor_reject_direct_text() {
+    check(
+        REFERENCED_TEXT,
+        &[
+            (r#"=OR("x",TRUE)"#, "#VALUE!"),
+            (r#"=AND("x",TRUE)"#, "#VALUE!"),
+            (r#"=XOR("x",TRUE)"#, "#VALUE!"),
+            (r#"=AND(TRUE,"x")"#, "#VALUE!"),
+            (r#"=OR("true",FALSE)"#, "TRUE"),
+            (r#"=AND("FALSE",TRUE)"#, "FALSE"),
+            // Referenced text is ignored, whatever it says
+            ("=OR(A1,TRUE)", "TRUE"),
+            ("=AND(A1,TRUE)", "TRUE"),
+            ("=XOR(A1,TRUE)", "TRUE"),
+            ("=OR(A5,FALSE)", "FALSE"),
+            ("=AND(A1:A2)", "TRUE"),
+            ("=OR(INDEX(A1:A5,1),TRUE)", "TRUE"),
+            (r#"=AND({"x",TRUE})"#, "TRUE"),
+            ("=AND(A1)", "#VALUE!"),
+        ],
+    );
+}
