@@ -213,7 +213,6 @@ const DUCKDB_SCHEMA: &[&str] = &[
         ledger_sequence BIGINT NOT NULL,
         updated_at TEXT NOT NULL
     )",
-    "CREATE INDEX IF NOT EXISTS idx_cells_model_sheet ON cells(model_id, sheet_id, row_index, column_index)",
     // Additive migrations for model files created before a column existed.
     // Applied on every open (open_duckdb) and re-materialization; DuckDB's
     // ADD COLUMN IF NOT EXISTS makes them idempotent, except for a BOOLEAN
@@ -257,10 +256,6 @@ const DUCKDB_SCHEMA: &[&str] = &[
         height DOUBLE NOT NULL,
         updated_at TEXT NOT NULL
     )",
-    "CREATE INDEX IF NOT EXISTS idx_cells_model_ref ON cells(model_id, sheet_id, cell_ref)",
-    "CREATE INDEX IF NOT EXISTS idx_dependencies_model_cell ON dependencies(model_id, sheet_id, cell_ref)",
-    "CREATE INDEX IF NOT EXISTS idx_dependencies_precedent ON dependencies(model_id, depends_on_sheet_id, depends_on_first_row, depends_on_last_row)",
-    "CREATE INDEX IF NOT EXISTS idx_diagnostics_model ON diagnostics(model_id, created_at)",
     // Charts IR: one row per chart, spec stored as canonical JSON. Model
     // files created before this table existed pick it up on the next open
     // (CREATE TABLE IF NOT EXISTS is the additive migration).
@@ -313,7 +308,6 @@ const DUCKDB_SCHEMA: &[&str] = &[
     "ALTER TABLE cell_styles ADD COLUMN IF NOT EXISTS column_index BIGINT",
     "ALTER TABLE cell_styles ADD COLUMN IF NOT EXISTS italic BOOLEAN",
     "ALTER TABLE cell_styles ADD COLUMN IF NOT EXISTS underline BOOLEAN",
-    "CREATE INDEX IF NOT EXISTS idx_cell_styles_model_window ON cell_styles(model_id, sheet_id, row_index, column_index)",
     // Durable assertion definitions (§12 slice 3): invariants re-evaluated
     // after every later batch by any actor. Pass/fail state lives in
     // `diagnostics` (diagnostic_kind assertion_pass/assertion_failed/
@@ -332,6 +326,16 @@ const DUCKDB_SCHEMA: &[&str] = &[
         created_at TEXT NOT NULL
     )",
     "CREATE INDEX IF NOT EXISTS idx_assertions_model ON assertions(model_id)",
+    // DuckDB scans no index over more than one column (`TryScanIndex` in its
+    // table_scan.cpp), so these served no read while every write maintained
+    // them. Model files written by older builds hold them until this drops
+    // them. Do not add a compound index here for a read.
+    "DROP INDEX IF EXISTS idx_cells_model_sheet",
+    "DROP INDEX IF EXISTS idx_cells_model_ref",
+    "DROP INDEX IF EXISTS idx_dependencies_model_cell",
+    "DROP INDEX IF EXISTS idx_dependencies_precedent",
+    "DROP INDEX IF EXISTS idx_diagnostics_model",
+    "DROP INDEX IF EXISTS idx_cell_styles_model_window",
 ];
 
 /// Additive columns applied only when `information_schema` lacks them, as
@@ -5078,12 +5082,12 @@ fn apply_duckdb_operation(
 
 /// Insert a new style row or update only its non-key attributes.
 ///
-/// DuckDB implements `INSERT OR REPLACE` as delete + insert. Replacing an
-/// existing `cell_styles` row while its coordinates participate in
-/// `idx_cell_styles_model_window` can fatally invalidate the database when
-/// the index delete fails. Style edits never move identity or coordinates;
-/// structural movers use `shift_cell_styles` instead. Keeping that invariant
-/// here makes the common write both cheaper and safe.
+/// DuckDB implements `INSERT OR REPLACE` as delete + insert, which rewrites
+/// the row's primary-key entry. While `cell_styles` also had an index over
+/// its coordinates (model files from older builds, until `open_duckdb` drops
+/// it), a failed index delete could fatally invalidate the database. Style
+/// edits never move identity or coordinates; structural movers use
+/// `shift_cell_styles` instead, so the common write updates in place.
 #[allow(clippy::too_many_arguments)]
 fn write_cell_style(
     conn: &DuckConnection,
@@ -5745,7 +5749,7 @@ pub(crate) fn cell_styles_for_sheet(
     Ok(styles)
 }
 
-/// Styled cells inside one 1-based viewport window. New rows use indexed
+/// Styled cells inside one 1-based viewport window. New rows store their
 /// coordinates; legacy rows whose coordinate columns are NULL are included
 /// then filtered in Rust so old models remain correct without a rebuild.
 pub(crate) fn cell_styles_for_range(
@@ -5798,7 +5802,8 @@ pub(crate) fn cell_styles_for_range(
 }
 
 /// Maximum styled coordinate. Only legacy NULL-coordinate rows require a
-/// tiny fallback parse; imported/current rows stay in indexed SQL columns.
+/// tiny fallback parse; imported/current rows store their
+/// coordinates in SQL columns.
 pub(crate) fn cell_style_extents(
     conn: &DuckConnection,
     model_id: &str,
@@ -6009,11 +6014,11 @@ fn apply_upserted_cells(
     // existing id cannot legitimately move to another coordinate: moves
     // arrive as remove(old id) + insert(new id), while a rename updates
     // sheet_name in `apply_batch_post_state` before reaching this helper.
-    // Do not redundantly UPDATE the indexed coordinate columns here.
-    // DuckDB can otherwise try to delete/reinsert an unchanged index entry
-    // while the same transaction also deletes a sheet and fail the commit
-    // with "Failed to delete all rows from index" — after the event was
-    // already durably appended.
+    // Do not redundantly UPDATE the coordinate columns here. While indexes
+    // covered them (dropped in DUCKDB_SCHEMA), DuckDB could try to
+    // delete/reinsert an unchanged index entry while the same transaction
+    // also deleted a sheet and fail the commit with "Failed to delete all
+    // rows from index" — after the event was already durably appended.
     let updated = conn.execute(
         "UPDATE cells SET display_value = s.display_value,
                 value_json = s.value_json, value_type = s.value_type, formula = s.formula,
@@ -12701,6 +12706,200 @@ mod tests {
         assert!(model_has_artifact_path(&created.model_id, &source.to_string_lossy()).unwrap());
         assert!(model_has_artifact_path(&created.model_id, &exported.to_string_lossy()).unwrap());
         assert!(!model_has_artifact_path(&created.model_id, &unrelated.to_string_lossy()).unwrap());
+    }
+
+    /// The compound indexes builds before their removal created on every open.
+    const OLDER_BUILD_INDEXES: [&str; 6] = [
+        "CREATE INDEX IF NOT EXISTS idx_cells_model_sheet ON cells(model_id, sheet_id, row_index, column_index)",
+        "CREATE INDEX IF NOT EXISTS idx_cells_model_ref ON cells(model_id, sheet_id, cell_ref)",
+        "CREATE INDEX IF NOT EXISTS idx_dependencies_model_cell ON dependencies(model_id, sheet_id, cell_ref)",
+        "CREATE INDEX IF NOT EXISTS idx_dependencies_precedent ON dependencies(model_id, depends_on_sheet_id, depends_on_first_row, depends_on_last_row)",
+        "CREATE INDEX IF NOT EXISTS idx_diagnostics_model ON diagnostics(model_id, created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_cell_styles_model_window ON cell_styles(model_id, sheet_id, row_index, column_index)",
+    ];
+
+    fn index_names(conn: &DuckConnection) -> Vec<String> {
+        let mut stmt = conn
+            .prepare("SELECT index_name FROM duckdb_indexes() ORDER BY index_name")
+            .unwrap();
+        let names = stmt.query_map([], |row| row.get(0)).unwrap();
+        names.collect::<Result<_, _>>().unwrap()
+    }
+
+    /// Every stored table: its definition, then all of its rows.
+    fn stored_tables(conn: &DuckConnection) -> Vec<(String, Vec<String>)> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT table_name, sql FROM duckdb_tables() WHERE NOT temporary
+                 ORDER BY table_name",
+            )
+            .unwrap();
+        let tables = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<Vec<(String, String)>, _>>()
+            .unwrap();
+        tables
+            .into_iter()
+            .map(|(table, sql)| {
+                let mut stmt = conn
+                    .prepare(&format!(
+                        "SELECT CAST(t AS VARCHAR) FROM {table} t ORDER BY 1"
+                    ))
+                    .unwrap();
+                let rows = stmt.query_map([], |row| row.get(0)).unwrap();
+                (sql, rows.collect::<Result<_, _>>().unwrap())
+            })
+            .collect()
+    }
+
+    /// Reopen the file as an older build does, adding the indexes back, and
+    /// write to it. `crash` leaves that work in the write-ahead log.
+    fn open_with_an_older_build(path: &Path, author: &str, crash: bool) {
+        forget_duckdb_connection(path);
+        let conn = DuckConnection::open(path).unwrap();
+        for sql in OLDER_BUILD_INDEXES {
+            conn.execute_batch(sql).unwrap();
+        }
+        assert_eq!(index_names(&conn).len(), 7);
+        conn.execute("UPDATE comments SET author = ?1", duck_params![author])
+            .unwrap();
+        conn.execute("UPDATE cells SET row_index = row_index", [])
+            .unwrap();
+        if crash {
+            conn.execute_batch("PRAGMA disable_checkpoint_on_shutdown")
+                .unwrap();
+        }
+        drop(conn);
+        let mut wal = path.as_os_str().to_owned();
+        wal.push(".wal");
+        assert_eq!(Path::new(&wal).exists(), crash);
+    }
+
+    #[test]
+    fn a_file_with_the_unused_compound_indexes_loses_them_and_keeps_working() {
+        use crate::spreadsheet::ops::SpreadsheetCellStyleEdit;
+        use crate::spreadsheet::{apply_operations, evict_session, undo};
+
+        for crash in [false, true] {
+            let _ = init_with_connection(Connection::open_in_memory().unwrap());
+            let dir = tempdir().unwrap();
+            let created = create_model(
+                dir.path(),
+                SpreadsheetModelCreateInput {
+                    project_id: None,
+                    session_id: None,
+                    title: "Older build".to_string(),
+                    source_path: None,
+                    format: "xlsx".to_string(),
+                    sheets: vec![SpreadsheetModelSheetInput {
+                        name: "Sheet1".to_string(),
+                        rows: (1..=50)
+                            .map(|row| vec![row.to_string(), String::new()])
+                            .collect(),
+                        formulas: (1..=50)
+                            .map(|row| (format!("B{row}"), format!("=A{row}*2")))
+                            .collect(),
+                        number_formats: BTreeMap::new(),
+                        start_row: Some(1),
+                        start_column: Some(1),
+                    }],
+                    sources: Vec::new(),
+                    imported_metadata: BTreeMap::new(),
+                },
+            )
+            .unwrap();
+            let id = created.model_id.as_str();
+            let path = PathBuf::from(&created.duckdb_path);
+            let set = |cell: &str, value: Option<Value>, formula: Option<&str>| {
+                SpreadsheetModelOperation::SetCell {
+                    sheet: "Sheet1".to_string(),
+                    cell: cell.to_string(),
+                    value,
+                    formula: formula.map(ToOwned::to_owned),
+                }
+            };
+            let bold = |bold: bool| SpreadsheetModelOperation::SetCellStyles {
+                sheet_name: "Sheet1".to_string(),
+                styles: vec![SpreadsheetCellStyleEdit {
+                    cell: "A3".to_string(),
+                    bold: Some(Some(bold)),
+                    ..Default::default()
+                }],
+            };
+            apply_operations(
+                id,
+                "user",
+                vec![
+                    bold(true),
+                    set("D1", None, Some("=1/0")),
+                    SpreadsheetModelOperation::AddComment {
+                        sheet: "Sheet1".to_string(),
+                        cell: "A1".to_string(),
+                        body: "Check".to_string(),
+                        author: None,
+                    },
+                ],
+            )
+            .unwrap();
+
+            // An older build held the file last, then this one, twice over:
+            // the second pass is a file that has already been cleaned once.
+            for author in ["first", "second"] {
+                evict_session(id);
+                open_with_an_older_build(&path, author, crash);
+                let opened = {
+                    let conn = open_duckdb(&created.duckdb_path).unwrap();
+                    let conn = conn.lock();
+                    assert_eq!(index_names(&conn), ["idx_assertions_model"]);
+                    stored_tables(&conn)
+                };
+                assert!(format!("{opened:?}").contains(author));
+                forget_duckdb_connection(&path);
+                {
+                    let conn = open_duckdb(&created.duckdb_path).unwrap();
+                    let conn = conn.lock();
+                    assert_eq!(index_names(&conn), ["idx_assertions_model"]);
+                    assert_eq!(
+                        stored_tables(&conn),
+                        opened,
+                        "a second open changes nothing"
+                    );
+                }
+
+                let read = |sql: &str| query_model(id, sql, 100).unwrap().rows;
+                let b3 = "SELECT display_value FROM cells WHERE cell_ref = 'B3'";
+                let style = "SELECT cell_ref, bold FROM cell_styles";
+                assert_eq!(read(b3), [[json!("6")]]);
+                assert_eq!(read(style), [[json!("A3"), json!(true)]]);
+                apply_operations(id, "user", vec![set("A3", Some(json!(10)), None)]).unwrap();
+                assert_eq!(read(b3), [[json!("20")]]);
+                apply_operations(id, "user", vec![bold(false)]).unwrap();
+                assert_eq!(read(style), [[json!("A3"), json!(false)]]);
+                apply_operations(
+                    id,
+                    "user",
+                    vec![SpreadsheetModelOperation::InsertRows {
+                        sheet_name: "Sheet1".to_string(),
+                        row: 1,
+                        count: 2,
+                    }],
+                )
+                .unwrap();
+                assert_eq!(read(style), [[json!("A5"), json!(false)]]);
+                assert_eq!(
+                    read("SELECT display_value, formula FROM cells WHERE cell_ref = 'B5'"),
+                    [[json!("20"), json!("=A5*2")]]
+                );
+                for _ in 0..3 {
+                    undo(id).unwrap();
+                }
+                assert_eq!(read(b3), [[json!("6")]]);
+                assert_eq!(read(style), [[json!("A3"), json!(true)]]);
+            }
+            evict_session(id);
+            forget_duckdb_connection(&path);
+        }
     }
 
     /// Deterministic pseudo-random generator (64-bit LCG, Knuth constants).

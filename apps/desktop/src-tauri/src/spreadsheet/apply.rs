@@ -6179,8 +6179,8 @@ fn outcome_sheets(
 }
 
 /// Current styles for only the cells carried by a small live-update outcome.
-/// The indexed range query keeps a one-cell edit in a heavily styled workbook
-/// proportional to the edit, rather than to the workbook.
+/// The range query scans the model's style rows in DuckDB but returns only the
+/// edit's window, so a one-cell edit never loads the workbook's styles.
 fn outcome_styles(
     conn: &DuckConnection,
     model_id: &str,
@@ -8672,10 +8672,10 @@ mod tests {
         evict_session(&model_id);
     }
 
-    /// Regression for a real imported workbook whose indexed `cells` table
-    /// contained ~18k rows. Deleting an otherwise-empty referenced sheet
+    /// Regression for a real imported workbook whose `cells` table contained
+    /// ~18k rows and, then, indexes over its coordinates. Deleting an otherwise-empty referenced sheet
     /// recalculates the surviving formula; committing that one-cell upsert
-    /// must not rewrite its unchanged indexed coordinates (DuckDB can reject
+    /// must not rewrite its unchanged coordinates (DuckDB could reject
     /// that as an inconsistent index delete in the same structural batch).
     #[test]
     fn deleting_referenced_empty_sheet_is_safe_in_an_indexed_large_model() {
