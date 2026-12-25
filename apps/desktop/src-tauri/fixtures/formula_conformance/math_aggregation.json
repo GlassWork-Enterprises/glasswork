@@ -672,5 +672,103 @@
       }
     },
     "known_fail": false
+  },
+  {
+    "name": "round_half_despite_binary_noise",
+    "cells": {
+      "Z1": "=ROUND(1.005,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 1.01
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "round_negative_half_away_from_zero",
+    "cells": {
+      "Z1": "=ROUND(-1.005,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -1.01
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "round_negative_number_negative_digits",
+    "cells": {
+      "Z1": "=ROUND(-1250,-2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -1300.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "roundup_away_from_zero",
+    "cells": {
+      "Z1": "=ROUNDUP(-1.001,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -1.01
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "roundup_leaves_a_rounded_number",
+    "cells": {
+      "Z1": "=ROUNDUP(2.03,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 2.03
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "rounddown_toward_zero",
+    "cells": {
+      "Z1": "=ROUNDDOWN(-1.009,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -1.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "rounddown_leaves_a_rounded_number",
+    "cells": {
+      "Z1": "=ROUNDDOWN(2.03,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 2.03
+      }
+    },
+    "known_fail": false
   }
 ]

@@ -199,6 +199,19 @@ patches 7, 13, 14 and later ones by both.
     read a number argument directly, so it keeps its digits. As in Excel, a
     criterion built with `&`, such as `">="&A1`, now carries 15 digits.
 
+18. **TEXTJOIN, ROUND and XLOOKUP** (`src/functions/text/common.rs`,
+    `src/functions/math_and_trigonometry/mathematical.rs`,
+    `src/functions/xlookup.rs`, `src/functions/spill_functions.rs`).
+    TEXTJOIN with ignore-empty on now also skips empty text, whether typed or
+    from a cell or array, and accepts array arguments, which were `#N/IMPL!`.
+    ROUND, ROUNDUP and ROUNDDOWN take the scaled value at 15 significant
+    digits, so `ROUND(1.005,2)` is 1.01 and `ROUNDDOWN(2.03,2)` stays 2.03;
+    adapted from IronCalc 0.9.1, but negative digits multiply by an exact
+    power of ten, and a position past the 15th digit leaves the number alone.
+    TRUNC is unpatched. XLOOKUP accepted only ranges and returned `#N/A` for
+    anything else, ignoring if-not-found; its lookup and return arguments may
+    now each be a range or an array. Its search code is unchanged.
+
 Prefer upstreaming each patch and removing it from this fork when a
 compatible release contains the behavior.
 
@@ -224,12 +237,15 @@ notice at its top, or when a listed file no longer differs.
   `1 + (3+5)` case now keeps its parentheses.
 - `src/expressions/parser/tests/mod.rs` — registers patch 13's tests.
 - `src/arithmetic.rs` — patch 14.
-- `src/functions/math_and_trigonometry/mathematical.rs` — patches 14 to 16.
+- `src/functions/math_and_trigonometry/mathematical.rs` — patches 14 to 16
+  and 18.
 - `src/functions/mod.rs` — patch 16.
 - `src/calc_result.rs` — patch 16.
 - `src/cast.rs` — patches 15 and 17.
 - `src/number_format.rs` — patch 17 and its unit regression.
-- `src/functions/text/common.rs` — patch 17.
+- `src/functions/text/common.rs` — patches 17 and 18.
+- `src/functions/xlookup.rs` — patch 18.
+- `src/functions/spill_functions.rs` — patch 18.
 - `src/functions/text/textsplit.rs` — patch 17.
 - `src/functions/text/arraytotext.rs` — patch 17.
 - `src/functions/lookup_and_reference/xmatch.rs` — patch 17.

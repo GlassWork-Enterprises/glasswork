@@ -219,3 +219,95 @@ fn text_conversion_leaves_values_and_formulas_alone() {
     assert_eq!(model._get_formula("A2"), "=A1&\"\"");
     assert_eq!(model._get_text("A2"), *"0.123456789012346");
 }
+
+// Patch 18
+
+#[test]
+fn textjoin_skips_empty_text() {
+    check(
+        &[("A1", "a"), ("A2", "=\"\""), ("A4", "b"), ("B1", "=\"\"")],
+        &[
+            (r#"=TEXTJOIN("-",TRUE,"a","","b")"#, "a-b"),
+            (r#"=TEXTJOIN("-",FALSE,"a","","b")"#, "a--b"),
+            (r#"=TEXTJOIN("-",TRUE,A1:A4)"#, "a-b"),
+            (r#"=TEXTJOIN("-",FALSE,A1:A4)"#, "a---b"),
+            (r#"=TEXTJOIN("-",TRUE,A1,B1,A4)"#, "a-b"),
+            (r#"=TEXTJOIN("-",TRUE,{"a","","b"})"#, "a-b"),
+            (r#"=TEXTJOIN("-",FALSE,{"a","","b"})"#, "a--b"),
+            (r#"=TEXTJOIN("-",TRUE,{"a",1;TRUE,"b"})"#, "a-1-TRUE-b"),
+            (r#"=TEXTJOIN("-",TRUE,{"a",#N/A})"#, "#N/A"),
+            (r#"=TEXTJOIN("-",TRUE,IF(A1:A4="a","x",""))"#, "x"),
+            (r#"=TEXTJOIN("-",TRUE,"","")"#, ""),
+            ("=TEXTJOIN(\"|\",TRUE,TEXTSPLIT(\"a0.3b\",0.1+0.2))", "a|b"),
+        ],
+    );
+}
+
+#[test]
+fn rounding_uses_fifteen_digits() {
+    check(
+        &[],
+        &[
+            ("=ROUND(1.005,2)=1.01", "TRUE"),
+            ("=ROUND(-1.005,2)=-1.01", "TRUE"),
+            ("=ROUND(2.675,2)=2.68", "TRUE"),
+            ("=ROUND(1.0049,2)=1", "TRUE"),
+            ("=ROUND(2.5,0)", "3"),
+            ("=ROUND(-2.5,0)", "-3"),
+            ("=ROUND(1250,-2)", "1300"),
+            ("=ROUND(-1250,-2)", "-1300"),
+            ("=ROUND(1249,-2)", "1200"),
+            ("=ROUND(4,-1)", "0"),
+            ("=ROUND(5,-400)", "0"),
+            ("=ROUND(1.5,400)", "1.5"),
+            ("=ROUNDUP(1.001,2)=1.01", "TRUE"),
+            ("=ROUNDUP(-1.001,2)=-1.01", "TRUE"),
+            ("=ROUNDUP(1.1,1)=1.1", "TRUE"),
+            ("=ROUNDUP(2.03,2)=2.03", "TRUE"),
+            ("=ROUNDUP(1201,-2)", "1300"),
+            ("=ROUNDUP(0,2)", "0"),
+            ("=ROUNDDOWN(1.009,2)=1", "TRUE"),
+            ("=ROUNDDOWN(-1.009,2)=-1", "TRUE"),
+            ("=ROUNDDOWN(2.03,2)=2.03", "TRUE"),
+            ("=ROUNDDOWN(-2.03,2)=-2.03", "TRUE"),
+            ("=ROUNDDOWN(1299,-2)", "1200"),
+        ],
+    );
+}
+
+#[test]
+fn xlookup_reads_arrays() {
+    check(
+        &[
+            ("A1", "1"),
+            ("A2", "2"),
+            ("A3", "3"),
+            ("B1", "x"),
+            ("B2", "y"),
+            ("B3", "z"),
+        ],
+        &[
+            (r#"=XLOOKUP(9,{1,2,3},{4,5,6},"none")"#, "none"),
+            (r#"=XLOOKUP(2.5,{1,2,3},{4,5,6},"none",-1)"#, "5"),
+            (r#"=XLOOKUP(2.5,{1,2,3},{4,5,6},"none",1)"#, "6"),
+            ("=XLOOKUP(2,{1,2,3},{4,5,6})", "5"),
+            ("=XLOOKUP(9,{1,2,3},{4,5,6})", "#N/A"),
+            ("=XLOOKUP(2,{1;2;3},{4;5;6})", "5"),
+            (r#"=XLOOKUP("b*",{"ab","bc"},{1,2},,2)"#, "2"),
+            ("=XLOOKUP(1,{1,2,1},{4,5,6},,0,-1)", "6"),
+            ("=XLOOKUP(2,{1,2,3},{4,5,6},,0,2)", "5"),
+            ("=XLOOKUP(2,{3,2,1},{4,5,6},,0,-2)", "5"),
+            (r#"=XLOOKUP(2.5,{1,2,3},{4,5,6},"none",0,2)"#, "none"),
+            // Different shapes
+            ("=XLOOKUP(2,{1,2,3},{4,5})", "#VALUE!"),
+            ("=XLOOKUP(2,{1,2,3},{4;5;6})", "#VALUE!"),
+            // An array beside a range, both ways round
+            ("=XLOOKUP(2,A1:A3,{4;5;6})", "5"),
+            ("=XLOOKUP(2,{1;2;3},B1:B3)", "y"),
+            // A calculated array
+            ("=XLOOKUP(4,A1:A3*2,B1:B3)", "y"),
+            (r#"=XLOOKUP(9,A1:A3,B1:B3,"none")"#, "none"),
+            ("=XLOOKUP(1,{1,2},{#DIV/0!,3})", "#DIV/0!"),
+        ],
+    );
+}

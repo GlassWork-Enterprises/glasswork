@@ -69,7 +69,7 @@
         "value": "a-b"
       }
     },
-    "known_fail": true
+    "known_fail": false
   },
   {
     "name": "textjoin_keeps_empty",
@@ -373,6 +373,51 @@
       "value": {
         "kind": "bool",
         "value": true
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "textjoin_ignores_empty_text_in_cells",
+    "cells": {
+      "A1": "a",
+      "A2": "=\"\"",
+      "A4": "b",
+      "Z1": "=TEXTJOIN(\"-\",TRUE,A1:A4)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "a-b"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "textjoin_ignores_empty_text_in_array",
+    "cells": {
+      "Z1": "=TEXTJOIN(\"-\",TRUE,{\"a\",\"\",\"b\"})"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "a-b"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "textjoin_keeps_empty_text_in_array",
+    "cells": {
+      "Z1": "=TEXTJOIN(\"-\",FALSE,{\"a\",\"\",\"b\"})"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "a--b"
       }
     },
     "known_fail": false

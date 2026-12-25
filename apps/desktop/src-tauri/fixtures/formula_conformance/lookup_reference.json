@@ -344,5 +344,109 @@
       }
     },
     "known_fail": true
+  },
+  {
+    "name": "xlookup_array_if_not_found",
+    "cells": {
+      "Z1": "=XLOOKUP(9,{1,2,3},{4,5,6},\"none\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "none"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "xlookup_array_next_smaller",
+    "cells": {
+      "Z1": "=XLOOKUP(2.5,{1,2,3},{4,5,6},\"none\",-1)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 5.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "xlookup_array_exact",
+    "cells": {
+      "Z1": "=XLOOKUP(2,{1,2,3},{4,5,6})"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 5.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "xlookup_array_not_found_is_na",
+    "cells": {
+      "Z1": "=XLOOKUP(9,{1,2,3},{4,5,6})"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#N/A"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "xlookup_range_with_return_array",
+    "cells": {
+      "A1": "1",
+      "A2": "2",
+      "A3": "3",
+      "B1": "x",
+      "B2": "y",
+      "B3": "z",
+      "Z1": "=XLOOKUP(2,A1:A3,{4;5;6})"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 5.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "xlookup_calculated_array_with_return_range",
+    "cells": {
+      "A1": "1",
+      "A2": "2",
+      "A3": "3",
+      "B1": "x",
+      "B2": "y",
+      "B3": "z",
+      "Z1": "=XLOOKUP(4,A1:A3*2,B1:B3)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "y"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "xlookup_array_shape_mismatch",
+    "cells": {
+      "Z1": "=XLOOKUP(2,{1,2,3},{4,5})"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#VALUE!"
+    },
+    "known_fail": false
   }
 ]

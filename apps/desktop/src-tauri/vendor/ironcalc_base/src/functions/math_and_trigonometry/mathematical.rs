@@ -1,7 +1,7 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. POWER shares its rules with the `^` operator,
-// and MAX and MIN convert values given directly.
-// See ../../../PATCHES.md (patches 14 to 16). Redistributed under the MIT license,
+// MAX and MIN convert values given directly, and ROUND, ROUNDUP and ROUNDDOWN
+// round at 15 digits. See ../../../PATCHES.md (patches 14 to 16 and 18). Redistributed under the MIT license,
 // elected from upstream's "MIT OR Apache-2.0" offer.
 
 use crate::arithmetic::power;
@@ -15,6 +15,51 @@ use crate::{
     calc_result::CalcResult, expressions::parser::Node, expressions::token::Error, model::Model,
 };
 use std::f64::consts::PI;
+
+/// How ROUND, ROUNDUP and ROUNDDOWN round.
+#[derive(Clone, Copy)]
+enum Rounding {
+    Nearest,
+    AwayFromZero,
+    TowardZero,
+}
+
+/// GlassWork patch 18: `value` (already at 15 significant digits) rounded at
+/// `digits` decimals, a whole number, negative for tens, hundreds, ...
+///
+/// The scaled value is taken at 15 significant digits before rounding, so
+/// binary noise does not cross a rounding boundary: 1.005 * 100 is
+/// 100.49999999999999, and ROUND(1.005,2) is 1.01. Adapted from
+/// `round_to_digits` in IronCalc 0.9.1.
+fn round_result(value: f64, digits: f64, mode: Rounding) -> CalcResult {
+    // A power of ten above 1 is exact (up to 1E22); its inverse is not.
+    let unit = 10f64.powf(digits.abs());
+    let scaled = if digits < 0.0 {
+        value / unit
+    } else {
+        value * unit
+    };
+    // Also when the product overflows
+    if digits >= 0.0 && scaled.abs() >= 1e15 {
+        // Every one of the 15 digits is before the rounding position.
+        return CalcResult::Number(value);
+    }
+    let scaled = to_precision(scaled, 15);
+    let rounded = match mode {
+        Rounding::Nearest => scaled.round(),
+        Rounding::AwayFromZero if value > 0.0 => scaled.ceil(),
+        Rounding::AwayFromZero => scaled.floor(),
+        Rounding::TowardZero => scaled.trunc(),
+    };
+    if rounded == 0.0 {
+        return CalcResult::Number(0.0);
+    }
+    CalcResult::Number(if digits < 0.0 {
+        rounded * unit
+    } else {
+        rounded / unit
+    })
+}
 
 impl<'a> Model<'a> {
     pub(crate) fn fn_min(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
@@ -623,8 +668,7 @@ impl<'a> Model<'a> {
             }
             Err(s) => return s,
         };
-        let scale = 10.0_f64.powf(number_of_digits);
-        CalcResult::Number((value * scale).round() / scale)
+        round_result(value, number_of_digits, Rounding::Nearest)
     }
 
     pub(crate) fn fn_roundup(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
@@ -645,12 +689,7 @@ impl<'a> Model<'a> {
             }
             Err(s) => return s,
         };
-        let scale = 10.0_f64.powf(number_of_digits);
-        if value > 0.0 {
-            CalcResult::Number((value * scale).ceil() / scale)
-        } else {
-            CalcResult::Number((value * scale).floor() / scale)
-        }
+        round_result(value, number_of_digits, Rounding::AwayFromZero)
     }
 
     pub(crate) fn fn_rounddown(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
@@ -671,12 +710,7 @@ impl<'a> Model<'a> {
             }
             Err(s) => return s,
         };
-        let scale = 10.0_f64.powf(number_of_digits);
-        if value > 0.0 {
-            CalcResult::Number((value * scale).floor() / scale)
-        } else {
-            CalcResult::Number((value * scale).ceil() / scale)
-        }
+        round_result(value, number_of_digits, Rounding::TowardZero)
     }
 
     // (number, divisor)

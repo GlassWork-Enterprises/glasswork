@@ -1,6 +1,7 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
-// upstream IronCalc Base 0.8.3. Numbers become text at 15 digits.
-// See ../../../PATCHES.md (patch 17). Redistributed under the MIT license,
+// upstream IronCalc Base 0.8.3. Numbers become text at 15 digits,
+// and TEXTJOIN skips empty text and reads arrays.
+// See ../../../PATCHES.md (patches 17 and 18). Redistributed under the MIT license,
 // elected from upstream's "MIT OR Apache-2.0" offer.
 
 use crate::{
@@ -1048,11 +1049,7 @@ impl<'a> Model<'a> {
                                         values.push("FALSE".to_string())
                                     }
                                 }
-                                CalcResult::EmptyCell => {
-                                    if !ignore_empty {
-                                        values.push("".to_string())
-                                    }
-                                }
+                                CalcResult::EmptyCell => values.push("".to_string()),
                                 error @ CalcResult::Error { .. } => return error,
                                 CalcResult::EmptyArg | CalcResult::Range { .. } => {}
                                 CalcResult::Array(_) | CalcResult::Lambda(_) => {
@@ -1075,13 +1072,23 @@ impl<'a> Model<'a> {
                         values.push("FALSE".to_string())
                     }
                 }
-                CalcResult::EmptyCell => {
-                    if !ignore_empty {
-                        values.push("".to_string())
+                CalcResult::EmptyCell => values.push("".to_string()),
+                CalcResult::EmptyArg => {}
+                CalcResult::Array(array) => {
+                    for node in array.iter().flatten() {
+                        match array_node_to_string(node) {
+                            Ok(value) => values.push(value),
+                            Err(error) => {
+                                return CalcResult::new_error(
+                                    error,
+                                    cell,
+                                    "Error in array".to_string(),
+                                )
+                            }
+                        }
                     }
                 }
-                CalcResult::EmptyArg => {}
-                CalcResult::Array(_) | CalcResult::Lambda(_) => {
+                CalcResult::Lambda(_) => {
                     return CalcResult::Error {
                         error: Error::NIMPL,
                         origin: cell,
@@ -1089,6 +1096,10 @@ impl<'a> Model<'a> {
                     }
                 }
             };
+        }
+        // GlassWork patch 18: empty text counts as empty, wherever it came from.
+        if ignore_empty {
+            values.retain(|value| !value.is_empty());
         }
         let result = values.join(&delimiter);
         CalcResult::String(result)

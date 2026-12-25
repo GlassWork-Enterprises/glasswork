@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. XLOOKUP shares `array_node_to_calc_result`.
+// See ../../PATCHES.md (patch 18). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
@@ -43,7 +48,7 @@ fn sort_key_cmp(
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-fn array_node_to_calc_result(node: &ArrayNode, cell: CellReferenceIndex) -> CalcResult {
+pub(crate) fn array_node_to_calc_result(node: &ArrayNode, cell: CellReferenceIndex) -> CalcResult {
     match node {
         ArrayNode::Number(n) => CalcResult::Number(*n),
         ArrayNode::Boolean(b) => CalcResult::Boolean(*b),
