@@ -19,6 +19,8 @@ pub(crate) mod date_system;
 #[cfg(test)]
 mod defined_name_tests;
 mod deleted_sheets;
+#[cfg(test)]
+mod derived_projection_tests;
 mod error_triage;
 pub(crate) mod export;
 #[cfg(test)]
