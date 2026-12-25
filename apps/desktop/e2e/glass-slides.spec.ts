@@ -42,20 +42,22 @@ test('GlassSlides fills each render with faces it receives once and shows it thr
   // The first render asks with nothing cached; once the host has sent the
   // face, later renders name it and receive none.
   expect(renders[0]).toMatchObject({ slide_index: 0, cached_faces: [] });
-  expect(renders.at(-1)).toMatchObject({ slide_index: 1, cached_faces: ['Carlito-Regular'] });
+  expect(renders.find((render) => render.slide_index === 1)).toMatchObject({ cached_faces: ['Carlito-Regular'] });
 });
 
-test('GlassSlides waits for image decoding and discards cancelled previews', async ({ page }) => {
+test('GlassSlides waits for image decoding, keeps a preview that lands late for its own slide, and revokes one that fails', async ({ page }) => {
   await page.addInitScript(() => {
     const state = window as unknown as {
+      holdSlideImages: boolean;
       pendingSlideImages: Array<{ url: string; resolve: () => void; reject: (reason: Error) => void }>;
       revokedSlideImages: string[];
     };
+    state.holdSlideImages = false;
     state.pendingSlideImages = [];
     state.revokedSlideImages = [];
     const decode = HTMLImageElement.prototype.decode;
     HTMLImageElement.prototype.decode = function () {
-      if (!this.src.startsWith('blob:')) return decode.call(this);
+      if (!state.holdSlideImages || !this.src.startsWith('blob:')) return decode.call(this);
       return new Promise<void>((resolve, reject) => {
         state.pendingSlideImages.push({ url: this.src, resolve, reject });
       });
@@ -66,35 +68,160 @@ test('GlassSlides waits for image decoding and discards cancelled previews', asy
   await openDeck(page);
   const reader = page.getByTestId('glass-slides-reader');
   const image = reader.getByTestId('glass-slides-stage').locator('img');
+  const thumbnails = reader.getByTestId('workbench-slide-thumbnail');
   const pendingCount = () => page.evaluate(() => (window as unknown as { pendingSlideImages: unknown[] }).pendingSlideImages.length);
+  const revoked = () => page.evaluate(() => (window as unknown as { revokedSlideImages: string[] }).revokedSlideImages);
+  // Slide 1 is up and slide 2 prepared. From here every decode waits.
+  await expect.poll(async () => (await getTauriCalls(page)).filter((call) => call.cmd === 'glass_slides_render').length).toBe(2);
+  await page.evaluate(() => { (window as unknown as { holdSlideImages: boolean }).holdSlideImages = true; });
+  await thumbnails.nth(2).click();
   await expect.poll(pendingCount).toBe(1);
   await expect(image).toHaveCount(0);
-  await reader.getByTestId('workbench-slide-thumbnail').nth(1).click();
-  await expect.poll(pendingCount).toBe(2);
-  const currentUrl = await page.evaluate(() => {
+  await expect(reader.getByTestId('glass-slides-shape')).toHaveCount(0);
+  // The user moves on to slide 2 before slide 3 has decoded.
+  await thumbnails.nth(1).click();
+  await expect(image).toHaveAttribute('alt', 'Slide 2: Model drivers');
+  const secondUrl = await image.getAttribute('src');
+  // Slide 3's preview lands late: slide 2 stays up, and the preview is
+  // kept for slide 3, not thrown away.
+  const thirdUrl = await page.evaluate(() => {
     const state = window as unknown as { pendingSlideImages: Array<{ url: string; resolve: () => void }> };
-    state.pendingSlideImages[1].resolve();
+    state.pendingSlideImages[0].resolve();
+    return state.pendingSlideImages[0].url;
+  });
+  expect(thirdUrl).not.toBe(secondUrl);
+  await expect(image).toHaveAttribute('src', secondUrl!);
+  await thumbnails.nth(2).click();
+  await expect(image).toHaveAttribute('src', thirdUrl);
+  await expect(image).toHaveAttribute('alt', 'Slide 3: Revenue bridge');
+  expect(await pendingCount()).toBe(1);
+  expect(await revoked()).toEqual([]);
+  // A reload renders slide 3 again, and this time it fails to decode: the
+  // reader says so, shows no image, and revokes the failed Blob URL.
+  await reader.getByRole('tab', { name: 'File' }).click();
+  await reader.getByRole('button', { name: 'Reload' }).click();
+  await expect.poll(pendingCount).toBe(2);
+  await expect(image).toHaveCount(0);
+  const failedUrl = await page.evaluate(() => {
+    const state = window as unknown as { pendingSlideImages: Array<{ url: string; reject: (reason: Error) => void }> };
+    state.pendingSlideImages[1].reject(new Error('test image decoding failure'));
     return state.pendingSlideImages[1].url;
   });
-  await expect(image).toHaveAttribute('src', currentUrl);
-  const revokedFirst = await page.evaluate(() => {
-    const state = window as unknown as {
-      pendingSlideImages: Array<{ url: string; resolve: () => void }>;
-      revokedSlideImages: string[];
-    };
-    state.pendingSlideImages[0].resolve();
-    return state.revokedSlideImages.includes(state.pendingSlideImages[0].url);
-  });
-  expect(revokedFirst).toBe(true);
-  await expect(image).toHaveAttribute('src', currentUrl);
-  await reader.getByTestId('workbench-slide-thumbnail').nth(2).click();
-  await expect.poll(pendingCount).toBe(3);
-  await page.evaluate(() => {
-    (window as unknown as { pendingSlideImages: Array<{ reject: (reason: Error) => void }> })
-      .pendingSlideImages[2].reject(new Error('test image decoding failure'));
-  });
+  await expect(reader.getByRole('alert')).toContainText('The slide preview could not be displayed: test image decoding failure');
   await expect(image).toHaveCount(0);
-  await expect(reader.getByRole('alert')).toContainText('test image decoding failure');
+  expect(await revoked()).toContain(failedUrl);
+});
+
+test('GlassSlides never shows one slide\'s image under another slide\'s number while clicking fast', async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = window as unknown as { slideSvgByUrl: Record<string, string>; stageSeen: Array<{ alt: string; src: string }> };
+    state.slideSvgByUrl = {};
+    state.stageSeen = [];
+    const create = URL.createObjectURL;
+    URL.createObjectURL = (blob: Blob) => {
+      const url = create(blob);
+      void blob.text().then((text) => { state.slideSvgByUrl[url] = text; });
+      return url;
+    };
+    // Every image the stage ever holds, with the label it holds it under.
+    const record = () => {
+      const image = document.querySelector<HTMLImageElement>('[data-testid="glass-slides-stage"] img');
+      if (image) state.stageSeen.push({ alt: image.alt, src: image.src });
+    };
+    new MutationObserver(record).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'alt'] });
+  });
+  await openDeck(page);
+  const reader = page.getByTestId('glass-slides-reader');
+  // Slides render out of order: the first is the slowest and the last the
+  // fastest, so an earlier click's image lands after a later one's.
+  await mockTauriCommand(page, 'glass_slides_render', async ({ request }) => {
+    const index = (request as { slide_index: number }).slide_index;
+    await new Promise((resolve) => setTimeout(resolve, [240, 120, 20][index] + Math.random() * 40));
+    const title = ['Actual quarterly results', 'Model drivers', 'Revenue bridge'][index];
+    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405"><style></style><text x="36" y="60">${title}</text></svg>`, warnings: [], text_fit: [], faces: [], face_css: {} };
+  });
+  // A new revision of the same deck, so no image from before is kept.
+  await reader.getByRole('tab', { name: 'File' }).click();
+  await reader.getByRole('button', { name: 'Reload' }).click();
+  const thumbnails = reader.getByTestId('workbench-slide-thumbnail');
+  await expect(thumbnails).toHaveCount(3);
+  const clicks = [1, 2, 0, 2, 1, 0, 1, 2, 0, 1, 0, 2, 1, 2, 0, 1];
+  for (const [turn, slide] of clicks.entries()) {
+    await thumbnails.nth(slide).click();
+    // Some clicks land before the last slide is up, some after.
+    await page.waitForTimeout(turn % 3 === 0 ? 150 : 15);
+  }
+  const image = reader.getByTestId('glass-slides-stage').locator('img');
+  await expect(image).toHaveAttribute('alt', 'Slide 2: Model drivers');
+  const seen = await page.evaluate(() => {
+    const state = window as unknown as { slideSvgByUrl: Record<string, string>; stageSeen: Array<{ alt: string; src: string }> };
+    return state.stageSeen.map(({ alt, src }) => ({ alt, svg: state.slideSvgByUrl[src] ?? `no SVG recorded for ${src}` }));
+  });
+  const titles = ['Actual quarterly results', 'Model drivers', 'Revenue bridge'];
+  expect(new Set(seen.map(({ alt }) => alt)).size).toBe(3);
+  for (const { alt, svg } of seen) {
+    const number = Number(/^Slide (\d+):/.exec(alt)?.[1]);
+    expect(svg, `the stage showed this under "${alt}"`).toContain(`>${titles[number - 1]}</text>`);
+  }
+});
+
+test('GlassSlides keeps the last slides shown, prepares the next one, and revokes them all when the revision changes', async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = window as unknown as { createdSlideUrls: string[]; revokedSlideUrls: string[] };
+    state.createdSlideUrls = [];
+    state.revokedSlideUrls = [];
+    const create = URL.createObjectURL;
+    URL.createObjectURL = (blob: Blob) => {
+      const url = create(blob);
+      if (blob.type === 'image/svg+xml') state.createdSlideUrls.push(url);
+      return url;
+    };
+    const revoke = URL.revokeObjectURL;
+    URL.revokeObjectURL = (url) => { state.revokedSlideUrls.push(url); revoke(url); };
+  });
+  await openDeck(page);
+  const reader = page.getByTestId('glass-slides-reader');
+  const image = reader.getByTestId('glass-slides-stage').locator('img');
+  const rendered = async () => (await getTauriCalls(page)).filter((call) => call.cmd === 'glass_slides_render')
+    .map((call) => (call.args as { request: { slide_index: number } }).request.slide_index);
+  const urls = () => page.evaluate(() => {
+    const state = window as unknown as { createdSlideUrls: string[]; revokedSlideUrls: string[] };
+    return { created: state.createdSlideUrls, revoked: state.revokedSlideUrls };
+  });
+  // Slide 1 is up, and slide 2 was prepared without a click.
+  await expect(image).toHaveAttribute('alt', 'Slide 1: Actual quarterly results');
+  await expect.poll(rendered).toEqual([0, 1]);
+  const thumbnails = reader.getByTestId('workbench-slide-thumbnail');
+  await thumbnails.nth(1).click();
+  await expect(image).toHaveAttribute('alt', 'Slide 2: Model drivers');
+  await expect.poll(rendered).toEqual([0, 1, 2]);
+  // Every slide is kept now: moving between them asks the host nothing.
+  for (const [slide, label] of [[2, 'Slide 3: Revenue bridge'], [0, 'Slide 1: Actual quarterly results'], [1, 'Slide 2: Model drivers'], [0, 'Slide 1: Actual quarterly results']] as const) {
+    await thumbnails.nth(slide).click();
+    await expect(image).toHaveAttribute('alt', label);
+    await expect.poll(() => image.evaluate((shown: HTMLImageElement) => shown.complete ? shown.naturalWidth : 0)).toBeGreaterThan(0);
+  }
+  expect(await rendered()).toEqual([0, 1, 2]);
+  const kept = await urls();
+  expect(kept.created).toHaveLength(3);
+  expect(kept.revoked).toEqual([]);
+  // An applied edit moves the reader to a new version: every image of the
+  // revision it left is revoked, and the new one is rendered afresh.
+  await reader.getByRole('button', { name: 'Select Title object' }).click();
+  await reader.getByLabel('Selected shape text').fill('Revised source title');
+  await reader.getByRole('button', { name: 'Edit text', exact: true }).click();
+  await reader.getByRole('button', { name: 'Apply batch' }).click();
+  await expect(reader.getByTestId('glass-slides-verification')).toBeVisible();
+  await expect.poll(async () => (await urls()).created.length).toBeGreaterThan(3);
+  await expect(image).toHaveAttribute('src', /^blob:/);
+  const after = await urls();
+  expect(after.revoked).toEqual(expect.arrayContaining(kept.created));
+  // Nothing is revoked twice, and all that is left is the new revision's
+  // open slide and the one prepared after it.
+  expect(new Set(after.revoked).size).toBe(after.revoked.length);
+  const live = after.created.filter((url) => !after.revoked.includes(url));
+  expect(live).toContain(await image.getAttribute('src'));
+  expect(live.length).toBeLessThanOrEqual(2);
 });
 
 test('Blank presentation opens a one-slide deck in the GlassSlides reader', async ({ page }) => {
@@ -221,7 +348,9 @@ test('GlassSlides names the faces an overflowing text box was measured with', as
     text_fit: [{ shape_id: '3', status: 'overflow', measured_width: 640, measured_height: 300, lines: 12, line_widths: Array(12).fill(640), measuring_faces: [{ face: 'Carlito', source_family: 'Calibri', metrics: 'metric_compatible' }] }],
     faces: [], face_css: {},
   }));
-  await reader.getByTestId('workbench-slide-thumbnail').nth(1).click();
+  // Slide 3, not slide 2: slide 2 was prepared while slide 1 was up, from
+  // the render before this one.
+  await reader.getByTestId('workbench-slide-thumbnail').nth(2).click();
   await expect(reader.getByTestId('glass-slides-fit-notice')).toHaveText('Text exceeds its frame in this preview, measured in Carlito (Calibri widths). Review in the original application before delivery.');
 });
 
