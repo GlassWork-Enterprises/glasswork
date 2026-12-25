@@ -34,7 +34,7 @@ import type {
   GlassDocxReadSourceRequest,
   GlassDocxResolveAnchorRequest,
   GlassDocxSearchRequest,
-  GlassDocxSourceResponse,
+  WireDocxFileRevision,
   WireDocxOpenResponse,
   WireDocxResolvedAnchor,
   WireDocxSearchHit,
@@ -496,8 +496,9 @@ export const api = {
   glassDocxOpen: (request: GlassDocxOpenRequest) =>
     tauriInvoke<WireDocxOpenResponse>('glass_docx_open', { request }),
 
+  // The file's raw bytes, not JSON: see `commands::glass_docx::glass_docx_read_source`.
   glassDocxReadSource: (request: GlassDocxReadSourceRequest) =>
-    tauriInvoke<GlassDocxSourceResponse>('glass_docx_read_source', { request }),
+    tauriInvoke<ArrayBuffer>('glass_docx_read_source', { request }),
 
   glassDocxSearch: (request: GlassDocxSearchRequest) =>
     tauriInvoke<WireDocxSearchHit[]>('glass_docx_search', { request }),
@@ -505,7 +506,7 @@ export const api = {
   glassDocxFileStatus: (request: GlassDocxFileStatusRequest) =>
     tauriInvoke<{
       status: DocxFileStatus['status'];
-      current_revision?: GlassDocxSourceResponse['revision'] | null;
+      current_revision?: WireDocxFileRevision | null;
     }>('glass_docx_file_status', { request }),
 
   glassDocxResolveAnchor: (request: GlassDocxResolveAnchorRequest) =>

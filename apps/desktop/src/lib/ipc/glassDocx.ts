@@ -62,11 +62,6 @@ export interface GlassDocxReadSourceRequest {
   expected_revision: WireDocxFileRevision;
 }
 
-export interface GlassDocxSourceResponse {
-  source_base64: string;
-  revision: WireDocxFileRevision;
-}
-
 export interface GlassDocxSearchRequest {
   path: string;
   query: string;

@@ -832,32 +832,18 @@ function fromWireImage(image: WireDocxOpenResponse['images'][number]): DocxImage
   };
 }
 
-function decodeBase64(value: string): Uint8Array {
-  const binary = window.atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let offset = 0; offset < binary.length; offset += 65_536) {
-    const end = Math.min(offset + 65_536, binary.length);
-    for (let index = offset; index < end; index += 1) {
-      bytes[index] = binary.charCodeAt(index);
-    }
-  }
-  return bytes;
-}
-
 export const glassDocxService: GlassDocxService = {
   async open(path) {
     return normalizeOpen(await api.glassDocxOpen({ path }));
   },
 
   async readSource(descriptor) {
-    const response = await api.glassDocxReadSource({
+    // The host refuses a file that no longer hashes to this revision. The
+    // bytes are wrapped, not copied.
+    return new Uint8Array(await api.glassDocxReadSource({
       path: descriptor.path,
       expected_revision: toWireRevision(descriptor.revision),
-    });
-    if (response.revision.content_hash !== descriptor.revision.contentHash) {
-      throw new Error('The DOCX changed outside GlassWork before rendering. Reload it.');
-    }
-    return decodeBase64(response.source_base64);
+    }));
   },
 
   async search({ path, query, maxResults = 200 }) {

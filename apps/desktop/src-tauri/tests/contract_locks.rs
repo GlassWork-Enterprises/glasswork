@@ -3324,7 +3324,7 @@ fn docx_request_fields_agree_across_the_boundary() {
         names.contains(&"GlassDocxReplaceImageRequest")
             && requests >= 9
             && responses.contains(&&"GlassDocxHistoryResponse")
-            && responses.len() >= 4,
+            && responses.len() >= 3,
         "parsed only {names:?}; the request and response structs changed shape"
     );
     let pairs = names
@@ -3342,6 +3342,66 @@ fn docx_request_fields_agree_across_the_boundary() {
              different fields"
         );
     }
+}
+
+/// DOCX SOURCE LOCK — `glass_docx_read_source` answers with the file's raw
+/// bytes. Sent as base64 in JSON, a photo-heavy document is encoded, parsed
+/// and decoded a character at a time on the thread that draws the page.
+/// `commands/glass_docx.rs` tests that the body is raw and equals the file;
+/// this holds the signature, the frontend's type and both e2e stand-ins to
+/// the same answer, so no spec runs against a shape the host never sends.
+#[test]
+fn docx_source_crosses_ipc_as_raw_bytes() {
+    let rust = read("src/commands/glass_docx.rs");
+    let start = rust
+        .find("pub async fn glass_docx_read_source(")
+        .expect("glass_docx_read_source moved");
+    let command = &rust[start..];
+    let command = &command[..command.find("\n}\n").expect("the command closes")];
+    assert!(
+        command.contains("-> Result<tauri::ipc::Response, String> {")
+            && command.contains("Ok(tauri::ipc::Response::new(bytes))"),
+        "glass_docx_read_source must answer with tauri::ipc::Response::new(bytes)"
+    );
+    // From `open` through the first `close` after it.
+    let slice = |source: &str, open: &str, close: &str| -> String {
+        let start = source.find(open).unwrap_or_else(|| panic!("no `{open}`"));
+        let end = source[start..]
+            .find(close)
+            .unwrap_or_else(|| panic!("`{open}` never reaches `{close}`"));
+        source[start..start + end + close.len()].to_string()
+    };
+    let bridge = read("../e2e/support/docx-core-bridge.ts");
+    let served = slice(&bridge, "glass_docx_read_source: ({ path })", "\n    },\n");
+    let forwarded = slice(&bridge, "glass_docx_read_source: (args", "}),\n");
+    for (place, source) in [
+        ("the command", command),
+        ("the docx core bridge", served.as_str()),
+        ("the docx core bridge's page handler", forwarded.as_str()),
+    ] {
+        for encoded in ["base64", "BASE64", "json"] {
+            assert!(
+                !source.contains(encoded),
+                "{place}: glass_docx_read_source answers with {encoded} again"
+            );
+        }
+    }
+    assert!(
+        read("../src/lib/tauri.ts")
+            .contains("tauriInvoke<ArrayBuffer>('glass_docx_read_source', { request })"),
+        "lib/tauri.ts must read glass_docx_read_source as an ArrayBuffer"
+    );
+    assert!(served.contains("return readFileSync(path);"));
+    assert!(forwarded.contains("response.arrayBuffer()"));
+    let mock = slice(
+        &read("../e2e/support/tauri-mock.ts"),
+        "glass_docx_read_source: () =>",
+        "\n    ).buffer,\n",
+    );
+    assert!(
+        !mock.contains("source_base64") && !mock.contains("glass_docx_search"),
+        "the e2e mock must answer glass_docx_read_source with an ArrayBuffer"
+    );
 }
 
 /// DOCX EXTENSION LOCK — which extensions GlassDocx opens is written in the
