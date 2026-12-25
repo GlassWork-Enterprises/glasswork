@@ -42,6 +42,13 @@ export interface EnqueueCloudJobInput {
   idempotencyKey?: string | null;
 }
 
+/** One claim of a job. Each claim raises `attempts`, so a worker whose claim
+ *  went stale and was given to another holds a number that no longer matches. */
+export interface CloudJobClaim {
+  id: string;
+  attempts: number;
+}
+
 export interface CompleteCloudJobInput {
   status: 'completed' | 'failed' | 'queued';
   result?: Record<string, unknown> | null;
@@ -54,7 +61,9 @@ export interface CloudJobStore {
   enqueue(input: EnqueueCloudJobInput): Promise<CloudJobRow>;
   cancel(id: string, userId: string): Promise<CloudJobRow | null>;
   claim(workerId: string, limit: number): Promise<CloudJobRow[]>;
-  complete(id: string, input: CompleteCloudJobInput): Promise<CloudJobRow | null>;
+  /** End a running claim, or answer null when it is no longer this one's:
+   *  cancelled, finished or claimed again. A retry past the job's limit fails. */
+  complete(claim: CloudJobClaim, input: CompleteCloudJobInput): Promise<CloudJobRow | null>;
 }
 
 const enqueueSchema = z.object({
@@ -73,6 +82,8 @@ const claimSchema = z.object({
 });
 
 const completeSchema = z.object({
+  /** `attempts` as the claim returned it. */
+  attempt: z.number().int().min(1),
   status: z.enum(['completed', 'failed', 'queued']),
   result: z.record(z.unknown()).optional(),
   error: z.string().max(20_000).optional(),
@@ -149,6 +160,8 @@ export class PostgresCloudJobStore implements CloudJobStore {
       `
         UPDATE cloud_jobs
         SET status = 'cancelled',
+            locked_at = NULL,
+            locked_by = NULL,
             updated_at = now(),
             completed_at = now()
         WHERE id = $1
@@ -194,31 +207,54 @@ export class PostgresCloudJobStore implements CloudJobStore {
     return result.rows;
   }
 
-  async complete(id: string, input: CompleteCloudJobInput): Promise<CloudJobRow | null> {
+  async complete(claim: CloudJobClaim, input: CompleteCloudJobInput): Promise<CloudJobRow | null> {
     const result = await getPool().query<CloudJobRow>(
       `
         UPDATE cloud_jobs
-        SET status = $2,
+        SET status = ended.status,
             result = COALESCE($3::jsonb, result),
-            error = $4,
-            scheduled_for = COALESCE($5::timestamptz, scheduled_for),
+            error = COALESCE($4, CASE WHEN ended.status <> $2 THEN 'Retry limit reached.' END),
+            scheduled_for = CASE WHEN ended.status = 'queued' THEN COALESCE($5::timestamptz, scheduled_for) ELSE scheduled_for END,
             locked_at = NULL,
             locked_by = NULL,
             updated_at = now(),
-            completed_at = CASE WHEN $2 IN ('completed', 'failed') THEN now() ELSE NULL END
-        WHERE id = $1
-        RETURNING *
+            completed_at = CASE WHEN ended.status = 'queued' THEN NULL ELSE now() END
+        FROM (
+          SELECT id AS job_id,
+                 CASE WHEN $2 = 'queued' AND attempts >= max_attempts THEN 'failed' ELSE $2 END AS status
+          FROM cloud_jobs
+          WHERE id = $1
+        ) AS ended
+        WHERE id = ended.job_id AND cloud_jobs.status = 'running' AND attempts = $6
+        RETURNING cloud_jobs.*
       `,
       [
-        id,
+        claim.id,
         input.status,
         input.result ? JSON.stringify(input.result) : null,
         input.error ?? null,
         input.retryAt ?? null,
+        claim.attempts,
       ]
     );
     return result.rows[0] ?? null;
   }
+}
+
+/** End a claim and, when it was a recurring routine that completed, queue its
+ *  next run. Every worker finishes jobs through here. */
+export async function finishCloudJob(
+  store: CloudJobStore,
+  claim: CloudJobClaim,
+  input: CompleteCloudJobInput
+): Promise<CloudJobRow | null> {
+  const job = await store.complete(claim, input);
+  if (job?.status === 'completed') {
+    await enqueueNextRoutineRun(store, job).catch((error) => {
+      console.warn('Failed to enqueue next routine run', error);
+    });
+  }
+  return job;
 }
 
 export function createCloudJobRoutes({ database, store = new PostgresCloudJobStore() }: CloudJobsDeps): Hono<{ Variables: AppVariables }> {
@@ -280,27 +316,14 @@ export function createCloudJobRoutes({ database, store = new PostgresCloudJobSto
     const body = completeSchema.parse(await c.req.json().catch(() => ({})));
     const status = body.status;
     const retryAt = status === 'queued' ? body.retryAt ?? new Date(Date.now() + 60_000).toISOString() : null;
-    let job = await store.complete(c.req.param('id'), {
+    const job = await finishCloudJob(store, { id: c.req.param('id'), attempts: body.attempt }, {
       status,
       result: body.result ?? null,
       error: body.error ?? null,
       retryAt,
     });
     if (!job) {
-      return c.json({ error: { message: 'Job not found.' } }, 404);
-    }
-    if (status === 'queued' && Number(job.attempts) >= Number(job.max_attempts)) {
-      job = await store.complete(job.id, {
-        status: 'failed',
-        result: body.result ?? null,
-        error: body.error ?? 'Retry limit reached.',
-        retryAt: null,
-      }) ?? job;
-    }
-    if (job.status === 'completed') {
-      await enqueueNextRoutineRun(store, job).catch((error) => {
-        console.warn('Failed to enqueue next routine run', error);
-      });
+      return c.json({ error: { message: 'This claim is over: the job was cancelled, finished or claimed again.' } }, 409);
     }
     return c.json({ job: serializeJob(job) });
   });
@@ -308,10 +331,17 @@ export function createCloudJobRoutes({ database, store = new PostgresCloudJobSto
   return app;
 }
 
-function staleLockSeconds(): number {
+/** How long a worker may spend on one job (default 5 minutes, at most 30). */
+export function cloudJobTimeoutMs(configured = Number(process.env.GLASSWORK_WORKER_JOB_TIMEOUT_MS || 5 * 60_000)): number {
+  if (!Number.isFinite(configured)) return 10_000;
+  return Math.min(30 * 60_000, Math.max(10_000, Math.round(configured)));
+}
+
+/** A lock is never stale while its worker may still be on the job. */
+export function staleLockSeconds(): number {
   const parsed = Number(process.env.CLOUD_JOBS_STALE_LOCK_SECONDS || 15 * 60);
-  if (!Number.isFinite(parsed) || parsed < 30) return 15 * 60;
-  return Math.min(Math.round(parsed), 24 * 60 * 60);
+  const configured = !Number.isFinite(parsed) || parsed < 30 ? 15 * 60 : Math.min(Math.round(parsed), 24 * 60 * 60);
+  return Math.max(configured, Math.ceil(cloudJobTimeoutMs() / 1000) + 60);
 }
 
 async function enqueueNextRoutineRun(store: CloudJobStore, job: CloudJobRow): Promise<void> {

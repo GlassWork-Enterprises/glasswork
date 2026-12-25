@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
+import { createMiddleware } from 'hono/factory';
 import { z } from 'zod';
 import { createCloudAuthMiddleware, type AppVariables } from '../auth.js';
 import type { CloudDatabase } from '../db/client.js';
+import { RateLimiter } from '../rateLimit.js';
 import {
   connectorPersistenceConfigured,
   connectorProviders,
@@ -34,29 +36,24 @@ interface OAuthProviderConfig {
   scopes: string[];
 }
 
-const captureSchema = z.object({
-  projectId: z.string().min(1),
-  type: z.enum(['file', 'text', 'url', 'note']).default('text'),
-  title: z.string().optional(),
-  text: z.string().optional(),
-  url: z.string().url().optional(),
-});
-
 const connectorStartSchema = z.object({
   provider: z.enum(connectorProviders),
   projectId: z.string().min(1),
   redirectUri: z.string().url(),
 });
 
-const analyzeSchema = z.object({
-  projectId: z.string().min(1),
-  query: z.string().default('What do these sources say?'),
-  mode: z.enum(['ask', 'analyze', 'generate', 'monitor']).default('ask'),
-});
-
+/** The server's own OpenAI key pays for these calls, so a request names an
+ *  embedding model and a bounded amount of text. */
+const EMBED_MAX_TOTAL_CHARS = 200_000;
 const embedSchema = z.object({
-  model: z.string().trim().min(1).default('text-embedding-3-small'),
-  input: z.array(z.string().trim().min(1)).min(1).max(48),
+  model: z.enum(['text-embedding-3-small', 'text-embedding-3-large']).default('text-embedding-3-small'),
+  input: z
+    .array(z.string().trim().min(1).max(32_000))
+    .min(1)
+    .max(48)
+    .refine((texts) => texts.reduce((total, text) => total + text.length, 0) <= EMBED_MAX_TOTAL_CHARS, {
+      message: `At most ${EMBED_MAX_TOTAL_CHARS} characters in one request.`,
+    }),
 });
 
 const readinessSchema = z.object({
@@ -83,101 +80,32 @@ interface KnowledgeRoutesDeps {
 export function createKnowledgeRoutes(deps: KnowledgeRoutesDeps): Hono<{ Variables: AppVariables }> {
   const app = new Hono<{ Variables: AppVariables }>();
   const auth = createCloudAuthMiddleware(deps.database);
+  // Per account: both routes spend the server's OpenAI key.
+  const spend = new RateLimiter({ max: 60, windowMs: 60_000 });
+  const limitSpend = createMiddleware<{ Variables: AppVariables }>(async (c, next) => {
+    const retryAfter = spend.attempt(c.get('user').id);
+    if (retryAfter !== null) {
+      c.header('retry-after', String(retryAfter));
+      return c.json({ error: { message: 'Too many requests. Try again shortly.' } }, 429);
+    }
+    await next();
+  });
 
-  app.get('/session', (c) =>
-    c.json({
-      signedIn: false,
-      provider: 'supabase',
-      mode: 'desktop_optional',
-    })
-  );
-
-  app.get('/workspace', (c) =>
-    c.json({
-      projectId: c.req.query('projectId') ?? null,
-      sources: [],
-      citations: [],
-      claims: [],
-      pages: [],
-      memoDrafts: [],
-      connectors: [
-        { id: 'google-drive', provider: 'google_drive', name: 'Google Drive', status: 'not_configured' },
-        { id: 'dropbox', provider: 'dropbox', name: 'Dropbox', status: 'not_configured' },
-        { id: 'sharepoint', provider: 'sharepoint', name: 'SharePoint', status: 'not_configured' },
-      ],
-    })
-  );
-
-  app.post('/embed', auth, async (c) => {
-    const body = embedSchema.parse(await c.req.json().catch(() => ({})));
+  app.post('/embed', auth, limitSpend, async (c) => {
+    const body = embedSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) {
+      return c.json({ error: { message: body.error.issues[0]?.message ?? 'Invalid request.' } }, 400);
+    }
     try {
-      return c.json(await createEmbeddings(body.model, body.input));
+      return c.json(await createEmbeddings(body.data.model, body.data.input));
     } catch (error) {
       return c.json({ error: { message: errorMessage(error) } }, cloudErrorStatus(error));
     }
   });
 
-  app.post('/readiness', auth, async (c) => {
+  app.post('/readiness', auth, limitSpend, async (c) => {
     const body = readinessSchema.parse(await c.req.json().catch(() => ({})));
     return c.json(await checkKnowledgeReadiness(body.checkOpenAI));
-  });
-
-  app.post('/upload', async (c) => {
-    const body = await c.req.parseBody();
-    return c.json({
-      message: 'Hosted Grounded Research upload endpoint is scaffolded. Desktop local ingestion is active.',
-      fileName: typeof body.file === 'object' && 'name' in body.file ? body.file.name : null,
-    });
-  });
-
-  app.post('/capture', async (c) => {
-    const body = captureSchema.parse(await c.req.json().catch(() => ({})));
-    return c.json({
-      message: 'Hosted Grounded Research capture endpoint is scaffolded.',
-      capture: body,
-    });
-  });
-
-  app.post('/analyze', async (c) => {
-    const body = analyzeSchema.parse(await c.req.json().catch(() => ({})));
-    return c.json({
-      query: body.query,
-      mode: body.mode,
-      answer: 'Hosted analysis is scaffolded. Use Grounded Research mode in Workroom for local grounded analysis.',
-      citations: [],
-      claims: [],
-      unsupported: true,
-    });
-  });
-
-  app.post('/search', async (c) => {
-    const body = z
-      .object({ projectId: z.string().min(1), query: z.string().default('') })
-      .parse(await c.req.json().catch(() => ({})));
-    return c.json({ projectId: body.projectId, query: body.query, results: [] });
-  });
-
-  app.post('/memo', async (c) => {
-    const body = analyzeSchema.parse(await c.req.json().catch(() => ({})));
-    return c.json({
-      id: `hosted_memo_${Date.now()}`,
-      projectId: body.projectId,
-      title: 'Hosted memo scaffold',
-      body: 'Hosted memo generation is scaffolded for the alpha cloud API.',
-      citationIds: [],
-    });
-  });
-
-  app.post('/pages', async (c) => {
-    const body = z
-      .object({
-        projectId: z.string().min(1),
-        pageId: z.string().optional(),
-        title: z.string().default('Untitled page'),
-        body: z.string().default(''),
-      })
-      .parse(await c.req.json().catch(() => ({})));
-    return c.json({ ...body, status: 'draft' });
   });
 
   app.get('/connectors', auth, async (c) => {
@@ -370,16 +298,6 @@ export function createKnowledgeRoutes(deps: KnowledgeRoutesDeps): Hono<{ Variabl
         })
       );
     }
-  });
-
-  app.post('/exports', async (c) => {
-    const body = z
-      .object({
-        format: z.enum(['markdown', 'json', 'html', 'email']).default('markdown'),
-        content: z.string().default(''),
-      })
-      .parse(await c.req.json().catch(() => ({})));
-    return c.json({ format: body.format, content: body.content });
   });
 
   return app;

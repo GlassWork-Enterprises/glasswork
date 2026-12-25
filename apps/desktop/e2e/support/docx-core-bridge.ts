@@ -1,11 +1,12 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { assertFreshCli } from './core-cli';
 import { zipPart } from './slides-core-bridge';
 
 /**
@@ -20,7 +21,9 @@ import { zipPart } from './slides-core-bridge';
  * Only the host's file POLICY is restated here — fork the next `_vNN` once,
  * then save into it, keeping each save's bytes for undo and redo — and that
  * policy has its own Rust tests in `commands/glass_docx.rs`. Every document
- * behaviour is the core's.
+ * behaviour is the core's. Every other `glass_docx_*` command refuses as
+ * "not bridged" (see `docxCoreHandlers`), so a spec that reaches one fails
+ * instead of mixing the default mock's constants with the real file.
  *
  * The app's commands run the core in a child process, never synchronously:
  * the bridge lives in the Playwright worker that sends the keys, and a
@@ -68,6 +71,34 @@ interface CoreSection {
   start: string; first_paragraph_ordinal: number | null; last_paragraph_ordinal: number | null; page: { orientation?: string };
 }
 
+/** One of the core's image size limits, read from its source. */
+function imageLimit(name: string): number {
+  const source = readFileSync(join(sdk, 'crates/glassdocx-core/src/glass_docx/create_images.rs'), 'utf8');
+  const value = source.match(new RegExp(`pub const ${name}: u32 = (\\d+);`))?.[1];
+  if (!value) throw new Error(`create_images.rs no longer declares ${name}`);
+  return Number(value);
+}
+
+/** What the host builds from a picked PNG, whose own header gives its
+ *  pixels: `DocxImageSpec::fitted`, or with `frameWidth` (the picture it
+ *  replaces) `fitted_within`; `header` adds `within_header`. */
+function imageSpec(path: string, altText: string, { frameWidth, header }: { frameWidth?: number; header?: boolean } = {}) {
+  const bytes = readFileSync(path);
+  const pixels = { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  const [maxWidth, maxHeight] = [imageLimit('MAX_CREATE_IMAGE_WIDTH_TWIPS'), imageLimit('MAX_CREATE_IMAGE_HEIGHT_TWIPS')];
+  // 96 pixels to the inch, or as wide as the old picture and as tall as the
+  // new one's shape makes it; then down, never up, to the text column and page.
+  const natural = frameWidth === undefined ? pixels.width * 15 : Math.min(frameWidth, maxWidth);
+  const tall = natural * (pixels.height / pixels.width);
+  const scale = Math.min(maxWidth / natural, maxHeight / tall, 1);
+  let [width, height] = [Math.max(1, Math.round(natural * scale)), Math.max(1, Math.round(tall * scale))];
+  const maxHeader = imageLimit('MAX_CREATE_HEADER_IMAGE_HEIGHT_TWIPS');
+  if (header && height > maxHeader) {
+    [width, height] = [Math.max(1, Math.round(width * (maxHeader / height))), maxHeader];
+  }
+  return { bytes: [...bytes], format: 'png', width_twips: width, height_twips: height, alt_text: altText };
+}
+
 let builtCli: string | null = null;
 
 /** An override must describe this checkout's contract and be newer than the
@@ -76,17 +107,10 @@ function checkedCli(cli: string): string {
   const expected = Number(readFileSync(join(sdk, 'crates/glassdocx-agent/src/lib.rs'), 'utf8')
     .match(/pub const CONTRACT_VERSION: u32 = (\d+);/)?.[1]);
   const version = JSON.parse(execFileSync(cli, ['version'], { encoding: 'utf8' }));
-  const binaryTime = statSync(cli).mtimeMs;
-  const sources = (directory: string): string[] => readdirSync(directory, { withFileTypes: true })
-    .flatMap((entry) => entry.isDirectory() ? sources(join(directory, entry.name))
-      : entry.name.endsWith('.rs') ? [join(directory, entry.name)] : []);
-  const inputs = ['Cargo.toml', 'Cargo.lock'].map((name) => join(sdk, name));
-  for (const name of ['glass-opc', 'glass-tabular', 'glassdocx-core', 'glassdocx-agent', 'glassdocx-cli']) {
-    inputs.push(join(sdk, 'crates', name, 'Cargo.toml'), ...sources(join(sdk, 'crates', name, 'src')));
-  }
-  const newer = inputs.find((path) => statSync(path).mtimeMs > binaryTime);
-  if (version.contract_version !== expected || newer) {
-    throw new Error(`Stale GlassDocx CLI ${cli}: contract ${version.contract_version}, checkout ${expected}${newer ? `; newer source ${newer}` : ''}. Build glassdocx-cli from this checkout before setting GLASSDOCX_CLI.`);
+  assertFreshCli(cli, 'GLASSDOCX_CLI', 'glassdocx',
+    ['glass-opc', 'glass-tabular', 'glassdocx-core', 'glassdocx-agent', 'glassdocx-cli'].map((name) => `glassdocx/crates/${name}`));
+  if (version.contract_version !== expected) {
+    throw new Error(`Stale GlassDocx CLI ${cli}: contract ${version.contract_version}, checkout ${expected}. Build glassdocx-cli from this checkout before setting GLASSDOCX_CLI.`);
   }
   console.info(`GlassDocx CLI ${JSON.stringify({ path: cli, ...version, sha256: createHash('sha256').update(readFileSync(cli)).digest('hex') })}`);
   return cli;
@@ -266,20 +290,15 @@ export async function startDocxCoreBridge(fixture: string): Promise<DocxCoreBrid
     glass_docx_apply: ({ path, transaction, save }) => applyTransaction(path, transaction, save),
     glass_docx_undo: ({ path, expected_revision, before }) => restore(path, expected_revision, before, 'undo'),
     glass_docx_redo: ({ path, expected_revision }) => restore(path, expected_revision, null, 'redo'),
-    // The host reads the image file and sizes it; here a PNG's own header
-    // gives its pixels, at the host's 15 twips to the pixel.
-    // A picture placed in a header or footer is scaled to an inch tall, as
-    // the host scales it (`within_header`).
+    // The host reads the image file and sizes it (`imageSpec`); a picture
+    // placed in a header or footer is scaled to a header's height.
     glass_docx_insert_image: async ({ path, base_revision, after, before, image_path, alt_text, track_changes, save }) => {
-      const bytes = readFileSync(image_path);
-      const [width, height] = [bytes.readUInt32BE(16) * 15, bytes.readUInt32BE(20) * 15];
       const placed = (after ?? before) as { part?: string } | null | undefined;
-      const scale = placed && placed.part !== 'word/document.xml' ? Math.min(1, 1440 / height) : 1;
       const response = await applyTransaction(path, {
         base_revision, track_changes: track_changes ?? false, author: null,
         edits: [{
           op: 'insert_image', after, ...(before ? { before } : {}),
-          image: { bytes: [...bytes], format: 'png', width_twips: Math.max(1, Math.round(width * scale)), height_twips: Math.round(height * scale), alt_text },
+          image: imageSpec(image_path, alt_text, { header: Boolean(placed && placed.part !== 'word/document.xml') }),
         }],
       }, save) as { transaction: { edits: { image: { bytes: number[] } }[] } };
       // As the host does: the pixels stay out of what the ledger records.
@@ -287,34 +306,24 @@ export async function startDocxCoreBridge(fixture: string): Promise<DocxCoreBrid
       return response;
     },
     // As the host does: find the placement in the file as it is now, in the
-    // anchored paragraph, and swap it by index. The new picture keeps the
-    // old one's frame here; the host's sizing (`fitted_within`) is not
-    // copied, and its own Rust tests (replace_image_*) prove it.
+    // anchored paragraph, and swap it by index, as wide as the old one.
     glass_docx_replace_image: async ({ path, base_revision, anchor, placement_index, image_path, alt_text, track_changes, save }) => {
       requireFile(path);
       const placement = (((await inspectAsync(path)).image_placements ?? []) as CorePlacement[])[placement_index];
-      const frame = placement?.geometry.edit_size_twips;
-      if (!frame || placement.anchor.part !== anchor.part || placement.anchor.paragraph_id !== anchor.paragraph_id) {
+      if (!placement || placement.anchor.part !== anchor.part || placement.anchor.paragraph_id !== anchor.paragraph_id) {
         throw new Error('that picture is not in that paragraph in the saved document');
       }
-      const bytes = readFileSync(image_path);
       const response = await applyTransaction(path, {
         base_revision, track_changes: track_changes ?? false, author: null,
-        edits: [{ op: 'replace_image', anchor, placement_index, image: { bytes: [...bytes], format: 'png', width_twips: frame.width_twips, height_twips: frame.height_twips, alt_text } }],
+        edits: [{ op: 'replace_image', anchor, placement_index, image: imageSpec(image_path, alt_text, { frameWidth: placement.geometry.edit_size_twips?.width_twips }) }],
       }, save) as { transaction: { edits: { image: { bytes: number[] } }[] } };
       response.transaction.edits[0].image.bytes = [];
       return response;
     },
-    // As the host does, but sized from the PNG's own header at 15 twips to
-    // the pixel and scaled to an inch tall (`within_header`); the host's
-    // sizing has its own Rust test.
     glass_docx_set_header_footer_image: async ({ path, base_revision, kind, variant, section, image_path, alt_text, track_changes, save }) => {
-      const bytes = readFileSync(image_path);
-      const [width, height] = [bytes.readUInt32BE(16) * 15, bytes.readUInt32BE(20) * 15];
-      const scale = Math.min(1, 1440 / height);
       const response = await applyTransaction(path, {
         base_revision, track_changes: track_changes ?? false, author: null,
-        edits: [{ op: 'set_header_footer_image', kind, variant, section, image: { bytes: [...bytes], format: 'png', width_twips: Math.max(1, Math.round(width * scale)), height_twips: Math.round(height * scale), alt_text } }],
+        edits: [{ op: 'set_header_footer_image', kind, variant, section, image: imageSpec(image_path, alt_text, { header: true }) }],
       }, save) as { transaction: { edits: { image: { bytes: number[] } }[] } };
       response.transaction.edits[0].image.bytes = [];
       return response;
@@ -403,4 +412,11 @@ export const docxCoreHandlers = {
   glass_docx_redo: (args: Record<string, unknown>) =>
     fetch(`${(window as any).__DOCX_CORE_BRIDGE__}/glass_docx_redo`, { method: 'POST', body: JSON.stringify(args.request ?? {}) })
       .then(async (response) => { if (!response.ok) throw new Error(await response.text()); return response.json(); }),
+  // Not bridged. The default mock would answer from constants; these refuse
+  // so a real-core spec that reaches one fails and names it. A spec that
+  // means to stand in for one mocks it itself.
+  glass_docx_search: () => { throw new Error('not bridged: glass_docx_search'); },
+  glass_docx_resolve_anchor: () => { throw new Error('not bridged: glass_docx_resolve_anchor'); },
+  glass_docx_open_external: () => { throw new Error('not bridged: glass_docx_open_external'); },
+  glass_docx_export_pdf: () => { throw new Error('not bridged: glass_docx_export_pdf'); },
 };

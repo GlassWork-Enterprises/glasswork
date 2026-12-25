@@ -5,6 +5,8 @@ import { glassRouterGateway } from './gateway/glassrouter.js';
 import type { ChatGateway, ChatGatewayResult } from './gateway/types.js';
 import {
   PostgresCloudJobStore,
+  cloudJobTimeoutMs,
+  finishCloudJob,
   type CloudJobRow,
   type CloudJobStore,
 } from './routes/jobs.js';
@@ -157,11 +159,7 @@ export class CloudJobWorker {
       1,
       10
     );
-    this.jobTimeoutMs = clampNumber(
-      deps.jobTimeoutMs ?? Number(process.env.GLASSWORK_WORKER_JOB_TIMEOUT_MS || 5 * 60_000),
-      10_000,
-      30 * 60_000
-    );
+    this.jobTimeoutMs = cloudJobTimeoutMs(deps.jobTimeoutMs);
     this.logger = deps.logger ?? createWorkerLogger(this.workerId);
   }
 
@@ -220,11 +218,16 @@ export class CloudJobWorker {
     this.metrics.ticksTotal += 1;
     this.metrics.lastTickAt = new Date().toISOString();
     try {
-      const jobs = await this.store.claim(this.workerId, this.claimLimit);
-      for (const job of jobs) {
+      // One at a time: a job claimed to wait behind another would age towards
+      // a stale lock before it started.
+      let executed = 0;
+      while (executed < this.claimLimit && !this.stopped) {
+        const [job] = await this.store.claim(this.workerId, 1);
+        if (!job) break;
         await this.executeClaimedJob(job);
+        executed += 1;
       }
-      return jobs.length;
+      return executed;
     } finally {
       this.running = false;
     }
@@ -238,11 +241,11 @@ export class CloudJobWorker {
         gateway: this.gateway,
         jobTimeoutMs: this.jobTimeoutMs,
       });
-      await this.store.complete(job.id, {
-        status: 'completed',
-        result,
-        error: null,
-      });
+      const finished = await finishCloudJob(this.store, job, { status: 'completed', result, error: null });
+      if (!finished) {
+        this.logger.warn('Job result dropped: its claim is over', { jobId: job.id, userId: job.user_id });
+        return;
+      }
       this.metrics.jobsCompleted += 1;
       this.logger.info('Job completed', {
         jobId: job.id,
@@ -257,12 +260,16 @@ export class CloudJobWorker {
       const rawMessage = error instanceof Error ? error.message : String(error);
       const message = sanitizeErrorMessage(rawMessage);
       const retry = shouldRetry(error, job);
-      await this.store.complete(job.id, {
+      const finished = await finishCloudJob(this.store, job, {
         status: retry ? 'queued' : 'failed',
         result: null,
         error: message,
         retryAt: retry ? nextRetryAt(job).toISOString() : null,
       });
+      if (!finished) {
+        this.logger.warn('Job failure dropped: its claim is over', { jobId: job.id, userId: job.user_id, err: message });
+        return;
+      }
       this.metrics.lastErrorAt = new Date().toISOString();
       if (retry) {
         this.metrics.jobsRetried += 1;

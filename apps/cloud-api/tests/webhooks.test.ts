@@ -194,6 +194,61 @@ describe('webhook routes', () => {
     assert.equal(database.identityUsers.length, 1);
   });
 
+  it('runs an event again when its first delivery failed', async () => {
+    class LateUserDatabase extends FakeDatabase {
+      userArrived = false;
+      override async upsertOrganizationMembership(
+        ...args: Parameters<FakeDatabase['upsertOrganizationMembership']>
+      ): Promise<void> {
+        if (!this.userArrived) throw new Error('WorkOS membership references an unknown user or organization.');
+        await super.upsertOrganizationMembership(...args);
+      }
+    }
+    const database = new LateUserDatabase();
+    const app = createApp({ database, enableLogger: false });
+    const deliver = () => app.request(workOsRequest('/webhooks/workos', {
+      id: 'event_membership',
+      event: 'organization_membership.created',
+      created_at: '2026-06-07T12:00:00.000Z',
+      data: {
+        object: 'organization_membership', id: 'om_1', user_id: 'user_workos_123', organization_id: 'org_workos_123',
+        organization_name: 'Acme Glass', status: 'active', role: { slug: 'admin' }, directory_managed: false,
+        created_at: '2026-06-07T12:00:00.000Z', updated_at: '2026-06-07T12:00:00.000Z', custom_attributes: {},
+      },
+    }, process.env.WORKOS_WEBHOOK_SECRET!));
+
+    assert.equal((await deliver()).status, 500);
+    assert.equal(database.workOsEvents.length, 0);
+
+    database.userArrived = true;
+    const retry = await deliver();
+    assert.equal(retry.status, 200);
+    assert.equal(((await retry.json()) as { handled: boolean }).handled, true);
+    assert.equal(database.organizationMemberships.length, 1);
+    assert.equal(((await (await deliver()).json()) as { handled: boolean }).handled, false);
+  });
+
+  it('leaves the plan and entitlements alone when metadata does not name them', async () => {
+    const database = new FakeDatabase();
+    const app = createApp({ database, enableLogger: false });
+    const deliver = async (id: string, event: string, data: unknown) => {
+      const response = await app.request(workOsRequest('/webhooks/workos', {
+        id, event, created_at: '2026-06-07T12:00:00.000Z', data,
+      }, process.env.WORKOS_WEBHOOK_SECRET!));
+      assert.equal(response.status, 200);
+    };
+    await deliver('event_rename', 'organization.updated', workOsOrganization({ metadata: { region: 'eu' } }));
+    await deliver('event_user', 'user.updated', workOsUser({ metadata: {} }));
+    assert.equal(database.organizations[0]?.plan, null);
+    assert.equal(database.organizationEntitlements.length, 0);
+    assert.equal(database.identityUsers[0]?.plan, null);
+
+    // Naming them, even as nothing, still takes them away.
+    await deliver('event_downgrade', 'organization.updated', workOsOrganization({ metadata: { plan: 'free', entitlements: '' } }));
+    assert.equal(database.organizations[1]?.plan, 'free');
+    assert.deepEqual(database.organizationEntitlements[0]?.entitlements, []);
+  });
+
   it('rejects WorkOS webhooks with invalid signatures', async () => {
     const database = new FakeDatabase();
     const app = createApp({ database, enableLogger: false });

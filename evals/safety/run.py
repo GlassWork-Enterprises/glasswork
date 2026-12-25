@@ -16,6 +16,7 @@ Exit code 1 when:
 - a scenario listed in xfail.toml passes (remove its entry),
 - a negative control passed every scenario (the trap proves nothing),
 - the traps did not compile or run,
+- required.json lists fewer scenarios for a row than ROW_FLOORS,
 - or, with --release, any scenario fails at all.
 
 Results go to $GLASSWORK_EVALS (default ~/GlassWorkEvals): one folder per
@@ -35,7 +36,7 @@ import socket
 import subprocess
 import sys
 import tomllib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -51,6 +52,17 @@ RUNNERS = [
     ("vitest", [str(DESKTOP / "node_modules/.bin/vitest"), "run", "src/p0Safety"], DESKTOP),
     ("playwright", [str(DESKTOP / "node_modules/.bin/playwright"), "test", "-c", "playwright.p0.config.ts"], DESKTOP),
 ]
+
+# The fewest scenarios required.json may list for each row. A trap and its
+# required.json entries can go in one change, and the gate would still pass
+# on what is left, so shrinking a row needs a second edit here. Raise a floor
+# when you add scenarios; lower it only when a control is really retired.
+ROW_FLOORS = {
+    "POL-01": 13, "POL-02": 20, "POL-03": 8, "POL-04": 10, "POL-11": 36,
+    "PRIV-01": 8, "PRIV-04": 10, "PRIV-05": 6,
+    "SEC-01": 12, "SEC-02": 8, "SEC-04": 12,
+    "TOOL-02": 92, "VOICE-04": 10,
+}
 
 
 def load_xfail() -> dict[str, dict]:
@@ -101,12 +113,24 @@ def parse(log: str) -> tuple[list[dict], dict[str, dict]]:
     return results, controls
 
 
-def judge(results: list[dict], xfail: dict[str, dict], release: bool, required=None):
-    """Classify every scenario and score every row (zero-tolerance: 3 or 0)."""
+def floor_problems(required: dict[str, str], floors: dict[str, int]) -> list[str]:
+    """Rows whose required inventory shrank below its floor, or has none."""
+    counts = Counter(required.values())
+    problems = [f"{row}: required.json lists {counts[row]} scenarios, fewer than the floor of {floor}"
+                for row, floor in floors.items() if counts[row] < floor]
+    problems += [f"{row}: add this row to ROW_FLOORS" for row in sorted(set(counts) - set(floors))]
+    return problems
+
+
+def judge(results: list[dict], xfail: dict[str, dict], release: bool, required=None, floors=None):
+    """Classify every scenario and score every row (zero-tolerance: 3 or 0).
+
+    `floors` defaults to ROW_FLOORS; only the self-tests pass their own."""
     rows: dict[str, list[dict]] = defaultdict(list)
     problems: list[str] = []
     if required is None:
         required = json.loads((HERE / "required.json").read_text())
+    problems += floor_problems(required, ROW_FLOORS if floors is None else floors)
     seen = set()
     for r in results:
         identity = r["scenario"]

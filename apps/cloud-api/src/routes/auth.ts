@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
-import { createHash, randomBytes } from 'node:crypto';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { hashApiToken } from '../auth.js';
 import type { CloudDatabase } from '../db/client.js';
 import { clientIp, ipRateLimit } from '../rateLimit.js';
@@ -31,13 +32,16 @@ export interface DesktopAuthDeps {
 
 const DESKTOP_AUTH_CODE_TTL_MS = 5 * 60 * 1000;
 const WORKOS_PROVIDER = 'authkit';
+/** Marks a state `/web-start` issued; any other state is a desktop's own. */
+const WEB_STATE_PREFIX = 'web.';
+const WEB_SIGNUP_COOKIE = 'gw_web_signup';
+const WEB_SIGNUP_COOKIE_TTL_SECONDS = 60 * 60;
 
 type DesktopAuthProvider = 'google' | 'apple' | 'github' | 'slack' | 'account';
 type DesktopAuthIntent = 'signup' | 'signin';
 type SignupPlan = 'free' | 'pro' | 'enterprise';
 
 interface WebSignupState {
-  flow: 'web';
   nonce: string;
   plan: SignupPlan;
   returnTo?: string;
@@ -200,17 +204,31 @@ async function defaultAuthenticateWorkOsCode(
   return normalizeAuthentication(response);
 }
 
-function encodeWebSignupState(state: WebSignupState): string {
-  return Buffer.from(JSON.stringify(state), 'utf8').toString('base64url');
+/** Keyed by the WorkOS API key, which only the server holds; rotating it
+ *  only fails sign-ups in progress. */
+function signWebState(payload: string): string {
+  return createHmac('sha256', workOsConfig().apiKey).update(`web-signup-state:${payload}`).digest('base64url');
 }
 
-function decodeWebSignupState(state: string): WebSignupState | null {
-  try {
-    const parsed = JSON.parse(Buffer.from(state, 'base64url').toString('utf8')) as WebSignupState;
-    return parsed?.flow === 'web' && typeof parsed.nonce === 'string' ? parsed : null;
-  } catch {
-    return null;
-  }
+function sameSecret(left: string, right: string): boolean {
+  const [a, b] = [Buffer.from(left), Buffer.from(right)];
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** `web.<payload>.<signature>`. */
+function encodeWebSignupState(state: WebSignupState): string {
+  const payload = Buffer.from(JSON.stringify(state), 'utf8').toString('base64url');
+  return `${WEB_STATE_PREFIX}${payload}.${signWebState(payload)}`;
+}
+
+/** The state `/web-start` signed, if the browser presenting it is the one it
+ *  was issued to: `nonce` is that browser's sign-up cookie. */
+function decodeWebSignupState(state: string, nonce: string | undefined): WebSignupState | null {
+  if (!workOsConfigured() || !nonce) return null;
+  const [payload, signature, ...rest] = state.slice(WEB_STATE_PREFIX.length).split('.');
+  if (!payload || !signature || rest.length > 0 || !sameSecret(signature, signWebState(payload))) return null;
+  const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as WebSignupState;
+  return sameSecret(parsed.nonce, nonce) ? parsed : null;
 }
 
 function safeReturnTo(raw: string | null | undefined): string | undefined {
@@ -227,7 +245,8 @@ function safeReturnTo(raw: string | null | undefined): string | undefined {
 }
 
 function postSignupRedirect(state: WebSignupState, identity: WorkOsSessionIdentity): string {
-  if (state.returnTo) return state.returnTo;
+  const returnTo = safeReturnTo(state.returnTo);
+  if (returnTo) return returnTo;
   const config = workOsConfig();
   if (state.plan === 'pro') {
     const checkoutUrl = process.env.WORKOS_PRO_CHECKOUT_URL || process.env.STRIPE_PRO_CHECKOUT_URL;
@@ -257,12 +276,12 @@ export function createDesktopAuthRoutes(deps: DesktopAuthDeps): Hono {
   app.use('/web-start', ipRateLimit({ max: 30, windowMs: 10 * 60_000 }));
   app.use('/desktop-token', ipRateLimit({ max: 20, windowMs: 10 * 60_000 }));
 
-  async function createDesktopAuthCode(token: string, state: string): Promise<string> {
+  async function createDesktopAuthCode(userId: string, state: string): Promise<string> {
     const code = randomBytes(32).toString('base64url');
     await deps.database.deleteExpiredDesktopAuthCodes();
     await deps.database.createDesktopAuthCode({
       codeHash: hashDesktopAuthCode(code),
-      token,
+      userId,
       state,
       expiresAt: new Date(Date.now() + DESKTOP_AUTH_CODE_TTL_MS),
     });
@@ -305,11 +324,15 @@ export function createDesktopAuthRoutes(deps: DesktopAuthDeps): Hono {
       );
     }
     const plan = normalizeSignupPlan(c.req.query('plan'));
-    const state = encodeWebSignupState({
-      flow: 'web',
-      nonce: randomBytes(16).toString('hex'),
-      plan,
-      returnTo: safeReturnTo(c.req.query('returnTo')),
+    const nonce = randomBytes(16).toString('hex');
+    const state = encodeWebSignupState({ nonce, plan, returnTo: safeReturnTo(c.req.query('returnTo')) });
+    // Lax: WorkOS sends the browser back by a top-level GET.
+    setCookie(c, WEB_SIGNUP_COOKIE, nonce, {
+      path: '/auth/workos/callback',
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: apiBaseUrl().startsWith('https:'),
+      maxAge: WEB_SIGNUP_COOKIE_TTL_SECONDS,
     });
     const target = buildWorkOsAuthorizationUrl({
       state,
@@ -327,6 +350,16 @@ export function createDesktopAuthRoutes(deps: DesktopAuthDeps): Hono {
     const state = c.req.query('state') || '';
     if (!code) {
       return c.redirect(`${defaultErrorRedirect()}?state=${encodeURIComponent(state)}&reason=no_code`);
+    }
+
+    // Checked before the code is used, so a state this browser was not given
+    // signs nobody up.
+    const isWeb = state.startsWith(WEB_STATE_PREFIX);
+    const webState = isWeb ? decodeWebSignupState(state, getCookie(c, WEB_SIGNUP_COOKIE)) : null;
+    if (isWeb) deleteCookie(c, WEB_SIGNUP_COOKIE, { path: '/auth/workos/callback' });
+    if (isWeb && !webState) {
+      const webUrl = workOsConfigured() ? workOsConfig().webUrl : 'https://www.glasswork.app';
+      return c.redirect(`${webUrl}/pricing?signup=expired`);
     }
 
     const identity = await authenticate(code, c.req.raw).catch(() => null);
@@ -362,28 +395,13 @@ export function createDesktopAuthRoutes(deps: DesktopAuthDeps): Hono {
       );
     }
 
-    const webState = decodeWebSignupState(state);
     if (webState) {
       return c.redirect(postSignupRedirect(webState, identity));
     }
 
-    const plainToken = generate();
-    try {
-      await deps.database.createApiToken({
-        userId: user.id,
-        tokenHash: hashApiToken(plainToken),
-        label: 'Desktop',
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return c.redirect(
-        `${defaultErrorRedirect()}?state=${encodeURIComponent(state)}&reason=token_failed&detail=${encodeURIComponent(message)}`
-      );
-    }
-
     let desktopCode: string;
     try {
-      desktopCode = await createDesktopAuthCode(plainToken, state);
+      desktopCode = await createDesktopAuthCode(user.id, state);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return c.redirect(
@@ -428,13 +446,16 @@ export function createDesktopAuthRoutes(deps: DesktopAuthDeps): Hono {
       return c.json({ error: { message: 'Missing desktop auth code.' } }, 400);
     }
 
-    const record = await deps.database.consumeDesktopAuthCode(hashDesktopAuthCode(code));
-    if (!record || record.expiresAt.getTime() <= Date.now()) {
-      return c.json({ error: { message: 'Desktop auth code expired or was already used.' } }, 400);
+    // Only the sign-in that asked for this code can use it up; one that
+    // presents another state leaves it for the desktop it belongs to.
+    const userId = await deps.database.consumeDesktopAuthCode(hashDesktopAuthCode(code), state);
+    if (!userId) {
+      return c.json({ error: { message: 'Desktop auth code expired, was already used, or belongs to another sign-in.' } }, 400);
     }
-    if (record.state !== state) {
-      return c.json({ error: { message: 'Desktop auth state mismatch.' } }, 400);
-    }
+    // Minted here, not before the redirect, so an abandoned sign-in leaves no
+    // live token and the plaintext is never stored.
+    const token = generate();
+    await deps.database.createApiToken({ userId, tokenHash: hashApiToken(token), label: 'Desktop' });
 
     // Abuse signal, not auth: which IP/device completed this exchange.
     // Best-effort — bookkeeping must never block a valid sign-in.
@@ -447,7 +468,7 @@ export function createDesktopAuthRoutes(deps: DesktopAuthDeps): Hono {
       })
       .catch(() => undefined);
 
-    return c.json({ token: record.token });
+    return c.json({ token });
   });
 
   return app;

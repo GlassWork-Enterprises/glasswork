@@ -84,11 +84,27 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 
 CREATE TABLE IF NOT EXISTS desktop_auth_codes (
     code_hash TEXT PRIMARY KEY,
-    token TEXT NOT NULL,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     state TEXT NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- A code used to hold the live token it was exchanged for. Codes last five
+-- minutes, so the old rows go with that column.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'desktop_auth_codes' AND column_name = 'token'
+    ) THEN
+        DELETE FROM desktop_auth_codes;
+        ALTER TABLE desktop_auth_codes
+            DROP COLUMN token,
+            ADD COLUMN user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE;
+    END IF;
+END
+$$;
 
 CREATE TABLE IF NOT EXISTS alpha_requests (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

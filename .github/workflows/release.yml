@@ -159,7 +159,7 @@ jobs:
       # two match): without it pdf-reader-real-core.spec.ts skips, and the
       # DOCX and Slides bridges compile their CLIs cold inside a test.
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -248,7 +248,10 @@ jobs:
             patchelf
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        # CI's Clippy job's version: raise the two together.
+        uses: dtolnay/rust-toolchain@1.101.0
+        with:
+          components: rustfmt, clippy
 
 
       - name: Rust cache
@@ -279,6 +282,59 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo audit
 
+      # Every other Cargo workspace (the SDKs and their consumer examples)
+      # locks its own graph and has no ignores of its own. Found, not
+      # listed, so a new workspace is audited from its first commit.
+      - name: Audit the other Cargo workspaces
+        run: |
+          set -euo pipefail
+          for lock in $(git ls-files '*Cargo.lock' | grep -v '^apps/desktop/src-tauri/'); do
+            echo "cargo audit: ${lock%/Cargo.lock}"
+            (cd "${lock%/Cargo.lock}" && cargo audit)
+          done
+
+  # CI's cloud-api and eval-grader jobs and its corpus check, step for step
+  # (contract_locks.rs checks them).
+  preflight-cloud-and-graders:
+    needs: release-secrets
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Validate eval task corpus
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check 'PyYAML>=6.0'
+          python3 apps/desktop/src-tauri/evals/doc-tasks/validate_corpus.py
+
+      - name: Grader self-test
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check -r apps/desktop/src-tauri/evals/doc-tasks/requirements.txt
+          python3 apps/desktop/src-tauri/evals/doc-tasks/test_grade.py
+
+      - name: Safety gate self-tests
+        run: python3 -m unittest discover -s evals/safety -v
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 10.28.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: TypeScript type check (cloud-api)
+        run: pnpm --dir apps/cloud-api check
+
+      - name: Cloud API tests
+        run: pnpm --dir apps/cloud-api test
+
   # CI's rust-licenses job, step for step, then rust-audit's bans step
   # (contract_locks.rs checks both). It needs its own job: cargo-deny-action
   # is a Docker action whose image the runner builds before the first step,
@@ -293,7 +349,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -366,7 +422,9 @@ jobs:
             patchelf
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: rustfmt
 
 
       - name: Rust cache
@@ -463,7 +521,7 @@ jobs:
           retention-days: 30
 
   tauri-release:
-    needs: [preflight-web, preflight-rust-checks, preflight-rust-licenses, preflight-rust-tests]
+    needs: [preflight-web, preflight-rust-checks, preflight-cloud-and-graders, preflight-rust-licenses, preflight-rust-tests]
     # The first public preview ships one universal Mac build. Broader
     # platform CI still runs separately; it does not publish installers.
     runs-on: macos-latest
@@ -523,7 +581,7 @@ jobs:
           version: 10.28.1
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Add Rust targets for macOS universal build
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin

@@ -463,13 +463,13 @@ describe('glassDocxService paragraphs', () => {
 });
 
 describe('glassDocxService.open', () => {
-  it('maps each table\'s header rows, grid widths and vertical merges', async () => {
+  it('maps each table\'s counts, header rows, grid widths and vertical merges', async () => {
     mocks.glassDocxOpen.mockResolvedValueOnce({
       path: '/tmp/proj/memo.docx', title: null, format: 'docx', capabilities: {}, limits: {}, structure: {},
       paragraphs: [], images: [], links: [], comments: [], limitations: [], limitations_complete: true,
       image_placements: [],
       tables: [{
-        ordinal: 0, part: 'word/document.xml', row_count: 2, cell_count: 2, paragraph_ordinals: [3, 4],
+        ordinal: 0, part: 'word/document.xml', row_count: 2, cell_count: 5, paragraph_ordinals: [3, 4],
         rows: [
           { ordinal: 0, cells: [{ ordinal: 0, text: 'Merged', paragraph_ordinals: [3], column_span: 2, vertical_merge: 'restart' }] },
           { ordinal: 1, cells: [{ ordinal: 0, text: '', paragraph_ordinals: [4], column_span: 2, vertical_merge: 'continue' }] },
@@ -480,7 +480,7 @@ describe('glassDocxService.open', () => {
       reader_compatibility: { renderer: 'docx_preview_0_4', pagination: 'source_declared_breaks', fidelity_warnings: [] },
     });
     const { tables } = await glassDocxService.open('/tmp/proj/memo.docx');
-    expect(tables[0]).toMatchObject({ headerRows: 1, columnWidthsTwips: [2880, 1440] });
+    expect(tables[0]).toMatchObject({ rowCount: 2, cellCount: 5, headerRows: 1, columnWidthsTwips: [2880, 1440] });
     expect(tables[0].rows.map((row) => row.cells[0].verticalMerge)).toEqual(['restart', 'continue']);
   });
 
@@ -490,6 +490,45 @@ describe('glassDocxService.open', () => {
     image_placements: imagePlacements,
     revision: { byte_size: 2309, modified_millis: 1, content_hash: 'mock-docx-hash' },
     reader_compatibility: { renderer: 'docx_preview_0_4', pagination: 'source_declared_breaks', fidelity_warnings: [] },
+  });
+
+  // Many counts, limits and flags of one type sit side by side: distinct
+  // values are what tells a swapped pair apart (tsc and the field-name
+  // locks cannot). Each wire name arrives as its own camelCase one.
+  const camel = (key: string) => key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  const numbered = (keys: string[], from: number) => Object.fromEntries(keys.map((key, index) => [key, from + index]));
+  const renamed = (wire: Record<string, unknown>) => Object.fromEntries(Object.entries(wire).map(([key, value]) => [camel(key), value]));
+
+  it('maps every structure count and limit to its own field', async () => {
+    const structure = { ...numbered([
+      'part_count', 'expanded_bytes', 'section_count', 'paragraph_count', 'run_count', 'table_count', 'table_row_count',
+      'table_cell_count', 'image_count', 'link_count', 'header_count', 'footer_count', 'comment_count',
+      'tracked_change_count', 'bookmark_count', 'explicit_page_break_count',
+    ], 101), has_macros: true };
+    const limits = numbered(['max_source_bytes', 'max_parts', 'max_part_bytes', 'max_expanded_bytes', 'max_paragraphs'], 201);
+    mocks.glassDocxOpen.mockResolvedValueOnce({ ...opened(null), structure, limits });
+    const document = await glassDocxService.open('/tmp/proj/memo.docx');
+    expect(document.structure).toEqual(renamed(structure));
+    expect(document.limits).toEqual(renamed(limits));
+  });
+
+  it('maps every capability to its own flag', async () => {
+    const flags = ['retained_package', 'semantic_inspection', 'search', 'text_selection', 'links', 'stable_citations',
+      'comments', 'tracked_changes', 'edits', 'review', 'versioned_saving'];
+    for (const on of flags) {
+      const capabilities = Object.fromEntries(flags.map((flag) => [flag, flag === on]));
+      mocks.glassDocxOpen.mockResolvedValueOnce({ ...opened(null), capabilities });
+      expect((await glassDocxService.open('/tmp/proj/memo.docx')).capabilities).toEqual(renamed(capabilities));
+    }
+  });
+
+  it('sends each page margin to its own side', () => {
+    const transaction = toWireTransaction({ baseRevision: descriptor.revision, trackChanges: false, author: null, edits: [
+      { op: 'set_page_setup', setup: { size: { widthTwips: 1, heightTwips: 2 }, margins: { topTwips: 3, rightTwips: 4, bottomTwips: 5, leftTwips: 6 } } },
+    ] });
+    expect(transaction.edits).toEqual([{ op: 'set_page_setup', setup: {
+      size: { width_twips: 1, height_twips: 2 }, margins: { top_twips: 3, right_twips: 4, bottom_twips: 5, left_twips: 6 },
+    } }]);
   });
 
   // Where each picture sits, every field, so Change picture can say which
@@ -597,7 +636,7 @@ describe('glassDocxService.open', () => {
     const slot = { variant: 'first', shown: false, part: 'word/header2.xml', inherited_from: 0, replaceable: true, text: 'First-page header' };
     mocks.glassDocxOpen.mockResolvedValueOnce({ ...opened(null), sections: [{
       ordinal: 1, first_paragraph_ordinal: 7, last_paragraph_ordinal: 8, start: 'next_page',
-      page: { orientation: 'landscape', size: { width_twips: 15840, height_twips: 12240 }, margins: { top_twips: 1440, right_twips: 720, bottom_twips: 1440, left_twips: 720 } },
+      page: { orientation: 'landscape', size: { width_twips: 15840, height_twips: 12240 }, margins: { top_twips: 1440, right_twips: 720, bottom_twips: 1080, left_twips: 360 } },
       title_page: false, headers: [slot], footers: [{ ...slot, variant: 'even', shown: true, part: null, inherited_from: null, replaceable: false, text: '' }],
     }, {
       ordinal: 2, first_paragraph_ordinal: null, last_paragraph_ordinal: null, start: 'continuous', page: {}, title_page: true, headers: [], footers: [],
@@ -605,7 +644,7 @@ describe('glassDocxService.open', () => {
     const { sections } = await glassDocxService.open('/tmp/proj/memo.docx');
     expect(sections).toEqual([{
       ordinal: 1, firstParagraphOrdinal: 7, lastParagraphOrdinal: 8, start: 'next_page',
-      page: { orientation: 'landscape', size: { widthTwips: 15840, heightTwips: 12240 }, margins: { topTwips: 1440, rightTwips: 720, bottomTwips: 1440, leftTwips: 720 } },
+      page: { orientation: 'landscape', size: { widthTwips: 15840, heightTwips: 12240 }, margins: { topTwips: 1440, rightTwips: 720, bottomTwips: 1080, leftTwips: 360 } },
       titlePage: false,
       headers: [{ variant: 'first', shown: false, part: 'word/header2.xml', inheritedFrom: 0, replaceable: true, text: 'First-page header' }],
       footers: [{ variant: 'even', shown: true, part: null, inheritedFrom: null, replaceable: false, text: '' }],

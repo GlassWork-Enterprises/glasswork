@@ -127,11 +127,63 @@ fn step_env(step: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The tests and the installers use one compiler, so a release is never built
+/// by a Rust the tests did not run on. Only the lint jobs differ: CI's Clippy
+/// version is raised on its own, and release preflight lints with the same.
+#[test]
+fn ci_and_release_pin_the_same_rust_toolchains() {
+    let action = regex::Regex::new(r"dtolnay/rust-toolchain@(\S+)").unwrap();
+    let sources = [workflow("ci.yml"), workflow("release.yml")];
+    let (mut lint, mut build) = (BTreeSet::new(), BTreeSet::new());
+    let mut lint_jobs = Vec::new();
+    for source in &sources {
+        for (job, body) in workflow_jobs(source) {
+            let lints = body.contains("cargo clippy");
+            if lints {
+                lint_jobs.push(job.clone());
+            }
+            for found in action.captures_iter(&body) {
+                let versions = if lints { &mut lint } else { &mut build };
+                versions.insert(found[1].to_string());
+            }
+        }
+    }
+    assert_eq!(lint_jobs, ["cargo-check", "preflight-rust-checks"]);
+    for (jobs, versions) in [("lint", &lint), ("test and build", &build)] {
+        assert_eq!(
+            versions.len(),
+            1,
+            "one pinned Rust version for the {jobs} jobs: {versions:?}"
+        );
+        assert!(
+            versions
+                .iter()
+                .all(|version| version.starts_with(|first: char| first.is_ascii_digit())),
+            "a version, not a channel: {versions:?}"
+        );
+    }
+    // A pinned version comes without the rustfmt and Clippy the runner's own
+    // stable has. The host tests format generated Rust.
+    for (source, job, components) in [
+        (&sources[0], "cargo-check", "rustfmt, clippy"),
+        (&sources[0], "cargo-test", "rustfmt"),
+        (&sources[1], "preflight-rust-checks", "rustfmt, clippy"),
+        (&sources[1], "preflight-rust-tests", "rustfmt"),
+    ] {
+        let steps = workflow_steps(&workflow_job(source, job));
+        assert!(
+            workflow_step(&steps, "Setup Rust").contains(&format!("components: {components}")),
+            "{job} must install {components}"
+        );
+    }
+}
+
 /// Release preflight runs the same e2e and license gates as every push:
 /// CI's real-core setup (without it pdf-reader-real-core.spec.ts skips),
 /// CI's npm and THIRD_PARTY_LICENSES.md checks (that file ships in every
-/// installer), and CI's cargo-deny license job plus the bans that fence the
-/// version-wide zip and quick-xml ignores `cargo audit` reads, step for step.
+/// installer), CI's advisory, cloud API, eval corpus and grader checks, and
+/// CI's cargo-deny license job plus the bans that fence the version-wide zip
+/// and quick-xml ignores `cargo audit` reads, step for step.
 #[test]
 fn release_preflight_repeats_cis_e2e_and_license_gates() {
     let ci = workflow("ci.yml");
@@ -162,6 +214,49 @@ fn release_preflight_repeats_cis_e2e_and_license_gates() {
             workflow_step(&release_web, name),
             workflow_step(&workflow_steps(&workflow_job(&ci, job)), name),
             "release.yml preflight-web must repeat ci.yml {job} `{name}`"
+        );
+    }
+    for (release_job, job, name) in [
+        (
+            "preflight-rust-checks",
+            "rust-audit",
+            "Audit Rust dependencies",
+        ),
+        (
+            "preflight-rust-checks",
+            "rust-audit",
+            "Audit the other Cargo workspaces",
+        ),
+        (
+            "preflight-cloud-and-graders",
+            "cloud-api",
+            "TypeScript type check (cloud-api)",
+        ),
+        (
+            "preflight-cloud-and-graders",
+            "cloud-api",
+            "Cloud API tests",
+        ),
+        (
+            "preflight-cloud-and-graders",
+            "test",
+            "Validate eval task corpus",
+        ),
+        (
+            "preflight-cloud-and-graders",
+            "eval-grader",
+            "Grader self-test",
+        ),
+        (
+            "preflight-cloud-and-graders",
+            "eval-grader",
+            "Safety gate self-tests",
+        ),
+    ] {
+        assert_eq!(
+            workflow_step(&workflow_steps(&workflow_job(&release, release_job)), name),
+            workflow_step(&workflow_steps(&workflow_job(&ci, job)), name),
+            "release.yml {release_job} must repeat ci.yml {job} `{name}`"
         );
     }
     let bans = "Check reviewed parents of old zip and quick-xml copies";
@@ -305,6 +400,17 @@ fn the_latency_gates_run_in_a_workflow_and_stay_out_of_the_default_e2e_run() {
         assert!(
             job.contains(&format!("- browser: {browser}\n")),
             "substrate-latency.yml no longer runs the gates in {browser}"
+        );
+    }
+    // The bundle under test is built from every workspace package it names.
+    let paths = workflow("substrate-latency.yml");
+    let package = regex::Regex::new(r#""@glasswork/([a-z-]+)": "workspace:"#).unwrap();
+    for found in package.captures_iter(&read("../package.json")) {
+        let filter = format!("      - 'packages/{}/**'\n", &found[1]);
+        assert_eq!(
+            paths.matches(&filter).count(),
+            2,
+            "substrate-latency.yml must run on pushes and pull requests that touch {filter}"
         );
     }
     // A pull request also builds the base's bundle and hands it to the
@@ -627,6 +733,164 @@ fn ci_compile_diagnostics_reuse_the_full_test_gate() {
     assert!(retention.contains("${{ runner.temp }}/rust-host-gate/"));
 }
 
+/// The other release locks compare what a gate runs; this one keeps it
+/// running and counting. A step switched off by `if: false`, a failure
+/// swallowed by `continue-on-error`, or a preflight dropped from `needs:`
+/// leaves every gate's text in place, so each condition in both workflows
+/// is named here and a new one needs a reviewed entry.
+#[test]
+fn no_release_or_ci_gate_is_switched_off() {
+    let condition = regex::Regex::new(r#"^\s*(?:- )?["']?if["']?\s*:\s*(.*)$"#).unwrap();
+    // (job, step or "" for the job itself, condition), in file order.
+    let conditions = |source: &str| -> Vec<(String, String, String)> {
+        let mut found = Vec::new();
+        for (job, body) in workflow_jobs(source) {
+            let mut step = String::new();
+            for line in body.lines() {
+                if let Some(name) = line.strip_prefix("      - name: ") {
+                    step = name.to_string();
+                } else if line.starts_with("      - ") {
+                    step = line.trim().to_string();
+                } else if line.starts_with("    ") && !line.starts_with("     ") {
+                    step.clear(); // one of the job's own keys
+                }
+                if let Some(value) = condition.captures(line) {
+                    found.push((job.clone(), step.clone(), value[1].trim().to_string()));
+                }
+            }
+        }
+        found
+    };
+    let expected = |rows: &[(&str, &str, &str)]| -> Vec<(String, String, String)> {
+        rows.iter()
+            .map(|(job, step, value)| (job.to_string(), step.to_string(), value.to_string()))
+            .collect()
+    };
+    const RUN_AFTER_FAILURE: &str = "${{ !cancelled() }}";
+    let ci = workflow("ci.yml");
+    let release = workflow("release.yml");
+    assert_eq!(
+        conditions(&release),
+        expected(&[
+            (
+                "preflight-rust-tests",
+                "Setup Python for the safety gate",
+                RUN_AFTER_FAILURE
+            ),
+            (
+                "preflight-rust-tests",
+                "P0 safety traps (release gate)",
+                RUN_AFTER_FAILURE
+            ),
+            (
+                "preflight-rust-tests",
+                "Retain P0 safety results",
+                RUN_AFTER_FAILURE
+            ),
+            (
+                "tauri-release",
+                "Sign native resource binaries",
+                "env.UNSIGNED_TEST_BUILD != 'true'"
+            ),
+            (
+                "tauri-release",
+                "Build Tauri release (Apple signed)",
+                "env.UNSIGNED_TEST_BUILD != 'true'"
+            ),
+            (
+                "tauri-release",
+                "Build Tauri release",
+                "env.UNSIGNED_TEST_BUILD == 'true'"
+            ),
+            (
+                "tauri-release",
+                "Verify macOS signing and notarization",
+                "env.UNSIGNED_TEST_BUILD != 'true'"
+            ),
+            ("publish-release", "", "github.event_name == 'push'"),
+        ]),
+        "release.yml: a job or step gained, lost or changed an `if:`"
+    );
+    let packaging = "needs.packaging-changes.outputs.relevant == 'true'";
+    assert_eq!(
+        conditions(&ci),
+        expected(&[
+            (
+                "cargo-test",
+                "Setup Python for the safety gate",
+                RUN_AFTER_FAILURE
+            ),
+            ("cargo-test", "P0 safety traps (CI gate)", RUN_AFTER_FAILURE),
+            ("cargo-test", "Retain P0 safety results", RUN_AFTER_FAILURE),
+            (
+                "cargo-test",
+                "Retain native PDF gate logs and Rust build timings",
+                "always()"
+            ),
+            ("e2e", "Upload Playwright artifacts", "always()"),
+            (
+                "windows-packaged-smoke",
+                "Retain Windows Playwright attempt evidence",
+                "always()"
+            ),
+            (
+                "windows-packaged-smoke",
+                "Upload Windows installer on failure",
+                "failure()"
+            ),
+            ("macos-packaged-smoke", "", packaging),
+            (
+                "macos-packaged-smoke",
+                "Upload bundles on failure",
+                "failure()"
+            ),
+            ("linux-packaged-smoke", "", packaging),
+            (
+                "linux-packaged-smoke",
+                "Upload bundles on failure",
+                "failure()"
+            ),
+        ]),
+        "ci.yml: a job or step gained, lost or changed an `if:`"
+    );
+    for (name, source) in [("ci.yml", &ci), ("release.yml", &release)] {
+        assert!(
+            !source
+                .lines()
+                .any(|line| !line.trim_start().starts_with('#')
+                    && line.contains("continue-on-error")),
+            "{name}: `continue-on-error` turns a failed gate green"
+        );
+    }
+
+    let needs = |job: &str| -> BTreeSet<String> {
+        let body = workflow_job(&release, job);
+        let line = body
+            .lines()
+            .find_map(|line| line.strip_prefix("    needs:"))
+            .unwrap_or_else(|| panic!("release.yml: `{job}` has a one-line `needs:`"));
+        line.trim()
+            .trim_matches(['[', ']'])
+            .split(',')
+            .map(|name| name.trim().to_string())
+            .collect()
+    };
+    let preflights: BTreeSet<String> = workflow_jobs(&release)
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| id.starts_with("preflight-"))
+        .collect();
+    assert_eq!(
+        needs("tauri-release"),
+        preflights,
+        "tauri-release must wait for every preflight job"
+    );
+    assert_eq!(
+        needs("publish-release"),
+        BTreeSet::from(["tauri-release".to_string()])
+    );
+}
+
 /// The safety gates reuse the test build only while their cargo env equals
 /// the test step's; a drifted RUSTFLAGS would rebuild the whole graph on
 /// runners already short of disk.
@@ -662,7 +926,19 @@ fn safety_gates_reuse_the_test_build_they_follow() {
             name == "release.yml",
             "{name}: only the release runs the release gate"
         );
+        // The whole command, so no `|| true` rides behind it.
+        assert!(
+            safety.contains("evals/safety/run.py'")
+                || safety.contains("evals/safety/run.py --release'"),
+            "{name}: `{safety_step}` runs something beside run.py: {safety}"
+        );
     }
+    // The gate's own judge is tested where Python runs without a Rust build.
+    let judge = workflow_steps(&workflow_job(&workflow("ci.yml"), "eval-grader"));
+    assert_eq!(
+        workflow_step(&judge, "Safety gate self-tests").trim(),
+        "run: python3 -m unittest discover -s evals/safety -v"
+    );
 }
 
 /// release-secrets requires exactly the updater and Apple secrets the build
@@ -1336,6 +1612,32 @@ fn registered_commands() -> Vec<String> {
         .into_iter()
         .map(|entry| entry.function)
         .collect()
+}
+
+/// The real-core e2e bridges name every command of their substrate, run or
+/// refused: one they miss would fall back to the default mock and answer a
+/// real file with constants.
+#[test]
+fn real_core_bridges_name_every_command_of_their_substrate() {
+    let commands = registered_commands();
+    for substrate in ["docx", "slides", "pdf"] {
+        let bridge = read(&format!("../e2e/support/{substrate}-core-bridge.ts"));
+        let (_, handlers) = bridge
+            .split_once(&format!("export const {substrate}CoreHandlers = {{\n"))
+            .unwrap_or_else(|| panic!("{substrate}-core-bridge.ts exports its handlers"));
+        let handlers = handlers.split("\n};").next().unwrap();
+        let prefix = format!("glass_{substrate}_");
+        let missing: Vec<&String> = commands
+            .iter()
+            .filter(|command| command.starts_with(&prefix))
+            .filter(|command| !handlers.contains(&format!("\n  {command}: (")))
+            .filter(|command| !handlers.starts_with(&format!("  {command}: (")))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{substrate}-core-bridge.ts neither runs nor refuses {missing:?}"
+        );
+    }
 }
 
 /// COMMAND LOCK — every registered command must be reachable from the

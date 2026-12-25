@@ -26,14 +26,18 @@ export async function verifyWorkOsWebhook(rawBody: string, headers: Headers): Pr
   });
 }
 
+/** Apply an event once. It is recorded only after it was applied: a handler
+ *  that throws (a membership that arrives before its user) answers 500, and
+ *  WorkOS's retry then finds it unrecorded and runs it again. Two copies at
+ *  once may both run; every handler is an upsert, so that is harmless. */
 async function handleWorkOsEvent(database: CloudDatabase, event: Event): Promise<boolean> {
-  const inserted = await database.recordWorkOsEvent({
-    id: event.id,
-    eventName: event.event,
-    payload: event,
-  });
-  if (!inserted) return false;
+  if (await database.hasWorkOsEvent(event.id)) return false;
+  const handled = await applyWorkOsEvent(database, event);
+  await database.recordWorkOsEvent({ id: event.id, eventName: event.event, payload: event });
+  return handled;
+}
 
+async function applyWorkOsEvent(database: CloudDatabase, event: Event): Promise<boolean> {
   switch (event.event) {
     case 'user.created':
     case 'user.updated': {
@@ -56,21 +60,7 @@ async function handleWorkOsEvent(database: CloudDatabase, event: Event): Promise
     }
     case 'organization.created':
     case 'organization.updated': {
-      const organization = event.data as Organization;
-      await database.upsertOrganization({
-        workosOrganizationId: organization.id,
-        name: organization.name,
-        plan: metadataPlan(organization.metadata),
-        planSource: 'workos',
-        stripeCustomerId: organization.stripeCustomerId ?? null,
-        domains: organizationDomains(organization),
-        metadata: organization.metadata,
-      });
-      await database.setOrganizationEntitlements(
-        organization.id,
-        metadataEntitlements(organization.metadata),
-        'workos'
-      );
+      await syncOrganization(database, event.data as Organization);
       return true;
     }
     case 'organization.deleted': {
@@ -86,22 +76,12 @@ async function handleWorkOsEvent(database: CloudDatabase, event: Event): Promise
       const domain = event.data as OrganizationDomain;
       const organization = await getWorkOsClient().organizations
         .getOrganization(domain.organizationId)
-        .catch(() => null);
-      if (!organization) return true;
-      await database.upsertOrganization({
-        workosOrganizationId: organization.id,
-        name: organization.name,
-        plan: metadataPlan(organization.metadata),
-        planSource: 'workos',
-        stripeCustomerId: organization.stripeCustomerId ?? null,
-        domains: organizationDomains(organization),
-        metadata: organization.metadata,
-      });
-      await database.setOrganizationEntitlements(
-        organization.id,
-        metadataEntitlements(organization.metadata),
-        'workos'
-      );
+        .catch((error: unknown) => {
+          // Gone is an answer; anything else is worth WorkOS's retry.
+          if ((error as { status?: unknown }).status === 404) return null;
+          throw error;
+        });
+      if (organization) await syncOrganization(database, organization);
       return true;
     }
     case 'organization_membership.created':
@@ -128,6 +108,20 @@ async function handleWorkOsEvent(database: CloudDatabase, event: Event): Promise
   }
 }
 
+async function syncOrganization(database: CloudDatabase, organization: Organization): Promise<void> {
+  await database.upsertOrganization({
+    workosOrganizationId: organization.id,
+    name: organization.name,
+    plan: metadataPlan(organization.metadata),
+    planSource: 'workos',
+    stripeCustomerId: organization.stripeCustomerId ?? null,
+    domains: organizationDomains(organization),
+    metadata: organization.metadata,
+  });
+  const entitlements = metadataEntitlements(organization.metadata);
+  if (entitlements) await database.setOrganizationEntitlements(organization.id, entitlements, 'workos');
+}
+
 export function createWebhookRoutes({ database }: WebhookDeps): Hono {
   const webhookRoutes = new Hono();
 
@@ -148,14 +142,19 @@ export function createWebhookRoutes({ database }: WebhookDeps): Hono {
   return webhookRoutes;
 }
 
-function metadataPlan(metadata: Record<string, string> | undefined): string {
+// Metadata that does not name a plan or entitlements says nothing about
+// them: null leaves what sign-in claims (or an earlier event) stored. To
+// take a plan away, set it to `free`.
+
+function metadataPlan(metadata: Record<string, string> | undefined): string | null {
   const plan = metadata?.plan?.toLowerCase();
+  if (plan === undefined) return null;
   return plan === 'enterprise' || plan === 'pro' ? plan : 'free';
 }
 
-function metadataEntitlements(metadata: Record<string, string> | undefined): string[] {
+function metadataEntitlements(metadata: Record<string, string> | undefined): string[] | null {
   const raw = metadata?.entitlements;
-  if (!raw) return [];
+  if (raw === undefined) return null;
   return raw
     .split(',')
     .map((item) => item.trim())

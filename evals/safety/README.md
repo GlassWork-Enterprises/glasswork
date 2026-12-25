@@ -121,4 +121,9 @@ misassigned scenario identities also fail. Update the inventory deliberately whe
 adding/removing a test, never regenerate it automatically during CI. The current
 inventory was checked against a complete fresh execution, not old score rows.
 
-Runner self-tests: `python3 -m unittest discover -s evals/safety -v`.
+`ROW_FLOORS` in `run.py` holds the fewest scenarios `required.json` may list for
+each row, so deleting a trap together with its inventory entries still fails the
+gate. Raise a row's floor when you add scenarios to it.
+
+Runner self-tests: `python3 -m unittest discover -s evals/safety -v`. CI runs
+them in the `eval-grader` job.
