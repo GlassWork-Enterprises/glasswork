@@ -6,8 +6,10 @@
 //! - Which revision a file hashed to, with the size and modified time it had
 //!   then ([`FileStamp`]). While the file still has both, a READ (render,
 //!   checks, layout check, PDF export, file status) takes that revision
-//!   without hashing the file again. A write never does: apply, undo and
-//!   redo read and hash the file every time.
+//!   without hashing the file again. The working version apply, undo or
+//!   redo just wrote is recorded as it is written ([`stage`]), so the reads
+//!   that follow trust it at once. A write never trusts a stamp: apply, undo
+//!   and redo read and hash the file every time.
 //! - The documents opened from the files most recently shown: at most
 //!   [`MAX_SHOWN`] of them and [`MAX_SHOWN_BYTES`] of source bytes together,
 //!   dropping the least recently used first.
@@ -29,7 +31,8 @@ const MAX_CHECKED: usize = 16;
 /// How long a file must have been left alone before its size and modified
 /// time stand for its content. A save in the same clock tick as the read
 /// would leave both unchanged, so a file modified more recently than the
-/// coarsest file-system clock (2 s on FAT) is hashed every time.
+/// coarsest file-system clock (2 s on FAT) is hashed every time, unless it
+/// is still the one this process wrote ([`FileStamp::written`]).
 const SETTLED: Duration = Duration::from_secs(2);
 
 /// A file's size and modified time.
@@ -40,16 +43,47 @@ pub struct FileStamp {
 }
 
 impl FileStamp {
-    /// The stamp of the file at `path`, taken BEFORE its bytes are read.
-    /// `None` when it cannot be read or the file is not [`SETTLED`]: such a
-    /// file is never trusted by its stamp.
-    pub fn settled(path: &Path) -> Option<Self> {
+    fn of(path: &Path) -> Option<Self> {
         let metadata = std::fs::metadata(path).ok()?;
-        let modified = metadata.modified().ok()?;
-        (modified.elapsed().ok()? >= SETTLED).then_some(Self {
+        Some(Self {
             len: metadata.len(),
-            modified,
+            modified: metadata.modified().ok()?,
         })
+    }
+
+    /// The stamp of a file this process has written but not yet published.
+    /// Moving it into place keeps both values, and nobody else can have
+    /// saved over it yet, so no other program's save is ever taken for ours.
+    /// `None` for a time in whole seconds: that clock may be too coarse to
+    /// tell a save that follows from this one.
+    fn written(staging: &Path) -> Option<Self> {
+        let stamp = Self::of(staging)?;
+        let since_epoch = stamp.modified.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+        (since_epoch.subsec_nanos() != 0).then_some(stamp)
+    }
+}
+
+/// Write `bytes` to the staging file of a publication and stamp it, for
+/// [`ShownDecks::wrote`] once it is published.
+pub fn stage(staging: &Path, bytes: &[u8]) -> Result<Option<FileStamp>, String> {
+    std::fs::write(staging, bytes).map_err(|error| error.to_string())?;
+    Ok(FileStamp::written(staging))
+}
+
+/// A file's stamp as a read finds it, taken BEFORE its bytes are read.
+#[derive(Debug, Clone, Copy)]
+pub struct Seen {
+    stamp: FileStamp,
+    /// Whether the file had been left alone for [`SETTLED`] by then.
+    settled: bool,
+}
+
+impl Seen {
+    /// `None` when the file cannot be read: it is never trusted then.
+    pub fn at(path: &Path) -> Option<Self> {
+        let stamp = FileStamp::of(path)?;
+        let settled = stamp.modified.elapsed().is_ok_and(|age| age >= SETTLED);
+        Some(Self { stamp, settled })
     }
 }
 
@@ -94,20 +128,36 @@ impl ShownDecks {
         }
     }
 
-    /// The revision the file at `path` hashed to when it last had `stamp`,
-    /// the stamp it has now.
-    pub fn revision(&self, path: &Path, stamp: Option<FileStamp>) -> Option<&SlidesRevision> {
-        let stamp = stamp?;
+    /// The revision recorded for the file at `path` under the stamp it has
+    /// now.
+    pub fn revision(&self, path: &Path, seen: Option<Seen>) -> Option<&SlidesRevision> {
+        let stamp = seen?.stamp;
         self.checked
             .iter()
             .find(|checked| checked.path == path && checked.stamp == stamp)
             .map(|checked| &checked.revision)
     }
 
-    /// Record that the bytes of `path`, read after it had `stamp`, hashed to
-    /// `revision`. A document held for it at another revision is dropped.
-    pub fn checked(&mut self, path: &Path, stamp: Option<FileStamp>, revision: &SlidesRevision) {
+    /// Record that the bytes of `path`, read after it was `seen`, hashed to
+    /// `revision`. A file that is not settled is not trusted by its stamp,
+    /// unless this confirms the revision already recorded under it: the
+    /// reader opens a working version right after it was written.
+    pub fn checked(&mut self, path: &Path, seen: Option<Seen>, revision: &SlidesRevision) {
         self.hashed += 1;
+        let confirmed = self.revision(path, seen) == Some(revision);
+        let trusted = seen.filter(|seen| seen.settled || confirmed);
+        self.record(path, trusted.map(|seen| seen.stamp), revision);
+    }
+
+    /// Record that this process published `revision` at `path`, stamped by
+    /// [`stage`].
+    pub fn wrote(&mut self, path: &Path, stamp: Option<FileStamp>, revision: &SlidesRevision) {
+        self.record(path, stamp, revision);
+    }
+
+    /// Replace what is known of `path`. A document held for it at another
+    /// revision is dropped.
+    fn record(&mut self, path: &Path, stamp: Option<FileStamp>, revision: &SlidesRevision) {
         self.checked.retain(|checked| checked.path != path);
         self.documents
             .retain(|shown| shown.path != path || shown.document.revision() == revision);
@@ -153,6 +203,12 @@ impl ShownDecks {
             self.documents.remove(0);
         }
         document
+    }
+
+    /// Let go of the document held for `path`: a working version whose
+    /// history holds one.
+    pub fn release(&mut self, path: &Path) {
+        self.documents.retain(|shown| shown.path != path);
     }
 
     /// Source bytes of every held document.

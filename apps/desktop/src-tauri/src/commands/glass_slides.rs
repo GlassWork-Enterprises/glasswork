@@ -11,7 +11,7 @@ use crate::glass_slides_pdf::{PdfBrowser, PinnedChromium, SlidesPdfExport};
 use crate::headless::ChromiumStatus;
 use serde::{Deserialize, Serialize};
 use sessions::{refused, save_working_version, WorkingSessions, HISTORY_RELEASED};
-use shown::{FileStamp, ShownDecks};
+use shown::{stage, Seen, ShownDecks};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -236,14 +236,14 @@ fn open(
     }
     let opened = || {
         let source = path(value)?;
-        let stamp = FileStamp::settled(&source);
+        let seen = Seen::at(&source);
         let document = SlidesDocument::open(
             std::fs::read(&source).map_err(|error| crate::utils::describe_read_error(&error))?,
         )
         .map_err(|error| error.to_string())?;
         let descriptor = document.descriptor().clone();
         if let Ok(mut decks) = decks.lock() {
-            decks.checked(&source, stamp, &descriptor.revision);
+            decks.checked(&source, seen, &descriptor.revision);
             if sessions
                 .try_lock()
                 .is_ok_and(|sessions| !sessions.is_forked(&source))
@@ -258,7 +258,8 @@ fn open(
 
 /// How a read learned that the file is the revision the caller shows.
 enum Checked {
-    /// It has the size and modified time it had when it last hashed to it.
+    /// It has the size and modified time it had when it last hashed to it,
+    /// or when this process wrote it.
     Unchanged,
     /// Its bytes, just read, hash to it.
     Read(Vec<u8>),
@@ -266,24 +267,24 @@ enum Checked {
 
 /// Whether the file at `source` is `expected`, or `None` when it is another
 /// revision. Reads and hashes the file unless its size and modified time are
-/// those it was last hashed with (`shown`).
+/// those it was last hashed or written with (`shown`).
 fn check(
     source: &Path,
     expected: &SlidesRevision,
     decks: &Mutex<ShownDecks>,
 ) -> Result<Option<Checked>, String> {
-    let stamp = FileStamp::settled(source);
+    let seen = Seen::at(source);
     let known = decks
         .lock()
         .ok()
-        .and_then(|decks| decks.revision(source, stamp).cloned());
+        .and_then(|decks| decks.revision(source, seen).cloned());
     if let Some(known) = known {
         return Ok((&known == expected).then_some(Checked::Unchanged));
     }
     let bytes = std::fs::read(source).map_err(|error| crate::utils::describe_read_error(&error))?;
     let revision = SlidesRevision::of(&bytes);
     if let Ok(mut decks) = decks.lock() {
-        decks.checked(source, stamp, &revision);
+        decks.checked(source, seen, &revision);
     }
     Ok((&revision == expected).then_some(Checked::Read(bytes)))
 }
@@ -329,6 +330,11 @@ fn shown<'a>(
     changed: &str,
 ) -> Result<Shown<'a>, String> {
     if let Some(document) = held.and_then(|held| held.held(source, revision)) {
+        // One may be held from a render that ran while an apply was busy or
+        // after the history was released.
+        if let Ok(mut decks) = decks.lock() {
+            decks.release(source);
+        }
         return Ok(Shown::Working(document));
     }
     let kept = decks
@@ -627,7 +633,7 @@ pub async fn glass_slides_open_external(
 pub async fn glass_slides_apply(
     request: SlidesApplyRequest,
 ) -> Result<SlidesApplyResponse, String> {
-    tauri::async_runtime::spawn_blocking(move || apply(request, working_sessions()))
+    tauri::async_runtime::spawn_blocking(move || apply(request, working_sessions(), shown_decks()))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -637,9 +643,11 @@ pub async fn glass_slides_apply(
 pub async fn glass_slides_insert_image(
     request: SlidesInsertImageRequest,
 ) -> Result<SlidesApplyResponse, String> {
-    tauri::async_runtime::spawn_blocking(move || insert_image(request, working_sessions()))
-        .await
-        .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        insert_image(request, working_sessions(), shown_decks())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -648,7 +656,12 @@ pub async fn glass_slides_undo(
     request: SlidesHistoryRequest,
 ) -> Result<SlidesHistoryResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        step(request, HistoryStep::Undo, working_sessions())
+        step(
+            request,
+            HistoryStep::Undo,
+            working_sessions(),
+            shown_decks(),
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -660,7 +673,12 @@ pub async fn glass_slides_redo(
     request: SlidesHistoryRequest,
 ) -> Result<SlidesHistoryResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        step(request, HistoryStep::Redo, working_sessions())
+        step(
+            request,
+            HistoryStep::Redo,
+            working_sessions(),
+            shown_decks(),
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -677,9 +695,13 @@ fn host_actor() -> String {
 /// The opened presentation is never written: a verified batch lands in the
 /// next free `_vNN` sibling, or — in an editing session — in the working
 /// version this process forked earlier. No output path comes from the wire.
+/// `decks` learns the working version just written, so the renders that
+/// follow need not hash it; the bytes a batch builds on are always read and
+/// hashed here.
 fn apply(
     request: SlidesApplyRequest,
     sessions: &Mutex<WorkingSessions>,
+    decks: &Mutex<ShownDecks>,
 ) -> Result<SlidesApplyResponse, String> {
     let source = path(&request.path)?;
     let mut transaction = request.transaction;
@@ -695,12 +717,18 @@ fn apply(
         if transaction.base_revision != SlidesRevision::of(&bytes) {
             return Err("Presentation changed outside GlassWork; reload before applying".into());
         }
+        let mut stamp = None;
         let receipt = sessions
             .resume(&source, &bytes)?
             .apply_if(&transaction, |written, _| {
-                save_working_version(&source, &bytes, written.source_bytes()).map_err(refused)
+                stamp = save_working_version(&source, &bytes, written.source_bytes())
+                    .map_err(refused)?;
+                Ok(())
             })
             .map_err(|error| error.to_string())?;
+        if let Ok(mut decks) = decks.lock() {
+            decks.wrote(&source, stamp, &receipt.output_revision);
+        }
         (source, receipt)
     } else if request.save == SlidesSaveMode::WorkingVersion {
         let document = SlidesDocument::open(bytes).map_err(|error| error.to_string())?;
@@ -709,16 +737,20 @@ fn apply(
         let receipt = history
             .apply_if(&transaction, |written, _| {
                 forked = Some(
-                    crate::storage::artifact_versions::write_next_version(
+                    crate::storage::artifact_versions::write_next_version_with(
                         &source,
-                        written.source_bytes(),
+                        |staging| stage(staging, written.source_bytes()),
+                        |_| Ok(()),
                     )
                     .map_err(refused)?,
                 );
                 Ok(())
             })
             .map_err(|error| error.to_string())?;
-        let forked = forked.ok_or("The batch changed nothing; no file was written")?;
+        let (forked, stamp) = forked.ok_or("The batch changed nothing; no file was written")?;
+        if let Ok(mut decks) = decks.lock() {
+            decks.wrote(&forked, stamp, &receipt.output_revision);
+        }
         sessions.insert(forked.clone(), history);
         (forked, receipt)
     } else {
@@ -756,6 +788,7 @@ fn apply(
 fn insert_image(
     request: SlidesInsertImageRequest,
     sessions: &Mutex<WorkingSessions>,
+    decks: &Mutex<ShownDecks>,
 ) -> Result<SlidesApplyResponse, String> {
     let image_path = PathBuf::from(request.image_path.trim());
     let is_image = image_path
@@ -804,6 +837,7 @@ fn insert_image(
             save: request.save,
         },
         sessions,
+        decks,
     )?;
     for edit in &mut response.transaction.edits {
         if let SlidesOperation::InsertImage { image, .. } = edit {
@@ -815,11 +849,13 @@ fn insert_image(
 
 /// Restore the working version to the bytes before (undo) or after (redo)
 /// one applied batch. Refuses for a file this process did not fork, a file
-/// changed on disk, or a history released to bound memory.
+/// changed on disk, or a history released to bound memory. `decks` learns
+/// the file it wrote, as in `apply`.
 fn step(
     request: SlidesHistoryRequest,
     direction: HistoryStep,
     sessions: &Mutex<WorkingSessions>,
+    decks: &Mutex<ShownDecks>,
 ) -> Result<SlidesHistoryResponse, String> {
     let source = path(&request.path)?;
     let mut sessions = lock(sessions)?;
@@ -852,20 +888,26 @@ fn step(
         .document()
         .map_err(|error| error.to_string())?
         .source_bytes();
-    if let Err(error) = save_working_version(&source, &bytes, restored) {
-        // Nothing was written: step the history back so it still
-        // describes the file. If that fails too, say so now; the next
-        // step would refuse on the live-revision check anyway.
-        let rolled_back = match direction {
-            HistoryStep::Undo => history.redo(&moved),
-            HistoryStep::Redo => history.undo(&moved),
-        };
-        return Err(match rolled_back {
-            Ok(_) => error,
-            Err(_) => format!(
-                "{error}. This file no longer matches its undo history. Earlier files are in Versions"
-            ),
-        });
+    let stamp = match save_working_version(&source, &bytes, restored) {
+        Ok(stamp) => stamp,
+        Err(error) => {
+            // Nothing was written: step the history back so it still
+            // describes the file. If that fails too, say so now; the next
+            // step would refuse on the live-revision check anyway.
+            let rolled_back = match direction {
+                HistoryStep::Undo => history.redo(&moved),
+                HistoryStep::Redo => history.undo(&moved),
+            };
+            return Err(match rolled_back {
+                Ok(_) => error,
+                Err(_) => format!(
+                    "{error}. This file no longer matches its undo history. Earlier files are in Versions"
+                ),
+            });
+        }
+    };
+    if let Ok(mut decks) = decks.lock() {
+        decks.wrote(&source, stamp, &moved);
     }
     let (can_undo, can_redo) = sessions.steps(&source);
     Ok(SlidesHistoryResponse {
@@ -1201,6 +1243,7 @@ mod session_tests {
                 save,
             },
             sessions,
+            &Mutex::default(),
         )
     }
 
@@ -1216,6 +1259,7 @@ mod session_tests {
             },
             direction,
             sessions,
+            &Mutex::default(),
         )
     }
 
@@ -1247,7 +1291,8 @@ mod session_tests {
             }))
             .unwrap()
         };
-        let response = insert_image(request(&source, &image_path), &sessions).unwrap();
+        let response =
+            insert_image(request(&source, &image_path), &sessions, &Mutex::default()).unwrap();
         assert!(response.receipt.verification.passed);
         assert!(!response.saved_in_place && response.can_undo);
         assert_ne!(response.path, source);
@@ -1281,7 +1326,12 @@ mod session_tests {
             ledger.len()
         );
         // A second picture saves into the working version, and undoes.
-        let second = insert_image(request(&response.path, &image_path), &sessions).unwrap();
+        let second = insert_image(
+            request(&response.path, &image_path),
+            &sessions,
+            &Mutex::default(),
+        )
+        .unwrap();
         assert!(second.saved_in_place && second.can_undo);
         assert_eq!(
             SlidesDocument::open(bytes(&response.path))
@@ -1305,18 +1355,21 @@ mod session_tests {
 
         let text = dir.path().join("notes.txt");
         std::fs::write(&text, "not an image").unwrap();
-        let error = insert_image(request(&source, &text), &sessions).unwrap_err();
+        let error =
+            insert_image(request(&source, &text), &sessions, &Mutex::default()).unwrap_err();
         assert!(error.contains("Choose a PNG or JPEG"), "{error}");
         let disguised = dir.path().join("fake.png");
         std::fs::write(&disguised, "not an image").unwrap();
-        let error = insert_image(request(&source, &disguised), &sessions).unwrap_err();
+        let error =
+            insert_image(request(&source, &disguised), &sessions, &Mutex::default()).unwrap_err();
         assert!(error.contains("Only PNG and JPEG"), "{error}");
         let huge = dir.path().join("huge.jpg");
         std::fs::File::create(&huge)
             .unwrap()
             .set_len(RESOURCE_LIMITS.max_image_preview_bytes as u64 + 1)
             .unwrap();
-        let error = insert_image(request(&source, &huge), &sessions).unwrap_err();
+        let error =
+            insert_image(request(&source, &huge), &sessions, &Mutex::default()).unwrap_err();
         assert!(error.contains("larger than 8 MiB"), "{error}");
         // Only the source, the picture files and the one working version.
         let decks = std::fs::read_dir(dir.path())
@@ -1346,7 +1399,7 @@ mod session_tests {
             "save": "working_version",
         }))
         .unwrap();
-        let first = apply(request, &sessions).unwrap();
+        let first = apply(request, &sessions, &Mutex::default()).unwrap();
         let fork = dir.path().join("board_v02.pptx");
         assert_eq!(first.path, fork.to_string_lossy());
         assert!(!first.saved_in_place);
@@ -1499,6 +1552,7 @@ mod session_tests {
                 save: SlidesSaveMode::WorkingVersion,
             },
             &sessions,
+            &Mutex::default(),
         )
         .unwrap_err();
         assert!(error.contains("changed outside GlassWork"), "{error}");
@@ -1509,6 +1563,7 @@ mod session_tests {
             },
             HistoryStep::Undo,
             &sessions,
+            &Mutex::default(),
         )
         .unwrap_err();
         assert!(error.contains("changed outside GlassWork"), "{error}");
@@ -1769,6 +1824,45 @@ mod shown_tests {
             };
             file_status(request, &self.decks).unwrap()
         }
+        /// Retitle slide 1 of the deck `descriptor` describes, saving into
+        /// its working version.
+        fn edit(
+            &self,
+            path: &str,
+            descriptor: &SlidesDescriptor,
+            text: &str,
+        ) -> Result<SlidesApplyResponse, String> {
+            let title = descriptor.slides[0]
+                .shapes
+                .iter()
+                .find(|shape| shape.editable_text)
+                .unwrap();
+            let request = SlidesApplyRequest {
+                path: path.into(),
+                transaction: SlidesTransaction {
+                    base_revision: descriptor.revision.clone(),
+                    actor: None,
+                    edits: vec![SlidesOperation::SetText {
+                        anchor: title.anchor.clone(),
+                        text: text.into(),
+                    }],
+                },
+                save: SlidesSaveMode::WorkingVersion,
+            };
+            apply(request, &self.sessions, &self.decks)
+        }
+        fn step(
+            &self,
+            path: &str,
+            revision: &SlidesRevision,
+            direction: HistoryStep,
+        ) -> Result<SlidesHistoryResponse, String> {
+            let request = SlidesHistoryRequest {
+                path: path.into(),
+                expected_revision: revision.clone(),
+            };
+            step(request, direction, &self.sessions, &self.decks)
+        }
         /// (files hashed, documents opened) for reading so far.
         fn counts(&self) -> (usize, usize) {
             self.decks.lock().unwrap().counts()
@@ -1921,29 +2015,181 @@ mod shown_tests {
         let source = deck(&dir, "board.pptx", REPORT, 60);
         let reader = Reader::new(ShownDecks::default());
         let descriptor = reader.open(&source);
-        let title = descriptor.slides[0]
-            .shapes
-            .iter()
-            .find(|shape| shape.editable_text)
-            .unwrap();
-        let request = SlidesApplyRequest {
-            path: source.clone(),
-            transaction: SlidesTransaction {
-                base_revision: descriptor.revision.clone(),
-                actor: None,
-                edits: vec![SlidesOperation::SetText {
-                    anchor: title.anchor.clone(),
-                    text: "Edited".into(),
-                }],
-            },
-            save: SlidesSaveMode::WorkingVersion,
-        };
-        let fork = apply(request, &reader.sessions).unwrap().path;
+        let fork = reader.edit(&source, &descriptor, "Edited").unwrap().path;
         let forked = reader.open(&fork);
         reader.render(&fork, &forked.revision, 0).unwrap();
         let decks = reader.decks.lock().unwrap();
         assert_eq!(decks.held(), [Path::new(&source)]);
         assert_eq!(decks.counts().1, 1);
+        drop(decks);
+
+        // A render while an apply holds the sessions opens the file and
+        // holds it; the next one that finds the history lets it go.
+        let busy = reader.sessions.lock().unwrap();
+        reader.render(&fork, &forked.revision, 0).unwrap();
+        drop(busy);
+        assert_eq!(reader.decks.lock().unwrap().held().len(), 2);
+        reader.render(&fork, &forked.revision, 1).unwrap();
+        let decks = reader.decks.lock().unwrap();
+        assert_eq!(decks.held(), [Path::new(&source)]);
+    }
+
+    /// The reader's own flow: a batch, the reopen that follows it, then
+    /// slide changes, all within moments of the write. No slide change
+    /// hashes or opens the file, after a fork, a batch saved in place, an
+    /// undo or a redo, and each draws what a fresh open of the file draws.
+    #[test]
+    fn ten_slide_changes_right_after_an_apply_hash_the_file_zero_times() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = deck(&dir, "board.pptx", REPORT, 60);
+        let reader = Reader::new(ShownDecks::default());
+        let ten_changes = |path: &str, revision: &SlidesRevision| {
+            let bytes = std::fs::read(path).unwrap();
+            assert_eq!(revision, &SlidesRevision::of(&bytes));
+            let fresh = SlidesDocument::open(bytes).unwrap();
+            let slides = fresh.descriptor().slides.len();
+            let before = reader.counts();
+            for change in 0..10 {
+                let slide = change % slides;
+                let shown = reader.render(path, revision, slide).unwrap();
+                let reopened = fresh
+                    .render_with(slide, SlideFaceEmbedding::Referenced)
+                    .unwrap();
+                assert_eq!(shown.render.svg, reopened.svg, "slide {slide}");
+            }
+            assert_eq!(reader.status(path, revision), "unchanged");
+            assert_eq!(reader.counts(), before, "a slide change read the file");
+        };
+
+        let forked = reader
+            .edit(&source, &reader.open(&source), "First")
+            .unwrap();
+        let fork = forked.path;
+        assert!(!forked.saved_in_place);
+        ten_changes(&fork, &forked.receipt.output_revision);
+        // Reopening hashes the file once and keeps the trust.
+        let descriptor = reader.open(&fork);
+        ten_changes(&fork, &descriptor.revision);
+
+        let second = reader.edit(&fork, &descriptor, "Second").unwrap();
+        assert!(second.saved_in_place);
+        let second = second.receipt.output_revision;
+        ten_changes(&fork, &second);
+        let undone = reader.step(&fork, &second, HistoryStep::Undo).unwrap();
+        assert_eq!(undone.revision, descriptor.revision);
+        ten_changes(&fork, &undone.revision);
+        let redone = reader
+            .step(&fork, &undone.revision, HistoryStep::Redo)
+            .unwrap();
+        assert_eq!(redone.revision, second);
+        ten_changes(&fork, &redone.revision);
+    }
+
+    /// Another program saves over a working version moments after this
+    /// process wrote it: the next slide change refuses, whether the save
+    /// changed the file's size or only its modified time.
+    #[test]
+    fn a_working_version_saved_over_by_another_program_refuses_the_next_slide_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = deck(&dir, "board.pptx", REPORT, 60);
+        let reader = Reader::new(ShownDecks::default());
+        let original = reader.open(&source);
+        let save = |path: &str, bytes: &[u8], modified: SystemTime| {
+            std::fs::write(path, bytes).unwrap();
+            let file = std::fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(modified).unwrap();
+        };
+        let written = |path: &str| std::fs::metadata(path).unwrap().modified().unwrap();
+        // Another size under our modified time, on a version just written.
+        let forked = reader.edit(&source, &original, "Ours").unwrap();
+        let (fork, revision) = (forked.path, forked.receipt.output_revision);
+        reader.render(&fork, &revision, 1).unwrap();
+        let theirs = retitled("Saved by another program");
+        assert_ne!(std::fs::metadata(&fork).unwrap().len(), theirs.len() as u64);
+        save(&fork, &theirs, written(&fork));
+        assert_eq!(reader.render(&fork, &revision, 0).unwrap_err(), CHANGED);
+        assert_eq!(reader.status(&fork, &revision), "changed");
+
+        // The same size, 20 ms after our write, on another.
+        let forked = reader.edit(&source, &original, "Ours again").unwrap();
+        let (fork, revision) = (forked.path, forked.receipt.output_revision);
+        reader.render(&fork, &revision, 1).unwrap();
+        let ours = std::fs::read(&fork).unwrap();
+        let mut same_size = ours.clone();
+        *same_size.last_mut().unwrap() ^= 1;
+        save(
+            &fork,
+            &same_size,
+            written(&fork) + Duration::from_millis(20),
+        );
+        assert_eq!(reader.render(&fork, &revision, 0).unwrap_err(), CHANGED);
+        assert_eq!(reader.status(&fork, &revision), "changed");
+
+        // A file this process did not just write is never trusted that
+        // early, not even ours put back by another program.
+        save(&fork, &ours, SystemTime::now());
+        let (hashed, _) = reader.counts();
+        reader.render(&fork, &revision, 0).unwrap();
+        reader.render(&fork, &revision, 1).unwrap();
+        assert_eq!(reader.counts().0, hashed + 2);
+
+        // And long after the write.
+        save(
+            &fork,
+            &same_size,
+            SystemTime::now() - Duration::from_secs(60),
+        );
+        assert_eq!(reader.render(&fork, &revision, 0).unwrap_err(), CHANGED);
+    }
+
+    /// Apply, undo and redo hash the file however much a read trusts it:
+    /// they refuse a change that keeps the size and modified time of the
+    /// file this process wrote, and write nothing.
+    #[test]
+    fn apply_undo_and_redo_never_trust_the_stamp_of_a_working_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = deck(&dir, "board.pptx", REPORT, 60);
+        let reader = Reader::new(ShownDecks::default());
+        let forked = reader
+            .edit(&source, &reader.open(&source), "First")
+            .unwrap();
+        let fork = forked.path;
+        let first = reader.open(&fork);
+        let second = reader.edit(&fork, &first, "Second").unwrap();
+        // One batch to undo and one to redo.
+        reader
+            .step(&fork, &second.receipt.output_revision, HistoryStep::Undo)
+            .unwrap();
+        let ours = std::fs::read(&fork).unwrap();
+        let modified = std::fs::metadata(&fork).unwrap().modified().unwrap();
+        let mut theirs = ours.clone();
+        *theirs.last_mut().unwrap() ^= 1;
+        let save = |bytes: &[u8]| {
+            std::fs::write(&fork, bytes).unwrap();
+            let file = std::fs::File::options().write(true).open(&fork).unwrap();
+            file.set_modified(modified).unwrap();
+        };
+        save(&theirs);
+        assert_eq!(reader.status(&fork, &first.revision), "unchanged");
+
+        for direction in [HistoryStep::Undo, HistoryStep::Redo] {
+            let error = reader.step(&fork, &first.revision, direction).unwrap_err();
+            assert!(error.contains("changed outside GlassWork"), "{error}");
+        }
+        let error = reader.edit(&fork, &first, "Third").unwrap_err();
+        assert!(error.contains("changed outside GlassWork"), "{error}");
+        assert_eq!(std::fs::read(&fork).unwrap(), theirs);
+
+        // Ours back in place, both still work.
+        save(&ours);
+        let redone = reader
+            .step(&fork, &first.revision, HistoryStep::Redo)
+            .unwrap();
+        assert_eq!(redone.revision, second.receipt.output_revision);
+        reader
+            .step(&fork, &redone.revision, HistoryStep::Undo)
+            .unwrap();
+        assert_eq!(std::fs::read(&fork).unwrap(), ours);
     }
 }
 
@@ -1955,8 +2201,9 @@ mod perf {
     //! been left alone for two seconds (these decks are written just before
     //! they are timed, so `record_command_costs` times the hashing path; see
     //! `record_slide_change_costs`). A render of a working version whose
-    //! history is held (`render_working_version_command_ms`) hashes the file
-    //! and renders from that history. Every response crosses IPC as JSON. A render's payload is timed
+    //! history is held (`render_working_version_command_ms`) renders from that
+    //! history and, right after the apply that wrote it, trusts its stamp.
+    //! Every response crosses IPC as JSON. A render's payload is timed
     //! and sized with its faces already cached, as every render after the
     //! first of each face is; `first_render_payload_bytes` carries them.
     //! This records the numbers behind

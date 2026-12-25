@@ -17,10 +17,12 @@
 //! [`save_working_version`]; moving all three onto one helper is a
 //! follow-up, not this module's job.
 
+use super::shown::{stage, FileStamp};
 use crate::glass_slides::{
     EditSessionError, EditSessionErrorCode, SlidesDocument, SlidesRevision, SlidesSession,
     SlidesSessionLimits,
 };
+use crate::storage::artifact_versions::{publish_artifact_with, ArtifactPublication};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -193,8 +195,12 @@ impl WorkingSessions {
 /// Replace a working version with new bytes — but only if the file still
 /// holds exactly the bytes the change was composed against. This closes the
 /// gap between that read and the write, so another program's save is never
-/// silently overwritten.
-pub fn save_working_version(path: &Path, read: &[u8], bytes: &[u8]) -> Result<(), String> {
+/// silently overwritten. Returns the stamp of the file it wrote.
+pub fn save_working_version(
+    path: &Path,
+    read: &[u8],
+    bytes: &[u8],
+) -> Result<Option<FileStamp>, String> {
     let on_disk = std::fs::read(path)
         .map_err(|error| format!("Could not re-read the presentation: {error}"))?;
     if on_disk != read {
@@ -203,8 +209,11 @@ pub fn save_working_version(path: &Path, read: &[u8], bytes: &[u8]) -> Result<()
                 .into(),
         );
     }
-    crate::utils::write_file_atomically(path, bytes)
-        .map_err(|error| format!("Could not save the working version: {error}"))
+    publish_artifact_with(path, ArtifactPublication::Replace, |staging| {
+        stage(staging, bytes)
+    })
+    .map(|(_, stamp)| stamp)
+    .map_err(|error| format!("Could not save the working version: {error}"))
 }
 
 /// An `EditSession` admission refusal carrying a host message verbatim.
