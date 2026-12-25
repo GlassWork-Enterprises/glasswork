@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. Arithmetic without a finite result is an error.
+// See ../PATCHES.md (patch 14). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use crate::{
     calc_result::CalcResult,
     cast::{array_node_to_string, NumberOrArray, StringOrArray, ValueOrArray},
@@ -37,6 +42,28 @@ fn to_f64(value: &ArrayNode) -> Result<f64, Error> {
     }
 }
 
+/// GlassWork patch 14: a result that is not a finite number is `#NUM!`.
+/// Upstream returned infinity and NaN as numbers, which show as `#NUM!` but
+/// which IFERROR and ISERROR do not see.
+fn finite(value: f64) -> Result<f64, Error> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(Error::NUM)
+    }
+}
+
+/// GlassWork patch 14: `x` to the power of `y`, for both `^` and POWER.
+pub(crate) fn power(x: f64, y: f64) -> Result<f64, Error> {
+    if x == 0.0 && y == 0.0 {
+        Err(Error::NUM)
+    } else if x == 0.0 && y < 0.0 {
+        Err(Error::DIV)
+    } else {
+        finite(x.powf(y))
+    }
+}
+
 impl<'a> Model<'a> {
     /// Applies `op` element‐wise for arrays/numbers.
     pub(crate) fn handle_arithmetic(
@@ -46,6 +73,7 @@ impl<'a> Model<'a> {
         cell: CellReferenceIndex,
         op: &dyn Fn(f64, f64) -> Result<f64, Error>,
     ) -> CalcResult {
+        let op = |left, right| op(left, right).and_then(finite);
         let l = match self.get_number_or_array(left, cell) {
             Ok(f) => f,
             Err(s) => {

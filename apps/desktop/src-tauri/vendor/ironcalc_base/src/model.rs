@@ -1,8 +1,8 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. It adds `Model::evaluate_dirty_cells`, and it
-// evaluates external-workbook references as #N/IMPL! instead of #REF!; see
-// ../PATCHES.md (patches 1 and 2). Redistributed under the MIT license,
-// elected from upstream's "MIT OR Apache-2.0" offer.
+// evaluates external-workbook references as #N/IMPL! instead of #REF!, and `^`
+// types its errors; see ../PATCHES.md (patches 1, 2 and 14). Redistributed
+// under the MIT license, elected from upstream's "MIT OR Apache-2.0" offer.
 
 #![deny(missing_docs)]
 
@@ -11,6 +11,7 @@ use std::vec::Vec;
 
 use crate::expressions::parser::static_analysis::run_static_analysis_on_node;
 use crate::{
+    arithmetic::power,
     calc_result::{CalcResult, Range},
     cell::CellValue,
     constants::{self, LAST_COLUMN, LAST_ROW},
@@ -693,9 +694,8 @@ impl<'a> Model<'a> {
                     }
                 }),
             },
-            OpPowerKind { left, right } => {
-                self.handle_arithmetic(left, right, cell, &|f1, f2| Ok(f1.powf(f2)))
-            }
+            // GlassWork patch 14: `^` types its errors, as POWER does.
+            OpPowerKind { left, right } => self.handle_arithmetic(left, right, cell, &power),
             FunctionKind { kind, args } => self.evaluate_function(kind, args, cell),
             NamedFunctionKind { name, args, id } => {
                 let lambda_result = if let Some(var_id) = id {

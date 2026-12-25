@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. It registers GlassWork's tests; see
+// ../../PATCHES.md (patches 13 and 14). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 mod conditional_formatting;
 mod test_actions;
 mod test_arabic_roman;
@@ -127,6 +132,7 @@ mod test_log10;
 mod test_mod_quotient;
 mod test_networkdays;
 mod test_now;
+mod test_operator_semantics;
 mod test_percentage;
 mod test_range_evaluation;
 mod test_set_functions_error_handling;

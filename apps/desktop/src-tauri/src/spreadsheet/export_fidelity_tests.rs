@@ -3364,3 +3364,82 @@ fn an_edit_rewrites_only_the_worksheets_it_reaches() {
     );
     evict_session(&model);
 }
+
+// ── Operator grouping ──────────────────────────────────────────────
+
+/// The engine once printed `=(A1+2)%` as `=A1+2%`. The model stores the
+/// engine's print, so the wrong formula reached the saved file and, after a
+/// reload, the value on screen.
+#[test]
+fn parentheses_that_carry_meaning_survive_edit_save_and_reload() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("grouping.xlsx");
+    let mut workbook = Workbook::new();
+    let data = workbook.add_worksheet().set_name("Data").unwrap();
+    data.write_number(0, 0, 6.0).unwrap();
+    data.write_formula(
+        0,
+        1,
+        rust_xlsxwriter::Formula::new("=(A1+2)%").set_result("0.08"),
+    )
+    .unwrap();
+    workbook.save(&source).unwrap();
+    let model_id = import(dir.path(), &source);
+    // B1 keeps its text when only its input changes.
+    let mut input = text("A1", "");
+    input.value = Some(json!(8));
+    apply(&model_id, vec![set_cells("Data", vec![input])]);
+    assert_eq!(
+        projected(&model_id)["Data!B1"],
+        ("0.1".to_string(), Some("=(A1+2)%".to_string()))
+    );
+    apply(
+        &model_id,
+        vec![set_cells(
+            "Data",
+            vec![
+                formula("C1", "=(A1+2)%"),
+                formula("D1", "=\"x\"&(1<>2)"),
+                formula("E1", "=(1<2)=(3<4)"),
+                formula("F1", "=IFERROR((-8)^0.5,42)"),
+            ],
+        )],
+    );
+    let expected = [
+        ("Data!B1", "0.1", "=(A1+2)%"),
+        ("Data!C1", "0.1", "=(A1+2)%"),
+        ("Data!D1", "xTRUE", "=\"x\"&(1<>2)"),
+        // Comparisons read left to right, so the first pair carries nothing.
+        ("Data!E1", "TRUE", "=1<2=(3<4)"),
+        // Nor here: a sign binds before `^`.
+        ("Data!F1", "42", "=IFERROR(-8^0.5,42)"),
+    ];
+    let check = |cells: BTreeMap<String, (String, Option<String>)>, stage: &str| {
+        for (cell, value, formula) in expected {
+            assert_eq!(
+                cells[cell],
+                (value.to_string(), Some(formula.to_string())),
+                "{cell} {stage}"
+            );
+        }
+    };
+    check(projected(&model_id), "after an edit");
+    // A structural batch projects every cell again.
+    apply(
+        &model_id,
+        vec![SpreadsheetModelOperation::AddSheet {
+            name: "Notes".into(),
+            index: None,
+        }],
+    );
+    check(projected(&model_id), "after adding a sheet");
+    evict_session(&model_id);
+    apply(&model_id, vec![rename("Notes", "Remarks")]);
+    check(projected(&model_id), "after a reload");
+    let output = dir.path().join("grouping-out.xlsx");
+    export(&model_id, &output);
+    let xml = part(&output, "xl/worksheets/sheet1.xml");
+    assert!(cell_xml(&xml, "C1").contains("<f>(A1+2)%</f>"), "{xml}");
+    check(reimported(dir.path(), &output), "after save and reopen");
+    evict_session(&model_id);
+}
