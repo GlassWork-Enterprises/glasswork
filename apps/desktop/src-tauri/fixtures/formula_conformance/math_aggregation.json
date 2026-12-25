@@ -141,7 +141,7 @@
         "value": 170.0
       }
     },
-    "known_fail": true
+    "known_fail": false
   },
   {
     "name": "countif_text_match",

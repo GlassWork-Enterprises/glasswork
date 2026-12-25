@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. `Model` has one more field.
+// See ../PATCHES.md (patch 19). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use chrono::DateTime;
 
 use std::collections::HashMap;
@@ -695,6 +700,7 @@ impl<'a> Model<'a> {
             spill_cells: Vec::new(),
             support: HashMap::new(),
             cf_cache: HashMap::new(),
+            in_sumproduct: false,
         };
         model.parse_formulas();
         model.evaluate_conditional_formatting();

@@ -311,3 +311,48 @@ fn xlookup_reads_arrays() {
         ],
     );
 }
+
+// Patch 19
+
+#[test]
+fn column_of_a_wide_reference_is_an_array_in_sumproduct() {
+    check(
+        &[
+            ("A1", "1"),
+            ("B1", "2"),
+            ("C1", "3"),
+            ("A2", "=COLUMN(A1:C1)"),
+        ],
+        &[
+            ("=SUMPRODUCT(COLUMN(INDEX(A1:C1,1,0)))", "6"),
+            (
+                "=SUMPRODUCT({10,20,30}*2^(COLUMN(INDEX(A1:C1,1,0))-1))",
+                "170",
+            ),
+            ("=SUMPRODUCT(COLUMN(A1:C1))", "6"),
+            ("=SUMPRODUCT(A1:C1,COLUMN(A1:C1))", "14"),
+            ("=SUMPRODUCT((COLUMN(A1:C1)>1)*A1:C1)", "5"),
+            // One column is one number
+            ("=SUMPRODUCT(COLUMN(C1:C3))", "3"),
+            ("=SUMPRODUCT(COLUMN())", "26"),
+            // `@` asks for one value, and a referenced cell keeps its own
+            ("=SUMPRODUCT(@COLUMN(B1:C1))", "2"),
+            ("=SUMPRODUCT(A2)", "1"),
+        ],
+    );
+}
+
+#[test]
+fn column_outside_sumproduct_is_one_number() {
+    check(
+        &[("A1", "1"), ("B1", "2"), ("C1", "3")],
+        &[
+            ("=COLUMN(C1)", "3"),
+            ("=COLUMN(B1:C1)", "2"),
+            ("=COLUMN()", "26"),
+            ("=INDEX(A1:C1,1,COLUMN(B1:C1))", "2"),
+            ("=IFS(TRUE,COLUMN(B1:C1))", "2"),
+            ("=SUMPRODUCT(COLUMN(A1:C1))+COLUMN(B1:C1)", "8"),
+        ],
+    );
+}

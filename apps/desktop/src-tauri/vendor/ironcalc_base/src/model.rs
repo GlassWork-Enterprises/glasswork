@@ -1,7 +1,8 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. It adds `Model::evaluate_dirty_cells`, and it
-// evaluates external-workbook references as #N/IMPL! instead of #REF!, and `^`
-// types its errors; see ../PATCHES.md (patches 1, 2 and 14). Redistributed
+// evaluates external-workbook references as #N/IMPL! instead of #REF!, `^`
+// types its errors, and it tracks SUMPRODUCT arguments; see ../PATCHES.md
+// (patches 1, 2, 14 and 19). Redistributed
 // under the MIT license, elected from upstream's "MIT OR Apache-2.0" offer.
 
 #![deny(missing_docs)]
@@ -230,6 +231,9 @@ pub struct Model<'a> {
     /// Evaluated CF results per cell, keyed by (sheet_index, row, column).
     /// Rebuilt from scratch on every call to evaluate_conditional_formatting().
     pub(crate) cf_cache: HashMap<(u32, i32, i32), Vec<CfCellResult>>,
+    /// GlassWork patch 19: whether the node being evaluated is inside a SUMPRODUCT
+    /// argument of the same cell, where COLUMN gives an array.
+    pub(crate) in_sumproduct: bool,
 }
 
 // FIXME: Maybe this should be the same as CellReference
@@ -868,7 +872,13 @@ impl<'a> Model<'a> {
                         ),
                     }
                 }
-                _ => self.evaluate_node_in_context(child, cell),
+                _ => {
+                    // GlassWork patch 19: `@` asks for one value, even in SUMPRODUCT.
+                    let in_sumproduct = std::mem::replace(&mut self.in_sumproduct, false);
+                    let result = self.evaluate_node_in_context(child, cell);
+                    self.in_sumproduct = in_sumproduct;
+                    result
+                }
             },
             LambdaDefKind { parameters, body } => {
                 let id = self.get_next_lambda_id();
@@ -1439,6 +1449,14 @@ impl<'a> Model<'a> {
     // Evaluates a cell and returns the value in the cell
     // FIXME: CalcResult cannot be Array or Range, should we have a different type?
     pub(crate) fn evaluate_cell(&mut self, cell_reference: CellReferenceIndex) -> CalcResult {
+        // GlassWork patch 19: a cell that SUMPRODUCT refers to is not inside it.
+        let in_sumproduct = std::mem::replace(&mut self.in_sumproduct, false);
+        let result = self.evaluate_cell_formula(cell_reference);
+        self.in_sumproduct = in_sumproduct;
+        result
+    }
+
+    fn evaluate_cell_formula(&mut self, cell_reference: CellReferenceIndex) -> CalcResult {
         let original_cell = match self.fetch_cell(cell_reference) {
             Some(c) => c.clone(),
             None => return CalcResult::EmptyCell,
@@ -1751,6 +1769,7 @@ impl<'a> Model<'a> {
             spill_cells: Vec::new(),
             support: HashMap::new(),
             cf_cache: HashMap::new(),
+            in_sumproduct: false,
         };
 
         model.parse_formulas();

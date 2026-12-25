@@ -343,7 +343,7 @@
         "value": 6.0
       }
     },
-    "known_fail": true
+    "known_fail": false
   },
   {
     "name": "xlookup_array_if_not_found",
@@ -446,6 +446,51 @@
     "expect": {
       "cell": "Z1",
       "error": "#VALUE!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "sumproduct_of_column_of_range",
+    "cells": {
+      "A1": "1",
+      "B1": "2",
+      "C1": "3",
+      "Z1": "=SUMPRODUCT(A1:C1,COLUMN(A1:C1))"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 14.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "sumproduct_of_column_of_one_column",
+    "cells": {
+      "Z1": "=SUMPRODUCT(COLUMN(C1:C3))"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 3.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "column_of_tall_range",
+    "cells": {
+      "Z1": "=COLUMN(C1:C3)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 3.0
+      }
     },
     "known_fail": false
   }

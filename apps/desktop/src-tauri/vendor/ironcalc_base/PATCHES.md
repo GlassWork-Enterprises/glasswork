@@ -212,6 +212,17 @@ patches 7, 13, 14 and later ones by both.
     anything else, ignoring if-not-found; its lookup and return arguments may
     now each be a range or an array. Its search code is unchanged.
 
+19. **COLUMN of several columns in SUMPRODUCT** (`src/model.rs`,
+    `src/new_empty.rs`, `src/functions/math_and_trigonometry/sumproduct.rs`,
+    `src/functions/lookup_and_reference/mod.rs`). COLUMN gave only the first
+    column of a wide reference, so `SUMPRODUCT(COLUMN(A1:C1))` was 1, not 6.
+    Inside a SUMPRODUCT argument it is now a row with each column number; `@`
+    and referenced cells still give one value. IronCalc 0.9.1 returns the array
+    everywhere, but 0.8.3 rejects arrays as single-value arguments and panics
+    when IFS or SWITCH returns one, so elsewhere COLUMN still gives the first
+    column. ROW has the same limit and is unpatched. A function that takes no
+    array, such as MOD, is `#N/IMPL!` over such a COLUMN in SUMPRODUCT.
+
 Prefer upstreaming each patch and removing it from this fork when a
 compatible release contains the behavior.
 
@@ -223,7 +234,10 @@ without being listed here, when a modified Rust source lacks the GlassWork
 notice at its top, or when a listed file no longer differs.
 
 - `src/formatter/format.rs` — patch 9 and its unit regressions.
-- `src/model.rs` — patches 1, 2 and 14.
+- `src/model.rs` — patches 1, 2, 14 and 19.
+- `src/new_empty.rs` — patch 19.
+- `src/functions/math_and_trigonometry/sumproduct.rs` — patch 19.
+- `src/functions/lookup_and_reference/mod.rs` — patch 19.
 - `src/functions/util.rs` — patch 8 and its unit regressions.
 - `src/functions/financial/financial_util.rs` — patch 11 and its unit regressions; retains the earlier IRR invalid-root guard.
 - `src/expressions/utils/mod.rs` — patch 3, plus unit assertions.
