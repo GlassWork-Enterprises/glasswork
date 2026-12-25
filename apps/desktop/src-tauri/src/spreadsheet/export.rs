@@ -582,6 +582,11 @@ fn render_model_xlsx(
                 }
                 Err(error) => {
                     let _ = std::fs::remove_file(&surgery_temp);
+                    if let Some(header) =
+                        error.downcast_ref::<super::xlsx_surgery::TableHeaderEdit>()
+                    {
+                        return Err(header.to_string().into());
+                    }
                     let blocked = error.downcast_ref::<super::xlsx_surgery::AnchorRemapBlocked>();
                     let fallback = match blocked {
                         Some(blocked) => WorkbookExportFallback::AnchorsBlocked(blocked.clone()),
@@ -6163,6 +6168,77 @@ mod tests {
         let comments = crate::ooxml::zip_text(&mut archive, "xl/comments1.xml").unwrap();
         assert!(comments.contains("added in GlassWork"), "{comments}");
         assert!(!comments.contains("checked with finance"), "{comments}");
+        crate::spreadsheet::evict_session(&model_id);
+    }
+
+    #[test]
+    fn retained_table_header_edits_require_consistent_column_names() {
+        use rust_xlsxwriter::{Table, TableColumn};
+
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("table.xlsx");
+        let mut workbook = Workbook::new();
+        let sheet = workbook.add_worksheet().set_name("Model").unwrap();
+        let columns = [
+            TableColumn::new().set_header("Sales & fees"),
+            TableColumn::new().set_header("Cost"),
+        ];
+        sheet
+            .add_table(2, 2, 4, 3, &Table::new().set_columns(&columns))
+            .unwrap();
+        sheet.write_string(2, 5, "first body cell").unwrap();
+        sheet
+            .add_table(2, 5, 4, 6, &Table::new().set_header_row(false))
+            .unwrap();
+        workbook.save(&source).unwrap();
+
+        let before = std::fs::read(&source).unwrap();
+        let model_id = import_retained(dir.path(), &source);
+        let edit = |cell: &str, value: &str| {
+            apply_operations(
+                &model_id,
+                "user",
+                vec![SpreadsheetModelOperation::SetCell {
+                    sheet: "Model".into(),
+                    cell: cell.into(),
+                    value: Some(serde_json::json!(value)),
+                    formula: None,
+                }],
+            )
+            .unwrap();
+        };
+        let dest = dir.path().join("copy.xlsx");
+        edit("C3", "Revenue");
+        let err =
+            export_copy(&model_id, &dest).expect_err("a mismatched table header must block export");
+        assert!(
+            err.to_string().contains("Excel table header at Model!C3"),
+            "{err}"
+        );
+        assert!(!dest.exists());
+        assert_eq!(std::fs::read(&source).unwrap(), before);
+
+        // A later write restores the metadata's name. Writes in the body,
+        // including the first row of a headerless table, remain safe.
+        edit("C3", "Sales & fees");
+        edit("C4", "Reviewed");
+        edit("F3", "Headerless body");
+        export_copy(&model_id, &dest).unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&dest).unwrap()).unwrap();
+        let table = crate::ooxml::zip_text(&mut archive, "xl/tables/table1.xml").unwrap();
+        assert!(table.contains(r#"name="Sales &amp; fees""#));
+        let mut wb = crate::spreadsheet::open_calamine_workbook(&dest).unwrap();
+        let data = calamine::Reader::worksheet_range(&mut wb, "Model").unwrap();
+        for (row, col, text) in [
+            (2, 2, "Sales & fees"),
+            (3, 2, "Reviewed"),
+            (2, 5, "Headerless body"),
+        ] {
+            assert_eq!(
+                data.get_value((row, col)),
+                Some(&calamine::Data::String(text.into()))
+            );
+        }
         crate::spreadsheet::evict_session(&model_id);
     }
 
