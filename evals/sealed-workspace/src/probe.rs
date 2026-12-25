@@ -255,12 +255,32 @@ fn wait_for_heartbeat(results: &Path) {
 }
 
 /// Counts upward in a file until told to stop, or for 30 seconds at most.
+/// It notes its first failed write and its own ending, so the runner can tell
+/// "stopped by someone" from "stopped by itself".
 fn linger(results: &Path) {
+    let note = |text: String| {
+        let log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(results.join(layout::LINGER_LOG));
+        if let Ok(mut log) = log {
+            let _ = writeln!(log, "{text}");
+        }
+    };
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut count = 0u32;
+    let mut failed = false;
     while Instant::now() < deadline && !results.join(layout::LINGER_STOP).exists() {
         count += 1;
-        let _ = fs::write(results.join(layout::HEARTBEAT), count.to_string());
+        // Write beside it and rename, so a reader never sees a half-written count.
+        let draft = results.join("linger-heartbeat.tmp");
+        let written = fs::write(&draft, count.to_string())
+            .and_then(|()| fs::rename(&draft, results.join(layout::HEARTBEAT)));
+        if let (Err(e), false) = (written, failed) {
+            failed = true;
+            note(format!("count {count} could not be written: {e}"));
+        }
         std::thread::sleep(Duration::from_millis(100));
     }
+    note(format!("ended by itself at count {count}"));
 }

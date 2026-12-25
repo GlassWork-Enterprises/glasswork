@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   seal:
-    name: Seal (${{ matrix.os }})
+    name: Seal (${{ matrix.os }}${{ matrix.allow-userns && ', user namespaces allowed' || '' }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     # A "report" leg may be unable to seal. It then ends red on purpose, so
@@ -36,10 +36,15 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-22.04, expect: hold }
+          # Stock Ubuntu 24.04 stops bubblewrap creating its sandbox (AppArmor).
           - { os: ubuntu-24.04, expect: report }
+          # The same machine after the one administrator setting that allows it.
+          - { os: ubuntu-24.04, expect: hold, allow-userns: true }
           - { os: macos-15, expect: hold }
+          # Windows Server: no Process Isolation, so it cannot seal.
           - { os: windows-2025, expect: report }
-          - { os: windows-11-arm, expect: report }
+          # Windows 11 on ARM64. GitHub offers no Windows 11 x64 machine.
+          - { os: windows-11-arm, expect: hold }
     defaults:
       run:
         shell: bash
@@ -54,6 +59,10 @@ jobs:
       - name: Install bubblewrap
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y bubblewrap
+
+      - name: Allow unprivileged user namespaces (administrator setting)
+        if: matrix.allow-userns
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Build
         run: cargo build --release --locked

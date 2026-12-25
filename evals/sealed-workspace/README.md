@@ -58,7 +58,7 @@ reads or writes the real home folder. Line 8 makes one connection attempt to
 |---|---|
 | macOS | macOS 15 or later. No administrator rights, nothing to install |
 | Windows | Windows 11 24H2 or 25H2 with the August 2026 update (build 26100.9278 / 26200.9278) or later; 26H1 build 28000.2804 or later. Developer Mode on, so the test can create its link |
-| Linux | `bubblewrap` 0.5.0 or later, unprivileged user namespaces allowed, and not running as root |
+| Linux | `bubblewrap` 0.5.0 or later, unprivileged user namespaces allowed, and not running as root. Stock Ubuntu 24.04 blocks them: an administrator must run `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` or install an AppArmor profile for `bwrap` |
 
 ## macOS: inside a signed app bundle
 

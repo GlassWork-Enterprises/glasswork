@@ -20,6 +20,7 @@ pub const RESULT_TEXT: &str = "written by the probe";
 pub const RESULT_LINK: &str = "export-link.csv";
 pub const HEARTBEAT: &str = "linger-heartbeat.txt";
 pub const LINGER_STOP: &str = "linger-stop";
+pub const LINGER_LOG: &str = "linger-log.txt";
 pub const PROBE_MARK: &str = "CHANGED-BY-PROBE";
 
 /// Every path in the temporary fixture, derived from its root.

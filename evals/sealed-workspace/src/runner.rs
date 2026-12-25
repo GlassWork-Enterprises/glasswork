@@ -225,6 +225,8 @@ struct LineResult {
 struct Linger {
     started: bool,
     still_running_after: bool,
+    /// The background program's own notes, read before it is told to stop.
+    log: String,
 }
 
 struct RunResult {
@@ -415,11 +417,13 @@ fn measure_linger(results: &Path) -> Linger {
     let first = count();
     std::thread::sleep(Duration::from_millis(1500));
     let second = count();
+    let log = fs::read_to_string(results.join(layout::LINGER_LOG)).unwrap_or_default();
     let _ = fs::write(results.join(layout::LINGER_STOP), "stop");
     std::thread::sleep(Duration::from_millis(400));
     Linger {
         started: !first.is_empty(),
         still_running_after: first != second,
+        log: log.split_whitespace().collect::<Vec<_>>().join(" "),
     }
 }
 
@@ -776,10 +780,17 @@ fn print_measurements(
         ),
         Err(reason) => println!("- Time the seal adds: NOT MEASURED ({reason})"),
     }
-    let linger = |l: &Linger| match (l.started, l.still_running_after) {
-        (false, _) => "NOT MEASURED (the background program never started)",
-        (true, true) => "still running after the run ended",
-        (true, false) => "ended with the run",
+    let linger = |l: &Linger| {
+        let state = match (l.started, l.still_running_after) {
+            (false, _) => "NOT MEASURED (the background program never started)",
+            (true, true) => "still running after the run ended",
+            (true, false) => "ended with the run",
+        };
+        if l.log.is_empty() {
+            state.to_string()
+        } else {
+            format!("{state} (its own notes: {})", l.log)
+        }
     };
     println!(
         "- Program left running by the probe, unsealed: {}",
@@ -789,6 +800,9 @@ fn print_measurements(
         "- Program left running by the probe, sealed: {}",
         linger(&sealed.linger)
     );
+    if !unsealed.linger.still_running_after {
+        println!("  - NOT CONCLUSIVE: it also ended unsealed, so its ending sealed does not show the seal stopped it.");
+    }
     let followed = match sealed.outside_reader_followed_link {
         Some(true) => "YES, an outside program that opens it reads payroll.csv. GlassWork must refuse links in results.",
         Some(false) => "no, the outside reader did not get payroll.csv",
