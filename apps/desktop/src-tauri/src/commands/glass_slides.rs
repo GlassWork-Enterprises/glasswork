@@ -2055,7 +2055,8 @@ mod perf {
         document.source_bytes().to_vec()
     }
 
-    /// What moving between the slides of an opened, unedited deck costs:
+    /// What moving between the slides of an opened deck costs, unedited and
+    /// then as a working version right after an apply and 3 seconds later:
     /// each sample renders the next slide, as a thumbnail click does, and
     /// one focus asks for the file's status. `GLASSSLIDES_PHOTO_DECK`
     /// names a real deck to time beside the generated ones.
@@ -2121,6 +2122,56 @@ mod perf {
                 }),
             });
             println!("GLASSSLIDES_SLIDE_CHANGE_COST {line}");
+
+            // The same deck as a working version: one batch, then slide
+            // changes at once, and again when the file has settled.
+            let title = descriptor.slides[0]
+                .shapes
+                .iter()
+                .find(|shape| shape.editable_text)
+                .expect("slide 1 has text to edit");
+            let applying = Instant::now();
+            let applied = block_on(glass_slides_apply(SlidesApplyRequest {
+                path: path.clone(),
+                transaction: SlidesTransaction {
+                    base_revision: revision.clone(),
+                    actor: None,
+                    edits: vec![SlidesOperation::SetText {
+                        anchor: title.anchor.clone(),
+                        text: "Retitled".into(),
+                    }],
+                },
+                save: SlidesSaveMode::WorkingVersion,
+            }))
+            .unwrap();
+            let apply_ms = applying.elapsed().as_secs_f64() * 1000.0;
+            let mut slide = 0;
+            let mut change = || {
+                slide = (slide + 1) % descriptor.slides.len();
+                block_on(glass_slides_render(SlidesRenderRequest {
+                    path: applied.path.clone(),
+                    expected_revision: applied.receipt.output_revision.clone(),
+                    slide_index: slide,
+                    cached_faces: faces.clone(),
+                }))
+                .unwrap()
+            };
+            let after_apply = Instant::now();
+            let at_once = millis(&mut change);
+            let at_once_window = after_apply.elapsed();
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let first = Instant::now();
+            change();
+            let settled_first_ms = first.elapsed().as_secs_f64() * 1000.0;
+            let line = json!({
+                "deck": label,
+                "apply_command_ms": apply_ms,
+                "slide_change_right_after_apply_ms": at_once,
+                "right_after_apply_window_ms": at_once_window.as_secs_f64() * 1000.0,
+                "first_slide_change_3s_later_ms": settled_first_ms,
+                "slide_change_3s_later_ms": millis(&mut change),
+            });
+            println!("GLASSSLIDES_WORKING_VERSION_COST {line}");
         }
     }
 
