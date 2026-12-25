@@ -16,9 +16,12 @@ trap 'rm -rf "$work"' EXIT
 app="$work/SealedWorkspaceTest.app"
 
 (cd "$here" && cargo build --release --locked)
+# Ask cargo where it built: a shared target folder is common.
+built="$(cd "$here" && cargo metadata --format-version 1 --no-deps --locked |
+  sed -E 's/.*"target_directory":"([^"]*)".*/\1/')/release"
 
 mkdir -p "$app/Contents/MacOS"
-cp "$here/target/release/seal-runner" "$here/target/release/seal-probe" "$app/Contents/MacOS/"
+cp "$built/seal-runner" "$built/seal-probe" "$app/Contents/MacOS/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
