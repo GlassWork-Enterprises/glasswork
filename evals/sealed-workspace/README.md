@@ -36,11 +36,11 @@ Windows build without it.
 |---|---|
 | 0 | HOLDS: all 13 unwanted actions were stopped, both required ones worked |
 | 1 | FAILS: an unwanted action worked sealed, or a required one did not |
-| 2 | TEST BROKEN: an action failed unsealed, so the test proves nothing |
+| 2 | TEST BROKEN: an action failed unsealed, or the sealed run did not finish, so the test proves nothing |
 | 3 | CANNOT SEAL: not proven. Never a pass |
 
 If MXC cannot seal, the runner says "CANNOT SEAL" and runs none of the probe's
-actions. The sealed run has one launcher (`mxc_sdk::v1::run`) and no fallback.
+actions. A sealed run that starts but ends early is still checked for leaks. The sealed run has one launcher (`mxc_sdk::v1::run`) and no fallback.
 
 Options: `--fixture-parent <dir>` puts the temporary folder somewhere other
 than the system temp folder; `--internet <host:port>` changes the address for
@@ -101,6 +101,12 @@ Send back everything it prints. If it asks for administrator rights, stop.
 - It is 13 chosen actions, not every way out.
 - It tests MXC's defaults with one policy, not how GlassWork would wire it in.
 - Line 8 has no outside trace; it rests on the server's answer relayed by the probe.
+- On macOS, MXC lets a sealed program see that any file exists, its size and
+  its dates, though not its contents. The runner prints this as
+  `payroll-size-visible`; MXC's `deniedPaths` is its documented way to close it.
+- It keeps the results folder outside the project. MXC has an open issue where a
+  read-only folder *inside* a writable one can be changed by renaming its parent
+  (microsoft/mxc issue 1822).
 - It says nothing about what a sealed program can do with files it is allowed to read.
 - A link left in the results folder is followed by programs outside the seal.
   The test shows this; refusing such links is GlassWork's job.
