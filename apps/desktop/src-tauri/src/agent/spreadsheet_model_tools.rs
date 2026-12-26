@@ -6069,9 +6069,10 @@ mod tests {
         ] {
             let bytes = xlsb_fixture(kind);
             std::fs::write(&source, &bytes).unwrap();
-            let error = super::read_workbook_model_sheets(&source, 100)
-                .err()
-                .expect("lossy XLSB must refuse");
+            let error = match super::read_workbook_model_sheets(&source, 100) {
+                Ok(_) => panic!("lossy XLSB must refuse"),
+                Err(error) => error,
+            };
             assert!(
                 error.contains("XLSB") || error.contains("Failed to read sheet"),
                 "{error}"

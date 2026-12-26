@@ -22,8 +22,9 @@ pub(crate) fn compatibility_formula_range<RS: Read + Seek>(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use calamine::{open_workbook_auto_from_rs, Data};
-    use std::io::{Cursor, Write};
+    use calamine::Data;
+    use std::fs::File;
+    use std::io::{BufReader, Cursor, Write};
 
     const SHEET: &str = "Control";
 
@@ -231,10 +232,13 @@ pub(crate) mod tests {
         zip.finish().unwrap().into_inner()
     }
 
-    fn open(kind: FormulaKind) -> Sheets<Cursor<Vec<u8>>> {
-        let book = open_workbook_auto_from_rs(Cursor::new(xlsb_fixture(kind))).unwrap();
+    fn open(kind: FormulaKind) -> (tempfile::TempDir, Sheets<BufReader<File>>) {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("Control.xlsb");
+        std::fs::write(&source, xlsb_fixture(kind)).unwrap();
+        let book = crate::spreadsheet::open_calamine_workbook(&source).unwrap();
         assert!(matches!(book, Sheets::Xlsb(_)));
-        book
+        (directory, book)
     }
 
     #[test]
@@ -244,7 +248,7 @@ pub(crate) mod tests {
             FormulaKind::SparseShared,
             FormulaKind::Ordinary,
         ] {
-            let mut workbook = open(kind);
+            let (_directory, mut workbook) = open(kind);
             let raw = workbook.worksheet_range(SHEET).unwrap();
             assert_eq!(raw.get_value((0, 1)), Some(&Data::Float(2.0)));
             assert_eq!(raw.get_value((1, 1)), Some(&Data::Float(3.0)));
@@ -258,7 +262,7 @@ pub(crate) mod tests {
 
     #[test]
     fn array_xlsb_formulas_are_refused_but_cached_read_only_values_survive() {
-        let mut workbook = open(FormulaKind::Array);
+        let (_directory, mut workbook) = open(FormulaKind::Array);
         let raw = workbook.worksheet_range(SHEET).unwrap();
         assert_eq!(raw.get_value((0, 1)), Some(&Data::Float(5.0)));
         assert_eq!(raw.get_value((1, 1)), Some(&Data::Float(5.0)));
@@ -289,7 +293,7 @@ pub(crate) mod tests {
             FormulaKind::MissingExtra,
             FormulaKind::Empty,
         ] {
-            let mut workbook = open(kind);
+            let (_directory, mut workbook) = open(kind);
             let error = compatibility_formula_range(&mut workbook, SHEET).unwrap_err();
             assert!(error.contains("Save the workbook as XLSX"), "{error}");
         }
@@ -297,10 +301,10 @@ pub(crate) mod tests {
     #[test]
     fn unreadable_xlsb_values_do_not_return_partial_sheet() {
         for kind in [FormulaKind::Unreadable, FormulaKind::InvalidRow] {
-            let mut workbook = open(kind);
+            let (_directory, mut workbook) = open(kind);
             assert!(workbook.worksheet_range(SHEET).is_err());
         }
-        let mut workbook = open(FormulaKind::InvalidRow);
+        let (_directory, mut workbook) = open(FormulaKind::InvalidRow);
         assert!(compatibility_formula_range(&mut workbook, SHEET).is_err());
     }
 }

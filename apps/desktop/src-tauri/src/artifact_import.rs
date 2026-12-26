@@ -2360,9 +2360,10 @@ mod tests {
         ] {
             let source_bytes = xlsb_fixture(kind);
             std::fs::write(&source, &source_bytes).unwrap();
-            let error = parse_spreadsheet_workbook_model(source.to_str().unwrap())
-                .err()
-                .expect("lossy XLSB must refuse");
+            let error = match parse_spreadsheet_workbook_model(source.to_str().unwrap()) {
+                Ok(_) => panic!("lossy XLSB must refuse"),
+                Err(error) => error,
+            };
             assert!(error.contains("Save the workbook as XLSX"), "{error}");
             assert_eq!(std::fs::read(&source).unwrap(), source_bytes);
         }
