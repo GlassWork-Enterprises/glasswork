@@ -33,7 +33,32 @@ release.
   app model** in the research model picker to restore that preference for the
   open task or, with no task open, for new research tasks. Opening older tasks
   preserves their saved OpenRouter model selections.
-- Install it by hand, over the last beta.
+- **Code programs can keep running.** A Code run can start a managed
+  program such as a preview server. The thread shows its output and offers
+  a Stop action. When GlassWork opens after an unexpected exit, it names
+  recovered programs still running and lets you choose whether to stop them.
+- **Terminal output and history.** The updated terminal renderer and
+  bounded flow control keep output responsive without dropping bytes when
+  the renderer falls behind.
+- **More reliable spreadsheet saves.** Structural edits preserve absolute
+  named ranges, exports refuse conflicting Excel table headers rather than
+  writing a damaged workbook, filtered-out rows stay hidden in the grid,
+  and workbook discovery survives compatible LibreOffice Calc re-saves.
+- **Formula fixes.** Recalculation preserves parentheses and error types;
+  corrected formula results cover additional IronCalc calculation cases.
+- **Less work on each spreadsheet edit.** Edits update the changed formula
+  and dependency rows, and unnecessary database indexes are no longer kept.
+- **Less work when editing documents or navigating slides.** The DOCX reader receives raw
+  bytes, and ribbon edits redraw only affected paragraphs. Moving between
+  PowerPoint slides no longer reopens the file for every slide.
+- Workbench explains when the PDF reader is unavailable at import.
+- Agent runs report unfinished steps rather than silently claiming success,
+  and keep a drafted answer if a follow-up returns nothing.
+- Three published `serde_json` security advisories are addressed by the
+  dependency update to 1.0.157.
+- **Install and update by hand.** Download the signed Mac DMG and replace
+  the app in Applications. This is a Mac beta; Intel and Ventura runtime
+  acceptance remains outstanding, and Windows and Linux will follow later.
 
 ## v0.0.1-beta.2 — December 21, 2026
 

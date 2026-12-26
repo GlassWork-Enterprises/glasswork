@@ -73,6 +73,8 @@ export interface TauriMockOptions {
    * mockTauriCommand at runtime.
    */
   defaults?: Record<string, CommandHandler>;
+  /** Optional Node-side recorder, retaining the IPC trace across page reloads. */
+  observeCall?: (call: { cmd: string; args: Record<string, unknown> }) => void;
 }
 
 const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
@@ -3475,7 +3477,8 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
  */
 export async function installTauriMock(page: Page, opts: TauriMockOptions = {}): Promise<void> {
   const handlers = { ...DEFAULT_HANDLERS, ...(opts.defaults ?? {}) };
-  await page.addInitScript((serializedHandlers) => {
+  if (opts.observeCall) await page.exposeFunction('__observeTauriMockCall', opts.observeCall);
+  await page.addInitScript(({ serializedHandlers, observeCalls }) => {
     const calls: Array<{ cmd: string; args: Record<string, unknown> }> = [];
     type Handler = (args: Record<string, unknown>) => unknown;
     const handlerMap = new Map<string, Handler>();
@@ -3723,7 +3726,14 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
     };
 
     const tauriInvoke = async (cmd: string, args: Record<string, unknown> = {}) => {
-      calls.push({ cmd, args });
+      const call = { cmd, args };
+      calls.push(call);
+      if (observeCalls) {
+        // Deliver the receipt before responding. A Vite reload can discard
+        // the document's call array, but not the test runner's history.
+        await (window as unknown as { __observeTauriMockCall: (entry: typeof call) => Promise<void> })
+          .__observeTauriMockCall(call);
+      }
       if (cmd === 'plugin:event|listen') {
         const listenerId = nextListenerId++;
         listeners.set(listenerId, {
@@ -3780,9 +3790,10 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
     (window as any).__TAURI_MOCK_OVERRIDE__ = (cmd: string, fn: Handler) => {
       handlerMap.set(cmd, fn);
     };
-  }, Object.fromEntries(
-    Object.entries(handlers).map(([cmd, fn]) => [cmd, fn.toString()])
-  ));
+  }, {
+    serializedHandlers: Object.fromEntries(Object.entries(handlers).map(([cmd, fn]) => [cmd, fn.toString()])),
+    observeCalls: !!opts.observeCall,
+  });
 }
 
 /**
