@@ -965,6 +965,9 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
     return null;
   },
   agent_stop: () => null,
+  // Programs the Code agent left running (commands/programs.rs): none.
+  programs_list: () => [],
+  programs_left_over: () => [],
   agent_approve: () => null,
   agent_runtime_queue_message: () => null,
   agent_runtime_queue_remove: () => true,

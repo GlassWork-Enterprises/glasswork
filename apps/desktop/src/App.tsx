@@ -22,6 +22,7 @@ import { workroomComposerKey } from './stores/sessionStore';
 import { needsFirstRun } from './lib/firstRun';
 import { runSmokeIpcChainIfRequested } from './lib/smokeIpc';
 import { showLastSessionCrashNotice } from './lib/crashReports';
+import { showLeftOverProgramsNotice } from './lib/leftOverPrograms';
 
 function AppContent() {
   const { initialized, initialize } = useNavigationStore();
@@ -115,7 +116,9 @@ function AppContent() {
   // Once the Toaster below is mounted: a toast raised before it is lost.
   const mainLayoutShown = initialized && firstRun === 'done';
   useEffect(() => {
-    if (mainLayoutShown) void showLastSessionCrashNotice();
+    if (!mainLayoutShown) return;
+    void showLastSessionCrashNotice();
+    void showLeftOverProgramsNotice();
   }, [mainLayoutShown]);
 
   if (!initialized || firstRun === 'checking') {

@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { approvalWarnings, describeApprovalInput, describeFullApprovalInput } from './approvalInput';
+import { approvalNote, approvalWarnings, describeApprovalInput, describeFullApprovalInput } from './approvalInput';
 
 const shell = (command: string) => JSON.stringify({ command });
 const filler = 'echo building && '.repeat(200);
 
 describe('approval input', () => {
+  it('says a started program keeps running, and says it of nothing else', () => {
+    const start = JSON.stringify({ action: 'start', command: 'pnpm dev', label: 'Preview' });
+    expect(approvalNote('shell', start)).toBe('Starts “Preview”. This keeps running until you stop it.');
+    expect(describeApprovalInput('shell', start)).toEqual(['pnpm dev']);
+    for (const [tool, input] of [
+      ['shell', JSON.stringify({ command: 'pnpm dev' })],
+      ['shell', 'not json'],
+      ['shell', undefined],
+      ['text_edit', start],
+    ] as const) {
+      expect(approvalNote(tool, input)).toBeNull();
+    }
+  });
+
   it('leaves a short command unchanged, with nothing to expand or flag', () => {
     const input = JSON.stringify({ command: 'pnpm test', cwd: '/project' });
     expect(describeApprovalInput('shell', input)).toEqual(['pnpm test', 'in /project']);

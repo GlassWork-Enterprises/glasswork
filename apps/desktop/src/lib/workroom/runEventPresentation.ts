@@ -1433,6 +1433,8 @@ function presentToolOperation(input: ToolOperationInput): ToolOperationPresentat
       : target && target !== '.' && target !== './'
         ? `Searched ${truncateStatusDetail(target)}`
         : 'Searched the project';
+  } else if (toolName === 'shell' && programActionLabel(input.input)) {
+    label = programActionLabel(input.input) ?? '';
   } else if (toolName === 'bash' || toolName === 'shell' || toolName.includes('command')) {
     label = target ? `Ran ${commandPreview(target)}` : 'Ran a shell command';
   } else if (toolName === 'browser' || toolName.startsWith('browser_')) {
@@ -1617,6 +1619,15 @@ function isOpaqueSpreadsheetResource(target: string): boolean {
 
 /** A literal preview, not a shell parser or a claim about what a script did.
  * Keep the full command in the expandable evidence, not the timeline title. */
+/** The shell tool's calls on a program that keeps running. Null for a command. */
+function programActionLabel(input: Record<string, unknown>): string | null {
+  const action = textField(input, ['action']);
+  if (action === 'start') return `Started ${textField(input, ['label']) ?? 'a program'}`;
+  if (action === 'check') return 'Checked a running program';
+  if (action === 'stop') return 'Stopped a running program';
+  return null;
+}
+
 function commandPreview(command: string): string {
   const firstLine = command.trim().split(/\r?\n/, 1)[0];
   const preview = firstLine.replace(/\s+/g, ' ');
@@ -1670,6 +1681,8 @@ function failedActionLabel(label: string): string {
     [/^Created\b/, 'Couldn’t create'],
     [/^Split\b/, 'Couldn’t split'],
     [/^Checked\b/, 'Couldn’t check'],
+    [/^Started\b/, 'Couldn’t start'],
+    [/^Stopped\b/, 'Couldn’t stop'],
     [/^Published\b/, 'Couldn’t publish'],
     [/^Completed\b/, 'Couldn’t complete'],
   ];

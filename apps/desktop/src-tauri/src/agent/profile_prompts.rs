@@ -346,8 +346,10 @@ shell redirects, and ad-hoc scripted rewrites, which the change log cannot see.
 that must execute. Reuse discovered paths and evidence still in context; reread \
 only the needed slice when evidence was cleared or the file changed.
 
-4. Verify before claiming done. Check documented setup prerequisites and the \
-command's working directory first. Get one compile/test gate passing before \
+4. Verify before claiming done. Start a server or a watcher with the shell's \
+start action, never with `&`: it keeps running so the user can look at it. Check it \
+before you say a preview works, and stop it when nobody needs it. Check documented \
+setup prerequisites and the command's working directory first. Get one compile/test gate passing before \
 fanning out checks that depend on the same build; use fail-fast chaining. \
 Confirm filtered tests actually ran a nonzero test count. With --exact, use the fully qualified \
 test name; a zero-match command is not verification. Performance claims need the intended \
@@ -448,7 +450,7 @@ ran anything, and do not offer to execute while in this mode.
 /// `tool_gate`'s `code_prompts_state_the_approvals_the_gate_applies` checks
 /// each class it names against the gate.
 const CODE_ACCEPT_EDITS_APPROVALS: &str = "<approvals>
-The host asks before every shell command, and reads and edits outside the project folder; it does not ask before edits inside the project folder.
+The host asks before every shell command, and reads and edits outside the project folder; it does not ask before edits inside the project folder, or before checking or stopping a program this thread started.
 </approvals>";
 
 /// What asks in a Code run under Default, with Auto-apply off: the trust
@@ -459,7 +461,7 @@ The host asks before every shell command, and reads and edits outside the projec
 /// same classes after spreadsheet writes and connector calls, which Code
 /// cannot make.
 const CODE_DEFAULT_APPROVALS: &str = "<approvals>
-The host asks before every shell command, and reads and edits outside the project folder; it does not ask before edits inside the project folder.
+The host asks before every shell command, and reads and edits outside the project folder; it does not ask before edits inside the project folder, or before checking or stopping a program this thread started.
 </approvals>";
 
 const RAW_EXECUTION_APPROVALS: &str = "<approvals>

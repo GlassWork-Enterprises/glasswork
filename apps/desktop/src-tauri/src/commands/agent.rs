@@ -1,5 +1,6 @@
 use crate::agent::run_queue::{AgentRunQueue, QueueDrainMode};
 use crate::agent::{AgentApprovalDecision, AgentConfig};
+use crate::managed_programs::ProgramManager;
 use crate::security::TrustManager;
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -275,15 +276,21 @@ pub async fn agent_runtime_steer_now(
 pub async fn agent_stop(
     session_id: String,
     agent_state: tauri::State<'_, Arc<AgentState>>,
+    programs: tauri::State<'_, Arc<ProgramManager>>,
 ) -> Result<(), String> {
-    stop_run(&agent_state, &session_id).await;
+    stop_run(&agent_state, &programs, &session_id).await;
     Ok(())
 }
 
 /// Stop the run registered for `session_id`, if any, and return once it has
 /// released: after its terminal events, durable state reconciliation, and
-/// any active tool worker. Shared by Stop and by deleting the run's thread.
-pub(crate) async fn stop_run(agent_state: &AgentState, session_id: &str) {
+/// any active tool worker. The programs that run started stop with it; an
+/// earlier run's stay. Shared by Stop and by deleting the run's thread.
+pub(crate) async fn stop_run(
+    agent_state: &AgentState,
+    programs: &Arc<ProgramManager>,
+    session_id: &str,
+) {
     // Capture the exact run registration. A newer run may replace it while
     // this waits, and a stop must neither wait for nor cancel that run.
     let stopped_run = agent_state.cancel_flags.lock().get(session_id).cloned();
@@ -301,7 +308,22 @@ pub(crate) async fn stop_run(agent_state: &AgentState, session_id: &str) {
     // The frontend labels the run Stopped only after Stop resolves.
     if let Some(flag) = stopped_run {
         wait_for_run_release(agent_state, session_id, &flag).await;
+        // Once the run has released, it can start nothing more.
+        let programs = programs.clone();
+        let _ = tokio::task::spawn_blocking(move || programs.stop_started_by(&flag)).await;
     }
+}
+
+/// Stop a thread's run and every program the thread has running, before the
+/// thread goes away.
+pub(crate) async fn stop_thread(
+    agent_state: &AgentState,
+    programs: &Arc<ProgramManager>,
+    thread_id: &str,
+) {
+    stop_run(agent_state, programs, thread_id).await;
+    let (programs, thread_id) = (programs.clone(), thread_id.to_string());
+    let _ = tokio::task::spawn_blocking(move || programs.stop_thread(&thread_id)).await;
 }
 
 async fn wait_for_run_release(agent_state: &AgentState, session_id: &str, run: &Arc<AtomicBool>) {
@@ -321,6 +343,7 @@ async fn wait_for_run_release(agent_state: &AgentState, session_id: &str, run: &
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::managed_programs::tests::Fixture as ProgramFixture;
 
     #[tokio::test]
     async fn repeated_stop_waiters_finish_only_after_the_owned_run_releases() {
@@ -378,11 +401,20 @@ mod tests {
             loop_released.store(true, Ordering::Release);
             loop_state.cancel_flags.lock().remove("thread");
         });
-        stop_run(&state, "thread").await;
+        let programs = ProgramFixture::new();
+        let earlier = programs.server("thread", Some(Arc::default()));
+        let started = programs.server("thread", Some(run.clone()));
+
+        stop_run(&state, &programs.manager, "thread").await;
         assert!(run.load(Ordering::Acquire));
         assert!(released.load(Ordering::Acquire));
-        // No run registered: nothing to wait for.
-        stop_run(&state, "thread").await;
+        started.assert_gone();
+        // No run registered: nothing to wait for, and an earlier run's
+        // preview stays until its thread goes.
+        stop_run(&state, &programs.manager, "thread").await;
+        assert!(earlier.answers());
+        stop_thread(&state, &programs.manager, "thread").await;
+        earlier.assert_gone();
     }
 
     #[tokio::test]

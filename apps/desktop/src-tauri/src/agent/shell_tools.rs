@@ -5,10 +5,12 @@ use super::types::ToolCategory;
 use crate::background_process::{
     kill_process_group, own_process_group, std_command, tokio_command,
 };
+use crate::managed_programs::{ProgramManager, StartProgram, StopCause};
 use crate::security::sandbox::FileOperation;
 use crate::security::{assess_shell, ExecutionRisk};
 use async_trait::async_trait;
 use parking_lot::Mutex;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -73,6 +75,48 @@ pub fn shell_command_requires_trust(cmd: &str) -> bool {
     assess_shell("Workroom", cmd).requires_trust
 }
 
+/// Only an explicit request reaches a container. The risk class alone
+/// used to: every Destructive command went to `alpine:3.20` with no
+/// network whenever `docker --version` answered, so `rm -rf target &&
+/// cargo build` failed for want of cargo.
+fn wants_container(command: &str, execution_mode: &str) -> bool {
+    execution_mode == "container"
+        || (matches!(
+            assess_shell("Workroom", command).risk,
+            ExecutionRisk::Write | ExecutionRisk::Destructive
+        ) && std::env::var("GLASSWORK_SANDBOX_HIGH_RISK").ok().as_deref() == Some("1"))
+}
+
+/// The host shell on `command`, as both `run` and `start` launch it: login
+/// PATH, secrets withheld when asked, closed input, and a process group of
+/// its own. The caller connects the output.
+pub(crate) fn host_command(
+    command: &str,
+    cwd: Option<&str>,
+    scrub_env: bool,
+) -> tokio::process::Command {
+    // The gate classified this command in the same dialect's grammar.
+    let (shell, shell_args) = ShellDialect::host().invocation();
+    let mut cmd = tokio_command(shell);
+    if scrub_env {
+        crate::background_process::scrub_secret_env(&mut cmd);
+    }
+    // Python block-buffers stdout on a pipe, so a script killed at the
+    // timeout would otherwise lose everything it printed.
+    cmd.env("PYTHONUNBUFFERED", "1");
+    cmd.args(shell_args)
+        .arg(command)
+        // Closed, not inherited: an interactive prompt reads EOF and the
+        // command fails fast instead of blocking until the timeout on input
+        // nobody is there to type. The tool description promises this.
+        .stdin(Stdio::null());
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    own_process_group(&mut cmd);
+    cmd
+}
+
 pub async fn run_shell_command(
     command: &str,
     cwd: Option<&str>,
@@ -81,16 +125,7 @@ pub async fn run_shell_command(
     scrub_env: bool,
     cancel_flag: Option<Arc<AtomicBool>>,
 ) -> ToolResult {
-    // Only an explicit request reaches a container. The risk class alone
-    // used to: every Destructive command went to `alpine:3.20` with no
-    // network whenever `docker --version` answered, so `rm -rf target &&
-    // cargo build` failed for want of cargo.
-    let category = assess_shell("Workroom", command).risk;
-    let wants_container = execution_mode == "container"
-        || (matches!(category, ExecutionRisk::Write | ExecutionRisk::Destructive)
-            && std::env::var("GLASSWORK_SANDBOX_HIGH_RISK").ok().as_deref() == Some("1"));
-
-    if wants_container {
+    if wants_container(command, execution_mode) {
         match execute_in_container(command, cwd, timeout_secs, cancel_flag.clone()).await {
             Some(result) => return result,
             None if execution_mode == "container" => {
@@ -114,34 +149,13 @@ pub async fn run_shell_command(
         }
     }
 
-    // The gate classified this command in the same dialect's grammar.
-    let (shell, shell_args) = ShellDialect::host().invocation();
-    let mut cmd = tokio_command(shell);
-    if scrub_env {
-        crate::background_process::scrub_secret_env(&mut cmd);
-    }
-    // Python block-buffers stdout on a pipe, so a script killed at the
-    // timeout would otherwise lose everything it printed.
-    cmd.env("PYTHONUNBUFFERED", "1");
-    cmd.args(shell_args)
-        .arg(command)
-        // Closed, not inherited: an interactive prompt reads EOF and the
-        // command fails fast instead of blocking until the timeout on input
-        // nobody is there to type. The tool description promises this.
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    if let Some(dir) = cwd {
-        cmd.current_dir(dir);
-    }
-
+    let mut cmd = host_command(command, cwd, scrub_env);
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     // Without kill_on_drop, letting the timeout drop this future leaves the
     // child running detached: the agent reports a timeout and moves on while
     // the process keeps its CPU, file handles and locks. kill_on_drop reaches
     // `sh` alone; the process group lets a timeout reach what `sh` started.
     cmd.kill_on_drop(true);
-    own_process_group(&mut cmd);
 
     let mut child = match cmd.spawn() {
         Ok(child) => child,
@@ -356,6 +370,19 @@ fn timeout_message(timeout_secs: u64, partial_stdout: &str, partial_stderr: &str
     message
 }
 
+/// How long `start` collects first output before it answers.
+const START_OUTPUT_WAIT: Duration = Duration::from_secs(3);
+
+/// Longest `label` a program may carry: it is one quiet line in the thread.
+const MAX_LABEL_CHARS: usize = 40;
+
+/// The actions that leave a program running or reach one, with the thread
+/// whose programs they reach.
+struct ThreadPrograms {
+    manager: Arc<ProgramManager>,
+    thread_id: String,
+}
+
 pub struct ShellTool {
     /// Used when the call does not name a `timeout_seconds` of its own.
     default_timeout_secs: u64,
@@ -367,6 +394,8 @@ pub struct ShellTool {
     /// scoped to one run; no global process lookup or app-process signal is
     /// used.
     cancel_flag: Option<Arc<AtomicBool>>,
+    /// Present in Code mode only: `start`, `check` and `stop` exist.
+    programs: Option<ThreadPrograms>,
 }
 
 impl ShellTool {
@@ -376,6 +405,7 @@ impl ShellTool {
             default_cwd: None,
             scrub_secret_env: false,
             cancel_flag: None,
+            programs: None,
         }
     }
 
@@ -385,6 +415,7 @@ impl ShellTool {
             default_cwd: cwd,
             scrub_secret_env: false,
             cancel_flag: None,
+            programs: None,
         }
     }
 
@@ -398,6 +429,180 @@ impl ShellTool {
         self.cancel_flag = Some(cancel_flag);
         self
     }
+
+    /// Offer `start`, `check` and `stop` on `thread_id`'s programs.
+    pub(crate) fn with_programs(mut self, manager: Arc<ProgramManager>, thread_id: String) -> Self {
+        self.programs = Some(ThreadPrograms { manager, thread_id });
+        self
+    }
+
+    /// The folder a call runs in. A relative cwd joins the project
+    /// directory, as the gate joins it, so the folder that runs is the folder
+    /// it judged. A cwd that is not a directory is refused: replacing it with
+    /// the project directory ran the command somewhere the model did not ask,
+    /// without a word.
+    fn folder(&self, input: &serde_json::Value) -> Result<Option<String>, ToolResult> {
+        let Some(requested) = input.get("cwd").and_then(|v| v.as_str()) else {
+            return Ok(self.default_cwd.clone());
+        };
+        let resolved = super::path_util::resolve_path(requested, self.default_cwd.as_deref());
+        if !resolved.is_dir() {
+            return Err(ToolResult::error(format!(
+                "cwd `{requested}` is not an existing directory. Omit cwd to run in the \
+                 project working directory."
+            )));
+        }
+        Ok(Some(resolved.to_string_lossy().into_owned()))
+    }
+
+    fn stop_requested(&self) -> bool {
+        self.cancel_flag
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+    }
+
+    async fn start_program(
+        &self,
+        programs: &ThreadPrograms,
+        input: &serde_json::Value,
+    ) -> ToolResult {
+        let (command, label) = match start_request(input) {
+            Ok(request) => request,
+            Err(error) => return ToolResult::error(error),
+        };
+        if wants_container(command, execution_mode(input)) {
+            return ToolResult::error(
+                "A program that keeps running cannot run in a container, which this command \
+                 needs, so nothing was started. Use run.",
+            );
+        }
+        let folder = match self.folder(input) {
+            Ok(folder) => folder,
+            Err(refused) => return refused,
+        };
+        if self.stop_requested() {
+            return ToolResult::error("The run was stopped, so nothing was started.");
+        }
+        let started = programs.manager.start(StartProgram {
+            thread_id: programs.thread_id.clone(),
+            label,
+            run: self.cancel_flag.clone(),
+            command: host_command(command, folder.as_deref(), self.scrub_secret_env),
+            folder: folder.map(PathBuf::from),
+        });
+        let id = match started {
+            Ok(id) => id,
+            Err(error) => return ToolResult::error(error),
+        };
+        let deadline = tokio::time::Instant::now() + START_OUTPUT_WAIT;
+        while tokio::time::Instant::now() < deadline
+            && !self.stop_requested()
+            && programs.manager.is_running(&programs.thread_id, &id)
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        program_report(programs.manager.check(&programs.thread_id, &id), true)
+    }
+
+    async fn stop_program(&self, programs: &ThreadPrograms, id: &str) -> ToolResult {
+        let (manager, thread_id, id) = (
+            programs.manager.clone(),
+            programs.thread_id.clone(),
+            id.to_string(),
+        );
+        let stopped = tokio::task::spawn_blocking(move || {
+            manager.stop(&thread_id, &id, StopCause::Agent)?;
+            manager.check(&thread_id, &id)
+        })
+        .await
+        .unwrap_or_else(|error| Err(format!("The program could not be stopped: {error}")));
+        program_report(stopped, false)
+    }
+}
+
+fn execution_mode(input: &serde_json::Value) -> &str {
+    input
+        .get("executionMode")
+        .or_else(|| input.get("execution_mode"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("local")
+}
+
+/// The command and one-line label of a `start` call.
+fn start_request(input: &serde_json::Value) -> Result<(&str, String), String> {
+    let text = |key: &str| {
+        input
+            .get(key)
+            .and_then(|value| value.as_str())
+            .filter(|value| !value.trim().is_empty())
+    };
+    let command = text("command").ok_or("start needs a `command`.")?;
+    let label = text("label")
+        .ok_or("start needs a `label`: a short plain-English name such as \"Preview\".")?
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if label.chars().count() > MAX_LABEL_CHARS {
+        return Err(format!(
+            "The label is too long: use at most {MAX_LABEL_CHARS} characters, such as \"Preview\"."
+        ));
+    }
+    Ok((command, label))
+}
+
+/// The id of a `check` or `stop` call, which may carry nothing else: these
+/// two run without asking (`ToolGate::is_program_control`), so neither may
+/// bring a command along. None for every other call.
+pub(crate) fn program_control_id(input: &serde_json::Value) -> Option<Result<&str, String>> {
+    let action = input.get("action").and_then(|value| value.as_str())?;
+    if !matches!(action, "check" | "stop") {
+        return None;
+    }
+    let extra = input.as_object().and_then(|fields| {
+        fields
+            .iter()
+            .find(|(key, value)| !matches!(key.as_str(), "action" | "id") && !value.is_null())
+    });
+    if let Some((key, _)) = extra {
+        return Some(Err(format!(
+            "{action} takes only an `id`, so this call was refused for carrying `{key}`. Use run \
+             or start for a command."
+        )));
+    }
+    Some(
+        input
+            .get("id")
+            .and_then(|value| value.as_str())
+            .filter(|id| !id.trim().is_empty())
+            .ok_or_else(|| format!("{action} needs the `id` that start returned.")),
+    )
+}
+
+/// What the model reads about a program. A program that failed while `start`
+/// was still watching is a failed call: the agent must not report a preview.
+fn program_report(
+    checked: Result<(crate::managed_programs::ProgramView, String), String>,
+    starting: bool,
+) -> ToolResult {
+    let (view, output) = match checked {
+        Ok(checked) => checked,
+        Err(error) => return ToolResult::error(error),
+    };
+    let output = if output.trim().is_empty() {
+        "No new output.".to_string()
+    } else {
+        format!("New output:\n{output}")
+    };
+    let name = format!("{} (id {})", view.label, view.id);
+    match view.reason {
+        None => ToolResult::ok(format!("{name} is running.\n{output}")),
+        Some(reason) if starting => ToolResult::error(format!(
+            "{name} is not running: it ended right after it started. {reason} Anything it left \
+             in the background was ended with it, so start a server in the foreground, without \
+             `&`.\n{output}"
+        )),
+        Some(reason) => ToolResult::ok(format!("{name} has ended. {reason}\n{output}")),
+    }
 }
 
 impl Default for ShellTool {
@@ -406,6 +611,40 @@ impl Default for ShellTool {
     }
 }
 
+// Failed results bypass projection, so only success promises a slice.
+// Code mode has no Python tool; the preference remains conditional.
+// On Unix the runtime_info probe returns a constant, so the
+// description states it and tells the model not to spend a call.
+const DESCRIPTION: &str =
+    "Run commands through `sh -c` (Windows: `powershell -NoProfile -NonInteractive -Command`). \
+    On macOS and Linux this is POSIX `sh`, not Bash: write portable sh (no arrays, `[[ ]]`, \
+    process substitution or `pipefail`; macOS ships BSD `sed -i ''`, `find` and `date`); \
+    action=runtime_info only restates this, so do not call it first. On Windows, call \
+    action=runtime_info before version-specific PowerShell syntax. \
+    Windows PowerShell does not imply Bash, Unix commands, pwsh, or PowerShell 7 support. \
+    Prefer the python tool when available; without it, run multi-line Python as `python3 - <<'EOF'`. \
+    cwd must be an existing directory; a relative cwd starts from the project directory. \
+    stdin is closed: pass non-interactive flags. Timeout: 120s default, 600s maximum. \
+    On timeout under `sh`, everything the command started is killed with it (under PowerShell, only the shell is). \
+    Large output is truncated head-and-tail; on success result_slice retrieves the middle. \
+    Run scripts directly: piping through head can hide script failures behind a successful pipeline exit. \
+    Use distinct source/output names; case-only differences may identify the same file.";
+
+/// The description where `start`, `check` and `stop` exist.
+static DESCRIPTION_WITH_PROGRAMS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "{DESCRIPTION} \
+         Use action=start for a server or a watcher, which keeps running after this call and \
+         after the run, and run for anything that ends. start takes command, cwd and a short \
+         plain-English label the user reads, such as \"Preview\"; start it in the foreground, \
+         without `&`, on localhost, and let it print its http://localhost:PORT address, which \
+         gives the user an Open button. action=check with its id returns whether it is alive and \
+         its new output: check before saying a preview works. action=stop with its id ends it: \
+         stop what you no longer need. A thread may have {} running.",
+        crate::managed_programs::MAX_RUNNING_PER_THREAD
+    )
+});
+
 #[async_trait]
 impl Tool for ShellTool {
     fn name(&self) -> &str {
@@ -413,23 +652,11 @@ impl Tool for ShellTool {
     }
 
     fn description(&self) -> &str {
-        // Failed results bypass projection, so only success promises a slice.
-        // Code mode has no Python tool; the preference remains conditional.
-        // On Unix the runtime_info probe returns a constant, so the
-        // description states it and tells the model not to spend a call.
-        "Run commands through `sh -c` (Windows: `powershell -NoProfile -NonInteractive -Command`). \
-         On macOS and Linux this is POSIX `sh`, not Bash: write portable sh (no arrays, `[[ ]]`, \
-         process substitution or `pipefail`; macOS ships BSD `sed -i ''`, `find` and `date`); \
-         action=runtime_info only restates this, so do not call it first. On Windows, call \
-         action=runtime_info before version-specific PowerShell syntax. \
-         Windows PowerShell does not imply Bash, Unix commands, pwsh, or PowerShell 7 support. \
-         Prefer the python tool when available; without it, run multi-line Python as `python3 - <<'EOF'`. \
-         cwd must be an existing directory; a relative cwd starts from the project directory. \
-         stdin is closed: pass non-interactive flags. Timeout: 120s default, 600s maximum. \
-         On timeout under `sh`, everything the command started is killed with it (under PowerShell, only the shell is). \
-         Large output is truncated head-and-tail; on success result_slice retrieves the middle. \
-         Run scripts directly: piping through head can hide script failures behind a successful pipeline exit. \
-         Use distinct source/output names; case-only differences may identify the same file."
+        if self.programs.is_some() {
+            &DESCRIPTION_WITH_PROGRAMS
+        } else {
+            DESCRIPTION
+        }
     }
 
     fn category(&self) -> ToolCategory {
@@ -443,7 +670,25 @@ impl Tool for ShellTool {
         true
     }
 
+    fn validate_input(&self, input: &serde_json::Value) -> Result<(), String> {
+        let action = input.get("action").and_then(|v| v.as_str());
+        if self.programs.is_none() {
+            return Ok(());
+        }
+        // Before the approval card: a call that cannot start must not ask.
+        if action == Some("start") {
+            start_request(input)?;
+        }
+        match program_control_id(input) {
+            Some(Err(error)) => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     fn intent(&self, input: &serde_json::Value) -> ToolIntent {
+        if self.programs.is_some() && matches!(program_control_id(input), Some(Ok(_))) {
+            return ToolIntent::new(ToolCategory::Read);
+        }
         let cmd = input.get("command").and_then(|v| v.as_str()).unwrap_or("");
         // The gate judges the command's text and, as a read, the folder it
         // runs in: `cat config` from inside `~/.ssh` names no protected path.
@@ -457,7 +702,7 @@ impl Tool for ShellTool {
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
-        serde_json::json!({
+        let mut schema = serde_json::json!({
             "type": "object",
             "properties": {
                 "action": { "type": "string", "enum": ["run", "runtime_info"], "description": "Defaults to run; runtime_info executes only a built-in shell/version probe and does not require command." },
@@ -480,7 +725,23 @@ impl Tool for ShellTool {
                 }
             },
             "required": []
-        })
+        });
+        if self.programs.is_some() {
+            schema["properties"]["action"] = serde_json::json!({
+                "type": "string",
+                "enum": ["run", "runtime_info", "start", "check", "stop"],
+                "description": "Defaults to run; runtime_info executes only a built-in shell/version probe and does not require command. start leaves command running and returns its id; check and stop take only that id."
+            });
+            schema["properties"]["label"] = serde_json::json!({
+                "type": "string",
+                "description": "start only: what this is, in one to three plain words the user reads, such as \"Preview\""
+            });
+            schema["properties"]["id"] = serde_json::json!({
+                "type": "string",
+                "description": "check and stop only: the id start returned"
+            });
+        }
+        schema
     }
 
     async fn execute(&self, input: serde_json::Value) -> ToolResult {
@@ -504,6 +765,19 @@ impl Tool for ShellTool {
             )
             .await;
         }
+        if let Some(programs) = &self.programs {
+            if action == "start" {
+                return self.start_program(programs, &input).await;
+            }
+            match program_control_id(&input) {
+                Some(Ok(id)) if action == "stop" => return self.stop_program(programs, id).await,
+                Some(Ok(id)) => {
+                    return program_report(programs.manager.check(&programs.thread_id, id), false)
+                }
+                Some(Err(error)) => return ToolResult::error(error),
+                None => {}
+            }
+        }
         if action != "run" {
             return ToolResult::error("Unknown shell action; use run or runtime_info");
         }
@@ -512,34 +786,15 @@ impl Tool for ShellTool {
             None => return ToolResult::error("Missing 'command' parameter"),
         };
 
-        // A relative cwd joins the project directory, as the gate joins it,
-        // so the folder that runs is the folder it judged. A cwd that is not
-        // a directory is refused: replacing it with the project directory
-        // ran the command somewhere the model did not ask, without a word.
-        let cwd = match input.get("cwd").and_then(|v| v.as_str()) {
-            Some(requested) => {
-                let resolved =
-                    super::path_util::resolve_path(requested, self.default_cwd.as_deref());
-                if !resolved.is_dir() {
-                    return ToolResult::error(format!(
-                        "cwd `{requested}` is not an existing directory. Omit cwd to run in the \
-                         project working directory."
-                    ));
-                }
-                Some(resolved.to_string_lossy().into_owned())
-            }
-            None => self.default_cwd.clone(),
+        let cwd = match self.folder(&input) {
+            Ok(cwd) => cwd,
+            Err(refused) => return refused,
         };
-        let execution_mode = input
-            .get("executionMode")
-            .or_else(|| input.get("execution_mode"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("local");
         let timeout_secs = resolve_shell_timeout_secs(&input, self.default_timeout_secs);
         run_shell_command(
             command,
             cwd.as_deref(),
-            execution_mode,
+            execution_mode(&input),
             timeout_secs,
             self.scrub_secret_env,
             self.cancel_flag.clone(),
@@ -713,6 +968,145 @@ mod tests {
     }
 
     use crate::background_process::is_secret_env_name;
+
+    /// The whole life of a preview through the tool the agent calls: started,
+    /// read, still answering after its run's tool is gone, and stopped by the
+    /// next run in the same thread.
+    #[tokio::test]
+    async fn a_started_server_outlives_its_run_and_stops_by_id() {
+        use crate::managed_programs::tests::{fixture_command, Fixture, Server};
+        let programs = Fixture::new();
+        let tool = |thread: &str| {
+            ShellTool::new()
+                .stopped_by(Arc::default())
+                .with_programs(programs.manager.clone(), thread.into())
+        };
+        let started = tool("thread")
+            .execute(json!({
+                "action": "start",
+                "command": fixture_command("fixture_server"),
+                "label": "  Preview\n",
+            }))
+            .await;
+        assert!(started.success, "{:?}", started.error);
+        let id = programs.manager.list("thread")[0].id.clone();
+        let text = started.output.unwrap();
+        assert!(
+            text.starts_with(&format!("Preview (id {id}) is running.\n")),
+            "{text}"
+        );
+        // That run's tool is gone. The program is not.
+        let server = Server::reach(&programs.manager, "thread", &id);
+        assert!(server.answers());
+
+        for action in ["check", "stop"] {
+            let foreign = tool("other")
+                .execute(json!({ "action": action, "id": id }))
+                .await;
+            assert!(foreign.error.unwrap().contains("in this thread"));
+            let loaded = tool("thread")
+                .execute(json!({ "action": action, "id": id, "command": "echo hi" }))
+                .await;
+            assert!(loaded.error.unwrap().contains("carrying `command`"));
+        }
+        let checked = tool("thread")
+            .execute(json!({ "action": "check", "id": id }))
+            .await;
+        assert!(checked.output.unwrap().contains("is running."));
+        assert!(server.answers());
+
+        let stopped = tool("thread")
+            .execute(json!({ "action": "stop", "id": id }))
+            .await;
+        assert!(stopped
+            .output
+            .unwrap()
+            .contains("has ended. The agent stopped it."));
+        server.assert_gone();
+    }
+
+    /// Without Code's programs the tool is the one it was: `run` and
+    /// `runtime_info`, no new field, no word of the rest.
+    #[tokio::test]
+    async fn only_code_is_offered_start_check_and_stop() {
+        use crate::managed_programs::tests::Fixture;
+        let programs = Fixture::new();
+        let work = ShellTool::new();
+        let code = ShellTool::new().with_programs(programs.manager.clone(), "thread".into());
+        let actions =
+            |tool: &ShellTool| tool.parameters_schema()["properties"]["action"]["enum"].clone();
+        assert_eq!(actions(&work), json!(["run", "runtime_info"]));
+        assert_eq!(
+            actions(&code),
+            json!(["run", "runtime_info", "start", "check", "stop"])
+        );
+        assert!(!work.description().contains("action=start"));
+        for rule in [
+            "action=start",
+            "for anything that ends",
+            "check before",
+            "stop what",
+        ] {
+            assert!(code.description().contains(rule), "{rule}");
+        }
+        let refused = work
+            .execute(json!({ "action": "start", "command": "echo hi", "label": "Hi" }))
+            .await;
+        assert!(refused.error.unwrap().contains("Unknown shell action"));
+    }
+
+    #[tokio::test]
+    async fn a_start_that_cannot_work_says_so() {
+        use crate::managed_programs::tests::Fixture;
+        let programs = Fixture::new();
+        let code = ShellTool::new().with_programs(programs.manager.clone(), "thread".into());
+        for (input, reason) in [
+            (
+                json!({ "action": "start", "label": "Preview" }),
+                "`command`",
+            ),
+            (
+                json!({ "action": "start", "command": "echo hi" }),
+                "`label`",
+            ),
+            (
+                json!({ "action": "start", "command": "echo hi", "label": "a".repeat(41) }),
+                "too long",
+            ),
+            (json!({ "action": "check" }), "`id`"),
+        ] {
+            assert!(code.validate_input(&input).unwrap_err().contains(reason));
+            assert!(code.execute(input).await.error.unwrap().contains(reason));
+        }
+        let container = json!({
+            "action": "start", "command": "echo hi", "label": "Hi", "executionMode": "container"
+        });
+        assert!(code
+            .execute(container)
+            .await
+            .error
+            .unwrap()
+            .contains("cannot run in a container"));
+        assert!(programs.manager.list("thread").is_empty());
+
+        let ended = code
+            .execute(
+                json!({ "action": "start", "command": "echo oops; exit 3", "label": "Preview" }),
+            )
+            .await;
+        let error = ended.error.unwrap();
+        assert!(
+            error.contains("exit code 3") && error.contains("oops"),
+            "{error}"
+        );
+
+        let stopped = ShellTool::new()
+            .stopped_by(Arc::new(AtomicBool::new(true)))
+            .with_programs(programs.manager.clone(), "thread".into())
+            .execute(json!({ "action": "start", "command": "echo hi", "label": "Hi" }))
+            .await;
+        assert!(stopped.error.unwrap().contains("nothing was started"));
+    }
 
     #[test]
     fn secret_shaped_names_are_withheld_and_working_names_are_not() {

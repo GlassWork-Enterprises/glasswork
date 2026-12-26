@@ -2,6 +2,7 @@ use super::admission_audit::{AdmissionAudit, StorageAdmissionAudit};
 use super::bash_allowlist::{self, BashDecision, BashRule, ShellDialect};
 use super::config::AgentConfig;
 use super::outbound_send;
+use super::shell_tools::program_control_id;
 use super::tools::{Tool, ToolIntent, ToolResourceIntent};
 use super::types::{PermissionMode, ToolCategory};
 use crate::security::sandbox::{
@@ -495,6 +496,9 @@ impl ToolGate {
         }
         let decision = match tool.validate_input(input) {
             Err(error) => ToolGateDecision::InvalidInput(error),
+            Ok(()) if Self::program_control_refusal(tool, input).is_some() => {
+                ToolGateDecision::Denied("check and stop carry no command.".into())
+            }
             Ok(()) => self.admit(
                 tool.name(),
                 tool.category(),
@@ -515,6 +519,9 @@ impl ToolGate {
     ) -> ToolGateDecision {
         if let Err(error) = tool.validate_input(input) {
             return ToolGateDecision::InvalidInput(error);
+        }
+        if let Some(refusal) = Self::program_control_refusal(tool, input) {
+            return refusal;
         }
         let intent = intent.resolve(tool, input);
         if (Self::is_raw_code(tool, &intent) || Self::is_raw_code(tool, &tool.intent(input)))
@@ -538,7 +545,10 @@ impl ToolGate {
                 intent.resource,
                 ToolResourceIntent::ShellCommand(_) | ToolResourceIntent::PythonScript(_)
             );
-        if !matches!(decision, ToolGateDecision::Allowed) || !arbitrary_code {
+        if !matches!(decision, ToolGateDecision::Allowed)
+            || !arbitrary_code
+            || self.is_program_control(tool, input)
+        {
             return decision;
         }
         match self.config.effective_permission_mode() {
@@ -550,6 +560,33 @@ impl ToolGate {
                 "This tool can execute arbitrary code. Approve this exact call before it runs."
                     .into(),
             ),
+        }
+    }
+
+    /// The one raw-execution tool call that runs without asking: Code's
+    /// `check` or `stop` on a program the user already approved starting. It
+    /// runs no new command. Everything about it is spelled out here so that
+    /// nothing else fits: the shell tool, in Code, that action, an id, and no
+    /// other field. The tool itself reaches only its own thread's programs.
+    fn is_program_control(
+        &self,
+        tool: &(dyn Tool + Send + Sync),
+        input: &serde_json::Value,
+    ) -> bool {
+        self.config.profile == Some(super::config::AgentRunProfile::Code)
+            && tool.name() == "shell"
+            && matches!(program_control_id(input), Some(Ok(_)))
+    }
+
+    /// `check` and `stop` never carry a command, in any mode or profile, and
+    /// no approval makes one of them carry it.
+    fn program_control_refusal(
+        tool: &(dyn Tool + Send + Sync),
+        input: &serde_json::Value,
+    ) -> Option<ToolGateDecision> {
+        match program_control_id(input) {
+            Some(Err(error)) if tool.name() == "shell" => Some(ToolGateDecision::Denied(error)),
+            _ => None,
         }
     }
 
@@ -2490,6 +2527,9 @@ mod tests {
         let elsewhere = tempfile::tempdir().unwrap();
         let trust = Arc::new(Mutex::new(TrustManager::without_stored_resource_rules()));
         let code = super::super::config::AgentRunProfile::Code;
+        let programs = crate::managed_programs::tests::Fixture::new();
+        let with_programs = super::super::shell_tools::ShellTool::new()
+            .with_programs(programs.manager.clone(), "thread".into());
         for mode in [PermissionMode::Default, PermissionMode::AcceptEdits] {
             let block = super::super::profile_prompts::permission_mode_block(code, mode)
                 .expect("both modes the Code switch sends state their approvals");
@@ -2512,6 +2552,17 @@ mod tests {
                     workspace.path().to_path_buf(),
                 ])))),
             );
+            assert!(runs.contains("checking or stopping a program this thread started"));
+            for action in ["check", "stop"] {
+                let input = serde_json::json!({ "action": action, "id": "ab12" });
+                assert!(
+                    matches!(
+                        gate.decision(&with_programs, &input, &with_programs.intent(&input)),
+                        ToolGateDecision::Allowed
+                    ),
+                    "{mode:?}: the prompt says {action} does not ask"
+                );
+            }
             for (class, raw_execution, decision) in
                 posture_decisions(&gate, workspace.path(), elsewhere.path())
             {
@@ -2537,6 +2588,100 @@ mod tests {
                         matches!(decision, ToolGateDecision::Allowed),
                         "{mode:?}: the prompt says {class} runs; the gate does not run it"
                     );
+                }
+            }
+        }
+    }
+
+    /// `start` asks wherever `run` asks and is refused wherever `run` is.
+    /// `check` and `stop` skip that question in Code alone, and only while
+    /// they carry nothing but an id: a command on one of them is refused in
+    /// every mode, and an approval does not bring it back.
+    #[test]
+    fn only_a_bare_check_or_stop_in_code_runs_without_asking() {
+        use super::super::config::AgentRunProfile;
+        let workspace = tempfile::tempdir().unwrap();
+        let programs = crate::managed_programs::tests::Fixture::new();
+        let shell = super::super::shell_tools::ShellTool::new()
+            .with_programs(programs.manager.clone(), "thread".into());
+        let gate = |profile: AgentRunProfile, mode: PermissionMode| {
+            ToolGate::for_test(
+                AgentConfig {
+                    profile: Some(profile),
+                    permission_mode: Some(mode),
+                    working_directory: Some(workspace.path().to_string_lossy().into_owned()),
+                    ..AgentConfig::default()
+                },
+                "test-session".to_string(),
+                bash_allowlist::default_rules(),
+                Some(Arc::new(Mutex::new(
+                    TrustManager::without_stored_resource_rules(),
+                ))),
+                Some(Arc::new(Mutex::new(FileSandbox::for_workspace(vec![
+                    workspace.path().to_path_buf(),
+                ])))),
+            )
+        };
+        let judge = |gate: &ToolGate, input: &serde_json::Value| {
+            gate.decision(&shell, input, &shell.intent(input))
+        };
+        for mode in [
+            PermissionMode::Default,
+            PermissionMode::AcceptEdits,
+            PermissionMode::Auto,
+            PermissionMode::Bypass,
+            PermissionMode::DontAsk,
+            PermissionMode::Plan,
+        ] {
+            let code = gate(AgentRunProfile::Code, mode);
+            for command in ["pnpm dev", "cat ~/.ssh/id_rsa", "rm -rf /"] {
+                let run = judge(&code, &serde_json::json!({ "command": command }));
+                let start = judge(
+                    &code,
+                    &serde_json::json!({
+                        "action": "start", "command": command, "label": "Preview"
+                    }),
+                );
+                assert_eq!(
+                    std::mem::discriminant(&run),
+                    std::mem::discriminant(&start),
+                    "{mode:?}: start and run differ on {command}"
+                );
+                assert!(!matches!(start, ToolGateDecision::Allowed));
+            }
+            for action in ["check", "stop"] {
+                let bare = serde_json::json!({ "action": action, "id": "ab12" });
+                if mode != PermissionMode::Plan {
+                    assert!(
+                        matches!(judge(&code, &bare), ToolGateDecision::Allowed),
+                        "{mode:?}: {action} asked"
+                    );
+                    let elsewhere = gate(AgentRunProfile::Workroom, mode);
+                    assert!(
+                        !matches!(judge(&elsewhere, &bare), ToolGateDecision::Allowed),
+                        "{mode:?}: the exception reached Work"
+                    );
+                }
+                for (key, value) in [
+                    ("command", serde_json::json!("ls")),
+                    ("command", serde_json::json!("")),
+                    ("cwd", serde_json::json!("/")),
+                    ("label", serde_json::json!("Preview")),
+                ] {
+                    let mut loaded = bare.clone();
+                    loaded[key] = value;
+                    assert!(
+                        matches!(
+                            judge(&code, &loaded),
+                            ToolGateDecision::InvalidInput(_) | ToolGateDecision::Denied(_)
+                        ),
+                        "{mode:?}: {action} ran with {key}"
+                    );
+                    // The refusal is the gate's own, not only the tool's.
+                    assert!(matches!(
+                        ToolGate::program_control_refusal(&shell, &loaded),
+                        Some(ToolGateDecision::Denied(_))
+                    ));
                 }
             }
         }

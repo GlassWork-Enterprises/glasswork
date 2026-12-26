@@ -353,11 +353,28 @@ pub fn all_tools() -> &'static [ToolSpec] {
             writable_path_keys: &[],
             result_path_key: None,
             build: |ctx| {
-                Box::new(
-                    t::ShellTool::with_cwd(ctx.working_directory.clone())
-                        .with_secret_env_scrub(shell_scrubs_secret_env(ctx.profile))
-                        .stopped_by(ctx.cancel_flag.clone()),
-                )
+                let shell = t::ShellTool::with_cwd(ctx.working_directory.clone())
+                    .with_secret_env_scrub(shell_scrubs_secret_env(ctx.profile))
+                    .stopped_by(ctx.cancel_flag.clone());
+                // Code alone may leave a program running: it is where the
+                // agent builds something the user then looks at.
+                use tauri::Manager as _;
+                let programs = (ctx.profile == AgentRunProfile::Code)
+                    .then(|| {
+                        ctx.app
+                            .try_state::<Arc<crate::managed_programs::ProgramManager>>()
+                    })
+                    .flatten();
+                Box::new(match programs {
+                    Some(programs) => {
+                        let thread_id = ctx
+                            .parent_config
+                            .and_then(|config| config.conversation_thread_id.as_deref())
+                            .unwrap_or(ctx.session_id);
+                        shell.with_programs(programs.inner().clone(), thread_id.to_string())
+                    }
+                    None => shell,
+                })
             },
         },
         ToolSpec {

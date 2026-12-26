@@ -7,6 +7,7 @@ import type {
   CrashReportRevealRequest,
   FrontendCrashReportRequest,
 } from '@/lib/ipc/crashReports';
+import type { ProgramRequest, ProgramView } from '@/lib/ipc/programs';
 import type {
   AgentConfig,
   AgentRuntimeQueueMode,
@@ -604,6 +605,21 @@ export const api = {
 
   agentStop: (sessionId: string) =>
     tauriInvoke<void>('agent_stop', { sessionId }),
+
+  // Programs the Code agent left running
+  programsList: (threadId: string) =>
+    tauriInvoke<ProgramView[]>('programs_list', { threadId }),
+
+  programsLeftOver: () => tauriInvoke<ProgramView[]>('programs_left_over'),
+
+  programOutput: (request: ProgramRequest) =>
+    tauriInvoke<string>('program_output', { request }),
+
+  programStop: (request: ProgramRequest) =>
+    tauriInvoke<ProgramView>('program_stop', { request }),
+
+  programDismiss: (request: ProgramRequest) =>
+    tauriInvoke<void>('program_dismiss', { request }),
 
   agentRuntimeQueueMessage: (
     sessionId: string,

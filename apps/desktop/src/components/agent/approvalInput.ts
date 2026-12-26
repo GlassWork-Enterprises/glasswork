@@ -57,6 +57,24 @@ export function describeFullApprovalInput(
   return describeInput(toolName, toolInput, keepFull);
 }
 
+/**
+ * What approving means beyond the action itself, in a sentence the card shows
+ * as prose. A program the shell's `start` leaves running outlives the run, so
+ * the user hears that before saying yes.
+ */
+export function approvalNote(toolName: string, toolInput: string | undefined): string | null {
+  if (toolName !== 'shell') return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(toolInput ?? '');
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || parsed.action !== 'start') return null;
+  const label = stringField(parsed, 'label');
+  return `${label ? `Starts “${label.trim()}”. ` : ''}This keeps running until you stop it.`;
+}
+
 function describeInput(toolName: string, toolInput: string | undefined, clamp: Clamp): string[] {
   const raw = (toolInput ?? '').trim();
   if (!raw) return [];

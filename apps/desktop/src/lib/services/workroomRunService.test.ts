@@ -793,6 +793,7 @@ describe('handleWorkroomAgentDone study artifacts', () => {
     it.each([
       ['removed', 'cleaned', 'Run copy produced no file changes. Removed run copy glasswork/run-x.'],
       ['kept_changes', 'ready', 'Kept run copy glasswork/run-x at /copy: it has uncommitted or git-ignored files, such as build output. Delete that folder when you no longer need it; GlassWork clears its record at the next launch.'],
+      ['kept_running', 'ready', 'Kept run copy glasswork/run-x at /copy: a program the agent started is still running there. Delete that folder when you no longer need it; GlassWork clears its record at the next launch.'],
       ['kept_branch', 'cleaned', 'Removed the run copy folder but kept branch glasswork/run-x: it has commits that exist nowhere else.'],
     ] as const)('says what the backend did when it answers %s', async (outcome, status, message) => {
       const deps = makeDeps();

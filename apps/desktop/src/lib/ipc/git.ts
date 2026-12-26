@@ -1,6 +1,6 @@
 /** What the backend did with a run copy (`git::RunCopyCleanup`). It keeps
  * any copy that holds work, so only `removed` deleted everything. */
-export type RunCopyCleanup = 'removed' | 'kept_changes' | 'kept_branch';
+export type RunCopyCleanup = 'removed' | 'kept_changes' | 'kept_branch' | 'kept_running';
 
 export interface GitWorktreeRunCopy {
   baseCwd: string;

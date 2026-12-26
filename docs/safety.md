@@ -17,6 +17,8 @@ Before a tool call runs, GlassWork sorts it into one of three outcomes:
 
 Every shell command and Python script requires approval for that exact call in Default, AcceptEdits, Auto and Bypass, including reads, builds and tests. DontAsk refuses raw execution; Plan does not expose it. Tool-name grants and command allowlists cannot skip this requirement.
 
+In Code mode the agent can also start a program that keeps running, such as a preview server. Starting one asks exactly as running a command does, and the card adds "This keeps running until you stop it." Checking or stopping a program does not ask: neither runs a new command, each reaches only programs started in the same thread, and GlassWork refuses either one if the call carries a command.
+
 With Auto-apply off (Ask-first), GlassWork also asks before spreadsheet writes, connector calls, and bounded file tools that read or edit outside the project folder. An unknown command still needs raw-execution approval; a Read classification is not a promise about what its code does.
 
 Some files outside the project folder stay readable without asking, because
@@ -65,9 +67,18 @@ only use what it carries inline.
 
 Auto-apply on is the default outside Code mode. Bounded tools keep their existing Auto permissions, but every raw shell command and Python script still asks. So does every connector call that may change or send something, such as an email or an issue; a connector's reads run without asking when the server marks them read-only. Workbook access outside the run's scope also asks. The protected-file floor remains active.
 
-Code mode with Auto-apply on keeps edits inside the project folder automatic. Every shell command or Python script asks, and bounded reads or edits outside the project folder still ask.
+Code mode with Auto-apply on keeps edits inside the project folder automatic. Every shell command asks, starting a program that keeps running included, and bounded reads or edits outside the project folder still ask. Checking or stopping a program that thread started does not.
 
 Plan mode offers read-only tools only.
+
+## Programs that keep running
+
+A program the Code agent starts stays up after the run ends, so you can look at it. The thread shows one line for it with Stop, and with Open when its output names an address on this computer (`localhost`, `127.0.0.1` or `[::1]`) with a port. Open uses your default browser, and only when you click it.
+
+- A thread can have three running at once. A fourth is refused.
+- It stops when you press Stop on its line, stop the run that started it, delete or archive its thread, or quit GlassWork. Everything it started stops with it.
+- GlassWork keeps the last 256 KB of what it printed, in memory only.
+- After a crash on macOS or Linux, the next launch names any program still running and offers to stop it. It recognizes a program by its process id together with its start time, so it never stops another program that was given the same id. On Windows the programs end with GlassWork, even in a crash.
 
 ## How GlassWork checks
 
@@ -102,6 +113,9 @@ an audit log in its local database. Nothing leaves your computer for this.
   your environment variables, except that the shell removes secret-shaped
   ones (such as `OPENAI_API_KEY`) in every run. Scripts the `python` tool
   runs still inherit them.
+- **A program can detach itself.** On macOS and Linux, a program that
+  moves itself into a session of its own (`setsid`, or a daemon) is no longer
+  part of what Stop ends.
 - **Auto still asks before raw execution.** Review both the exact code in its card and the run trace afterwards.
 - **A proxy resolves names itself.** Behind an HTTP proxy, GlassWork checks
   the proxy's address, and the proxy decides where a name goes.

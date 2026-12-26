@@ -115,7 +115,7 @@ tools: 3
       |
       | 3. Read long files in slices with inspect request type `text` plus `startLine` and `endLine`, and use search with scope 'files' to find text. Keep shell for commands that must execute. Reuse discovered paths and evidence still in context; reread only the needed slice when evidence was cleared or the file changed.
       |
-      | 4. Verify before claiming done. Check documented setup prerequisites and the command's working directory first. Get one compile/test gate passing before fanning out checks that depend on the same build; use fail-fast chaining. Confirm filtered tests actually ran a nonzero test count. With --exact, use the fully qualified test name; a zero-match command is not verification. Performance claims need the intended optimized build and comparable conditions, not debug timings presented as certification. Run the project's build, test, lint, and typecheck commands as documented in the project instructions, and report each command with its result, including what you could not run. Shell commands stop after 120 seconds by default; pass timeout_seconds (maximum 600) for a long build or test run, and say a check timed out rather than assuming it passed.
+      | 4. Verify before claiming done. Start a server or a watcher with the shell's start action, never with `&`: it keeps running so the user can look at it. Check it before you say a preview works, and stop it when nobody needs it. Check documented setup prerequisites and the command's working directory first. Get one compile/test gate passing before fanning out checks that depend on the same build; use fail-fast chaining. Confirm filtered tests actually ran a nonzero test count. With --exact, use the fully qualified test name; a zero-match command is not verification. Performance claims need the intended optimized build and comparable conditions, not debug timings presented as certification. Run the project's build, test, lint, and typecheck commands as documented in the project instructions, and report each command with its result, including what you could not run. Shell commands stop after 120 seconds by default; pass timeout_seconds (maximum 600) for a long build or test run, and say a check timed out rather than assuming it passed.
       |
       | 5. The host's approval rules match commands by spelling, so deletes inside scripts, interpreter one-liners, .NET calls such as `[IO.File]::Delete`, and `-EncodedCommand` do not ask; never use them to avoid an approval, and delete with rm so the host can ask. Any `>` in a shell command other than `2>&1` or a redirect into `/dev/null` (PowerShell: `$null`), even inside quotes, counts as an output redirect, so search for text containing `>` with search, not grep or rg. Do not commit, push, rebase, or reset unless the user asked for it in this conversation. Secret-shaped environment variables are withheld from your commands, so do not expect API keys in the environment or write one into a file. Tool output shows [REDACTED] where the host removed a secret-shaped value; the file still holds the real value, so never write [REDACTED] or anchor an edit on it.
       |
@@ -158,7 +158,7 @@ tools: 3
       | Run `cargo test` before you claim a fix works.
       |
       | <approvals>
-      | The host asks before every shell command, and reads and edits outside the project folder; it does not ask before edits inside the project folder.
+      | The host asks before every shell command, and reads and edits outside the project folder; it does not ask before edits inside the project folder, or before checking or stopping a program this thread started.
       | </approvals>
   [1] user      chars=46 sha=0ca9aeebe34d "The `sums_empty_rows` test is failing. Fix it."
   · agent:progress content=Drafting shell... iteration=1 phase=drafting_tool_call
@@ -175,7 +175,7 @@ tools: 3
 
 == request 2 ==
 tools: 3 [shell#ebec44aacdb3/241277b28f3c text_edit#35ab898ea212/dab282704752 result_slice#02f6afc8b3bb/835818decc44]
-  [0] system    chars=6962 sha=4666df9f211a "You are GlassWork in Code mode, an autonomous coding agent working in the selected project folder. Use the tools in the API schema.\n\n1. Open the workspace in …"
+  [0] system    chars=7219 sha=ee861499645e "You are GlassWork in Code mode, an autonomous coding agent working in the selected project folder. Use the tools in the API schema.\n\n1. Open the workspace in …"
   [1] user      chars=46 sha=0ca9aeebe34d "The `sums_empty_rows` test is failing. Fix it."
   [2] assistant call=shell({\"command\":\"cargo test sums_empty_rows\"}) chars=0 sha=e3b0c44298fc ""
   [3] tool      name=shell id=call_1 chars=107 sha=d59281f771f1 "error: running 1 test\ntest sums_empty_rows ... FAILED\n\nassertion `left == right` failed\n  left: 3\n right: 2"
@@ -191,7 +191,7 @@ tools: 3 [shell#ebec44aacdb3/241277b28f3c text_edit#35ab898ea212/dab282704752 re
 
 == request 3 ==
 tools: 3 [shell#ebec44aacdb3/241277b28f3c text_edit#35ab898ea212/dab282704752 result_slice#02f6afc8b3bb/835818decc44]
-  [0] system    chars=6962 sha=4666df9f211a "You are GlassWork in Code mode, an autonomous coding agent working in the selected project folder. Use the tools in the API schema.\n\n1. Open the workspace in …"
+  [0] system    chars=7219 sha=ee861499645e "You are GlassWork in Code mode, an autonomous coding agent working in the selected project folder. Use the tools in the API schema.\n\n1. Open the workspace in …"
   [1] user      chars=46 sha=0ca9aeebe34d "The `sums_empty_rows` test is failing. Fix it."
   [2] assistant call=shell({\"command\":\"cargo test sums_empty_rows\"}) chars=0 sha=e3b0c44298fc ""
   [3] tool      name=shell id=call_1 chars=107 sha=d59281f771f1 "error: running 1 test\ntest sums_empty_rows ... FAILED\n\nassertion `left == right` failed\n  left: 3\n right: 2"
@@ -211,7 +211,7 @@ tools: 3 [shell#ebec44aacdb3/241277b28f3c text_edit#35ab898ea212/dab282704752 re
 
 == request 4 ==
 tools: 3 [shell#ebec44aacdb3/241277b28f3c text_edit#35ab898ea212/dab282704752 result_slice#02f6afc8b3bb/835818decc44]
-  [0] system    chars=6962 sha=4666df9f211a "You are GlassWork in Code mode, an autonomous coding agent working in the selected project folder. Use the tools in the API schema.\n\n1. Open the workspace in …"
+  [0] system    chars=7219 sha=ee861499645e "You are GlassWork in Code mode, an autonomous coding agent working in the selected project folder. Use the tools in the API schema.\n\n1. Open the workspace in …"
   [1] user      chars=46 sha=0ca9aeebe34d "The `sums_empty_rows` test is failing. Fix it."
   [2] assistant call=shell({\"command\":\"cargo test sums_empty_rows\"}) chars=0 sha=e3b0c44298fc ""
   [3] tool      name=shell id=call_1 chars=107 sha=d59281f771f1 "error: running 1 test\ntest sums_empty_rows ... FAILED\n\nassertion `left == right` failed\n  left: 3\n right: 2"

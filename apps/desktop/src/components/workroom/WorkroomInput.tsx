@@ -710,7 +710,7 @@ export function WorkroomInput() {
                   onTriggerFocus={() => handleControlFocus('more')}
                   autoApplyDescription={
                     runMode === 'code'
-                      ? 'GlassWork asks before every shell command, and reads and edits outside the project folder; it does not ask before edits inside the project folder.'
+                      ? 'GlassWork asks before every shell command, and reads and edits outside the project folder; it does not ask before edits inside the project folder, or before checking or stopping a program this thread started.'
                       : undefined
                   }
                   extraPermissions={
