@@ -132,28 +132,64 @@ use crate::vba::VbaProject;
 /// An enum to represent all different errors that can appear as
 /// a value in a worksheet cell
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum CellErrorType {
-    /// Division by 0 error
+    /// Division by 0 error.
     Div0,
-    /// Unavailable value error
+
+    /// Unavailable value error.
     NA,
-    /// Invalid name error
+
+    /// Invalid name error.
     Name,
-    /// Null value error
+
+    /// Null value error.
     Null,
-    /// Number error
+
+    /// Number error.
     Num,
-    /// Invalid cell reference error
+
+    /// Invalid cell reference error.
     Ref,
-    /// Value error
+
+    /// Value error.
     Value,
-    /// Getting data
+
+    /// Getting data error.
     GettingData,
+
+    /// Spill range is blocked error (`#SPILL!`).
+    Spill,
+
+    /// Calculation error (`#CALC!`).
+    Calc,
+
+    /// Blocked access error (`#BLOCKED!`).
+    Blocked,
+
+    /// Unknown error (`#UNKNOWN!`).
+    Unknown,
+
+    /// Invalid field error (`#FIELD!`).
+    Field,
+
+    /// Connection error (`#CONNECT!`).
+    Connect,
+
+    /// Busy calculating error (`#BUSY!`).
+    Busy,
+
+    /// Python error (`#PYTHON!`).
+    Python,
+
+    /// An error value that calamine doesn't recognize, as it appears in the
+    /// file.
+    Other(String),
 }
 
 impl fmt::Display for CellErrorType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
-        match *self {
+        match self {
             CellErrorType::Div0 => write!(f, "#DIV/0!"),
             CellErrorType::NA => write!(f, "#N/A"),
             CellErrorType::Name => write!(f, "#NAME?"),
@@ -162,6 +198,15 @@ impl fmt::Display for CellErrorType {
             CellErrorType::Ref => write!(f, "#REF!"),
             CellErrorType::Value => write!(f, "#VALUE!"),
             CellErrorType::GettingData => write!(f, "#DATA!"),
+            CellErrorType::Spill => write!(f, "#SPILL!"),
+            CellErrorType::Calc => write!(f, "#CALC!"),
+            CellErrorType::Blocked => write!(f, "#BLOCKED!"),
+            CellErrorType::Unknown => write!(f, "#UNKNOWN!"),
+            CellErrorType::Field => write!(f, "#FIELD!"),
+            CellErrorType::Connect => write!(f, "#CONNECT!"),
+            CellErrorType::Busy => write!(f, "#BUSY!"),
+            CellErrorType::Python => write!(f, "#PYTHON!"),
+            CellErrorType::Other(e) => write!(f, "{e}"),
         }
     }
 }
@@ -177,17 +222,21 @@ pub struct Dimensions {
 
 #[allow(clippy::len_without_is_empty)]
 impl Dimensions {
-    /// create dimensions info with start position and end position
+    /// Create a `Dimensions` instance with start and end cell positions.
     pub fn new(start: (u32, u32), end: (u32, u32)) -> Self {
-        Self { start, end }
+        Self {
+            start: (start.0.min(end.0), start.1.min(end.1)),
+            end: (start.0.max(end.0), start.1.max(end.1)),
+        }
     }
-    /// check if a position is in it
+    /// Check if a cell position is within the `Dimensions` range.
     pub fn contains(&self, row: u32, col: u32) -> bool {
         row >= self.start.0 && row <= self.end.0 && col >= self.start.1 && col <= self.end.1
     }
-    /// len
+    /// Get the `len()` of the `Dimensions` range, which is equivalent to the cell area.
     pub fn len(&self) -> u64 {
-        (self.end.0 - self.start.0 + 1) as u64 * (self.end.1 - self.start.1 + 1) as u64
+        // Widened before the `+ 1` so a full-width axis cannot overflow.
+        (u64::from(self.end.0 - self.start.0) + 1) * (u64::from(self.end.1 - self.start.1) + 1)
     }
 }
 
@@ -602,7 +651,7 @@ where
 pub trait CellType: Default + Clone + PartialEq {}
 
 impl CellType for Data {}
-impl<'a> CellType for DataRef<'a> {}
+impl CellType for DataRef<'_> {}
 impl CellType for String {}
 impl CellType for usize {} // for tests
 
@@ -629,7 +678,7 @@ impl CellType for usize {} // for tests
 /// ];
 ///
 /// // Create a Range from the cells.
-/// let range = Range::from_sparse(cells);
+/// let range = Range::from_sparse(cells).unwrap();
 ///
 /// // Iterate over the cells in the range.
 /// for (row, col, data) in range.cells() {
@@ -776,6 +825,53 @@ pub struct Range<T> {
     inner: Vec<T>,
 }
 
+/// Maximum number of cells in a [`Range`] built by [`Range::from_sparse()`].
+pub const MAX_CELLS: usize = 100_000_000;
+
+/// Error returned by [`Range::from_sparse()`] when the dense range implied by
+/// the cell positions exceeds [`MAX_CELLS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CellLimitExceeded {
+    /// Number of cells the range would need.
+    pub requested: usize,
+
+    /// Maximum allowed cells.
+    pub max: usize,
+}
+
+impl std::fmt::Display for CellLimitExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Cell limit exceeded ({} cells requested, max {})",
+            self.requested, self.max
+        )
+    }
+}
+
+impl std::error::Error for CellLimitExceeded {}
+
+/// Returns the `(start, end)` corners covering all cells, or `None` if empty.
+fn sparse_bounds<T: CellType>(cells: &[Cell<T>]) -> Option<((u32, u32), (u32, u32))> {
+    let mut iter = cells.iter().map(|c| c.pos);
+    let first = iter.next()?;
+    Some(iter.fold((first, first), |(s, e), (r, c)| {
+        ((min(s.0, r), min(s.1, c)), (max(e.0, r), max(e.1, c)))
+    }))
+}
+
+/// Number of cells in a dense range from `start` to `end`.
+fn dense_len(start: (u32, u32), end: (u32, u32)) -> usize {
+    let rows = u64::from(end.0 - start.0) + 1;
+    let cols = u64::from(end.1 - start.1) + 1;
+    usize::try_from(rows * cols).unwrap_or(usize::MAX)
+}
+
+/// Number of cells in the range that [`Range::from_sparse()`] would build.
+pub(crate) fn sparse_len<T: CellType>(cells: &[Cell<T>]) -> usize {
+    sparse_bounds(cells).map_or(0, |(start, end)| dense_len(start, end))
+}
+
 impl<T: CellType> Range<T> {
     /// Creates a new `Range` with default values.
     ///
@@ -794,8 +890,9 @@ impl<T: CellType> Range<T> {
     ///
     /// # Panics
     ///
-    /// Panics if `start` > `end`.
-    ///
+    /// Panics if the row or column of `start` is greater than the row or column
+    /// of `end`, or if the number of cells in the range is larger than
+    /// `usize::MAX`.
     ///
     /// # Examples
     ///
@@ -816,11 +913,12 @@ impl<T: CellType> Range<T> {
     ///
     #[inline]
     pub fn new(start: (u32, u32), end: (u32, u32)) -> Range<T> {
-        assert!(start <= end, "invalid range bounds");
+        assert!(start.0 <= end.0 && start.1 <= end.1, "invalid range bounds");
+        let len = usize::try_from(Dimensions { start, end }.len()).expect("range is too large");
         Range {
             start,
             end,
-            inner: vec![T::default(); ((end.0 - start.0 + 1) * (end.1 - start.1 + 1)) as usize],
+            inner: vec![T::default(); len],
         }
     }
 
@@ -1007,6 +1105,11 @@ impl<T: CellType> Range<T> {
     ///
     /// - `cells`: A vector of [`Cell`] elements.
     ///
+    /// # Errors
+    ///
+    /// [`CellLimitExceeded`] if the dense range implied by the cell positions
+    /// would hold more than [`MAX_CELLS`] cells.
+    ///
     /// # Examples
     ///
     /// An example of creating a new calamine `Range` for a sparse vector of
@@ -1021,7 +1124,7 @@ impl<T: CellType> Range<T> {
     ///     Cell::new((9, 2), Data::Int(1)),
     /// ];
     ///
-    /// let range = Range::from_sparse(cells);
+    /// let range = Range::from_sparse(cells).unwrap();
     ///
     /// assert_eq!(range.width(), 1);
     /// assert_eq!(range.height(), 8);
@@ -1029,24 +1132,26 @@ impl<T: CellType> Range<T> {
     /// assert_eq!(range.used_cells().count(), 3);
     /// ```
     ///
-    pub fn from_sparse(cells: Vec<Cell<T>>) -> Range<T> {
-        if cells.is_empty() {
-            return Range::empty();
+    pub fn from_sparse(cells: Vec<Cell<T>>) -> Result<Range<T>, CellLimitExceeded> {
+        let (start, end) = match sparse_bounds(&cells) {
+            Some(bounds) => bounds,
+            None => return Ok(Range::empty()),
+        };
+        let requested = dense_len(start, end);
+        if requested > MAX_CELLS {
+            return Err(CellLimitExceeded {
+                requested,
+                max: MAX_CELLS,
+            });
         }
-        // cells do not always appear in (row, col) order
-        // search bounds
-        let mut row_start = u32::MAX;
-        let mut row_end = 0;
-        let mut col_start = u32::MAX;
-        let mut col_end = 0;
-        for (r, c) in cells.iter().map(|c| c.pos) {
-            row_start = min(r, row_start);
-            row_end = max(r, row_end);
-            col_start = min(c, col_start);
-            col_end = max(c, col_end);
-        }
-        let cols = (col_end - col_start + 1) as usize;
-        let rows = (row_end - row_start + 1) as usize;
+        Ok(Self::fill_sparse(cells, start, end))
+    }
+
+    fn fill_sparse(cells: Vec<Cell<T>>, start: (u32, u32), end: (u32, u32)) -> Range<T> {
+        let (row_start, col_start) = start;
+        let (row_end, col_end) = end;
+        let cols = (col_end - col_start) as usize + 1;
+        let rows = (row_end - row_start) as usize + 1;
         let len = cols.saturating_mul(rows);
         let mut v = vec![T::default(); len];
         v.shrink_to_fit();
@@ -1059,8 +1164,8 @@ impl<T: CellType> Range<T> {
             }
         }
         Range {
-            start: (row_start, col_start),
-            end: (row_end, col_end),
+            start,
+            end,
             inner: v,
         }
     }
@@ -1249,7 +1354,7 @@ impl<T: CellType> Range<T> {
     /// ];
     ///
     /// // Create a Range from the cells.
-    /// let range = Range::from_sparse(cells);
+    /// let range = Range::from_sparse(cells).unwrap();
     ///
     /// // Iterate over the rows of the range.
     /// for (row_num, row) in range.rows().enumerate() {
@@ -1305,7 +1410,7 @@ impl<T: CellType> Range<T> {
     /// ];
     ///
     /// // Create a Range from the cells.
-    /// let range = Range::from_sparse(cells);
+    /// let range = Range::from_sparse(cells).unwrap();
     ///
     /// // Iterate over the used cells in the range.
     /// for (row, col, data) in range.used_cells() {
@@ -1349,7 +1454,7 @@ impl<T: CellType> Range<T> {
     /// ];
     ///
     /// // Create a Range from the cells.
-    /// let range = Range::from_sparse(cells);
+    /// let range = Range::from_sparse(cells).unwrap();
     ///
     /// // Iterate over the cells in the range.
     /// for (row, col, data) in range.cells() {
@@ -1451,6 +1556,12 @@ impl<T: CellType> Range<T> {
     /// used to get a subset of an existing range. However, if the new range is
     /// larger than the existing range the new cells will be filled with default
     /// values.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the row or column of `start` is greater than the row or column
+    /// of `end`, or if the number of cells in the range is larger than
+    /// `usize::MAX`.
     ///
     /// # Examples
     ///
@@ -1682,7 +1793,7 @@ impl<T: CellType> IndexMut<(usize, usize)> for Range<T> {
 /// ];
 ///
 /// // Create a Range from the cells.
-/// let range = Range::from_sparse(cells);
+/// let range = Range::from_sparse(cells).unwrap();
 ///
 /// // Use the Cells iterator returned by Range::cells().
 /// for (row, col, data) in range.cells() {
@@ -1751,7 +1862,7 @@ impl<'a, T: 'a + CellType> ExactSizeIterator for Cells<'a, T> {}
 /// ];
 ///
 /// // Create a Range from the cells.
-/// let range = Range::from_sparse(cells);
+/// let range = Range::from_sparse(cells).unwrap();
 ///
 /// // Use the UsedCells iterator returned by Range::used_cells().
 /// for (row, col, data) in range.used_cells() {
@@ -1822,7 +1933,7 @@ impl<'a, T: 'a + CellType> DoubleEndedIterator for UsedCells<'a, T> {
 /// ];
 ///
 /// // Create a Range from the cells.
-/// let range = Range::from_sparse(cells);
+/// let range = Range::from_sparse(cells).unwrap();
 ///
 /// // Use the Rows iterator returned by Range::rows().
 /// for (row_num, row) in range.rows().enumerate() {

@@ -1,5 +1,5 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
-// calamine 0.38.0. See PATCHES.md for authored-text compatibility.
+// calamine 0.40.0. See PATCHES.md for authored-text compatibility.
 // SPDX-License-Identifier: MIT
 //
 // Copyright 2016-2026, Johann Tuffe.
@@ -12,10 +12,11 @@ mod style_parser;
 use std::collections::HashMap;
 #[cfg(feature = "picture")]
 use std::collections::HashSet;
-use std::io::BufReader;
+use std::io::{BufReader, Cursor};
 use std::io::{Read, Seek};
 use std::str::FromStr;
 
+use cfb::CompoundFile;
 use log::warn;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::QName;
@@ -29,15 +30,15 @@ use crate::formats::{
     builtin_format_by_id, builtin_format_code_by_id, detect_custom_number_format, CellFormat,
 };
 use crate::style::{Borders, Color, Fill, Font, NumberFormat, Style, StyleRange};
-use crate::utils::{
-    build_zip_path_cache, cached_zip_path, unescape_entity_to_buffer, unescape_xml,
-};
+#[cfg(feature = "picture")]
+use crate::utils::{normalize_zip_path, picture_extension, zip_entry_by_index};
+use crate::utils::{unescape_entity_to_buffer, unescape_xml, zip_entry_by_name, ZipPathCache};
 use crate::vba::VbaProject;
 #[cfg(feature = "picture")]
 use crate::Picture;
 use crate::{
     Cell, CellErrorType, Data, Dimensions, HeaderRow, Metadata, Range, Reader, ReaderRef, Sheet,
-    SheetType, SheetVisible, Table, WorkbookProperties,
+    SheetType, SheetVisible, Table, WorkbookProperties, MAX_CELLS,
 };
 pub use cells_reader::{
     XlsxCellFormula, XlsxCellFormulaMetadataRecord, XlsxCellReader, XlsxFormulaMetadata,
@@ -51,21 +52,22 @@ pub const MAX_ROWS: u32 = 1_048_576;
 /// Maximum number of columns allowed in an XLSX file.
 pub const MAX_COLUMNS: u32 = 16_384;
 
-/// An enum for Xlsx specific errors.
+/// An enum for XLSX specific errors.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum XlsxError {
     /// A wrapper for a variety of [`std::io::Error`] errors such as file
-    /// permissions when reading an XLSX file. This can be caused by a
-    /// non-existent file or parent directory or, commonly on Windows, if the
-    /// file is already open in Excel.
+    /// permissions when reading a file. This can be caused by a non-existent
+    /// file or parent directory or, commonly on Windows, if the file is already
+    /// open in Excel.
     Io(std::io::Error),
 
     /// A wrapper for a variety of [`zip::result::ZipError`] errors from
-    /// [`zip::ZipWriter`]. These relate to errors arising from reading the XLSX
-    /// file zip container.
+    /// [`zip::ZipArchive`]. These relate to errors arising from reading the
+    /// file's zip container.
     Zip(zip::result::ZipError),
 
-    /// A general error when reading a VBA project from an XLSX file.
+    /// A general error when reading a VBA project from the file.
     Vba(crate::vba::VbaError),
 
     /// A wrapper for a variety of [`quick_xml::Error`] XML parsing errors, but
@@ -94,7 +96,7 @@ pub enum XlsxError {
     /// Unexpected node in XML.
     UnexpectedNode(&'static str),
 
-    /// XML file not found in XLSX container.
+    /// File not found in the zip container.
     FileNotFound(String),
 
     /// Relationship file not found in XLSX container.
@@ -127,7 +129,7 @@ pub enum XlsxError {
     /// Unexpected XML element or attribute error.
     Unexpected(&'static str),
 
-    /// Unrecognized worksheet type or state.
+    /// Unrecognized value for a data type.
     Unrecognized {
         /// The data type.
         typ: &'static str,
@@ -136,7 +138,7 @@ pub enum XlsxError {
         val: String,
     },
 
-    /// Unrecognized cell error type.
+    /// Unrecognized cell error value.
     CellError(String),
 
     /// Workbook is password protected.
@@ -157,6 +159,15 @@ pub enum XlsxError {
 
     /// Specified Pivot Table was not found on worksheet.
     PivotTableNotFound(String),
+
+    /// File exceeds maximum cell count.
+    CellLimitExceeded {
+        /// Number of cells requested.
+        requested: usize,
+
+        /// Maximum allowed cells.
+        max: usize,
+    },
 }
 
 from_err!(std::io::Error, XlsxError, Io);
@@ -168,9 +179,24 @@ from_err!(std::num::ParseIntError, XlsxError, ParseInt);
 from_err!(quick_xml::encoding::EncodingError, XlsxError, Encoding);
 from_err!(quick_xml::events::attributes::AttrError, XlsxError, XmlAttr);
 
+impl From<crate::CellLimitExceeded> for XlsxError {
+    fn from(e: crate::CellLimitExceeded) -> Self {
+        XlsxError::CellLimitExceeded {
+            requested: e.requested,
+            max: e.max,
+        }
+    }
+}
+
 impl std::fmt::Display for XlsxError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            XlsxError::CellLimitExceeded { requested, max } => {
+                write!(
+                    f,
+                    "Cell limit exceeded ({requested} cells requested, max {max})"
+                )
+            }
             XlsxError::Io(e) => write!(f, "I/O error: {e}"),
             XlsxError::Zip(e) => write!(f, "Zip error: {e}"),
             XlsxError::Xml(e) => write!(f, "Xml error: {e}"),
@@ -245,12 +271,21 @@ impl FromStr for CellErrorType {
             "#NUM!" => Ok(CellErrorType::Num),
             "#REF!" => Ok(CellErrorType::Ref),
             "#VALUE!" => Ok(CellErrorType::Value),
+            "#GETTING_DATA" | "#DATA!" => Ok(CellErrorType::GettingData),
+            "#SPILL!" => Ok(CellErrorType::Spill),
+            "#CALC!" => Ok(CellErrorType::Calc),
+            "#BLOCKED!" => Ok(CellErrorType::Blocked),
+            "#UNKNOWN!" => Ok(CellErrorType::Unknown),
+            "#FIELD!" => Ok(CellErrorType::Field),
+            "#CONNECT!" => Ok(CellErrorType::Connect),
+            "#BUSY!" => Ok(CellErrorType::Busy),
+            "#PYTHON!" => Ok(CellErrorType::Python),
             _ => Err(XlsxError::CellError(s.into())),
         }
     }
 }
 
-type Tables = Option<Vec<(String, String, Vec<String>, Dimensions)>>;
+type Tables = Option<Vec<(String, String, Vec<String>, Option<Dimensions>)>>;
 
 /// A struct representing xml zipped excel file
 /// Xlsx, Xlsm, Xlam
@@ -283,8 +318,8 @@ pub struct Xlsx<RS> {
     merged_regions: Option<Vec<(String, String, Dimensions)>>,
     /// Reader options
     options: XlsxOptions,
-    /// Cached ZIP path lookups (lowercased normalized -> original).
-    zip_path_cache: HashMap<String, String>,
+    /// Lookup table from a part path to its zip entry.
+    zip_path_cache: ZipPathCache,
 }
 
 /// Xlsx reader options
@@ -363,7 +398,7 @@ impl<RS: Read + Seek> Xlsx<RS> {
                 Ok(Event::Start(e)) if e.local_name().as_ref() == "sst" => {
                     if let Some(count) = e.raw_attr("uniqueCount")? {
                         if let Ok(n) = atoi_simd::parse::<usize, true, false>(count.as_bytes()) {
-                            self.strings.reserve(n);
+                            self.strings.reserve(n.min(8192));
                         }
                     }
                     break;
@@ -653,6 +688,8 @@ impl<RS: Read + Seek> Xlsx<RS> {
                         Some("worksheet") => SheetType::WorkSheet,
                         Some("chartsheet") => SheetType::ChartSheet,
                         Some("dialogsheet") => SheetType::DialogSheet,
+                        // Excel 4.0 macro sheets and international macro sheets.
+                        Some("xlMacrosheet" | "xlIntlMacrosheet") => SheetType::MacroSheet,
                         _ => {
                             return Err(XlsxError::Unrecognized {
                                 typ: "sheet:type",
@@ -806,9 +843,8 @@ impl<RS: Read + Seek> Xlsx<RS> {
     fn read_table_metadata(&mut self) -> Result<(), XlsxError> {
         let mut new_tables = Vec::new();
         for (sheet_name, sheet_path) in &self.sheets {
-            let last_folder_index = sheet_path.rfind('/').expect("should be in a folder");
-            let (base_folder, file_name) = sheet_path.split_at(last_folder_index);
-            let rel_path = format!("{base_folder}/_rels{file_name}.rels");
+            let base_folder = part_folder(sheet_path);
+            let rel_path = rels_path(sheet_path);
 
             let mut table_locations = Vec::new();
             let mut buf = Vec::with_capacity(64);
@@ -830,13 +866,9 @@ impl<RS: Read + Seek> Xlsx<RS> {
                                     Some(t) => decode_attr(t)?,
                                     None => String::new(),
                                 };
-                                if target.starts_with("../") {
+                                if let Some(target) = target.strip_prefix("../") {
                                     // Relative path.
-                                    let new_index =
-                                        base_folder.rfind('/').expect("Must be a parent folder");
-                                    let full_path =
-                                        format!("{}{}", &base_folder[..new_index], &target[2..]);
-                                    table_locations.push(full_path);
+                                    table_locations.push(parent_folder_target(base_folder, target));
                                 } else if let Some(stripped) = target.strip_prefix('/') {
                                     // Absolute path.
                                     table_locations.push(stripped.to_string());
@@ -894,13 +926,20 @@ impl<RS: Read + Seek> Xlsx<RS> {
                         _ => (),
                     }
                 }
-                let mut dims = get_dimension(&table_meta.ref_cells)?;
-                if table_meta.header_row_count != 0 {
-                    dims.start.0 += table_meta.header_row_count;
-                }
-                if table_meta.totals_row_count != 0 {
-                    dims.end.0 -= table_meta.header_row_count;
-                }
+                // The data rows are the rows of the table range that aren't
+                // header or totals rows. A table can have zero data rows.
+                let table_dims = get_dimension(&table_meta.ref_cells)?;
+                let first_row = table_dims.start.0.checked_add(table_meta.header_row_count);
+                let last_row = table_dims.end.0.checked_sub(table_meta.totals_row_count);
+                let dims = match (first_row, last_row) {
+                    (Some(first_row), Some(last_row)) if first_row <= last_row => {
+                        Some(Dimensions {
+                            start: (first_row, table_dims.start.1),
+                            end: (last_row, table_dims.end.1),
+                        })
+                    }
+                    _ => None,
+                };
 
                 new_tables.push((
                     table_meta.display_name,
@@ -917,27 +956,17 @@ impl<RS: Read + Seek> Xlsx<RS> {
     // Read pictures and their DrawingML/rich-data anchor positions.
     #[cfg(feature = "picture")]
     fn read_pictures(&mut self) -> Result<(), XlsxError> {
-        let mut media: HashMap<String, (String, Vec<u8>)> = HashMap::new();
+        let mut media: MediaMap = HashMap::new();
         let media_path = format!("{}media", self.xl_path);
         for i in 0..self.zip.len() {
-            let mut zfile = self.zip.by_index(i)?;
-            let zname = zfile.name()?;
-            if zname.starts_with(&media_path) {
-                if let Some(ext) = zname.split('.').next_back() {
-                    if [
-                        "emf", "wmf", "pict", "jpeg", "jpg", "png", "dib", "gif", "tiff", "eps",
-                        "bmp", "wpg",
-                    ]
-                    .contains(&ext)
-                    {
-                        let norm = zname.to_ascii_lowercase();
-                        let ext = ext.to_string();
-                        let mut buf: Vec<u8> = Vec::new();
-                        zfile.read_to_end(&mut buf)?;
-                        media.insert(norm, (ext, buf));
-                    }
-                }
-            }
+            let mut zfile = zip_entry_by_index(&mut self.zip, i)?;
+            let Some(ext) = picture_extension(zfile.name_raw(), media_path.as_bytes()) else {
+                continue;
+            };
+            let norm = normalize_zip_path(zfile.name_raw());
+            let mut buf: Vec<u8> = Vec::new();
+            zfile.read_to_end(&mut buf)?;
+            media.insert(norm, (ext.to_string(), buf));
         }
 
         if media.is_empty() {
@@ -947,7 +976,7 @@ impl<RS: Read + Seek> Xlsx<RS> {
         let mut pics: Vec<Picture> = Vec::new();
 
         // Track which media paths we've already assigned to an anchor.
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut seen: HashSet<Vec<u8>> = HashSet::new();
 
         // Parse DrawingML anchors for each sheet.
         for sheet_idx in 0..self.sheets.len() {
@@ -997,7 +1026,7 @@ impl<RS: Read + Seek> Xlsx<RS> {
                 let draw_file = &drawing_path[draw_last_slash..];
                 let draw_rel_path = format!("{draw_base}/_rels{draw_file}.rels");
 
-                let mut rid_to_media: HashMap<String, String> = HashMap::new();
+                let mut rid_to_media: HashMap<String, Vec<u8>> = HashMap::new();
                 {
                     let mut xml =
                         match xml_reader(&mut self.zip, &draw_rel_path, &self.zip_path_cache) {
@@ -1020,8 +1049,9 @@ impl<RS: Read + Seek> Xlsx<RS> {
                                                 Some(t) => decode_attr(t)?,
                                                 None => String::new(),
                                             };
-                                            let norm = resolve_path(draw_base, &target)
-                                                .to_ascii_lowercase();
+                                            let norm = normalize_zip_path(
+                                                resolve_path(draw_base, &target).as_bytes(),
+                                            );
                                             rid_to_media.insert(id, norm);
                                         }
                                     }
@@ -1154,12 +1184,12 @@ impl<RS: Read + Seek> Xlsx<RS> {
     #[cfg(feature = "picture")]
     fn read_rich_data_pictures(
         &mut self,
-        media: &HashMap<String, (String, Vec<u8>)>,
-        seen: &mut HashSet<String>,
+        media: &MediaMap,
+        seen: &mut HashSet<Vec<u8>>,
         pics: &mut Vec<Picture>,
     ) -> Result<(), XlsxError> {
         // Get rId -> normalized media path from richValueRel.xml.rels.
-        let mut rid_to_media: HashMap<String, String> = HashMap::new();
+        let mut rid_to_media: HashMap<String, Vec<u8>> = HashMap::new();
         {
             let path = "xl/richData/_rels/richValueRel.xml.rels";
             let mut xml = match xml_reader(&mut self.zip, path, &self.zip_path_cache) {
@@ -1182,8 +1212,9 @@ impl<RS: Read + Seek> Xlsx<RS> {
                                         Some(t) => decode_attr(t)?,
                                         None => String::new(),
                                     };
-                                    let norm =
-                                        resolve_path("xl/richData", &target).to_ascii_lowercase();
+                                    let norm = normalize_zip_path(
+                                        resolve_path("xl/richData", &target).as_bytes(),
+                                    );
                                     rid_to_media.insert(id, norm);
                                 }
                             }
@@ -1201,7 +1232,7 @@ impl<RS: Read + Seek> Xlsx<RS> {
         }
 
         // Get ordered list of rIds from richValueRel.xml, index -> media path.
-        let mut idx_to_media: Vec<String> = Vec::new();
+        let mut idx_to_media: Vec<Vec<u8>> = Vec::new();
         {
             let path = "xl/richData/richValueRel.xml";
             let mut xml = match xml_reader(&mut self.zip, path, &self.zip_path_cache) {
@@ -1494,10 +1525,18 @@ impl<RS: Read + Seek> Xlsx<RS> {
         let name = match_table_meta.0.to_owned();
         let sheet_name = match_table_meta.1.clone();
         let columns = match_table_meta.2.clone();
-        let dimensions = Dimensions {
-            start: match_table_meta.3.start,
-            end: match_table_meta.3.end,
-        };
+        let dimensions = match_table_meta.3;
+
+        // The table's data range is allocated in full when it is read, so check
+        // its size first.
+        if let Some(dimensions) = dimensions {
+            if dimensions.len() > MAX_CELLS as u64 {
+                return Err(XlsxError::CellLimitExceeded {
+                    requested: usize::try_from(dimensions.len()).unwrap_or(usize::MAX),
+                    max: MAX_CELLS,
+                });
+            }
+        }
 
         Ok(TableMetadata {
             name,
@@ -1903,9 +1942,10 @@ impl<RS: Read + Seek> Xlsx<RS> {
             columns,
             dimensions,
         } = self.get_table_meta(table_name)?;
-        let Dimensions { start, end } = dimensions;
-        let range = self.worksheet_range(&sheet_name)?;
-        let tbl_rng = range.range(start, end);
+        let tbl_rng = match dimensions {
+            Some(Dimensions { start, end }) => self.worksheet_range(&sheet_name)?.range(start, end),
+            None => Range::empty(),
+        };
 
         Ok(Table {
             name,
@@ -1977,9 +2017,12 @@ impl<RS: Read + Seek> Xlsx<RS> {
             columns,
             dimensions,
         } = self.get_table_meta(table_name)?;
-        let Dimensions { start, end } = dimensions;
-        let range = self.worksheet_range_ref(&sheet_name)?;
-        let tbl_rng = range.range(start, end);
+        let tbl_rng = match dimensions {
+            Some(Dimensions { start, end }) => {
+                self.worksheet_range_ref(&sheet_name)?.range(start, end)
+            }
+            None => Range::empty(),
+        };
 
         Ok(Table {
             name,
@@ -2578,7 +2621,7 @@ impl Hyperlink {
 fn read_sheet_hyperlink_rels<RS>(
     zip: &mut ZipArchive<RS>,
     sheet_path: &str,
-    cache: &HashMap<String, String>,
+    cache: &ZipPathCache,
 ) -> Result<HashMap<String, String>, XlsxError>
 where
     RS: Read + Seek,
@@ -2707,7 +2750,7 @@ struct TableMetadata {
     name: String,
     sheet_name: String,
     columns: Vec<String>,
-    dimensions: Dimensions,
+    dimensions: Option<Dimensions>,
 }
 
 struct InnerTableMetadata {
@@ -2794,7 +2837,7 @@ impl<RS: Read + Seek> Reader<RS> for Xlsx<RS> {
         check_for_password_protected(&mut reader)?;
 
         let zip = ZipArchive::new(reader)?;
-        let zip_path_cache = build_zip_path_cache(&zip)?;
+        let zip_path_cache = ZipPathCache::new(&zip);
         let mut xlsx = Xlsx {
             zip,
             xl_path: "xl/".to_string(),
@@ -2831,11 +2874,19 @@ impl<RS: Read + Seek> Reader<RS> for Xlsx<RS> {
 
     fn vba_project(&mut self) -> Result<Option<VbaProject>, XlsxError> {
         let path = format!("{}vbaProject.bin", self.xl_path);
-        let Some(mut f) = self.zip.by_name(path.as_ref()).ok() else {
-            return Ok(None);
+        let mut f = match zip_entry_by_name(&mut self.zip, path.as_ref()) {
+            Ok(f) => f,
+            Err(ZipError::FileNotFound) => return Ok(None),
+            Err(e) => return Err(e.into()),
         };
-        let len = f.size() as usize;
-        let vba = VbaProject::new(&mut f, len)?;
+
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf)?;
+
+        // Wrap the buffer in a Cursor to supply the Seek bound that
+        // `VbaProject::new()` requires of the cfb crate.
+        let mut cursor = Cursor::new(buf);
+        let vba = VbaProject::new(&mut cursor)?;
         Ok(Some(vba))
     }
 
@@ -2872,7 +2923,7 @@ impl<RS: Read + Seek> Reader<RS> for Xlsx<RS> {
                 cells.push(cell);
             }
         }
-        Ok(Range::from_sparse(cells))
+        Ok(Range::from_sparse(cells)?)
     }
 
     fn worksheet_style(&mut self, name: &str) -> Result<StyleRange, XlsxError> {
@@ -2976,7 +3027,32 @@ impl<RS: Read + Seek> ReaderRef<RS> for Xlsx<RS> {
             }
         }
 
-        Ok(Range::from_sparse(cells))
+        Ok(Range::from_sparse(cells)?)
+    }
+}
+
+/// Return the path of the relationships part for the part at `path`. For
+/// example, `xl/worksheets/_rels/sheet1.xml.rels` for
+/// `xl/worksheets/sheet1.xml`.
+fn rels_path(path: &str) -> String {
+    match path.rsplit_once('/') {
+        Some((folder, file_name)) => format!("{folder}/_rels/{file_name}.rels"),
+        None => format!("_rels/{path}.rels"),
+    }
+}
+
+/// Return the folder of the part at `path`, or an empty string for a part at
+/// the root of the package.
+fn part_folder(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+/// Return the path of a relationship `target` that started with `../`, in the
+/// parent of `folder`.
+fn parent_folder_target(folder: &str, target: &str) -> String {
+    match part_folder(folder) {
+        "" => target.to_string(),
+        parent => format!("{parent}/{target}"),
     }
 }
 
@@ -3009,14 +3085,18 @@ fn col_from_cell_ref(cell_ref: &str) -> u32 {
     col.saturating_sub(1)
 }
 
+// The pictures in the `xl/media` folder are keyed by their normalized zip entry
+// name, with the file extension and the image data.
+#[cfg(feature = "picture")]
+type MediaMap = HashMap<Vec<u8>, (String, Vec<u8>)>;
+
+// Open an XML part of the workbook. Returns `None` if the part doesn't exist.
 pub(crate) fn xml_reader<'a, RS: Read + Seek>(
     zip: &'a mut ZipArchive<RS>,
     path: &str,
-    cache: &HashMap<String, String>,
+    cache: &ZipPathCache,
 ) -> Option<Result<XlReader<'a, RS>, XlsxError>> {
-    let zip_path = cached_zip_path(cache, path);
-
-    match zip.by_name(zip_path) {
+    match cache.by_path(zip, path)? {
         Ok(f) => {
             let mut r = XmlReader::from_reader(BufReader::new(f));
             let config = r.config_mut();
@@ -3026,7 +3106,6 @@ pub(crate) fn xml_reader<'a, RS: Read + Seek>(
             config.expand_empty_elements = true;
             Some(Ok(r))
         }
-        Err(ZipError::FileNotFound) => None,
         Err(e) => Some(Err(e.into())),
     }
 }
@@ -3047,18 +3126,9 @@ pub(crate) fn get_dimension(dimension: &str) -> Result<Dimensions, XlsxError> {
             end: parts[0],
         }),
         2 => {
-            let rows = parts[1].0 - parts[0].0;
-            let columns = parts[1].1 - parts[0].1;
-            if rows > MAX_ROWS {
-                warn!("xlsx has more than maximum number of rows ({rows} > {MAX_ROWS})");
-            }
-            if columns > MAX_COLUMNS {
-                warn!("xlsx has more than maximum number of columns ({columns} > {MAX_COLUMNS})");
-            }
-            Ok(Dimensions {
-                start: parts[0],
-                end: parts[1],
-            })
+            // The `ref` may be in reversed order like `C5:A1`. Each corner was
+            // already checked against the grid by `get_row_column`.
+            Ok(Dimensions::new(parts[0], parts[1]))
         }
         len => Err(XlsxError::DimensionCount(len)),
     }
@@ -3105,6 +3175,11 @@ fn get_row_and_optional_column(range: &str) -> Result<(u32, Option<u32>), XlsxEr
             }
             c => return Err(XlsxError::Alphanumeric(c)),
         }
+        // Reject a column beyond the grid as soon as it is seen. This also
+        // keeps `col * 26` well inside a u32.
+        if col > MAX_COLUMNS {
+            return Err(XlsxError::ColumnNumberOverflow);
+        }
         i += 1;
     }
 
@@ -3113,6 +3188,11 @@ fn get_row_and_optional_column(range: &str) -> Result<(u32, Option<u32>), XlsxEr
         match range[i] {
             c @ b'0'..=b'9' => row = row * 10 + (c - b'0') as u32,
             c => return Err(XlsxError::Alphanumeric(c)),
+        }
+        // Reject a row beyond the grid as soon as it is seen. This also
+        // keeps `row * 10` well inside a u32.
+        if row > MAX_ROWS {
+            return Err(XlsxError::RowNumberOverflow);
         }
         i += 1;
     }
@@ -3192,11 +3272,8 @@ where
 }
 
 fn check_for_password_protected<RS: Read + Seek>(reader: &mut RS) -> Result<(), XlsxError> {
-    let offset_end = reader.seek(std::io::SeekFrom::End(0))? as usize;
-    reader.seek(std::io::SeekFrom::Start(0))?;
-
-    if let Ok(cfb) = crate::cfb::Cfb::new(reader, offset_end) {
-        if cfb.has_directory("EncryptedPackage") {
+    if let Ok(cfb) = CompoundFile::open(reader) {
+        if cfb.exists("EncryptedPackage") {
             return Err(XlsxError::Password);
         }
     }
@@ -3644,13 +3721,13 @@ fn item_value(e: &BytesStart) -> Result<Value, quick_xml::events::attributes::At
 fn find_pivot_cache_definitions_from_pivot<RS>(
     zip: &mut zip::ZipArchive<RS>,
     path: &str,
-    cache: &HashMap<String, String>,
+    cache: &ZipPathCache,
 ) -> Result<String, XlsxError>
 where
     RS: Read + Seek,
 {
-    let (base_folder, file_name) = path.rsplit_once('/').expect("should be in a folder");
-    let rel_path = format!("{base_folder}/_rels/{file_name}.rels");
+    let base_folder = part_folder(path);
+    let rel_path = rels_path(path);
     let mut xml = match xml_reader(zip, &rel_path, cache) {
         None => return Err(XlsxError::FileNotFound(rel_path.to_owned())),
         Some(x) => x?,
@@ -3671,10 +3748,7 @@ where
                     (true, false) => {
                         if let Some(target) = target.strip_prefix("../") {
                             // this is an incomplete implementation, but should be good enough for excel
-                            let (parent, _) = base_folder
-                                .rsplit_once('/')
-                                .expect("Must be a parent folder");
-                            definitions_path.replace(format!("{parent}/{target}"));
+                            definitions_path.replace(parent_folder_target(base_folder, target));
                         } else if !target.is_empty() {
                             definitions_path.replace(target);
                         }
@@ -3703,14 +3777,13 @@ where
 fn find_pivot_cache_records_from_definitions<RS>(
     zip: &mut zip::ZipArchive<RS>,
     path: &str,
-    cache: &HashMap<String, String>,
+    cache: &ZipPathCache,
     cache_path: &str,
 ) -> Result<String, XlsxError>
 where
     RS: Read + Seek,
 {
-    let (base_folder, file_name) = path.rsplit_once('/').expect("should be in a folder");
-    let rel_path = format!("{base_folder}/_rels/{file_name}.rels");
+    let rel_path = rels_path(path);
     let mut xml = match xml_reader(zip, rel_path.as_ref(), cache) {
         None => return Err(XlsxError::FileNotFound(rel_path.to_owned())),
         Some(x) => x?,
@@ -3761,7 +3834,7 @@ where
 fn find_pivot_table_paths_from_sheet<RS>(
     zip: &mut zip::ZipArchive<RS>,
     sheet_path: &str,
-    cache: &HashMap<String, String>,
+    cache: &ZipPathCache,
 ) -> Result<Vec<String>, XlsxError>
 where
     RS: Read + Seek,
@@ -3769,9 +3842,8 @@ where
     let mut pivots_on_sheet = vec![];
     let mut buf = Vec::with_capacity(64);
 
-    let last_folder_index = sheet_path.rfind('/').expect("should be in a folder");
-    let (base_folder, file_name) = sheet_path.split_at(last_folder_index);
-    let rel_path = format!("{base_folder}/_rels{file_name}.rels");
+    let base_folder = part_folder(sheet_path);
+    let rel_path = rels_path(sheet_path);
 
     let mut xml = match xml_reader(zip, &rel_path, cache) {
         // Some sheets may not have relationships - okay for path to not exist.
@@ -3791,10 +3863,7 @@ where
                     };
                     if let Some(target) = target.strip_prefix("../") {
                         // this is an incomplete implementation, but should be good enough for excel
-                        let (parent, _) = base_folder
-                            .rsplit_once('/')
-                            .expect("Must be a parent folder");
-                        pivots_on_sheet.push(format!("{parent}/{target}"));
+                        pivots_on_sheet.push(parent_folder_target(base_folder, target));
                     } else if !target.is_empty() {
                         pivots_on_sheet.push(target);
                     }
@@ -3814,7 +3883,7 @@ where
 fn find_pivot_name_from_pivot_path<RS>(
     zip: &mut zip::ZipArchive<RS>,
     pivot_path: &str,
-    cache: &HashMap<String, String>,
+    cache: &ZipPathCache,
 ) -> Result<String, XlsxError>
 where
     RS: Read + Seek,
@@ -4203,6 +4272,223 @@ impl<'a, RS: Read + Seek + 'a> Iterator for PivotCacheIter<'a, RS> {
     }
 }
 
+/// Read the package core properties (`docProps/core.xml`).
+pub(crate) fn read_core_properties<RS: Read + Seek>(
+    zip: &mut ZipArchive<RS>,
+    props: &mut WorkbookProperties,
+    cache: &ZipPathCache,
+) -> Result<(), XlsxError> {
+    let Some(xml) = xml_reader(zip, "docProps/core.xml", cache) else {
+        return Ok(());
+    };
+    let mut xml = xml?;
+
+    let mut buf = Vec::with_capacity(256);
+    let mut current = None;
+    let mut value = String::new();
+
+    loop {
+        buf.clear();
+        match xml.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                let name = e.local_name();
+                let name_ref = name.as_ref();
+                value.clear();
+                current = match name_ref {
+                    "creator" => Some(DocProperty::Creator),
+                    "lastModifiedBy" => Some(DocProperty::LastModifiedBy),
+                    "created" => Some(DocProperty::Created),
+                    "modified" => Some(DocProperty::Modified),
+                    "title" => Some(DocProperty::Title),
+                    "subject" => Some(DocProperty::Subject),
+                    "description" => Some(DocProperty::Description),
+                    "keywords" => Some(DocProperty::Keywords),
+                    "category" => Some(DocProperty::Category),
+                    "contentStatus" => Some(DocProperty::ContentStatus),
+                    "revision" => Some(DocProperty::Revision),
+                    "version" => Some(DocProperty::Version),
+                    "Application" => Some(DocProperty::Application),
+                    "AppVersion" => Some(DocProperty::AppVersion),
+                    "Company" => Some(DocProperty::Company),
+                    "Template" => Some(DocProperty::Template),
+                    "Manager" => Some(DocProperty::Manager),
+                    _ => None,
+                };
+            }
+            Ok(Event::Text(t)) => {
+                if current.is_some() {
+                    value.push_str(&t.xml10_content());
+                }
+            }
+            Ok(Event::GeneralRef(r)) => {
+                if current.is_some() {
+                    unescape_entity_to_buffer(&r, &mut value)?;
+                }
+            }
+            Ok(Event::End(_)) => {
+                if let Some(field) = current.take().filter(|_| !value.is_empty()) {
+                    let value = std::mem::take(&mut value);
+                    match field {
+                        DocProperty::Creator => props.creator = Some(value),
+                        DocProperty::LastModifiedBy => {
+                            props.last_modified_by = Some(value);
+                        }
+                        DocProperty::Created => props.created = Some(value),
+                        DocProperty::Modified => props.modified = Some(value),
+                        DocProperty::Title => props.title = Some(value),
+                        DocProperty::Subject => props.subject = Some(value),
+                        DocProperty::Description => props.description = Some(value),
+                        DocProperty::Keywords => props.keywords = Some(value),
+                        DocProperty::Category => props.category = Some(value),
+                        DocProperty::ContentStatus => props.content_status = Some(value),
+                        DocProperty::Revision => props.revision = Some(value),
+                        DocProperty::Version => props.version = Some(value),
+                        DocProperty::Application => props.application = Some(value),
+                        DocProperty::AppVersion => props.app_version = Some(value),
+                        DocProperty::Company => props.company = Some(value),
+                        DocProperty::Template => props.template = Some(value),
+                        DocProperty::Manager => props.manager = Some(value),
+                    }
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(XlsxError::Xml(e)),
+            _ => (),
+        }
+    }
+    Ok(())
+}
+
+/// Read the package extended properties (`docProps/app.xml`).
+pub(crate) fn read_app_properties<RS: Read + Seek>(
+    zip: &mut ZipArchive<RS>,
+    props: &mut WorkbookProperties,
+    cache: &ZipPathCache,
+) -> Result<(), XlsxError> {
+    let Some(xml) = xml_reader(zip, "docProps/app.xml", cache) else {
+        return Ok(());
+    };
+    let mut xml = xml?;
+
+    let mut buf = Vec::with_capacity(256);
+    let mut current = None;
+    let mut value = String::new();
+
+    loop {
+        buf.clear();
+        match xml.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                let name = e.local_name();
+                let name_ref = name.as_ref();
+                value.clear();
+                current = match name_ref {
+                    "Application" => Some(DocProperty::Application),
+                    "AppVersion" => Some(DocProperty::AppVersion),
+                    "Company" => Some(DocProperty::Company),
+                    "Template" => Some(DocProperty::Template),
+                    "Manager" => Some(DocProperty::Manager),
+                    _ => None,
+                };
+            }
+            Ok(Event::Text(t)) => {
+                if current.is_some() {
+                    value.push_str(&t.xml10_content());
+                }
+            }
+            Ok(Event::GeneralRef(r)) => {
+                if current.is_some() {
+                    unescape_entity_to_buffer(&r, &mut value)?;
+                }
+            }
+            Ok(Event::End(_)) => {
+                if let Some(field) = current.take().filter(|_| !value.is_empty()) {
+                    let value = std::mem::take(&mut value);
+                    match field {
+                        DocProperty::Application => props.application = Some(value),
+                        DocProperty::AppVersion => props.app_version = Some(value),
+                        DocProperty::Company => props.company = Some(value),
+                        DocProperty::Template => props.template = Some(value),
+                        DocProperty::Manager => props.manager = Some(value),
+                        _ => {}
+                    }
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(XlsxError::Xml(e)),
+            _ => (),
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum DocProperty {
+    Creator,
+    LastModifiedBy,
+    Created,
+    Modified,
+    Title,
+    Subject,
+    Description,
+    Keywords,
+    Category,
+    ContentStatus,
+    Revision,
+    Version,
+    Application,
+    AppVersion,
+    Company,
+    Template,
+    Manager,
+}
+
+/// Read the package custom properties (`docProps/custom.xml`).
+pub(crate) fn read_custom_properties<RS: Read + Seek>(
+    zip: &mut ZipArchive<RS>,
+    props: &mut WorkbookProperties,
+    cache: &ZipPathCache,
+) -> Result<(), XlsxError> {
+    let Some(xml) = xml_reader(zip, "docProps/custom.xml", cache) else {
+        return Ok(());
+    };
+    let mut xml = xml?;
+
+    let mut buf = Vec::with_capacity(256);
+    let mut name = None;
+    let mut value = String::new();
+    let mut in_value = false;
+
+    loop {
+        buf.clear();
+        match xml.read_event_into(&mut buf)? {
+            Event::Start(e) if e.local_name().as_ref() == "property" => {
+                name = match e.raw_attr("name")? {
+                    Some(val) => Some(decode_attr(val)?),
+                    None => None,
+                };
+                value.clear();
+            }
+            // The value is the text of the `vt:*` element inside `<property>`.
+            Event::Start(_) => in_value = name.is_some(),
+            Event::Text(t) if in_value => value.push_str(&t.xml10_content()),
+            Event::GeneralRef(r) if in_value => unescape_entity_to_buffer(&r, &mut value)?,
+            Event::End(e) => {
+                in_value = false;
+                if e.local_name().as_ref() == "property" {
+                    if let Some(name) = name.take() {
+                        props
+                            .custom_properties
+                            .insert(name, std::mem::take(&mut value));
+                    }
+                }
+            }
+            Event::Eof => break,
+            _ => (),
+        }
+    }
+    Ok(())
+}
+
 // -----------------------------------------------------------------------
 // Unit tests for Xlsx.
 // -----------------------------------------------------------------------
@@ -4243,6 +4529,87 @@ mod tests {
     }
 
     #[test]
+    fn test_xlsx_reversed_dimension_is_normalised() {
+        // Test that a reversed `ref` such as `C5:A1` gives the same `Dimensions`
+        // as `A1:C5`. See issue #692.
+        let reversed = get_dimension("C5:A1").unwrap();
+        assert_eq!(
+            reversed,
+            Dimensions {
+                start: (0, 0),
+                end: (4, 2),
+            }
+        );
+        assert_eq!(reversed, get_dimension("A1:C5").unwrap());
+        assert_eq!(reversed.len(), 15);
+
+        // Reversed on one axis only.
+        assert_eq!(
+            get_dimension("A5:C1").unwrap(),
+            get_dimension("A1:C5").unwrap()
+        );
+        assert_eq!(
+            get_dimension("C1:A5").unwrap(),
+            get_dimension("A1:C5").unwrap()
+        );
+    }
+
+    #[test]
+    fn test_xlsx_reference_beyond_grid_is_an_error() {
+        // Test that a cell reference beyond the grid limits returns an error,
+        // however far beyond the grid it is. See issue #694.
+        assert!(matches!(
+            get_row_column("XFE1"),
+            Err(XlsxError::ColumnNumberOverflow)
+        ));
+        assert!(matches!(
+            get_row_column("A1048577"),
+            Err(XlsxError::RowNumberOverflow)
+        ));
+        assert!(matches!(
+            get_row_column("ZZZZZZZ1"),
+            Err(XlsxError::ColumnNumberOverflow)
+        ));
+        assert!(matches!(
+            get_row_column("A99999999999"),
+            Err(XlsxError::RowNumberOverflow)
+        ));
+        assert!(matches!(
+            get_dimension("A1:ZZZZZZZ1"),
+            Err(XlsxError::ColumnNumberOverflow)
+        ));
+        assert!(matches!(
+            get_dimension("A1:A99999999999"),
+            Err(XlsxError::RowNumberOverflow)
+        ));
+
+        // The bottom-right cell of the grid still parses.
+        assert_eq!(
+            get_row_column("XFD1048576").unwrap(),
+            (MAX_ROWS - 1, MAX_COLUMNS - 1)
+        );
+    }
+
+    #[test]
+    fn test_all_dimensions_new_normalises_order() {
+        // Test that `Dimensions::new()` orders the corners so that the start
+        // cell precedes the end cell.
+        let dim = Dimensions::new((4, 2), (0, 0));
+        assert_eq!(
+            dim,
+            Dimensions {
+                start: (0, 0),
+                end: (4, 2),
+            }
+        );
+        assert_eq!(dim.len(), 15);
+        assert_eq!(Dimensions::new((7, 7), (7, 7)).len(), 1);
+
+        // A full axis must not overflow the `+ 1` in `len()`.
+        assert_eq!(Dimensions::new((0, 0), (u32::MAX, 0)).len(), 4_294_967_296);
+    }
+
+    #[test]
     fn test_parse_error() {
         assert_eq!(
             CellErrorType::from_str("#DIV/0!").unwrap(),
@@ -4269,6 +4636,33 @@ mod tests {
             CellErrorType::from_str("#VALUE!").unwrap(),
             CellErrorType::Value
         );
+    }
+
+    #[test]
+    fn test_parse_error_newer_values() {
+        // Test that newer Excel error values are parsed, and that they print
+        // the way Excel writes them.
+        let errors = [
+            ("#DATA!", CellErrorType::GettingData),
+            ("#SPILL!", CellErrorType::Spill),
+            ("#CALC!", CellErrorType::Calc),
+            ("#BLOCKED!", CellErrorType::Blocked),
+            ("#UNKNOWN!", CellErrorType::Unknown),
+            ("#FIELD!", CellErrorType::Field),
+            ("#CONNECT!", CellErrorType::Connect),
+            ("#BUSY!", CellErrorType::Busy),
+            ("#PYTHON!", CellErrorType::Python),
+        ];
+        for (text, error) in errors {
+            assert_eq!(CellErrorType::from_str(text).unwrap(), error);
+            assert_eq!(error.to_string(), text);
+        }
+
+        assert_eq!(
+            CellErrorType::from_str("#GETTING_DATA").unwrap(),
+            CellErrorType::GettingData
+        );
+        assert!(CellErrorType::from_str("#FOO!").is_err());
     }
 
     #[test]
@@ -4790,7 +5184,7 @@ mod tests {
         let zip_size = zip_writer.finish().unwrap().position() as usize;
 
         let zip = ZipArchive::new(std::io::Cursor::new(&buf[..zip_size])).unwrap();
-        let zip_path_cache = build_zip_path_cache(&zip).unwrap();
+        let zip_path_cache = ZipPathCache::new(&zip);
         let mut xlsx = Xlsx {
             zip,
             xl_path: "xl/".to_string(),
@@ -4843,7 +5237,7 @@ mod tests {
         let zip_data = zip_writer.finish().unwrap().into_inner();
 
         let zip = ZipArchive::new(std::io::Cursor::new(zip_data)).unwrap();
-        let zip_path_cache = build_zip_path_cache(&zip).unwrap();
+        let zip_path_cache = ZipPathCache::new(&zip);
         let mut xlsx = Xlsx {
             zip,
             xl_path: "xl/".to_string(),
@@ -4870,221 +5264,4 @@ mod tests {
         let font = xlsx.styles[0].font.as_ref().unwrap();
         assert_eq!(font.color, Some(Color::rgb(0x1F, 0x49, 0x7D)));
     }
-}
-
-/// Read the package core properties (`docProps/core.xml`).
-pub(crate) fn read_core_properties<RS: Read + Seek>(
-    zip: &mut ZipArchive<RS>,
-    props: &mut WorkbookProperties,
-    cache: &HashMap<String, String>,
-) -> Result<(), XlsxError> {
-    let Some(xml) = xml_reader(zip, "docProps/core.xml", cache) else {
-        return Ok(());
-    };
-    let mut xml = xml?;
-
-    let mut buf = Vec::with_capacity(256);
-    let mut current = None;
-    let mut value = String::new();
-
-    loop {
-        buf.clear();
-        match xml.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
-                let name = e.local_name();
-                let name_ref = name.as_ref();
-                value.clear();
-                current = match name_ref {
-                    "creator" => Some(DocProperty::Creator),
-                    "lastModifiedBy" => Some(DocProperty::LastModifiedBy),
-                    "created" => Some(DocProperty::Created),
-                    "modified" => Some(DocProperty::Modified),
-                    "title" => Some(DocProperty::Title),
-                    "subject" => Some(DocProperty::Subject),
-                    "description" => Some(DocProperty::Description),
-                    "keywords" => Some(DocProperty::Keywords),
-                    "category" => Some(DocProperty::Category),
-                    "contentStatus" => Some(DocProperty::ContentStatus),
-                    "revision" => Some(DocProperty::Revision),
-                    "version" => Some(DocProperty::Version),
-                    "Application" => Some(DocProperty::Application),
-                    "AppVersion" => Some(DocProperty::AppVersion),
-                    "Company" => Some(DocProperty::Company),
-                    "Template" => Some(DocProperty::Template),
-                    "Manager" => Some(DocProperty::Manager),
-                    _ => None,
-                };
-            }
-            Ok(Event::Text(t)) => {
-                if current.is_some() {
-                    value.push_str(&t.xml10_content());
-                }
-            }
-            Ok(Event::GeneralRef(r)) => {
-                if current.is_some() {
-                    unescape_entity_to_buffer(&r, &mut value)?;
-                }
-            }
-            Ok(Event::End(_)) => {
-                if let Some(field) = current.take().filter(|_| !value.is_empty()) {
-                    let value = std::mem::take(&mut value);
-                    match field {
-                        DocProperty::Creator => props.creator = Some(value),
-                        DocProperty::LastModifiedBy => {
-                            props.last_modified_by = Some(value);
-                        }
-                        DocProperty::Created => props.created = Some(value),
-                        DocProperty::Modified => props.modified = Some(value),
-                        DocProperty::Title => props.title = Some(value),
-                        DocProperty::Subject => props.subject = Some(value),
-                        DocProperty::Description => props.description = Some(value),
-                        DocProperty::Keywords => props.keywords = Some(value),
-                        DocProperty::Category => props.category = Some(value),
-                        DocProperty::ContentStatus => props.content_status = Some(value),
-                        DocProperty::Revision => props.revision = Some(value),
-                        DocProperty::Version => props.version = Some(value),
-                        DocProperty::Application => props.application = Some(value),
-                        DocProperty::AppVersion => props.app_version = Some(value),
-                        DocProperty::Company => props.company = Some(value),
-                        DocProperty::Template => props.template = Some(value),
-                        DocProperty::Manager => props.manager = Some(value),
-                    }
-                }
-            }
-            Ok(Event::Eof) => break,
-            Err(e) => return Err(XlsxError::Xml(e)),
-            _ => (),
-        }
-    }
-    Ok(())
-}
-
-/// Read the package extended properties (`docProps/app.xml`).
-pub(crate) fn read_app_properties<RS: Read + Seek>(
-    zip: &mut ZipArchive<RS>,
-    props: &mut WorkbookProperties,
-    cache: &HashMap<String, String>,
-) -> Result<(), XlsxError> {
-    let Some(xml) = xml_reader(zip, "docProps/app.xml", cache) else {
-        return Ok(());
-    };
-    let mut xml = xml?;
-
-    let mut buf = Vec::with_capacity(256);
-    let mut current = None;
-    let mut value = String::new();
-
-    loop {
-        buf.clear();
-        match xml.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
-                let name = e.local_name();
-                let name_ref = name.as_ref();
-                value.clear();
-                current = match name_ref {
-                    "Application" => Some(DocProperty::Application),
-                    "AppVersion" => Some(DocProperty::AppVersion),
-                    "Company" => Some(DocProperty::Company),
-                    "Template" => Some(DocProperty::Template),
-                    "Manager" => Some(DocProperty::Manager),
-                    _ => None,
-                };
-            }
-            Ok(Event::Text(t)) => {
-                if current.is_some() {
-                    value.push_str(&t.xml10_content());
-                }
-            }
-            Ok(Event::GeneralRef(r)) => {
-                if current.is_some() {
-                    unescape_entity_to_buffer(&r, &mut value)?;
-                }
-            }
-            Ok(Event::End(_)) => {
-                if let Some(field) = current.take().filter(|_| !value.is_empty()) {
-                    let value = std::mem::take(&mut value);
-                    match field {
-                        DocProperty::Application => props.application = Some(value),
-                        DocProperty::AppVersion => props.app_version = Some(value),
-                        DocProperty::Company => props.company = Some(value),
-                        DocProperty::Template => props.template = Some(value),
-                        DocProperty::Manager => props.manager = Some(value),
-                        _ => {}
-                    }
-                }
-            }
-            Ok(Event::Eof) => break,
-            Err(e) => return Err(XlsxError::Xml(e)),
-            _ => (),
-        }
-    }
-    Ok(())
-}
-
-#[derive(Clone, Copy)]
-enum DocProperty {
-    Creator,
-    LastModifiedBy,
-    Created,
-    Modified,
-    Title,
-    Subject,
-    Description,
-    Keywords,
-    Category,
-    ContentStatus,
-    Revision,
-    Version,
-    Application,
-    AppVersion,
-    Company,
-    Template,
-    Manager,
-}
-
-/// Read the package custom properties (`docProps/custom.xml`).
-pub(crate) fn read_custom_properties<RS: Read + Seek>(
-    zip: &mut ZipArchive<RS>,
-    props: &mut WorkbookProperties,
-    cache: &HashMap<String, String>,
-) -> Result<(), XlsxError> {
-    let Some(xml) = xml_reader(zip, "docProps/custom.xml", cache) else {
-        return Ok(());
-    };
-    let mut xml = xml?;
-
-    let mut buf = Vec::with_capacity(256);
-    let mut name = None;
-    let mut value = String::new();
-    let mut in_value = false;
-
-    loop {
-        buf.clear();
-        match xml.read_event_into(&mut buf)? {
-            Event::Start(e) if e.local_name().as_ref() == "property" => {
-                name = match e.raw_attr("name")? {
-                    Some(val) => Some(decode_attr(val)?),
-                    None => None,
-                };
-                value.clear();
-            }
-            // The value is the text of the `vt:*` element inside `<property>`.
-            Event::Start(_) => in_value = name.is_some(),
-            Event::Text(t) if in_value => value.push_str(&t.xml10_content()),
-            Event::GeneralRef(r) if in_value => unescape_entity_to_buffer(&r, &mut value)?,
-            Event::End(e) => {
-                in_value = false;
-                if e.local_name().as_ref() == "property" {
-                    if let Some(name) = name.take() {
-                        props
-                            .custom_properties
-                            .insert(name, std::mem::take(&mut value));
-                    }
-                }
-            }
-            Event::Eof => break,
-            _ => (),
-        }
-    }
-    Ok(())
 }

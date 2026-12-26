@@ -5655,9 +5655,7 @@ fn read_workbook_model_sheets(path: &Path, max_rows: usize) -> Result<ModelImpor
                 cells
             })
             .collect();
-        let mut formulas = workbook
-            .worksheet_formula(&name)
-            .ok()
+        let mut formulas = crate::spreadsheet::compatibility_formula_range(&mut workbook, &name)?
             .map(|range| spreadsheet_formula_map(&range))
             .unwrap_or_default();
         if let Some(package_formulas) = package_formula_maps
@@ -6043,6 +6041,45 @@ pub(crate) mod receipt_fixtures {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn agent_xlsb_model_import_refuses_loss_and_preserves_ordinary_formulas() {
+        use crate::spreadsheet::{xlsb_fixture, FormulaKind};
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("Control.xlsb");
+        for kind in [
+            FormulaKind::Shared,
+            FormulaKind::SparseShared,
+            FormulaKind::Ordinary,
+        ] {
+            std::fs::write(&source, xlsb_fixture(kind)).unwrap();
+            let imported = super::read_workbook_model_sheets(&source, 100).unwrap();
+            assert_eq!(imported.sheets[0].formulas["B1"], "=A1+1");
+            assert_eq!(imported.sheets[0].formulas["B2"], "=A2+1");
+        }
+        for kind in [
+            FormulaKind::Array,
+            FormulaKind::Missing,
+            FormulaKind::WrongRow,
+            FormulaKind::WrongColumn,
+            FormulaKind::MissingExtra,
+            FormulaKind::Empty,
+            FormulaKind::Mixed,
+            FormulaKind::Unreadable,
+            FormulaKind::InvalidRow,
+        ] {
+            let bytes = xlsb_fixture(kind);
+            std::fs::write(&source, &bytes).unwrap();
+            let error = match super::read_workbook_model_sheets(&source, 100) {
+                Ok(_) => panic!("lossy XLSB must refuse"),
+                Err(error) => error,
+            };
+            assert!(
+                error.contains("XLSB") || error.contains("Failed to read sheet"),
+                "{error}"
+            );
+            assert_eq!(std::fs::read(&source).unwrap(), bytes);
+        }
+    }
 
     /// OP LOCK — `APPLY_OPERATION_TYPES` is a hand-written mirror of the
     /// `SpreadsheetModelOperation` enum, and `normalize_operation_type`
