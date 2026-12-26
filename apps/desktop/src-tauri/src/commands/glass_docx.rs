@@ -7,7 +7,6 @@ use crate::glass_docx::{
     DocxTransaction,
 };
 use crate::storage::artifact_versions::write_next_version;
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -299,12 +298,6 @@ pub struct GlassDocxOpenResponse {
     pub preferred_external_app: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct GlassDocxSourceResponse {
-    pub source_base64: String,
-    pub revision: DocxFileRevision,
-}
-
 #[tauri::command]
 #[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub async fn glass_docx_open(
@@ -350,12 +343,15 @@ pub async fn glass_docx_open(
     .map_err(|error| format!("GlassDocx open worker failed: {error}"))?
 }
 
+/// The file's own bytes, not JSON. They carry no revision: this refuses a
+/// file that is not the expected one, and the viewer hashes them again before
+/// it draws.
 #[tauri::command]
 #[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub async fn glass_docx_read_source(
     request: GlassDocxReadSourceRequest,
-) -> Result<GlassDocxSourceResponse, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+) -> Result<tauri::ipc::Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
         let path = docx_path(&request.path)?;
         let bytes = std::fs::read(&path).map_err(|error| {
             format!(
@@ -370,13 +366,11 @@ pub async fn glass_docx_read_source(
                     .to_string(),
             );
         }
-        Ok(GlassDocxSourceResponse {
-            source_base64: BASE64.encode(bytes),
-            revision,
-        })
+        Ok(bytes)
     })
     .await
-    .map_err(|error| format!("GlassDocx source worker failed: {error}"))?
+    .map_err(|error| format!("GlassDocx source worker failed: {error}"))??;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
@@ -1132,7 +1126,15 @@ mod tests {
                 expected_revision: opened.revision.clone(),
             }))
             .unwrap();
-        assert_eq!(source.revision, opened.revision);
+        let tauri::ipc::InvokeResponseBody::Raw(body) =
+            tauri::ipc::IpcResponse::body(source).unwrap()
+        else {
+            panic!("the DOCX source crossed IPC as JSON, not as raw bytes");
+        };
+        assert!(
+            body == std::fs::read(&path).unwrap(),
+            "the response body is not the file's bytes"
+        );
 
         // Word (or the agent) saves a new version over the file.
         let edited = crate::glass_docx::DocxDocument::open(std::fs::read(&path).unwrap())
@@ -1166,8 +1168,12 @@ mod tests {
                 path: path.to_string_lossy().into_owned(),
                 expected_revision: opened.revision.clone(),
             }))
-            .unwrap_err();
-        assert!(error.contains("changed outside GlassWork"), "{error}");
+            .err()
+            .expect("a changed file is refused");
+        assert_eq!(
+            error,
+            "The DOCX changed outside GlassWork before rendering. Reload the document."
+        );
         // … and a reload picks up the external version.
         let reopened = runtime
             .block_on(glass_docx_open(GlassDocxOpenRequest {

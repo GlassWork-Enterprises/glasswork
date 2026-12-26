@@ -5,7 +5,7 @@ import type { GlassDocxApplyResponse, WireDocxTransaction } from '@/lib/ipc/glas
 
 const mocks = vi.hoisted(() => ({
   glassDocxApply: vi.fn(), glassDocxInsertImage: vi.fn(), glassDocxReplaceImage: vi.fn(), glassDocxResolveAnchor: vi.fn(), glassDocxOpen: vi.fn(),
-  glassDocxSetHeaderFooterImage: vi.fn(), glassDocxUndo: vi.fn(), glassDocxRedo: vi.fn(),
+  glassDocxReadSource: vi.fn(), glassDocxSetHeaderFooterImage: vi.fn(), glassDocxUndo: vi.fn(), glassDocxRedo: vi.fn(),
 }));
 
 vi.mock('@/lib/tauri', () => ({ api: {
@@ -14,6 +14,7 @@ vi.mock('@/lib/tauri', () => ({ api: {
   glassDocxReplaceImage: mocks.glassDocxReplaceImage,
   glassDocxResolveAnchor: mocks.glassDocxResolveAnchor,
   glassDocxOpen: mocks.glassDocxOpen,
+  glassDocxReadSource: mocks.glassDocxReadSource,
   glassDocxSetHeaderFooterImage: mocks.glassDocxSetHeaderFooterImage,
   glassDocxUndo: mocks.glassDocxUndo,
   glassDocxRedo: mocks.glassDocxRedo,
@@ -67,6 +68,29 @@ beforeEach(() => {
   mocks.glassDocxApply.mockImplementation(async (request: { transaction: WireDocxTransaction }) =>
     applyResponse(request.transaction)
   );
+});
+
+describe('glassDocxService.readSource', () => {
+  it('wraps the host\'s bytes without copying them', async () => {
+    const file = Uint8Array.from([0x50, 0x4b, 3, 4, 0, 255]).buffer;
+    mocks.glassDocxReadSource.mockResolvedValue(file);
+
+    const bytes = await glassDocxService.readSource(descriptor);
+
+    expect(bytes.buffer).toBe(file);
+    expect(bytes.byteLength).toBe(6);
+    expect(mocks.glassDocxReadSource).toHaveBeenCalledWith({
+      path: '/tmp/proj/memo.docx',
+      expected_revision: { byte_size: 2309, modified_millis: 1, content_hash: 'mock-docx-hash' },
+    });
+  });
+
+  it('passes on the host\'s refusal of a changed file', async () => {
+    const refusal = 'The DOCX changed outside GlassWork before rendering. Reload the document.';
+    mocks.glassDocxReadSource.mockRejectedValue(refusal);
+
+    await expect(glassDocxService.readSource(descriptor)).rejects.toBe(refusal);
+  });
 });
 
 describe('glassDocxService.apply', () => {

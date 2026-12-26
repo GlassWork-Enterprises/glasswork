@@ -279,8 +279,7 @@ export async function startDocxCoreBridge(fixture: string): Promise<DocxCoreBrid
     },
     glass_docx_read_source: ({ path }) => {
       requireFile(path);
-      const bytes = readFileSync(path);
-      return { source_base64: bytes.toString('base64'), revision: fileRevision(path, { byte_size: bytes.length, content_hash: sha(path) }) };
+      return readFileSync(path);
     },
     glass_docx_file_status: ({ path, expected_revision }) => {
       if (!existsSync(path)) return { status: 'missing', current_revision: null };
@@ -352,7 +351,9 @@ export async function startDocxCoreBridge(fixture: string): Promise<DocxCoreBrid
       const result = commandQueue.then(run);
       commandQueue = result.catch(() => undefined);
       result.then(
-        (value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value)),
+        (value) => (Buffer.isBuffer(value)
+          ? response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(value)
+          : response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))),
         (error) => response.writeHead(400, { 'content-type': 'text/plain' }).end(error instanceof Error ? error.message : String(error)),
       );
     });
@@ -388,9 +389,10 @@ export const docxCoreHandlers = {
   glass_docx_open: (args: Record<string, unknown>) =>
     fetch(`${(window as any).__DOCX_CORE_BRIDGE__}/glass_docx_open`, { method: 'POST', body: JSON.stringify(args.request ?? {}) })
       .then(async (response) => { if (!response.ok) throw new Error(await response.text()); return response.json(); }),
+  // The file's raw bytes, as the host's command returns them.
   glass_docx_read_source: (args: Record<string, unknown>) =>
     fetch(`${(window as any).__DOCX_CORE_BRIDGE__}/glass_docx_read_source`, { method: 'POST', body: JSON.stringify(args.request ?? {}) })
-      .then(async (response) => { if (!response.ok) throw new Error(await response.text()); return response.json(); }),
+      .then(async (response) => { if (!response.ok) throw new Error(await response.text()); return response.arrayBuffer(); }),
   glass_docx_file_status: (args: Record<string, unknown>) =>
     fetch(`${(window as any).__DOCX_CORE_BRIDGE__}/glass_docx_file_status`, { method: 'POST', body: JSON.stringify(args.request ?? {}) })
       .then(async (response) => { if (!response.ok) throw new Error(await response.text()); return response.json(); }),
