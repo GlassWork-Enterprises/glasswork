@@ -7,6 +7,9 @@ release.
 
 ## v0.0.2-beta.1 — unreleased
 
+- A damaged `.xls`, `.xlsb` or `.ods` file is less likely to crash the app.
+  Old `.xls` workbooks with shared formulas now import; ones with array
+  formulas still need saving as `.xlsx` first.
 - **Approvals show the whole action.** A long command shows its start and
   end, expands in full, and is checked for risky text throughout. In
   Workbench, Enter and Space now press Approve or Deny.

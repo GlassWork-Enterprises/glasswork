@@ -68,7 +68,7 @@ fn every_vendored_ironcalc_difference_is_listed_and_marked() {
 fn every_vendored_calamine_difference_is_listed_and_marked() {
     assert_fork_matches_its_patch_list(&ForkSpec {
         name: "vendor/calamine",
-        upstream_version: "0.38.0",
+        upstream_version: "0.40.0",
         notice_prefix: "// This file has been modified by GlassWork Enterprises Inc. relative to",
         min_manifest_entries: 53,
     });

@@ -19,13 +19,31 @@ pub fn detect_custom_number_format(format: &str) -> CellFormat {
     let mut prev = ' ';
     let mut hms = false;
     let mut ap = false;
-    for s in format.chars() {
+    // Number of consecutive unescaped `a` chars, as `aaa` and `aaaa` are the
+    // day of the week.
+    let mut a_run = 0u8;
+    // Chars left of a `General` token, which isn't a date.
+    let mut skip = 0u8;
+    for (i, s) in format.char_indices() {
+        if skip > 0 {
+            skip -= 1;
+            continue;
+        }
+        if !escaped && !is_quote && brackets == 0 && s.eq_ignore_ascii_case(&'a') {
+            a_run += 1;
+            if a_run == 3 {
+                return CellFormat::DateTime;
+            }
+        } else {
+            a_run = 0;
+        }
         match (s, escaped, is_quote, ap, brackets) {
             (_, true, ..) => escaped = false, // if escaped, ignore
-            // `\` escapes, `_` skips width, `*` fills; the next char is always a literal, not a format token.
-            ('_' | '\\' | '*', ..) => escaped = true,
+            // Inside quotes every char is literal text, including `\`, `_` and `*`.
             ('"', _, true, _, _) => is_quote = false,
             (_, _, true, _, _) => (),
+            // `\` escapes, `_` skips width and `*` fills, so the next char is always a literal, not a format token.
+            ('_' | '\\' | '*', ..) => escaped = true,
             ('"', _, _, _, _) => is_quote = true,
             (';', ..) => return CellFormat::Other, // first format only
             ('[', ..) => brackets += 1,
@@ -33,9 +51,28 @@ pub fn detect_custom_number_format(format: &str) -> CellFormat {
             (']', ..) => brackets = brackets.saturating_sub(1),
             ('a' | 'A', _, _, false, 0) => ap = true,
             ('p' | 'm' | '/' | 'P' | 'M', _, _, true, 0) => return CellFormat::DateTime,
-            ('d' | 'm' | 'h' | 'y' | 's' | 'D' | 'M' | 'H' | 'Y' | 'S', _, _, false, 0) => {
+            // `bb` and `bbbb` are the Buddhist era year.
+            (
+                'd' | 'm' | 'h' | 'y' | 's' | 'b' | 'D' | 'M' | 'H' | 'Y' | 'S' | 'B',
+                _,
+                _,
+                false,
+                0,
+            ) => return CellFormat::DateTime,
+            // `General` is the general number format, not the `g` era name.
+            ('g' | 'G', _, _, _, 0)
+                if format
+                    .get(i..i + 7)
+                    .is_some_and(|w| w.eq_ignore_ascii_case("general")) =>
+            {
+                skip = 6;
+            }
+            // `e` is the era year and `g` the era name, but an unescaped `E+`
+            // or `E-` is scientific notation.
+            ('e' | 'E', _, _, false, 0) if !format[i + 1..].starts_with(['+', '-']) => {
                 return CellFormat::DateTime
             }
+            ('g' | 'G', _, _, false, 0) => return CellFormat::DateTime,
             _ => {
                 if hms && s.eq_ignore_ascii_case(&prev) {
                     // ok ...
@@ -184,100 +221,113 @@ pub fn format_excel_f64(value: f64, format: Option<&CellFormat>, is_1904: bool) 
     format_excel_f64_ref(value, format, is_1904).into()
 }
 
-/// Ported from openpyxl, MIT License
-/// https://foss.heptapod.net/openpyxl/openpyxl/-/blob/a5e197c530aaa49814fd1d993dd776edcec35105/openpyxl/styles/tests/test_number_style.py
 #[test]
 fn test_is_date_format() {
-    assert_eq!(
-        detect_custom_number_format("DD/MM/YY"),
-        CellFormat::DateTime
-    );
-    assert_eq!(
-        detect_custom_number_format("H:MM:SS;@"),
-        CellFormat::DateTime
-    );
-    assert_eq!(
-        detect_custom_number_format("#,##0\\ [$\\u20bd-46D]"),
-        CellFormat::Other
-    );
-    assert_eq!(
-        detect_custom_number_format("m\"M\"d\"D\";@"),
-        CellFormat::DateTime
-    );
-    assert_eq!(
-        detect_custom_number_format("[h]:mm:ss"),
-        CellFormat::TimeDelta
-    );
-    assert_eq!(
-        detect_custom_number_format("\"Y: \"0.00\"m\";\"Y: \"-0.00\"m\";\"Y: <num>m\";@"),
-        CellFormat::Other
-    );
-    assert_eq!(
-        detect_custom_number_format("#,##0\\ [$''u20bd-46D]"),
-        CellFormat::Other
-    );
-    assert_eq!(
-        detect_custom_number_format("\"$\"#,##0_);[Red](\"$\"#,##0)"),
-        CellFormat::Other
-    );
-    assert_eq!(
-        detect_custom_number_format("[$-404]e\"\\xfc\"m\"\\xfc\"d\"\\xfc\""),
-        CellFormat::DateTime
-    );
-    assert_eq!(
-        detect_custom_number_format("0_ ;[Red]\\-0\\ "),
-        CellFormat::Other
-    );
-    assert_eq!(detect_custom_number_format("\\Y000000"), CellFormat::Other);
-    assert_eq!(
-        detect_custom_number_format("#,##0.0####\" YMD\""),
-        CellFormat::Other
-    );
-    assert_eq!(detect_custom_number_format("[h]"), CellFormat::TimeDelta);
-    assert_eq!(detect_custom_number_format("[ss]"), CellFormat::TimeDelta);
-    assert_eq!(
-        detect_custom_number_format("[s].000"),
-        CellFormat::TimeDelta
-    );
-    assert_eq!(detect_custom_number_format("[m]"), CellFormat::TimeDelta);
-    assert_eq!(detect_custom_number_format("[mm]"), CellFormat::TimeDelta);
-    assert_eq!(
-        detect_custom_number_format("[Blue]\\+[h]:mm;[Red]\\-[h]:mm;[Green][h]:mm"),
-        CellFormat::TimeDelta
-    );
-    assert_eq!(
-        detect_custom_number_format("[>=100][Magenta][s].00"),
-        CellFormat::TimeDelta
-    );
-    assert_eq!(
-        detect_custom_number_format("[h]:mm;[=0]\\-"),
-        CellFormat::TimeDelta
-    );
-    assert_eq!(
-        detect_custom_number_format("[>=100][Magenta].00"),
-        CellFormat::Other
-    );
-    assert_eq!(
-        detect_custom_number_format("[>=100][Magenta]General"),
-        CellFormat::Other
-    );
-    assert_eq!(
-        detect_custom_number_format("ha/p\\\\m"),
-        CellFormat::DateTime
-    );
-    assert_eq!(
-        detect_custom_number_format("#,##0.00\\ _M\"H\"_);[Red]#,##0.00\\ _M\"S\"_)"),
-        CellFormat::Other
-    );
-    // The `*` fill operator repeats the next character to fill the cell, so
-    // that character is a literal and must not be read as a date token even
-    // when it happens to be one (here `y`, `d`, `m`).
-    assert_eq!(detect_custom_number_format("#,##0*y"), CellFormat::Other);
-    assert_eq!(detect_custom_number_format("0\"x\"*d"), CellFormat::Other);
-    assert_eq!(detect_custom_number_format("*-#,##0"), CellFormat::Other);
-    // A real date token after the single fill char is still detected.
-    assert_eq!(
-        detect_custom_number_format("*-yyyy-mm-dd"),
-        CellFormat::DateTime
-    );
+    let test_data = [
+        //
+        // DateTime.
+        //
+        ("ha/p\\\\m", CellFormat::DateTime),
+        ("DD/MM/YY", CellFormat::DateTime),
+        ("H:MM:SS;@", CellFormat::DateTime),
+        ("m\"M\"d\"D\";@", CellFormat::DateTime),
+        (
+            "[$-404]e\"\\xfc\"m\"\\xfc\"d\"\\xfc\"",
+            CellFormat::DateTime,
+        ),
+        // A real date token after the single fill char is still detected.
+        ("*-yyyy-mm-dd", CellFormat::DateTime),
+        // Inside quotes `_`, `\` and `*` are literal text, so they don't consume
+        // the closing quote.
+        ("\"*\"yyyy\\-mm\\-dd", CellFormat::DateTime),
+        ("\"C:\\\"yyyy\\-mm\\-dd", CellFormat::DateTime),
+        // `aaa` and `aaaa` are the day of the week.
+        ("aaa", CellFormat::DateTime),
+        ("AAAA", CellFormat::DateTime),
+        ("\\(aaa\\)", CellFormat::DateTime),
+        ("aaaa\\ h:mm", CellFormat::DateTime),
+        // `bb` and `bbbb` are the Buddhist era year.
+        ("bb", CellFormat::DateTime),
+        ("bbbb", CellFormat::DateTime),
+        ("BBBB", CellFormat::DateTime),
+        ("\"Year \"bbbb", CellFormat::DateTime),
+        // `e` is the era year and `g` the era name.
+        ("e", CellFormat::DateTime),
+        ("E", CellFormat::DateTime),
+        ("g", CellFormat::DateTime),
+        ("ee", CellFormat::DateTime),
+        ("ggg", CellFormat::DateTime),
+        ("e\\+", CellFormat::DateTime),
+        ("[$-404]e", CellFormat::DateTime),
+        ("[$-411]ggge", CellFormat::DateTime),
+        //
+        // TimeDelta.
+        //
+        ("[h]", CellFormat::TimeDelta),
+        ("[m]", CellFormat::TimeDelta),
+        ("[ss]", CellFormat::TimeDelta),
+        ("[mm]", CellFormat::TimeDelta),
+        ("[s].000", CellFormat::TimeDelta),
+        ("[h]:mm:ss", CellFormat::TimeDelta),
+        ("[h]:mm;[=0]\\-", CellFormat::TimeDelta),
+        ("[>=100][Magenta][s].00", CellFormat::TimeDelta),
+        (
+            "[Blue]\\+[h]:mm;[Red]\\-[h]:mm;[Green][h]:mm",
+            CellFormat::TimeDelta,
+        ),
+        //
+        // Other.
+        //
+        ("\\Y000000", CellFormat::Other),
+        ("0_ ;[Red]\\-0\\ ", CellFormat::Other),
+        ("#,##0.0####\" YMD\"", CellFormat::Other),
+        ("[>=100][Magenta].00", CellFormat::Other),
+        ("#,##0\\ [$\\u20bd-46D]", CellFormat::Other),
+        ("#,##0\\ [$''u20bd-46D]", CellFormat::Other),
+        ("[>=100][Magenta]General", CellFormat::Other),
+        ("\"$\"#,##0_);[Red](\"$\"#,##0)", CellFormat::Other),
+        (
+            "\"Y: \"0.00\"m\";\"Y: \"-0.00\"m\";\"Y: <num>m\";@",
+            CellFormat::Other,
+        ),
+        (
+            "#,##0.00\\ _M\"H\"_);[Red]#,##0.00\\ _M\"S\"_)",
+            CellFormat::Other,
+        ),
+        // The `*` fill operator repeats the next character to fill the cell, so
+        // that character is a literal and must not be read as a date token even
+        // when it happens to be one (here `y`, `d`, `m`).
+        ("0\"x\"*d", CellFormat::Other),
+        ("#,##0*y", CellFormat::Other),
+        ("*-#,##0", CellFormat::Other),
+        // Inside quotes `_`, `\` and `*` are literal text, so they don't consume
+        // the closing quote.
+        ("0.0\"*\"\" ms\"", CellFormat::Other),
+        ("\"SKU_\"000\" pcs\"", CellFormat::Other),
+        // A single `a` that doesn't start `AM/PM` or `A/P` is literal text.
+        ("\\a\\a", CellFormat::Other),
+        ("0\\ \\a", CellFormat::Other),
+        ("\"aaa\"0", CellFormat::Other),
+        ("[$-411]0", CellFormat::Other),
+        ("0\\B", CellFormat::Other),
+        ("0\"b\"", CellFormat::Other),
+        ("[Blue]0", CellFormat::Other),
+        // `E+` and `E-` are scientific notation and `General` is not a date.
+        ("0\\e", CellFormat::Other),
+        ("0\\g", CellFormat::Other),
+        ("0\"e\"", CellFormat::Other),
+        ("General", CellFormat::Other),
+        ("0.0e+00", CellFormat::Other),
+        ("##0.0E-0", CellFormat::Other),
+        ("0.00E+00", CellFormat::Other),
+        ("\"$\"General", CellFormat::Other),
+    ];
+
+    for (format, expected) in test_data {
+        assert_eq!(
+            detect_custom_number_format(format),
+            expected,
+            "format: {format}"
+        );
+    }
 }

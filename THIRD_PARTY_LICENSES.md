@@ -99,14 +99,13 @@ Bundled third-party JavaScript:
 
 Vendored and modified third-party source:
 
-  - Calamine 0.38.0 (https://github.com/tafia/calamine), the spreadsheet
+  - Calamine 0.40.0 (https://github.com/tafia/calamine), the spreadsheet
     reader, is vendored at apps/desktop/src-tauri/vendor/calamine/ and is
     redistributed in MODIFIED form under MIT.
     Copyright (c) 2016 Johann Tuffe. The full upstream license ships as
-    LICENSE-MIT.md in that directory. GlassWork corrects the reversed XLS
-    BIFF greater-than and greater-than-or-equal formula token mappings and
-    returns an explicit error for unsupported shared/array formulas instead
-    of silently discarding them. PATCHES.md documents these changes; the host vendor lock checks
+    LICENSE-MIT.md in that directory. GlassWork reports XLS
+    array formulas, and shared formulas it cannot resolve, instead of silently
+    changing or discarding them, and keeps the authored spaces of XLSX text. PATCHES.md documents these changes; the host vendor lock checks
     every file against the published crate's hashes.
 
   - IronCalc Base (https://github.com/ironcalc/ironcalc), the spreadsheet
@@ -406,7 +405,7 @@ Office and PDF skill provenance:
     manifests remain governed by their upstream licenses.
 ```
 
-## Rust crates (756)
+## Rust crates (754)
 
 Compiled into the desktop app for macOS, Windows and Linux: normal and build dependencies of apps/desktop/src-tauri, including the GlassPDF, GlassDocx and GlassSlides crates.
 
@@ -479,7 +478,7 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | bytes | 1.11.1 | MIT | https://crates.io/crates/bytes/1.11.1 | [52](#text-52) |
 | cairo-rs | 0.18.5 | MIT | https://crates.io/crates/cairo-rs/0.18.5 | [28](#text-28), [29](#text-29) |
 | cairo-sys-rs | 0.18.2 | MIT | https://crates.io/crates/cairo-sys-rs/0.18.2 | [29](#text-29) |
-| calamine | 0.38.0 | MIT | https://github.com/tafia/calamine (modified fork at apps/desktop/src-tauri/vendor/calamine) | [53](#text-53) |
+| calamine | 0.40.0 | MIT | https://github.com/tafia/calamine (modified fork at apps/desktop/src-tauri/vendor/calamine) | [53](#text-53) |
 | camino | 1.2.2 | MIT OR Apache-2.0 | https://crates.io/crates/camino/1.2.2 | [3](#text-3), [8](#text-8) |
 | cargo-platform | 0.1.9 | MIT OR Apache-2.0 | https://crates.io/crates/cargo-platform/0.1.9 | [2](#text-2), [3](#text-3) |
 | cargo_metadata | 0.19.2 | MIT | https://crates.io/crates/cargo_metadata/0.19.2 | [3](#text-3) |
@@ -488,6 +487,7 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | cc | 1.2.61 | MIT OR Apache-2.0 | https://crates.io/crates/cc/1.2.61 | [8](#text-8), [56](#text-56) |
 | cexpr | 0.6.0 | Apache-2.0/MIT | https://crates.io/crates/cexpr/0.6.0 | [8](#text-8), [57](#text-57) |
 | cfb | 0.14.0 | MIT | https://crates.io/crates/cfb/0.14.0 | [58](#text-58) |
+| cfb | 0.17.0 | MIT | https://crates.io/crates/cfb/0.17.0 | [58](#text-58) |
 | cfg-expr | 0.15.8 | MIT OR Apache-2.0 | https://crates.io/crates/cfg-expr/0.15.8 | [38](#text-38), [59](#text-59) |
 | cfg-if | 1.0.4 | MIT OR Apache-2.0 | https://crates.io/crates/cfg-if/1.0.4 | [8](#text-8), [56](#text-56) |
 | cfg_aliases | 0.1.1 | MIT | https://crates.io/crates/cfg_aliases/0.1.1 | [60](#text-60), [61](#text-61) |
@@ -728,7 +728,7 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | litemap | 0.8.2 | Unicode-3.0 | https://crates.io/crates/litemap/0.8.2 | [182](#text-182) |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 | https://crates.io/crates/lock_api/0.4.14 | [8](#text-8), [237](#text-237) |
 | log | 0.4.29 | MIT OR Apache-2.0 | https://crates.io/crates/log/0.4.29 | [8](#text-8), [42](#text-42) |
-| lzma-rust2 | 0.22.0 | Apache-2.0 | https://crates.io/crates/lzma-rust2/0.22.0 | [20](#text-20) |
+| lzma-rust2 | 0.25.0 | Apache-2.0 | https://crates.io/crates/lzma-rust2/0.25.0 | [20](#text-20) |
 | mac | 0.1.1 | MIT/Apache-2.0 | https://crates.io/crates/mac/0.1.1 | [238](#text-238) |
 | mach2 | 0.4.3 | BSD-2-Clause OR MIT OR Apache-2.0 | https://crates.io/crates/mach2/0.4.3 | [19](#text-19), [239](#text-239), [240](#text-240) |
 | malloc_buf | 0.0.6 | MIT | https://crates.io/crates/malloc_buf/0.0.6 | [241](#text-241) |
@@ -1039,7 +1039,7 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | ttf-parser | 0.25.1 | MIT OR Apache-2.0 | https://crates.io/crates/ttf-parser/0.25.1 | [8](#text-8), [398](#text-398) |
 | tts | 0.26.3 | MIT | https://crates.io/crates/tts/0.26.3 | [428](#text-428) |
 | tungstenite | 0.28.0 | MIT OR Apache-2.0 | https://crates.io/crates/tungstenite/0.28.0 | [8](#text-8), [429](#text-429) |
-| typed-path | 0.12.3 | MIT OR Apache-2.0 | https://crates.io/crates/typed-path/0.12.3 | [3](#text-3), [19](#text-19) |
+| typed-path | 0.13.0 | MIT OR Apache-2.0 | https://crates.io/crates/typed-path/0.13.0 | [3](#text-3), [19](#text-19) |
 | typeid | 1.0.3 | MIT OR Apache-2.0 | https://crates.io/crates/typeid/1.0.3 | [3](#text-3), [19](#text-19) |
 | typenum | 1.20.0 | MIT OR Apache-2.0 | https://crates.io/crates/typenum/1.20.0 | [430](#text-430), [431](#text-431), [432](#text-432) |
 | uds_windows | 1.2.1 | MIT | https://crates.io/crates/uds_windows/1.2.1 | [433](#text-433) |
@@ -1114,12 +1114,10 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | windows-strings | 0.1.0 | MIT OR Apache-2.0 | https://crates.io/crates/windows-strings/0.1.0 | [472](#text-472), [473](#text-473) |
 | windows-strings | 0.4.2 | MIT OR Apache-2.0 | https://crates.io/crates/windows-strings/0.4.2 | [472](#text-472), [473](#text-473) |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 | https://crates.io/crates/windows-strings/0.5.1 | [472](#text-472), [473](#text-473) |
-| windows-sys | 0.45.0 | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys/0.45.0 | [472](#text-472), [473](#text-473) |
 | windows-sys | 0.48.0 | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys/0.48.0 | [472](#text-472), [473](#text-473) |
 | windows-sys | 0.59.0 | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys/0.59.0 | [472](#text-472), [473](#text-473) |
 | windows-sys | 0.60.2 | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys/0.60.2 | [472](#text-472), [473](#text-473) |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 | https://crates.io/crates/windows-sys/0.61.2 | [472](#text-472), [473](#text-473) |
-| windows-targets | 0.42.2 | MIT OR Apache-2.0 | https://crates.io/crates/windows-targets/0.42.2 | [472](#text-472), [473](#text-473) |
 | windows-targets | 0.48.5 | MIT OR Apache-2.0 | https://crates.io/crates/windows-targets/0.48.5 | [472](#text-472), [473](#text-473) |
 | windows-targets | 0.52.6 | MIT OR Apache-2.0 | https://crates.io/crates/windows-targets/0.52.6 | [472](#text-472), [473](#text-473) |
 | windows-targets | 0.53.5 | MIT OR Apache-2.0 | https://crates.io/crates/windows-targets/0.53.5 | [472](#text-472), [473](#text-473) |
@@ -1128,7 +1126,6 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | windows_x86_64_gnu | 0.48.5 | MIT OR Apache-2.0 | https://crates.io/crates/windows_x86_64_gnu/0.48.5 | [472](#text-472), [473](#text-473) |
 | windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 | https://crates.io/crates/windows_x86_64_gnu/0.52.6 | [472](#text-472), [473](#text-473) |
 | windows_x86_64_gnu | 0.53.1 | MIT OR Apache-2.0 | https://crates.io/crates/windows_x86_64_gnu/0.53.1 | [472](#text-472), [473](#text-473) |
-| windows_x86_64_msvc | 0.42.2 | MIT OR Apache-2.0 | https://crates.io/crates/windows_x86_64_msvc/0.42.2 | [472](#text-472), [473](#text-473) |
 | windows_x86_64_msvc | 0.48.5 | MIT OR Apache-2.0 | https://crates.io/crates/windows_x86_64_msvc/0.48.5 | [472](#text-472), [473](#text-473) |
 | windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | https://crates.io/crates/windows_x86_64_msvc/0.52.6 | [472](#text-472), [473](#text-473) |
 | windows_x86_64_msvc | 0.53.1 | MIT OR Apache-2.0 | https://crates.io/crates/windows_x86_64_msvc/0.53.1 | [472](#text-472), [473](#text-473) |
@@ -1156,7 +1153,7 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | zerotrie | 0.2.4 | Unicode-3.0 | https://crates.io/crates/zerotrie/0.2.4 | [182](#text-182) |
 | zerovec | 0.11.6 | Unicode-3.0 | https://crates.io/crates/zerovec/0.11.6 | [182](#text-182) |
 | zerovec-derive | 0.11.3 | Unicode-3.0 | https://crates.io/crates/zerovec-derive/0.11.3 | [182](#text-182) |
-| zip | 9.0.5 | MIT | https://crates.io/crates/zip/9.0.5 | [423](#text-423) |
+| zip | 9.4.1 | MIT | https://crates.io/crates/zip/9.4.1 | [423](#text-423) |
 | zlib-rs | 0.6.4 | Zlib | https://crates.io/crates/zlib-rs/0.6.4 | [484](#text-484) |
 | zmij | 1.0.21 | MIT | https://crates.io/crates/zmij/1.0.21 | [3](#text-3) |
 | zopfli | 0.8.3 | Apache-2.0 | https://crates.io/crates/zopfli/0.8.3 | [485](#text-485) |
@@ -5028,7 +5025,7 @@ DEALINGS IN THE SOFTWARE.
 ### Text 58: LICENSE
 <a id="text-58"></a>
 
-Used by cfb 0.14.0.
+Used by 2 packages.
 
 ```text
 MIT License
@@ -28036,7 +28033,7 @@ Creator: Person: Daniel Thompson-Yvetot
 ### Text 472: license-apache-2.0
 <a id="text-472"></a>
 
-Used by 42 packages.
+Used by 39 packages.
 
 ```text
 Apache License
@@ -28245,7 +28242,7 @@ Apache License
 ### Text 473: license-mit
 <a id="text-473"></a>
 
-Used by 46 packages.
+Used by 43 packages.
 
 ```text
 MIT License
