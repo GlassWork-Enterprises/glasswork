@@ -4757,9 +4757,10 @@ test.describe('Workbench spreadsheet live grid', () => {
 
     await code.getByRole('button', { name: 'Close the code panel' }).click();
     await expect(main.getByTestId('workmate-code-panel')).toHaveCount(0);
-    const recenteredChatBox = await chat.boundingBox();
-    expect(recenteredChatBox).not.toBeNull();
-    expect(recenteredChatBox!.width).toBeGreaterThan(openChatBox!.width);
+    // The dock's padding animates back after the panel is gone.
+    await expect
+      .poll(async () => (await chat.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(openChatBox!.width);
   });
 
   test('the GlassWork launcher gives the spreadsheet the chat space and restores a focused draft', async ({
