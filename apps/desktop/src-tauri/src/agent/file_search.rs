@@ -25,20 +25,41 @@ const MAX_DOCUMENT_BYTES: u64 = 32 * 1024 * 1024;
 /// Dependency, environment, build and cache trees, skipped by name at any
 /// depth. The walk sorts every path and stops at `MAX_MATCHES`, so a tree
 /// like these that sorts early fills the cap before the project's code.
-const SKIPPED_DIRECTORIES: [&str; 13] = [
+const SKIPPED_DIRECTORIES: [&str; 9] = [
     ".git",
     ".hg",
     ".svn",
     "node_modules",
-    "target",
-    "dist",
-    "build",
     ".glasswork_python",
     ".venv",
     "venv",
     ".next",
     ".pnpm-store",
-    "coverage",
+];
+
+/// Build output, but also ordinary folder names ("target" companies, a
+/// "build" plan). Skipped only where [`is_build_output`] finds a code project.
+const BUILD_DIRECTORIES: [&str; 4] = ["target", "build", "dist", "coverage"];
+
+/// Project files that, beside a [`BUILD_DIRECTORIES`] folder, mean a build
+/// tool made it.
+const PROJECT_FILES: [&str; 16] = [
+    "Cargo.toml",
+    "package.json",
+    "pyproject.toml",
+    "setup.py",
+    "go.mod",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "build.sbt",
+    "CMakeLists.txt",
+    "Makefile",
+    "meson.build",
+    "composer.json",
+    "Gemfile",
+    "pubspec.yaml",
+    "deno.json",
 ];
 
 /// Directories skipped only under a named parent: `(parent, child)`.
@@ -534,6 +555,7 @@ fn is_skipped_directory(parent: &Path, name: &std::ffi::OsStr) -> bool {
         return false;
     };
     SKIPPED_DIRECTORIES.contains(&name)
+        || (BUILD_DIRECTORIES.contains(&name) && is_build_output(parent, name))
         || SKIPPED_NESTED_DIRECTORIES
             .iter()
             .any(|(skipped_parent, child)| {
@@ -542,6 +564,14 @@ fn is_skipped_directory(parent: &Path, name: &std::ffi::OsStr) -> bool {
                         .file_name()
                         .is_some_and(|parent| parent == std::ffi::OsStr::new(skipped_parent))
             })
+}
+
+/// Whether a folder with a build-output name belongs to a code project: a
+/// project file sits beside it, or a build tool tagged it as a cache
+/// (Cargo writes `CACHEDIR.TAG`, wherever its target folder is).
+fn is_build_output(parent: &Path, name: &str) -> bool {
+    PROJECT_FILES.iter().any(|file| parent.join(file).is_file())
+        || parent.join(name).join("CACHEDIR.TAG").is_file()
 }
 
 /// A file-name glob: `*`, `?` and `{a,b}` alternation (`*.{ts,tsx}`, the
@@ -825,6 +855,9 @@ mod tests {
             ".next/server/page.js",
             ".pnpm-store/v3/index.js",
             "coverage/index.html",
+            "target/debug/build.rs",
+            "dist/index.js",
+            "build/index.js",
             ".claude/worktrees/lane/src/main.ts",
         ] {
             write(skipped);
@@ -832,6 +865,7 @@ mod tests {
         write(".claude/commands/review.md");
         write("src/main.ts");
         write("worktrees/notes.md");
+        std::fs::write(directory.path().join("package.json"), "{}").expect("write manifest");
 
         let output = search(
             &SandboxedFs::unrestricted(),
@@ -857,6 +891,37 @@ mod tests {
         };
         assert!(!shown(&["worktrees", "lane"]), "{output}");
         assert!(shown(&[".claude", "commands", "review.md"]), "{output}");
+    }
+
+    /// "target", "build", "dist" and "coverage" are ordinary folder names
+    /// until something says a build tool made them.
+    #[test]
+    fn build_folder_names_are_skipped_only_in_a_code_project() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let write = |relative: &str, text: &str| {
+            let path = directory.path().join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create parent");
+            std::fs::write(path, text).expect("write file");
+        };
+        for name in BUILD_DIRECTORIES {
+            write(&format!("deals/{name}/memo.txt"), "needle\n");
+        }
+        write("crate/Cargo.toml", "[package]\n");
+        write("crate/target/debug/output.txt", "needle\n");
+        // A shared Cargo target folder has no manifest beside it.
+        write(
+            "shared/target/CACHEDIR.TAG",
+            "Signature: 8a477f597d28d172\n",
+        );
+        write("shared/target/output.txt", "needle\n");
+
+        let output = search_all(directory.path(), "needle");
+        for name in BUILD_DIRECTORIES {
+            let memo: PathBuf = ["deals", name, "memo.txt"].iter().collect();
+            assert!(output.contains(&memo.display().to_string()), "{output}");
+        }
+        assert!(!output.contains("output.txt"), "{output}");
+        assert!(output.contains("folders: target (2)."), "{output}");
     }
 
     #[test]

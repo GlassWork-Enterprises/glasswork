@@ -139,7 +139,9 @@ When it skips anything, the result says so. `[only partly searched: …]` names 
 spreadsheets and PDFs with pages that have no text. `[not searched: …]` counts skipped files
 by kind (Word, Excel and PowerPoint in other formats, scanned PDFs, other binary, too large,
 unreadable, links), lists skipped folders by name (`.git`, `node_modules` and similar) and
-names up to five files to open with `inspect`. The size limit is 8 MB for plain text and
+names up to five files to open with `inspect`. A folder named `target`, `build`, `dist` or
+`coverage` is skipped only in a code project: when a project file such as `Cargo.toml` or
+`package.json` sits beside it, or it holds a `CACHEDIR.TAG`. The size limit is 8 MB for plain text and
 32 MB for documents. With an `include` glob, only files that match it are counted. Files the
 sandbox blocks are never opened, named or counted; a search that finds nothing says only
 that protected files are not searched. A search that finds nothing is never recorded as
