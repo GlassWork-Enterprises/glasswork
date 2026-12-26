@@ -87,14 +87,13 @@ Bundled third-party JavaScript:
 
 Vendored and modified third-party source:
 
-  - Calamine 0.38.0 (https://github.com/tafia/calamine), the spreadsheet
+  - Calamine 0.40.0 (https://github.com/tafia/calamine), the spreadsheet
     reader, is vendored at apps/desktop/src-tauri/vendor/calamine/ and is
     redistributed in MODIFIED form under MIT.
     Copyright (c) 2016 Johann Tuffe. The full upstream license ships as
-    LICENSE-MIT.md in that directory. GlassWork corrects the reversed XLS
-    BIFF greater-than and greater-than-or-equal formula token mappings and
-    returns an explicit error for unsupported shared/array formulas instead
-    of silently discarding them. PATCHES.md documents these changes; the host vendor lock checks
+    LICENSE-MIT.md in that directory. GlassWork reports XLS
+    array formulas, and shared formulas it cannot resolve, instead of silently
+    changing or discarding them, and keeps the authored spaces of XLSX text. PATCHES.md documents these changes; the host vendor lock checks
     every file against the published crate's hashes.
 
   - IronCalc Base (https://github.com/ironcalc/ironcalc), the spreadsheet
