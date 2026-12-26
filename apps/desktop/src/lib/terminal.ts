@@ -63,16 +63,34 @@ export function createTerminal(options: TerminalOptions = {}): Terminal {
   return terminal;
 }
 
+/** Fits the terminal to its container, except while held at its size. */
+export class HoldableFitAddon extends FitAddon {
+  private held = false;
+
+  hold(): void {
+    this.held = true;
+  }
+
+  release(): void {
+    this.held = false;
+    this.fit();
+  }
+
+  override fit(): void {
+    if (!this.held) super.fit();
+  }
+}
+
 export function setupTerminalAddons(
   terminal: Terminal,
   container: HTMLElement,
   onResize?: (cols: number, rows: number) => void,
 ): {
-  fit: FitAddon;
+  fit: HoldableFitAddon;
   search: SearchAddon;
   dispose: () => void;
 } {
-  const fitAddon = new FitAddon();
+  const fitAddon = new HoldableFitAddon();
   terminal.loadAddon(fitAddon);
 
   const searchAddon = new SearchAddon({ highlightLimit: 2000 });

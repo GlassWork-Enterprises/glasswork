@@ -13,6 +13,9 @@ release.
 - **Auto asks before a connector sends or changes something.** Calls a
   connector marks as read-only still run. Connectors that mark nothing ask
   every time.
+- **Terminals keep their screen and history.** Reloading the window or
+  changing a setting no longer empties a terminal, for as long as its shell
+  runs. Nothing is written to disk, and quitting GlassWork ends it.
 - **Workbook queries cannot change the workbook.** `PRAGMA` is refused; use
   `DESCRIBE` or `SHOW`.
 - **Local MCP servers no longer see your environment.** They get the basics

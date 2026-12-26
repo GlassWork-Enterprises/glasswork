@@ -20,9 +20,11 @@ pub struct PtyReconnectRequest {
     working_directory: Option<String>,
     cols: Option<u16>,
     rows: Option<u16>,
+    scrollback_lines: Option<usize>,
 }
 
-/// Ensure a PTY exists for a session, and send its output to `output`.
+/// Ensure a PTY exists for a session, and send its output to `output`,
+/// starting with a snapshot of its screen and history.
 /// Returns "existing" if the PTY was already alive, "created" if a new one was spawned.
 #[tauri::command]
 pub async fn pty_reconnect(
@@ -34,6 +36,9 @@ pub async fn pty_reconnect(
     let view = OutputView {
         id: request.view_id,
         channel: output,
+        cols: request.cols.unwrap_or(80),
+        rows: request.rows.unwrap_or(24),
+        scrollback_lines: request.scrollback_lines.unwrap_or(crate::pty::MAX_LINES),
     };
     let session_id = request.session_id.clone();
     let created = pty_manager
@@ -41,8 +46,6 @@ pub async fn pty_reconnect(
             let cwd = crate::pty::resolve_working_directory(request.working_directory.as_deref())?;
             Ok(ShellRequest {
                 command: crate::pty::shell_command(&cwd),
-                cols: request.cols.unwrap_or(80),
-                rows: request.rows.unwrap_or(24),
                 on_status: Box::new(move |status| {
                     let session_id = session_id.clone();
                     let _ = app.emit("pty:status", PtyStatusEvent { session_id, status });

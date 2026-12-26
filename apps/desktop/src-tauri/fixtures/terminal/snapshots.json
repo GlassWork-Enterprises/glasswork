@@ -1,0 +1,252 @@
+{
+  "cols": 24,
+  "rows": 6,
+  "scrollback": 50,
+  "snapshots": [
+    {
+      "at": 0,
+      "bytes": "\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[1;1H"
+    },
+    {
+      "at": 11,
+      "bytes": "\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[1;1H\u001b"
+    },
+    {
+      "at": 22,
+      "bytes": "plain\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[1;6H \u001b[1;"
+    },
+    {
+      "at": 33,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[1;10H "
+    },
+    {
+      "at": 44,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[1;10H \u001b[38;5;120;"
+    },
+    {
+      "at": 55,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[1;11H\u001b[0;38;5;120;48;2;1;2;3m"
+    },
+    {
+      "at": 66,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[2;1Hç«¯"
+    },
+    {
+      "at": 77,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[2;10H â"
+    },
+    {
+      "at": 88,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ð\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[2;16Hð"
+    },
+    {
+      "at": 99,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[3;1H\u001b]"
+    },
+    {
+      "at": 110,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[3;1H\u001b]8;id=a;http"
+    },
+    {
+      "at": 121,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[3;1H\u001b]8;id=a;https://x.test/"
+    },
+    {
+      "at": 132,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b]8;;\u0007\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[3;5H\u001b]8;id=a;https://x.test/a;b\u0007 \u001b["
+    },
+    {
+      "at": 143,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[3;9H\u001b[0;4:3m\u001b]8;id=a;https://x.test/a;b\u0007l\u001b[2"
+    },
+    {
+      "at": 154,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[4;1H\u001b"
+    },
+    {
+      "at": 165,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis li\u001b[0m\r\n\r\n\u001b[1;1H\u001b7\u001b[4;7H\u001b[0;44mi"
+    },
+    {
+      "at": 176,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long \u001b[0m\r\n\r\n\u001b[1;1H\u001b7\u001b[4;18H\u001b[0;44m "
+    },
+    {
+      "at": 187,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to w\u001b[0m\u001b[K\r\n\u001b[1;1H\u001b7\u001b[5;5H\u001b[0;44mw"
+    },
+    {
+      "at": 198,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round \u001b[0m\u001b[K\r\n\u001b[1;1H\u001b7\u001b[5;15H\u001b[0;44m ç"
+    },
+    {
+      "at": 209,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\na\u001b[1;1H\u001b7\u001b[6;1Ha"
+    },
+    {
+      "at": 220,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\naaaaaaaaaaaa\u001b[1;1H\u001b7\u001b[6;12Ha"
+    },
+    {
+      "at": 231,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\naaaaaaaaaaaaaaaaaaaaaaa\u001b[1;1H\u001b7\u001b[6;23Ha"
+    },
+    {
+      "at": 242,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\naaaaaaaaaaaaaaaaaaaaaaa ç«¯b\u001b[K\r\nbbbbb\u001b[1;1H\u001b7\u001b[6;5Hb"
+    },
+    {
+      "at": 253,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\naaaaaaaaaaaaaaaaaaaaaaa ç«¯b\u001b[K\r\nbbbbbbbbbbbbbbbb\u001b[1;1H\u001b7\u001b[6;16Hb"
+    },
+    {
+      "at": 264,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\naaaaaaaaaaaaaaaaaaaaaaa ç«¯b\u001b[K\r\nbbbbbbbbbbbbbbbbbbbbbbbb\u001b[1;1H\u001b7\u001b[6;24Hb\u001b[3"
+    },
+    {
+      "at": 275,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\naaaaaaaaaaaaaaaaaaaaaaa ç«¯b\u001b[K\r\nbbbbbbbbbbbbbbbbbbbbbbbb\u001b[0;32mccccccccc\u001b[0m\u001b[K\u001b[1;1H\u001b7\u001b[6;9H\u001b[0;32mc"
+    },
+    {
+      "at": 286,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\naaaaaaaaaaaaaaaaaaaaaaa ç«¯b\u001b[K\r\nbbbbbbbbbbbbbbbbbbbbbbbb\u001b[0;32mcccccccccccccccccccc\u001b[0m\u001b[K\u001b[1;1H\u001b7\u001b[6;20H\u001b[0;32mc"
+    },
+    {
+      "at": 297,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\naaaaaaaaaaaaaaaaaaaaaaa ç«¯b\u001b[K\r\nbbbbbbbbbbbbbbbbbbbbbbbb\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\u001b[1;1H\u001b7\u001b[6;1H\u001b["
+    },
+    {
+      "at": 308,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\naaaaaaaaaaaaaaaaaaaaaaa ç«¯b\u001b[K\r\nrbbbbbbbbbbbbbbbbbbbbbbb\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\u001b[2;4r\u001b[1;1H\u001b7\u001b[4;1Hr"
+    },
+    {
+      "at": 319,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\nr1bbbbbbbbbbbbbbbbbbbbbbr2\u001b[K\r\nr3\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\u001b[2;4r\u001b[1;1H\u001b7\u001b[4;2H3\u001b["
+    },
+    {
+      "at": 330,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\nr1bbbbbbbbbbbbbbbbbbbbbb \u001b[K\r\nr2\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\u001b[2;4r\u001b[3;5H\u001b7\u001b[3;1H\u001b["
+    },
+    {
+      "at": 341,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\nr1bbbbbbbbbbbbbbbbbbbbbb \u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\u001b[3;5H\u001b7\u001b[1;1H\u001b[6;"
+    },
+    {
+      "at": 352,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough to wrap round ç«¯æ«\u001b[0m\u001b[K\r\nr1bbbbbbbbbbbbbbbbbbbbbb \u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\u001b[3;5H\u001b7\u001b[?2026h\u001b[6;1H\u001b"
+    },
+    {
+      "at": 363,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mr\u001b[0;44mto wrap round ç«¯æ«\u001b[0m\u001b[K\r\nr1bbbbbbbbbbbbbbbbbbbbbb \u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\u001b[3;5H\u001b7\u001b[?2026h\u001b[1;1H\u001b[0;45mr"
+    },
+    {
+      "at": 374,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbb \u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\u001b[3;5H\u001b7\u001b[?2026h\u001b[1;7H"
+    },
+    {
+      "at": 385,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\u001b[3;5H\u001b7\u001b[?2026h\u001b[3;3Hd\u001b["
+    },
+    {
+      "at": 396,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\u001b[3;5H\u001b7\u001b[3;4H\u001b[6;1"
+    },
+    {
+      "at": 407,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ\u001b[3;5H\u001b7\u001b[6;4H"
+    },
+    {
+      "at": 418,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mz\u001b[0m\u001b[3;5H\u001b7\u001b[6;10H\u001b[0;41mz"
+    },
+    {
+      "at": 429,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzz\u001b[0m\u001b[3;5H\u001b7\u001b[6;21H\u001b[0;41mz"
+    },
+    {
+      "at": 440,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\u001b[3;5H\u001b7\u001b[6;8H\u001b[0;41mz"
+    },
+    {
+      "at": 451,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[3;5H\u001b7\u001b[6;1H\u001b[0;41m\u001b["
+    },
+    {
+      "at": 462,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[3;5H\u001b7\u001b[?1h\u001b[?66h\u001b[6;1H\u001b[?"
+    },
+    {
+      "at": 473,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[3;5H\u001b7\u001b[?1h\u001b[?66h\u001b[?2004h\u001b[6;1H\u001b[?100"
+    },
+    {
+      "at": 484,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[3;5H\u001b7\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[6;1H\u001b"
+    },
+    {
+      "at": 495,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[3;5H\u001b7\u001b[5 q\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[6;1H\u001b[0;33m\u001b["
+    },
+    {
+      "at": 506,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[6;1H\u001b[0;33m\u001b7\u001b[?1049h\u001b[0m\u001b[2J\u001b[H\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b7\u001b[5 q\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[6;1H\u001b[0;33m\u001b"
+    },
+    {
+      "at": 517,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[6;1H\u001b[0;33m\u001b7\u001b[?1049h\u001b[0m\u001b[2J\u001b[H\r\n\r\n\r\n\r\n\r\n\u001b[2;5r\u001b[1;1H\u001b7\u001b[5 q\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[1;1H\u001b[0;33m\u001b[1"
+    },
+    {
+      "at": 528,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[6;1H\u001b[0;33m\u001b7\u001b[?1049h\u001b[0m\u001b[2J\u001b[H\u001b[0;33mstatus\u001b[0m\r\n\r\n\r\n\r\n\r\n\u001b[2;5r\u001b[1;1H\u001b7\u001b[5 q\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[1;7H\u001b[0;33m ç"
+    },
+    {
+      "at": 539,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[6;1H\u001b[0;33m\u001b7\u001b[?1049h\u001b[0m\u001b[2J\u001b[H\u001b[0;33mstatus ç«¯\u001b[0m\r\n\r\n\r\n\u001b[0;33m~\u001b[0m\r\n\r\n\u001b[2;5r\u001b[1;1H\u001b7\u001b[5 q\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[5;1H\u001b[0;33m"
+    },
+    {
+      "at": 550,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[6;1H\u001b[0;33m\u001b7\u001b[?1049h\u001b[0m\u001b[2J\u001b[H\u001b[0;33mstatus ç«¯\u001b[0m\r\n\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[2;5r\u001b[1;1H\u001b7\u001b[5 q\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[5;2H\u001b[0;7;33m\u001b[6"
+    },
+    {
+      "at": 561,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[6;1H\u001b[0;33m\u001b7\u001b[?1049h\u001b[0m\u001b[2J\u001b[H\u001b[0;33mstatus ç«¯\u001b[0m\r\n\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;7;33m--------\u001b[0m\u001b[2;5r\u001b[1;1H\u001b7\u001b[5 q\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[6;8H\u001b[0;7;33m-"
+    },
+    {
+      "at": 572,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[6;1H\u001b[0;33m\u001b7\u001b[?1049h\u001b[0m\u001b[2J\u001b[H\u001b[0;33mstatus ç«¯\u001b[0m\r\n\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;7;33m-------------------\u001b[0m\u001b[2;5r\u001b[1;1H\u001b7\u001b[5 q\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[6;19H\u001b[0;7;33m-"
+    },
+    {
+      "at": 583,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[6;1H\u001b[0;33m\u001b7\u001b[?1049h\u001b[0m\u001b[2J\u001b[H\u001b[0;33mstatus ç«¯\u001b[0m\r\n\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;7;33m------------------------\u001b[0m\u001b[2;5r\u001b[1;1H\u001b7\u001b[5 q\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[6;24H\u001b[0;7;33m-\u001b[0m\u001b[3"
+    },
+    {
+      "at": 594,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[6;1H\u001b[0;33m\u001b7\u001b[?1049h\u001b[0m\u001b[2J\u001b[H\u001b[0;33mstatus ç«¯\u001b[0m\r\n\r\n\u001b[0;33m~\u001b[0m       xy\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;7;33m------------------------\u001b[0m\u001b[2;5r\u001b[1;1H\u001b7\u001b[5 q\u001b[?25l\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[3;10Hy"
+    },
+    {
+      "at": 605,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[6;1H\u001b[0;33m\u001b7\u001b[?1049h\u001b[0m\u001b[2J\u001b[H\u001b[0;33mstatus ç«¯\u001b[0m\r\n\r\n\u001b[0;33m~\u001b[0m       xy\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;33m~\u001b[0m\r\n\u001b[0;7;33m------------------------\u001b[0m\u001b[1;1H\u001b7\u001b[5 q\u001b[?1h\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[1;1H\u001b["
+    },
+    {
+      "at": 616,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;41m\u001b[K\u001b[0m\u001b[6;1H\u001b[0;33m\u001b7\u001b[5 q\u001b[?66h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[6;1H"
+    },
+    {
+      "at": 627,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;33mdone\u001b[0;41m\u001b[K\u001b[0m\r\n\u001b[6;1H\u001b[0;33m\u001b7\u001b[5 q\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[6;1H\u001b]8"
+    },
+    {
+      "at": 638,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;33mdone\u001b[0;41m\u001b[K\u001b[0m\r\n\u001b[6;1H\u001b[0;33m\u001b7\u001b[5 q\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[6;1H\u001b]8;id=b;http:"
+    },
+    {
+      "at": 649,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;33mdone\u001b[0;41m\u001b[K\u001b[0m\r\n\u001b[0;33m\u001b]8;id=b;http://y.test\u0007op\u001b[0m\u001b]8;;\u0007\u001b[6;1H\u001b[0;33m\u001b7\u001b[5 q\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[6;2H\u001b]8;id=b;http://y.test\u0007p"
+    },
+    {
+      "at": 660,
+      "bytes": "plain \u001b[0;1;31mred\u001b[0m \u001b[0;38;5;120;48;2;1;2;3mrgb\u001b[0m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[0;4:3mcurl\u001b[0m\u001b]8;;\u0007\r\n\u001b[0;44mthis line is long enough\u001b[0;45mredraw\u001b[K\u001b[0m\r\nr1bbbbbbbbbbbbbbbbbbbbbbmid\u001b[K\r\n\r\n\u001b[0;32mcccccccccccccccccccccccc\u001b[0m\r\n\r\nâââ      \u001b[0;41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\u001b[K\u001b[0m\r\n\u001b[0;33mdone\u001b[0;41m\u001b[K\u001b[0m\r\n\u001b[0;33m\u001b]8;id=b;http://y.test\u0007open\u001b[0;4;33mlast\u001b[0m\u001b]8;;\u0007\u001b[6;1H\u001b[0;33m\u001b7\u001b[5 q\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[6;8H\u001b[0;4;33m\u001b]8;id=b;http://y.test\u0007t\u001b"
+    }
+  ],
+  "stream": "\u001b]0;titlÃ©\u001b\\plain \u001b[1;31mred\u001b[0m \u001b[38;5;120;48;2;1;2;3mrgb\u001b[m\r\nç«¯æ« wide â° eÌx ðð½ Ã©\r\n\u001b]8;id=a;https://x.test/a;b\u0007link \u001b[4:3mcurl\u001b[24m\u001b]8;;\u0007\r\n\u001b[44mthis line is long enough to wrap round ç«¯æ«\u001b[m\r\naaaaaaaaaaaaaaaaaaaaaaaç«¯b\r\nbbbbbbbbbbbbbbbbbbbbbbbb\u001b[32mcccccccccccccccccccccccc\u001b[m\r\n\u001b[2;4r\u001b[4;1Hr1\r\nr2\r\nr3\u001b[3;5H\u001b7\u001b[L\u001b[2M\u001b8\u001b[r\u001b[6;1H\u001b[?2026h\u001b[1;1H\u001b[45mredraw\u001b[K\u001b[m\u001b[3;1Hmid\u001b[?2026l\u001b[6;1H\n\u001b(0lqk\u001b(B \u001b[5b\u001b[41mzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\r\n\u001b[m\u001b[?1h\u001b=\u001b[?2004h\u001b[?1002h\u001b[?1006h\u001b[5 q\u001b[33m\u001b[?1049h\u001b[2J\u001b[H\u001b[2;5r\u001b[1;1Hstatus ç«¯\u001b[5;1H~\r\n~\r\n~\u001b[7m\u001b[6;1H------------------------\u001b[m\u001b[3;9H\u001b[?25lxy\u001b[?25h\u001b[r\u001b[?1049l\u001b[?1l\u001b>done\r\n\u001b]8;id=b;http://y.test\u0007open\u001b[4mlast\u001b[24m"
+}

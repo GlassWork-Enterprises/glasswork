@@ -51,8 +51,6 @@ impl StatusReporter {
 /// How to start a shell when a session has none.
 pub struct ShellRequest {
     pub command: CommandBuilder,
-    pub cols: u16,
-    pub rows: u16,
     pub on_status: Box<dyn Fn(PtyStatus) + Send + Sync>,
 }
 
@@ -72,8 +70,8 @@ struct PtySession {
 impl PtySession {
     fn start(request: ShellRequest, view: OutputView) -> PtyResult<Self> {
         let pair = native_pty_system().openpty(PtySize {
-            rows: request.rows,
-            cols: request.cols,
+            rows: view.rows,
+            cols: view.cols,
             pixel_width: 0,
             pixel_height: 0,
         })?;
@@ -87,7 +85,7 @@ impl PtySession {
         let (reader, writer) = (pair.master.try_clone_reader()?, pair.master.take_writer()?);
 
         let output = Arc::new(OutputFlow::default());
-        output.attach(view);
+        output.attach(view, || PtyResult::Ok(()))?;
         let status = Arc::new(StatusReporter::start(request.on_status));
         start_threads(reader, output.clone(), status.clone());
 
@@ -118,7 +116,20 @@ impl PtySession {
         Ok(())
     }
 
+    /// Returns false when the shell can show nothing more.
+    fn attach(&self, view: OutputView) -> PtyResult<bool> {
+        let (cols, rows) = (view.cols, view.rows);
+        self.output.attach(view, || self.resize_shell(cols, rows))
+    }
+
     fn resize(&self, cols: u16, rows: u16) -> PtyResult<()> {
+        self.output
+            .resize(cols, rows, || self.resize_shell(cols, rows))
+    }
+
+    /// Called under the output's lock, so never take that lock while holding
+    /// `master`.
+    fn resize_shell(&self, cols: u16, rows: u16) -> PtyResult<()> {
         if let Some(master) = self.master.lock().as_ref() {
             master.resize(PtySize {
                 rows,
@@ -204,7 +215,7 @@ fn start_threads(
 }
 
 /// Every open terminal. The map's lock is held to find a session or start one,
-/// never while a session writes, resizes or closes.
+/// never while a session attaches, writes, resizes or closes.
 #[derive(Default)]
 pub struct PtyManager {
     sessions: Mutex<HashMap<String, Arc<PtySession>>>,
@@ -224,16 +235,21 @@ impl PtyManager {
         shell: impl FnOnce() -> PtyResult<ShellRequest>,
     ) -> PtyResult<bool> {
         let mut sessions = self.sessions.lock();
-        while let Some(session) = sessions.get(session_id) {
-            if session.is_live() {
-                session.output.attach(view);
+        while let Some(session) = sessions.get(session_id).cloned() {
+            drop(sessions);
+            if session.is_live() && session.attach(view.clone())? {
                 return Ok(false);
             }
-            let dead = sessions.remove(session_id);
-            drop(sessions);
-            if let Some(dead) = dead {
-                dead.close();
+            sessions = self.sessions.lock();
+            // Another call may have replaced it meanwhile.
+            if sessions
+                .get(session_id)
+                .is_some_and(|current| Arc::ptr_eq(current, &session))
+            {
+                sessions.remove(session_id);
             }
+            drop(sessions);
+            session.close();
             sessions = self.sessions.lock();
         }
         let session = PtySession::start(shell()?, view)?;

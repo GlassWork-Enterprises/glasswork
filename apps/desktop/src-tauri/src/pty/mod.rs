@@ -1,3 +1,4 @@
+mod history;
 mod manager;
 mod output;
 #[cfg(all(test, unix))]
@@ -5,6 +6,7 @@ mod shell_tests;
 #[cfg(unix)]
 mod unix_io;
 
+pub use history::MAX_LINES;
 pub use manager::{resolve_working_directory, shell_command, PtyManager, PtyStatus, ShellRequest};
 pub use output::OutputView;
 
