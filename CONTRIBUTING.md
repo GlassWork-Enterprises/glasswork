@@ -26,7 +26,7 @@ We welcome:
   [SECURITY.md](SECURITY.md) describes, never in a public issue.
 
 We do **not** accept code contributions from outside the core team.
-Pull-request creation is restricted to collaborators.
+Pull-request creation should be restricted to collaborators in repository settings.
 
 Here's why: GlassWork is built by a small core team using agent-assisted
 development. A clear, plain-English issue describing what you want and why
@@ -205,16 +205,25 @@ access.
 
 ### DCO Sign-Off
 
-External contributions must be signed off under the
-[Developer Certificate of Origin (DCO) v1.1](https://developercertificate.org).
+**Core-team exception:** per-commit DCO trailers are not required for internal
+development or for pull requests from branches in this repository when GitHub
+identifies the pull-request author as a collaborator with write or admin access.
+The existing DCO check records that exemption after checking GitHub's repository
+and account metadata and current permissions; it does not trust a commit email.
+If the check cannot verify eligibility, the normal DCO validation applies.
 
-**Pre-launch internal exception:** internal local development and QA commits
-may omit a DCO trailer. Use truthful author attribution, including for AI-assisted
-work; an AI must never attest or add a human's sign-off on their behalf. This
-exception does not waive Apache-2.0 licensing, third-party license/notice
-obligations, review requirements, or existing hooks and branch checks. External
-and public submissions still require the human DCO below. Remote DCO enforcement
-is unchanged; do not bypass it when publishing an internal commit.
+Core-team contributors still use truthful author attribution and have the
+necessary rights to submit the work under Apache-2.0. An AI must never attest
+or add a human's sign-off on their behalf. Before merging, a human reviewer
+must confirm the contribution can be submitted under the project's license.
+This exception does not waive third-party license/notice obligations,
+required reviews, CI, or branch protection. It is not permission to merge.
+
+We do not accept external code contributions. If a non-exempt pull request
+is admitted, the check still requires
+[Developer Certificate of Origin (DCO) v1.1](https://developercertificate.org)
+sign-offs; satisfying that check does not make an external contribution
+eligible for merge.
 
 For contributions requiring DCO, the sign-off is a one-line attestation that says:
 
@@ -234,15 +243,15 @@ The name and email must match your `git config user.name` and
 By contributing, you agree your contribution is licensed under the
 Apache License 2.0.
 
-Commits without a sign-off will fail the DCO status check. If you forgot
-to sign off, fix the most recent commit with `git commit --amend -s`, or
-rebase and re-sign older commits with `git rebase --signoff <base>`.
+Where the DCO requirement applies, commits without a sign-off will fail
+the DCO status check. If you forgot to sign off, fix the most recent commit
+with `git commit --amend -s`, or rebase and re-sign older commits with `git rebase --signoff <base>`.
 
 The check skips merge commits, as the
 [DCO GitHub App](https://github.com/dcoapp/app) does: a clean merge adds no
 change of its own, and GitHub's "Update branch" button creates one without
-a sign-off. If you resolve a conflict by writing new code in a merge, sign
-that merge off with `git merge --signoff`, or with `git commit -s` when you
+a sign-off. Where DCO is required, if you resolve a conflict by writing new
+code in a merge, sign that merge off with `git merge --signoff`, or with `git commit -s` when you
 conclude the merge.
 
 For contributions requiring DCO, if you used an AI coding assistant,
