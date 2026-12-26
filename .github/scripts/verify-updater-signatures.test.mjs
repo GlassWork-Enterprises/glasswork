@@ -153,3 +153,58 @@ test('manifest mode refuses a manifest with no updates', () => {
   assert.equal(result.status, 1);
   assert.match(result.output, /no updates/);
 });
+
+// An earlier or later build signed by the same key is still a different
+// installer. A valid signature cannot substitute for the checked asset map.
+test('a different, validly signed same-name archive cannot inherit draft approval', (t) => {
+  const key = updaterKey();
+  const { dir, config } = workspace(key);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const local = path.join(dir, 'bundle');
+  fs.mkdirSync(path.join(local, 'macos'), { recursive: true });
+  fs.mkdirSync(path.join(local, 'dmg'), { recursive: true });
+  const localArchive = 'GlassWork.app.tar.gz';
+  const archive = 'GlassWork_universal.app.tar.gz';
+  const dmg = 'GlassWork_1.2.0_universal.dmg';
+  const first = Buffer.from('first signed build');
+  const firstSig = signature(key, first, localArchive);
+  fs.writeFileSync(path.join(local, 'macos', localArchive), first);
+  fs.writeFileSync(path.join(local, 'macos', `${localArchive}.sig`), firstSig);
+  fs.writeFileSync(path.join(local, 'dmg', dmg), 'checked DMG');
+
+  const assets = path.join(dir, 'assets');
+  fs.mkdirSync(assets);
+  fs.writeFileSync(path.join(assets, dmg), 'checked DMG');
+  const manifest = path.join(assets, 'latest.json');
+  function replaceArchive(bytes, sig) {
+    fs.writeFileSync(path.join(assets, archive), bytes);
+    fs.writeFileSync(path.join(assets, `${archive}.sig`), sig);
+    const entry = { url: prefix + archive, signature: sig };
+    fs.writeFileSync(manifest, JSON.stringify({
+      version: '1.2.0',
+      platforms: { 'darwin-aarch64': entry, 'darwin-x86_64': entry },
+    }));
+  }
+  replaceArchive(first, firstSig);
+  assert.equal(run(config, local).status, 0);
+  assert.equal(run('--manifest', config, manifest, assets, prefix).status, 0);
+
+  const binding = fileURLToPath(new URL('./verify-release-assets.mjs', import.meta.url));
+  const check = (...args) => spawnSync(process.execPath, [binding, ...args], { encoding: 'utf8' });
+  const inspected = check('inspect', local);
+  assert.equal(inspected.status, 0, inspected.stderr);
+  const receipt = inspected.stdout.split('\n').find((line) => line.startsWith('receipt=')).slice(8);
+  const bound = check('bind', local, assets, receipt);
+  assert.equal(bound.status, 0, bound.stderr);
+  const digests = bound.stdout.trim();
+  assert.equal(check('match', assets, digests).status, 0);
+
+  const second = Buffer.from('second signed build with identical asset names');
+  replaceArchive(second, signature(key, second, localArchive));
+  // The shipped public key verifies the changed archive and its new manifest.
+  assert.equal(run('--manifest', config, manifest, assets, prefix).status, 0);
+  // The validated receipt still rejects all changes to the checked draft.
+  const mismatch = check('match', assets, digests);
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /Downloaded release assets differ/);
+});

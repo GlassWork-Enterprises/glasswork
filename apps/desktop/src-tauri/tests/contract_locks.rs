@@ -886,6 +886,18 @@ fn no_release_or_ci_gate_is_switched_off() {
         "tauri-release must wait for every preflight job"
     );
     assert_eq!(
+        needs("release-secrets"),
+        BTreeSet::from(["release-policy".to_string()]),
+        "check the environment before scheduling a signing job"
+    );
+    for preflight in &preflights {
+        assert_eq!(
+            needs(preflight),
+            BTreeSet::from(["release-secrets".to_string()]),
+            "{preflight} must wait for the protected secret check"
+        );
+    }
+    assert_eq!(
         needs("publish-release"),
         BTreeSet::from(["tauri-release".to_string()])
     );
@@ -950,6 +962,33 @@ fn safety_gates_reuse_the_test_build_they_follow() {
 fn release_requires_every_signing_secret_it_uses() {
     let release = workflow("release.yml");
     let secrets_steps = workflow_steps(&workflow_job(&release, "release-secrets"));
+    let environment_guard = "run: bash .github/scripts/release-environment-guard.sh signing";
+    let ci = workflow("ci.yml");
+    assert!(!ci.contains("environment: signing"));
+    assert!(!ci.contains("environment: release"));
+    assert!(!ci.contains("secrets.APPLE_"));
+    assert!(!ci.contains("secrets.TAURI_SIGNING_"));
+    for (job, body) in workflow_jobs(&release) {
+        if body.contains("secrets.APPLE_") || body.contains("secrets.TAURI_SIGNING_") {
+            assert!(
+                body.lines().any(|line| line == "    environment: signing"),
+                "{job} must get signing credentials only from the protected environment"
+            );
+            let guard = body
+                .find(environment_guard)
+                .expect("recheck signing protection");
+            let first_secret = body
+                .find("secrets.APPLE_")
+                .into_iter()
+                .chain(body.find("secrets.TAURI_SIGNING_"))
+                .min()
+                .unwrap();
+            assert!(
+                guard < first_secret,
+                "{job} must recheck before reading secrets"
+            );
+        }
+    }
     let check_name = "Require signing, notarization and updater secrets";
     let check = workflow_step(&secrets_steps, check_name);
     let names = |pattern: &str, source: &str| -> HashSet<String> {
@@ -1155,16 +1194,89 @@ fn release_publishes_only_a_verified_mac_draft() {
     assert!(has_line("    environment: release"));
     let publish = workflow_steps(&publish_job);
     let undraft = "--draft=false";
-    let reviewer = r#"select(.type == "required_reviewers")"#;
-    let reviewer_step = workflow_step(&publish, "Require a reviewer on the release environment");
-    assert!(
-        reviewer_step.contains("repos/$GITHUB_REPOSITORY/environments/release")
-            && reviewer_step.contains(reviewer),
-        "publish-release must read the release environment's required reviewers"
-    );
+    let reviewer = "run: bash .github/scripts/release-environment-guard.sh release";
+    assert!(workflow_step(&publish, "Recheck release environment protection").contains(reviewer));
+
+    let policy_job = workflow_job(&release, "release-policy");
+    let policy_steps = workflow_steps(&policy_job);
+    let policy = workflow_step(&policy_steps, "Verify release environment protection");
+    assert!(policy.contains("bash .github/scripts/release-environment-guard.sh signing"));
+    assert!(policy.contains("bash .github/scripts/release-environment-guard.sh release"));
+    assert!(policy.contains("if [ \"$GITHUB_EVENT_NAME\" = push ]; then"));
+    assert!(!policy_job.contains("    environment:"));
+    assert!(!policy_job.contains("secrets.APPLE_"));
+    assert!(!policy_job.contains("secrets.TAURI_SIGNING_"));
+    assert!(policy_job.contains("actions: read"));
+    for run_tests in [
+        "run: node --test .github/scripts/release-environment-guard.test.mjs",
+        "run: node --test .github/scripts/verify-release-assets.test.mjs",
+    ] {
+        for (name, job) in [("ci.yml", "test"), ("release.yml", "preflight-web")] {
+            assert!(
+                workflow_steps(&workflow_job(&workflow(name), job))
+                    .iter()
+                    .any(|(_, body)| body.trim() == run_tests),
+                "{name} must run {run_tests}"
+            );
+        }
+    }
     let manifest = "node .github/scripts/verify-updater-signatures.mjs --manifest";
     let scope = "node .github/scripts/verify-mac-preview.mjs";
-    for needle in [guard_run, reviewer, scope, manifest] {
+    let inspect_assets = "node .github/scripts/verify-release-assets.mjs inspect";
+    let bind_assets = "node .github/scripts/verify-release-assets.mjs bind";
+    let check_draft = "node .github/scripts/verify-release-assets.mjs check-draft";
+    let match_assets = "node .github/scripts/verify-release-assets.mjs match";
+    let download_all = r#"--pattern latest.json --pattern '*.dmg' --pattern '*.app.tar.gz' --pattern '*.app.tar.gz.sig'"#;
+
+    assert!(position(&build, "uses: tauri-apps/tauri-action@") < position(&build, inspect_assets));
+    assert!(position(&build, inspect_assets) < position(&build, "codesign --verify --strict"));
+    assert!(
+        position(&build, inspect_assets)
+            < position(
+                &build,
+                "node .github/scripts/verify-updater-signatures.mjs apps/desktop"
+            )
+    );
+    assert!(position(&build, "scripts/unix-package-smoke.sh") < position(&build, bind_assets));
+    for step in [
+        "Verify macOS signing and notarization",
+        "Smoke packaged macOS release",
+    ] {
+        let check = workflow_step(&build, step);
+        assert!(check.contains("steps.local_assets.outputs.dmg_name"));
+        assert!(check.contains("$BUNDLE_DIR/dmg/$DMG_NAME"));
+    }
+    let binding = workflow_step(&build, "Bind checked release assets to the draft");
+    assert!(binding.contains("steps.local_assets.outputs.receipt"));
+    // Manual unsigned drafts carry a unique tag, but the manifest carries
+    // the actual version input, not the -unsigned.<run number> suffix.
+    assert!(binding.contains("expected_version=\"$RELEASE_VERSION\""));
+    let draft = "node .github/scripts/verify-release-assets.mjs draft";
+    assert!(binding.find(draft).unwrap() < binding.find(download_all).unwrap());
+    assert!(binding.find(download_all).unwrap() < binding.find(scope).unwrap());
+    assert!(binding.find(scope).unwrap() < binding.find(manifest).unwrap());
+    assert!(binding.find(manifest).unwrap() < binding.find(bind_assets).unwrap());
+    assert!(build_job.contains("asset_digests: ${{ steps.verified_assets.outputs.digests }}"));
+    assert!(binding.contains("digests=%s"));
+    assert!(binding.contains("$GITHUB_OUTPUT"));
+
+    let final_check = workflow_step(
+        &publish,
+        "Verify Mac-only draft, every update signature and checked asset",
+    );
+    assert!(final_check.contains("ASSET_DIGESTS: ${{ needs.tauri-release.outputs.asset_digests }}"));
+    assert!(final_check.find(check_draft).unwrap() < final_check.find(download_all).unwrap());
+    assert!(final_check.find(download_all).unwrap() < final_check.find(scope).unwrap());
+    assert!(final_check.find(scope).unwrap() < final_check.find(manifest).unwrap());
+    assert!(final_check.find(manifest).unwrap() < final_check.find(match_assets).unwrap());
+    for needle in [
+        guard_run,
+        reviewer,
+        scope,
+        manifest,
+        check_draft,
+        match_assets,
+    ] {
         assert!(
             position(&publish, needle) < position(&publish, undraft),
             "publish-release must run `{needle}` before it publishes"

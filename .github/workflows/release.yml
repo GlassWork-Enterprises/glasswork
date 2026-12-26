@@ -43,21 +43,53 @@ env:
   RELEASE_TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.unsigned_test_build && format('v{0}-unsigned.{1}', inputs.version, github.run_number) || format('v{0}', inputs.version) }}
 
 jobs:
+  # GitHub creates an unprotected environment if its name does not exist.
+  # Verify the owner's configuration before scheduling any protected job.
+  # No signing credentials reach this job.
+  release-policy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Verify release environment protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/release-environment-guard.sh signing
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            bash .github/scripts/release-environment-guard.sh release
+          fi
+
   # Fails in seconds, before any build or upload, when a credential the
   # release needs is missing or the tag belongs to another commit's release.
   # docs/release/signing-setup.md says what each secret is and how to get it.
   release-secrets:
+    needs: release-policy
     runs-on: ubuntu-latest
+    environment: signing
     # Write only so `gh release view` sees drafts; this job runs no
-    # third-party code.
+    # third-party code. Actions read checks environment protection.
     permissions:
       contents: write
+      actions: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+
+      - name: Recheck signing environment protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-environment-guard.sh signing
 
       # The updater key has a password (signing-setup.md), which the
       # bundler needs as well.
@@ -118,6 +150,12 @@ jobs:
 
       - name: Test Mac preview release scope
         run: node --test .github/scripts/verify-mac-preview.test.mjs
+
+      - name: Test release environment protection
+        run: node --test .github/scripts/release-environment-guard.test.mjs
+
+      - name: Test release asset verification
+        run: node --test .github/scripts/verify-release-assets.test.mjs
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
@@ -525,16 +563,28 @@ jobs:
     # The first public preview ships one universal Mac build. Broader
     # platform CI still runs separately; it does not publish installers.
     runs-on: macos-latest
+    environment: signing
+    env:
+      BUNDLE_DIR: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+    outputs:
+      asset_digests: ${{ steps.verified_assets.outputs.digests }}
     # Write to create the draft and upload into it. The checkout keeps the
     # token out of .git/config, so only the steps that name it hold it.
     permissions:
       contents: write
+      actions: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+
+      # Re-run failed jobs may skip the already-passed policy check.
+      - name: Recheck signing environment protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-environment-guard.sh signing
 
       # Again here, before any upload: "Re-run failed jobs" skips the
       # release-secrets job that passed, and the draft may have been
@@ -725,6 +775,11 @@ jobs:
 
       # ── Signature verification gates ──────────────────────────────
       # A failed check fails the job, and publish-release then never runs.
+      # The checks below use the same unique DMG and local updater files.
+      # Fingerprint them before the checks, then prove they stayed unchanged.
+      - name: Identify the local release assets
+        id: local_assets
+        run: node .github/scripts/verify-release-assets.mjs inspect "$BUNDLE_DIR" >> "$GITHUB_OUTPUT"
 
       # Tauri signs the .app, notarizes it and staples its ticket, and signs
       # the .dmg without notarizing it (tauri-bundler macos/app.rs and
@@ -735,12 +790,14 @@ jobs:
       # anything.
       - name: Verify macOS signing and notarization
         if: env.UNSIGNED_TEST_BUILD != 'true'
+        env:
+          DMG_NAME: ${{ steps.local_assets.outputs.dmg_name }}
         run: |
           set -euo pipefail
           bundle_root='apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle'
           app="$(find "$bundle_root/macos" -maxdepth 1 -name '*.app' | head -1)"
-          dmg="$(find "$bundle_root/dmg" -maxdepth 1 -name '*.dmg' | head -1)"
-          test -n "$app" && test -n "$dmg"
+          dmg="$BUNDLE_DIR/dmg/$DMG_NAME"
+          test -n "$app" && test -f "$dmg"
           codesign --verify --strict --verbose=2 "$dmg"
           mount="$(mktemp -d)"
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" > /dev/null
@@ -760,16 +817,43 @@ jobs:
       # leave every installed copy refusing every update.
       - name: Verify updater signatures
         shell: bash
-        env:
-          BUNDLE_DIR: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
         run: node .github/scripts/verify-updater-signatures.mjs apps/desktop/src-tauri/tauri.conf.json "$BUNDLE_DIR"
 
       - name: Smoke packaged macOS release
+        env:
+          DMG_NAME: ${{ steps.local_assets.outputs.dmg_name }}
         run: |
           set -euo pipefail
-          dmg="$(ls apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)"
-          test -n "$dmg"
-          ./scripts/unix-package-smoke.sh "$dmg"
+          ./scripts/unix-package-smoke.sh "$BUNDLE_DIR/dmg/$DMG_NAME"
+
+      # Verify the actual uploaded assets and bind their names and bytes to
+      # the unchanged local files. Keep the manifest checked and fingerprinted
+      # too, so another validly signed archive cannot inherit this approval.
+      - name: Bind checked release assets to the draft
+        id: verified_assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOCAL_RECEIPT: ${{ steps.local_assets.outputs.receipt }}
+          RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            expected_version="$RELEASE_VERSION"
+          else
+            expected_version="${RELEASE_VERSION#v}"
+          fi
+          dir="$(mktemp -d "$RUNNER_TEMP/verified-assets.XXXXXX")"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets > "$dir/draft.json"
+          node .github/scripts/verify-release-assets.mjs draft "$dir/draft.json"
+          mkdir "$dir/assets"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --pattern '*.dmg' --pattern '*.app.tar.gz' --pattern '*.app.tar.gz.sig' --dir "$dir/assets"
+          prefix="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/"
+          node .github/scripts/verify-mac-preview.mjs "$dir/assets/latest.json" "$dir/draft.json" "$expected_version" "$prefix"
+          node .github/scripts/verify-updater-signatures.mjs --manifest \
+            apps/desktop/src-tauri/tauri.conf.json "$dir/assets/latest.json" "$dir/assets" "$prefix"
+          digests="$(node .github/scripts/verify-release-assets.mjs bind "$BUNDLE_DIR" "$dir/assets" "$LOCAL_RECEIPT")"
+          printf 'digests=%s\n' "$digests" >> "$GITHUB_OUTPUT"
+          printf '::notice::Checked draft asset SHA-256 map: %s\n' "$digests"
 
   # Only a tag-built draft that passes the Mac checks can be published.
   # The owner approves after testing the exact tag-built installer.
@@ -789,22 +873,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # Without a required reviewer GitHub runs this job at once, and the
-      # release would reach every user before anyone ran the clean-machine
-      # tests. GitHub offers required reviewers on the Free plan only for
-      # public repositories, so nothing publishes until the repository is
-      # public and the reviewer is set.
-      - name: Require a reviewer on the release environment
+      # Recheck the publication environment in case the owner changed its
+      # configuration after preflight or re-ran a failed job.
+      - name: Recheck release environment protection
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if ! reviewers="$(gh api "repos/$GITHUB_REPOSITORY/environments/release" \
-            --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length' 2>&1)" \
-            || [ "$reviewers" = 0 ]; then
-            echo "::error::The release environment has no required reviewer ($reviewers), so nothing held this job for the clean-machine tests. Add one (docs/release/signing-setup.md, Publishing), then re-run this job."
-            exit 1
-          fi
+        run: bash .github/scripts/release-environment-guard.sh release
 
       - name: Refuse a stale release for this tag
         env:
@@ -818,19 +892,22 @@ jobs:
 
       # The updater manifest and the visible attachment list are separate:
       # even an unreferenced installer would be public when the draft ships.
-      - name: Verify Mac-only draft and every update signature
+      - name: Verify Mac-only draft, every update signature and checked asset
         env:
           GH_TOKEN: ${{ github.token }}
+          ASSET_DIGESTS: ${{ needs.tauri-release.outputs.asset_digests }}
         run: |
           set -euo pipefail
-          dir="$RUNNER_TEMP/release"
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$dir"
+          dir="$(mktemp -d "$RUNNER_TEMP/release.XXXXXX")"
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets > "$dir/draft.json"
+          node .github/scripts/verify-release-assets.mjs check-draft "$dir/draft.json" "$ASSET_DIGESTS"
+          mkdir "$dir/assets"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --pattern '*.dmg' --pattern '*.app.tar.gz' --pattern '*.app.tar.gz.sig' --dir "$dir/assets"
           prefix="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/"
-          archive="$(node .github/scripts/verify-mac-preview.mjs "$dir/latest.json" "$dir/draft.json" "${RELEASE_TAG#v}" "$prefix")"
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir "$dir/assets"
+          node .github/scripts/verify-mac-preview.mjs "$dir/assets/latest.json" "$dir/draft.json" "${RELEASE_TAG#v}" "$prefix"
           node .github/scripts/verify-updater-signatures.mjs --manifest \
-            apps/desktop/src-tauri/tauri.conf.json "$dir/latest.json" "$dir/assets" "$prefix"
+            apps/desktop/src-tauri/tauri.conf.json "$dir/assets/latest.json" "$dir/assets" "$prefix"
+          node .github/scripts/verify-release-assets.mjs match "$dir/assets" "$ASSET_DIGESTS"
 
       - name: Publish the verified draft
         env:
