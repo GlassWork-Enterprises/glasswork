@@ -10,7 +10,7 @@
 //! part can yield more than the budget, and a part that lies about its size
 //! is refused at the first byte past the lie.
 //!
-//! Calamine 0.38 uses ZIP 9. This boundary still applies the host's shared
+//! Calamine 0.40 uses ZIP 9. This boundary still applies the host's shared
 //! expansion budget and proves declared sizes before a compatibility read;
 //! library defaults do not replace the operation's resource limit.
 

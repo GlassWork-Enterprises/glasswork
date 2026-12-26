@@ -6,11 +6,14 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::io::{Read, Seek};
 
 use quick_xml::{escape::resolve_xml_entity, events::BytesRef};
-use zip::read::ZipArchive;
+use zip::read::{ZipArchive, ZipFile, ZipReadOptions};
 use zip::result::ZipResult;
+
+use crate::Dimensions;
 
 const UNICODE_ESCAPE_LENGTH: usize = 7; // Length of _xHHHH_.
 
@@ -22,15 +25,6 @@ macro_rules! from_err {
             }
         }
     };
-}
-
-/// Converts a &[u8] into an iterator of `u32`s
-pub fn to_u32(s: &[u8]) -> impl ExactSizeIterator<Item = u32> + '_ {
-    assert_eq!(s.len() % 4, 0);
-    s.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|data| u32::from_le_bytes([data[0], data[1], data[2], data[3]]))
 }
 
 #[inline]
@@ -54,11 +48,6 @@ pub fn read_i16(s: &[u8]) -> i16 {
 }
 
 #[inline]
-pub fn read_u64(s: &[u8]) -> u64 {
-    u64::from_le_bytes(s[..8].try_into().unwrap())
-}
-
-#[inline]
 pub fn read_usize(s: &[u8]) -> usize {
     read_u32(s).try_into().unwrap()
 }
@@ -77,6 +66,134 @@ pub fn push_column(col: u32, buf: &mut String) {
     }
 }
 
+/// The bit of a cell reference's column field that marks the row as relative.
+pub(crate) const ROW_RELATIVE: u16 = 0x8000;
+
+/// The bit of a cell reference's column field that marks the column as
+/// relative.
+pub(crate) const COL_RELATIVE: u16 = 0x4000;
+
+/// The bits of a cell reference's column field that hold the column.
+pub(crate) const COLUMN_MASK: u16 = 0x3FFF;
+
+/// The error for a formula token that has fewer operand bytes than its format
+/// requires. The `xls` and `xlsb` error types convert from it.
+#[derive(Debug)]
+pub(crate) struct TokenLenError {
+    /// The name of the token, such as `PtgRefN`.
+    pub(crate) typ: &'static str,
+
+    /// The number of bytes needed.
+    pub(crate) expected: usize,
+
+    /// The number of bytes available.
+    pub(crate) found: usize,
+}
+
+/// Check that a formula token has at least `len` bytes left for its operand.
+pub(crate) fn check_token_len(
+    typ: &'static str,
+    rgce: &[u8],
+    len: usize,
+) -> Result<(), TokenLenError> {
+    if rgce.len() < len {
+        return Err(TokenLenError {
+            typ,
+            expected: len,
+            found: rgce.len(),
+        });
+    }
+    Ok(())
+}
+
+/// Push a cell reference such as `$A1` to a formula.
+///
+/// `row` is zero-based. `col` is a column field: a 14-bit column followed by
+/// the `COL_RELATIVE` and `ROW_RELATIVE` flags. A `$` marks a column or row
+/// that isn't relative.
+pub(crate) fn push_cell_ref(row: u32, col: u16, formula: &mut String) {
+    if col & COL_RELATIVE == 0 {
+        formula.push('$');
+    }
+    push_column(u32::from(col & COLUMN_MASK), formula);
+    if col & ROW_RELATIVE == 0 {
+        formula.push('$');
+    }
+    write!(formula, "{}", row + 1).unwrap();
+}
+
+/// An index of the ranges covered by the shared and array formulas on a
+/// worksheet, used to find the shared formula that a cell belongs to.
+///
+/// A worksheet can have thousands of shared formulas, since Excel splits a
+/// formula filled down a column into ranges of about 64 rows. The ranges are
+/// indexed by column, so a cell is found with a binary search instead of a scan
+/// of every range. Ranges wider than `MAX_INDEXED_COLUMNS` columns are rare.
+/// They go in a separate list that is scanned directly, so they don't add an
+/// index entry for every column they cover.
+pub(crate) struct SharedFormulaIndex {
+    // For each column, the (first row, last row, shared formula index) of the
+    // ranges that cover it, sorted by first row.
+    by_column: HashMap<u32, Vec<(u32, u32, usize)>>,
+
+    // The ranges too wide to index by column, with their shared formula index.
+    unindexed: Vec<(Dimensions, usize)>,
+}
+
+impl SharedFormulaIndex {
+    const MAX_INDEXED_COLUMNS: u32 = 64;
+
+    /// Index the ranges of a worksheet's shared formulas. The position of each
+    /// range in `ranges` is the index that `find()` returns for it.
+    pub(crate) fn new<'a>(ranges: impl IntoIterator<Item = &'a Dimensions>) -> Self {
+        let mut by_column: HashMap<u32, Vec<(u32, u32, usize)>> = HashMap::new();
+        let mut unindexed = Vec::new();
+        for (index, range) in ranges.into_iter().enumerate() {
+            if range.end.1.saturating_sub(range.start.1) >= Self::MAX_INDEXED_COLUMNS {
+                unindexed.push((*range, index));
+                continue;
+            }
+
+            for col in range.start.1..=range.end.1 {
+                by_column
+                    .entry(col)
+                    .or_default()
+                    .push((range.start.0, range.end.0, index));
+            }
+        }
+
+        for spans in by_column.values_mut() {
+            spans.sort_unstable();
+        }
+
+        Self {
+            by_column,
+            unindexed,
+        }
+    }
+
+    /// Find the index of the shared formula whose range contains the cell at
+    /// `pos`, a zero-based `(row, col)`.
+    pub(crate) fn find(&self, pos: (u32, u32)) -> Option<usize> {
+        let (row, col) = pos;
+        let indexed = self.by_column.get(&col).and_then(|spans| {
+            // The ranges in a column don't overlap, so the only candidate is
+            // the last one that starts at or before this row.
+            let i = spans.partition_point(|&(first_row, _, _)| first_row <= row);
+            let &(_, last_row, index) = spans.get(i.checked_sub(1)?)?;
+            (row <= last_row).then_some(index)
+        });
+
+        indexed.or_else(|| {
+            self.unindexed
+                .iter()
+                .rev()
+                .find(|(range, _)| range.contains(row, col))
+                .map(|&(_, index)| index)
+        })
+    }
+}
+
 /// Write the Excel letters for a 0-based column index into `out` (most
 /// significant first) and return how many were written.
 pub(crate) fn column_name_digits(col: u32, out: &mut [u8]) -> usize {
@@ -89,6 +206,147 @@ pub(crate) fn column_name_digits(col: u32, out: &mut [u8]) -> usize {
     }
     out[..n].reverse();
     n
+}
+
+/// Quote a sheet name for a formula, such as `'My Sheet'`, if Excel would.
+///
+/// An apostrophe in a quoted name is doubled. The rules are the same as
+/// `quote_sheet_name()` in `rust_xlsxwriter`, plus the quoting of `TRUE` and
+/// `FALSE`.
+pub(crate) fn quote_sheet_name(name: &str) -> Cow<'_, str> {
+    if sheet_name_needs_quotes(name) {
+        Cow::Owned(format!("'{}'", name.replace('\'', "''")))
+    } else {
+        Cow::Borrowed(name)
+    }
+}
+
+/// Write a sheet of another workbook for a formula, such as `[1]Data` or
+/// `'[1]My Sheet'`, quoted with the same rules as [`quote_sheet_name()`].
+pub(crate) fn quote_external_sheet_name(book: usize, name: &str) -> String {
+    if sheet_name_needs_quotes(name) {
+        format!("'[{book}]{}'", name.replace('\'', "''"))
+    } else {
+        format!("[{book}]{name}")
+    }
+}
+
+/// Check if Excel quotes a sheet name in a formula.
+fn sheet_name_needs_quotes(name: &str) -> bool {
+    const ROW_MAX: u64 = 1_048_576;
+    const COL_MAX: u64 = 16_384;
+
+    // Rule 1. Names with characters other than letters, digits, `_`, `.` and
+    // emoji are quoted.
+    if !name
+        .chars()
+        .all(|c| c.is_alphanumeric() || c == '_' || c == '.' || is_emoji(c))
+    {
+        return true;
+    }
+
+    // Rule 2. Names that start with a digit, `.` or an emoji are quoted.
+    if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit() || c == '.' || is_emoji(c))
+    {
+        return true;
+    }
+
+    // The boolean values are quoted.
+    if name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE") {
+        return true;
+    }
+
+    // Split names like `A1` and `R1C1` into the letters before the first digit
+    // and the rest. Names without a digit are only quoted if they are an R1C1
+    // reference to the current row or column.
+    let Some(position) = name.find(|c: char| c.is_ascii_digit()) else {
+        return ["R", "C", "RC"]
+            .iter()
+            .any(|r| name.eq_ignore_ascii_case(r));
+    };
+    let (letters, number) = name.split_at(position);
+    if !letters.chars().all(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    let letters = letters.to_ascii_uppercase();
+    let digits = number.bytes().take_while(u8::is_ascii_digit).count();
+    let value = number[..digits].parse::<u64>().unwrap_or_default();
+
+    // Rule 3. Names that are an A1 reference within Excel's limits are quoted.
+    if letters.len() <= 3 && digits == number.len() {
+        let col = letters
+            .bytes()
+            .fold(0, |col, b| col * 26 + u64::from(b - b'A' + 1));
+        if (1..=ROW_MAX).contains(&value) && col <= COL_MAX {
+            return true;
+        }
+    }
+
+    // Rule 4. Names that start with an R1C1 reference within Excel's limits are
+    // quoted. Characters after the reference are ignored.
+    match letters.as_str() {
+        "R" => (1..=ROW_MAX).contains(&value),
+        "C" | "RC" => (1..=COL_MAX).contains(&value),
+        _ => false,
+    }
+}
+
+// Match the emoji characters that Excel allows in an unquoted sheet name.
+fn is_emoji(c: char) -> bool {
+    if c < '\u{203C}' {
+        // Shortcut for most chars in the lower range. We ignore '#', '*',
+        // '0-9', '©️' and '®️' which are in this range and which are, strictly
+        // speaking, emoji symbols but they are not treated so by Excel in the
+        // context of this check.
+        return false;
+    }
+
+    if c < '\u{01F004}' {
+        return matches!(c,
+            '\u{203C}' | '\u{2049}' | '\u{2122}' | '\u{2139}' | '\u{2194}'..='\u{2199}' |
+            '\u{21A9}' | '\u{21AA}' | '\u{231A}' | '\u{231B}' | '\u{2328}' | '\u{23CF}' |
+            '\u{23E9}'..='\u{23F3}' | '\u{23F8}'..='\u{23FA}' | '\u{24C2}' | '\u{25AA}' |
+            '\u{25AB}' | '\u{25B6}' | '\u{25C0}' | '\u{25FB}'..='\u{25FE}' |
+            '\u{2600}'..='\u{2604}' | '\u{260E}' | '\u{2611}' | '\u{2614}' | '\u{2615}' |
+            '\u{2618}' | '\u{261D}' | '\u{2620}' | '\u{2622}' | '\u{2623}' | '\u{2626}' |
+            '\u{262A}' | '\u{262E}' | '\u{262F}' | '\u{2638}'..='\u{263A}' | '\u{2640}' |
+            '\u{2642}' | '\u{2648}'..='\u{2653}' | '\u{265F}' | '\u{2660}' | '\u{2663}' |
+            '\u{2665}' | '\u{2666}' | '\u{2668}' | '\u{267B}' | '\u{267E}' | '\u{267F}' |
+            '\u{2692}'..='\u{2697}' | '\u{2699}' | '\u{269B}' | '\u{269C}' | '\u{26A0}' |
+            '\u{26A1}' | '\u{26A7}' | '\u{26AA}' | '\u{26AB}' | '\u{26B0}' | '\u{26B1}' |
+            '\u{26BD}' | '\u{26BE}' | '\u{26C4}' | '\u{26C5}' | '\u{26C8}' | '\u{26CE}' |
+            '\u{26CF}' | '\u{26D1}' | '\u{26D3}' | '\u{26D4}' | '\u{26E9}' | '\u{26EA}' |
+            '\u{26F0}'..='\u{26F5}' | '\u{26F7}'..='\u{26FA}' | '\u{26FD}' | '\u{2702}' |
+            '\u{2705}' | '\u{2708}'..='\u{270D}' | '\u{270F}' | '\u{2712}' | '\u{2714}' |
+            '\u{2716}' | '\u{271D}' | '\u{2721}' | '\u{2728}' | '\u{2733}' | '\u{2734}' |
+            '\u{2744}' | '\u{2747}' | '\u{274C}' | '\u{274E}' | '\u{2753}'..='\u{2755}' |
+            '\u{2757}' | '\u{2763}' | '\u{2764}' | '\u{2795}'..='\u{2797}' | '\u{27A1}' |
+            '\u{27B0}' | '\u{27BF}' | '\u{2934}' | '\u{2935}' | '\u{2B05}'..='\u{2B07}' |
+            '\u{2B1B}' | '\u{2B1C}' | '\u{2B50}' | '\u{2B55}' | '\u{3030}' | '\u{303D}' |
+            '\u{3297}' | '\u{3299}'
+        );
+    }
+
+    matches!(c,
+        '\u{01F004}' | '\u{01F0CF}' | '\u{01F170}' | '\u{01F171}' | '\u{01F17E}' | '\u{01F17F}' |
+        '\u{01F18E}' | '\u{01F191}'..='\u{01F19A}' | '\u{01F1E6}'..='\u{01F1FF}' | '\u{01F201}' |
+        '\u{01F202}' | '\u{01F21A}' | '\u{01F22F}' | '\u{01F232}'..='\u{01F23A}' | '\u{01F250}' |
+        '\u{01F251}' | '\u{01F300}'..='\u{01F321}' | '\u{01F324}'..='\u{01F393}' | '\u{01F396}' |
+        '\u{01F397}' | '\u{01F399}'..='\u{01F39B}' | '\u{01F39E}'..='\u{01F3F0}' |
+        '\u{01F3F3}'..='\u{01F3F5}' | '\u{01F3F7}'..='\u{01F4FD}' | '\u{01F4FF}'..='\u{01F53D}' |
+        '\u{01F549}'..='\u{01F54E}' | '\u{01F550}'..='\u{01F567}' | '\u{01F56F}' | '\u{01F570}' |
+        '\u{01F573}'..='\u{01F57A}' | '\u{01F587}' | '\u{01F58A}'..='\u{01F58D}' | '\u{01F590}' |
+        '\u{01F595}' | '\u{01F596}' | '\u{01F5A4}' | '\u{01F5A5}' | '\u{01F5A8}' | '\u{01F5B1}' |
+        '\u{01F5B2}' | '\u{01F5BC}' | '\u{01F5C2}'..='\u{01F5C4}' | '\u{01F5D1}'..='\u{01F5D3}' |
+        '\u{01F5DC}'..='\u{01F5DE}' | '\u{01F5E1}' | '\u{01F5E3}' | '\u{01F5E8}' | '\u{01F5EF}' |
+        '\u{01F5F3}' | '\u{01F5FA}'..='\u{01F64F}' | '\u{01F680}'..='\u{01F6C5}' |
+        '\u{01F6CB}'..='\u{01F6D2}' | '\u{01F6D5}'..='\u{01F6D7}' | '\u{01F6DC}'..='\u{01F6E5}' |
+        '\u{01F6E9}' | '\u{01F6EB}' | '\u{01F6EC}' | '\u{01F6F0}' | '\u{01F6F3}'..='\u{01F6FC}' |
+        '\u{01F7E0}'..='\u{01F7EB}' | '\u{01F7F0}' | '\u{01F90C}'..='\u{01F93A}' |
+        '\u{01F93C}'..='\u{01F945}' | '\u{01F947}'..='\u{01F9FF}' | '\u{01FA70}'..='\u{01FA7C}' |
+        '\u{01FA80}'..='\u{01FA88}' | '\u{01FA90}'..='\u{01FABD}' | '\u{01FABF}'..='\u{01FAC5}' |
+        '\u{01FACE}'..='\u{01FADB}' | '\u{01FAE0}'..='\u{01FAE8}' | '\u{01FAF0}'..='\u{01FAF8}'
+    )
 }
 
 // Utility function to unescape standard XML entities or character references
@@ -210,23 +468,96 @@ fn parse_xml_escape(original: &str, index: usize) -> Option<u16> {
     u16::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
 }
 
-/// Build a lookup cache mapping lowercased normalized paths to original ZIP entry names.
-pub fn build_zip_path_cache<RS: Read + Seek>(
-    zip: &ZipArchive<RS>,
-) -> ZipResult<HashMap<String, String>> {
-    let mut cache = HashMap::with_capacity(zip.len());
-    for zip_path in zip.file_names() {
-        let zip_path = zip_path?;
-        let normalized = zip_path.replace('\\', "/").to_ascii_lowercase();
-        cache.insert(normalized, zip_path.to_string());
-    }
-    Ok(cache)
+/// Open the zip entry at an index, and check that its local header matches its
+/// entry in the central directory.
+///
+/// The entries are found through the central directory. Without the check, a
+/// file whose local headers disagree with the central directory could be read
+/// differently by this crate and by a tool that reads the local headers.
+pub(crate) fn zip_entry_by_index<RS: Read + Seek>(
+    zip: &mut ZipArchive<RS>,
+    index: usize,
+) -> ZipResult<ZipFile<'_, RS>> {
+    zip.by_index_with_options(index, checked_read_options())
 }
 
-/// Look up a path in the cache, falling back to the path itself.
-pub fn cached_zip_path<'a>(cache: &'a HashMap<String, String>, path: &'a str) -> &'a str {
-    let key = path.to_ascii_lowercase();
-    cache.get(&key).map(|s| s.as_str()).unwrap_or(path)
+/// Open the zip entry with an exact name, and check that its local header
+/// matches its entry in the central directory.
+pub(crate) fn zip_entry_by_name<'a, RS: Read + Seek>(
+    zip: &'a mut ZipArchive<RS>,
+    name: &str,
+) -> ZipResult<ZipFile<'a, RS>> {
+    zip.by_name_with_options(name, checked_read_options())
+}
+
+/// Read options that check the local header of a zip entry.
+fn checked_read_options() -> ZipReadOptions<'static> {
+    ZipReadOptions::new().enforce_header_consistency(true)
+}
+
+/// Lookup table from a workbook part path to the index of its zip entry.
+///
+/// Part paths are matched case-insensitively and with either path separator.
+/// The entry names are matched as bytes and never decoded: the paths that are
+/// looked up come from UTF-8 XML, so a path can only match an entry whose raw
+/// name is the same bytes. An entry whose name isn't valid UTF-8 cannot match
+/// anything and doesn't affect the lookup of the other entries.
+pub(crate) struct ZipPathCache(HashMap<Vec<u8>, usize>);
+
+impl ZipPathCache {
+    /// Build the lookup table for a zip archive.
+    pub(crate) fn new<RS: Read + Seek>(zip: &ZipArchive<RS>) -> Self {
+        let cache = zip
+            .file_names_raw()
+            .enumerate()
+            .map(|(index, name)| (normalize_zip_path(name), index))
+            .collect();
+
+        Self(cache)
+    }
+
+    /// Open the zip entry for a part path. Returns `None` if the archive has
+    /// no entry with that path.
+    pub(crate) fn by_path<'a, RS: Read + Seek>(
+        &self,
+        zip: &'a mut ZipArchive<RS>,
+        path: &str,
+    ) -> Option<ZipResult<ZipFile<'a, RS>>> {
+        let index = *self.0.get(&normalize_zip_path(path.as_bytes()))?;
+
+        Some(zip_entry_by_index(zip, index))
+    }
+}
+
+/// Normalize a zip entry name or part path for lookup: lowercase ASCII with
+/// `/` as the path separator. Non-ASCII bytes are left as they are.
+pub(crate) fn normalize_zip_path(path: &[u8]) -> Vec<u8> {
+    path.iter()
+        .map(|&byte| match byte {
+            b'\\' => b'/',
+            _ => byte.to_ascii_lowercase(),
+        })
+        .collect()
+}
+
+/// Return the file extension of a zip entry if the entry is in the picture
+/// folder of the workbook (`xl/media` for xlsx, `Pictures` for ods) and has
+/// one of the picture file extensions.
+#[cfg(feature = "picture")]
+pub(crate) fn picture_extension(name: &[u8], folder: &[u8]) -> Option<&'static str> {
+    const EXTENSIONS: [&str; 12] = [
+        "emf", "wmf", "pict", "jpeg", "jpg", "png", "dib", "gif", "tiff", "eps", "bmp", "wpg",
+    ];
+
+    if !name.starts_with(folder) {
+        return None;
+    }
+
+    let extension = name.rsplit(|&byte| byte == b'.').next()?;
+
+    EXTENSIONS
+        .into_iter()
+        .find(|known| known.as_bytes() == extension)
 }
 
 pub const FTAB_LEN: usize = 485;
@@ -1213,7 +1544,78 @@ pub const FTAB_ARGC: [u8; FTAB_LEN] = [
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Cursor, Write};
+
+    use zip::write::SimpleFileOptions;
+    use zip::ZipWriter;
+
     use super::*;
+
+    #[test]
+    fn test_normalize_zip_path() {
+        assert_eq!(normalize_zip_path(b"xl/workbook.xml"), b"xl/workbook.xml");
+        assert_eq!(normalize_zip_path(b"XL\\WorkBook.XML"), b"xl/workbook.xml");
+        assert_eq!(normalize_zip_path(b"\xff\xfe\xfd.png"), b"\xff\xfe\xfd.png");
+    }
+
+    #[test]
+    fn test_zip_path_cache_lookup() {
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        writer
+            .start_file("XL/Workbook.xml", SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"workbook").unwrap();
+        writer
+            .start_file("xl/styles.xml", SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"styles").unwrap();
+        let data = writer.finish().unwrap().into_inner();
+
+        let mut zip = ZipArchive::new(Cursor::new(data)).unwrap();
+        let cache = ZipPathCache::new(&zip);
+
+        for (path, expected) in [
+            ("xl/workbook.xml", "workbook"),
+            ("XL/WORKBOOK.XML", "workbook"),
+            ("xl\\workbook.xml", "workbook"),
+            ("xl/styles.xml", "styles"),
+        ] {
+            let mut entry = cache.by_path(&mut zip, path).unwrap().unwrap();
+            let mut content = String::new();
+            entry.read_to_string(&mut content).unwrap();
+            assert_eq!(content, expected, "{path}");
+        }
+
+        assert!(cache.by_path(&mut zip, "xl/missing.xml").is_none());
+        assert!(cache.by_path(&mut zip, "workbook.xml").is_none());
+    }
+
+    #[cfg(feature = "picture")]
+    #[test]
+    fn test_picture_extension() {
+        assert_eq!(
+            picture_extension(b"xl/media/image1.png", b"xl/media"),
+            Some("png")
+        );
+        assert_eq!(
+            picture_extension(b"xl/media/image1.jpeg", b"xl/media"),
+            Some("jpeg")
+        );
+        assert_eq!(
+            picture_extension(b"Pictures/1.gif", b"Pictures"),
+            Some("gif")
+        );
+        assert_eq!(picture_extension(b"xl/media/image1.txt", b"xl/media"), None);
+        assert_eq!(picture_extension(b"xl/media/image1", b"xl/media"), None);
+        assert_eq!(
+            picture_extension(b"Thumbnails/thumbnail.png", b"Pictures"),
+            None
+        );
+        assert_eq!(
+            picture_extension(b"xl/media/\xff\xfe.png", b"xl/media"),
+            Some("png")
+        );
+    }
 
     #[test]
     fn test_push_column() {
@@ -1234,12 +1636,230 @@ mod tests {
     }
 
     #[test]
-    fn sound_to_u32() {
-        let data = b"ABCDEFGH";
-        assert_eq!(
-            to_u32(data).collect::<Vec<_>>(),
-            [u32::from_le_bytes(*b"ABCD"), u32::from_le_bytes(*b"EFGH")]
-        );
+    fn test_quote_sheet_name() {
+        // Unquoted and quoted sheet names from Excel files, from the tests of
+        // `quote_sheet_name()` in `rust_xlsxwriter`.
+        let tests = [
+            // ----------------------------------------------------------------
+            // Rule 1.
+            // ----------------------------------------------------------------
+            // Some simple variants on standard sheet names.
+            ("Sheet1", "Sheet1"),
+            ("Sheet.1", "Sheet.1"),
+            ("Sheet_1", "Sheet_1"),
+            ("Sheet-1", "'Sheet-1'"),
+            ("Sheet 1", "'Sheet 1'"),
+            ("Sheet#1", "'Sheet#1'"),
+            // Sheetnames with single quotes.
+            ("Sheet'1", "'Sheet''1'"),
+            ("Sheet''1", "'Sheet''''1'"),
+            // Single special chars that are unquoted in sheetnames. These are
+            // variants of the first char rule.
+            ("_", "_"),
+            (".", "'.'"),
+            // White space only.
+            (" ", "' '"),
+            ("    ", "'    '"),
+            // Sheetnames with unicode or emojis.
+            ("été", "été"),
+            ("mangé", "mangé"),
+            ("Sheet©", "'Sheet©'"),
+            ("Sheet😀", "Sheet😀"),
+            ("Sheet🤌1", "Sheet🤌1"),
+            ("Sheet⟦1", "'Sheet⟦1'"), // Unicode punctuation.
+            ("Sheet᠅1", "'Sheet᠅1'"), // Unicode punctuation.
+            // ----------------------------------------------------------------
+            // Rule 2.
+            // ----------------------------------------------------------------
+            // Sheetnames starting with non-word characters.
+            ("_Sheet1", "_Sheet1"),
+            (".Sheet1", "'.Sheet1'"),
+            ("1Sheet1", "'1Sheet1'"),
+            ("-Sheet1", "'-Sheet1'"),
+            ("#Sheet1", "'#Sheet1'"),
+            ("©Sheet", "'©Sheet'"),
+            ("😀Sheet", "'😀Sheet'"),
+            ("🤌Sheet", "'🤌Sheet'"),
+            // Sheetnames that are digits only also start with a non word char.
+            ("1", "'1'"),
+            ("2", "'2'"),
+            ("1234", "'1234'"),
+            ("12345678", "'12345678'"),
+            // ----------------------------------------------------------------
+            // Rule 3.
+            // ----------------------------------------------------------------
+            // Worksheet names that look like A1 style references (with the
+            // row/column number in the Excel allowable range). These are case
+            // insensitive.
+            ("A0", "A0"),
+            ("A1", "'A1'"),
+            ("a1", "'a1'"),
+            ("XFD", "XFD"),
+            ("xfd", "xfd"),
+            ("XFE1", "XFE1"),
+            ("ZZZ1", "ZZZ1"),
+            ("XFD1", "'XFD1'"),
+            ("xfd1", "'xfd1'"),
+            ("B1048577", "B1048577"),
+            ("A1048577", "A1048577"),
+            ("A1048576", "'A1048576'"),
+            ("B1048576", "'B1048576'"),
+            ("B1048576a", "B1048576a"),
+            ("XFD048576", "'XFD048576'"),
+            ("XFD1048576", "'XFD1048576'"),
+            ("XFD01048577", "XFD01048577"),
+            ("XFD01048576", "'XFD01048576'"),
+            ("A123456789012345678901", "A123456789012345678901"), // Exceeds u64.
+            // Sheet names where the characters before the digits aren't ASCII
+            // column letters aren't treated as cell references.
+            ("Q.1", "Q.1"),
+            ("_1", "_1"),
+            ("é1", "é1"),
+            ("一1", "一1"),
+            ("éa1", "éa1"),
+            ("ß1", "ß1"), // Uppercases to "SS" but isn't treated as "SS1".
+            ("ﬁ1", "ﬁ1"), // Uppercases to "FI" but isn't treated as "FI1".
+            // ----------------------------------------------------------------
+            // Rule 4.
+            // ----------------------------------------------------------------
+            // Sheet names that *start* with RC style references (with the
+            // row/column number in the Excel allowable range). These are case
+            // insensitive.
+            ("A", "A"),
+            ("B", "B"),
+            ("D", "D"),
+            ("Q", "Q"),
+            ("S", "S"),
+            ("c", "'c'"),
+            ("C", "'C'"),
+            ("CR", "CR"),
+            ("CZ", "CZ"),
+            ("r", "'r'"),
+            ("R", "'R'"),
+            ("C8", "'C8'"),
+            ("rc", "'rc'"),
+            ("RC", "'RC'"),
+            ("RCZ", "RCZ"),
+            ("RRC", "RRC"),
+            ("R0C0", "R0C0"),
+            ("R4C", "'R4C'"),
+            ("R5C", "'R5C'"),
+            ("rc2", "'rc2'"),
+            ("RC2", "'RC2'"),
+            ("RC8", "'RC8'"),
+            ("bR1C1", "bR1C1"),
+            ("R1C1", "'R1C1'"),
+            ("r1c2", "'r1c2'"),
+            ("rc2z", "'rc2z'"),
+            ("bR1C1b", "bR1C1b"),
+            ("R1C1b", "'R1C1b'"),
+            ("R1C1R", "'R1C1R'"),
+            ("C16384", "'C16384'"),
+            ("C16385", "'C16385'"),
+            ("C16385Z", "C16385Z"),
+            ("C16386", "'C16386'"),
+            ("C16384Z", "'C16384Z'"),
+            ("PC16384Z", "PC16384Z"),
+            ("RC16383", "'RC16383'"),
+            ("RC16385Z", "RC16385Z"),
+            ("R1048576", "'R1048576'"),
+            ("R1048577C", "R1048577C"),
+            ("R1C16384", "'R1C16384'"),
+            ("R1C16385", "'R1C16385'"),
+            ("RC16384Z", "'RC16384Z'"),
+            ("R1048576C", "'R1048576C'"),
+            ("R1048577C1", "R1048577C1"),
+            ("R1C16384Z", "'R1C16384Z'"),
+            ("R1048575C1", "'R1048575C1'"),
+            ("R1048576C1", "'R1048576C1'"),
+            ("R1048577C16384", "R1048577C16384"),
+            ("R1048576C16384", "'R1048576C16384'"),
+            ("R1048576C16385", "'R1048576C16385'"),
+            ("ZR1048576C16384", "ZR1048576C16384"),
+            ("C123456789012345678901Z", "C123456789012345678901Z"), // Exceeds u64.
+            ("R123456789012345678901Z", "R123456789012345678901Z"), // Exceeds u64.
+            // ----------------------------------------------------------------
+            // Boolean values.
+            // ----------------------------------------------------------------
+            ("TRUE", "'TRUE'"),
+            ("false", "'false'"),
+        ];
+
+        for (name, expected) in tests {
+            assert_eq!(quote_sheet_name(name), expected, "for name {name:?}");
+        }
+    }
+
+    #[test]
+    fn test_quote_external_sheet_name() {
+        let tests = [
+            ("Data", "[1]Data"),
+            ("My Sheet", "'[1]My Sheet'"),
+            ("Bob's", "'[1]Bob''s'"),
+            ("2024", "'[1]2024'"),
+        ];
+
+        for (name, expected) in tests {
+            assert_eq!(
+                quote_external_sheet_name(1, name),
+                expected,
+                "for name {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_shared_formula_index_find() {
+        // Test that a cell is matched to the shared formula range that
+        // contains it, including ranges stacked in one column, a range several
+        // columns wide, and a range too wide to be indexed by column.
+        let ranges = [
+            Dimensions::new((9, 12), (20, 12)),    // M10:M21.
+            Dimensions::new((25, 12), (35, 12)),   // M26:M36.
+            Dimensions::new((0, 2), (3, 4)),       // C1:E4.
+            Dimensions::new((100, 0), (100, 200)), // A101:GS101.
+        ];
+        let index = SharedFormulaIndex::new(&ranges);
+
+        assert_eq!(index.find((9, 12)), Some(0));
+        assert_eq!(index.find((20, 12)), Some(0));
+        assert_eq!(index.find((25, 12)), Some(1));
+        assert_eq!(index.find((35, 12)), Some(1));
+        assert_eq!(index.find((1, 3)), Some(2));
+        assert_eq!(index.find((3, 4)), Some(2));
+        assert_eq!(index.find((100, 0)), Some(3));
+        assert_eq!(index.find((100, 150)), Some(3));
+
+        // Cells between, beside and past the ranges.
+        assert_eq!(index.find((8, 12)), None);
+        assert_eq!(index.find((22, 12)), None);
+        assert_eq!(index.find((36, 12)), None);
+        assert_eq!(index.find((9, 13)), None);
+        assert_eq!(index.find((4, 3)), None);
+        assert_eq!(index.find((101, 150)), None);
+    }
+
+    #[test]
+    fn test_shared_formula_index_empty() {
+        // Test that no cell is matched when a worksheet has no shared formulas.
+        let index = SharedFormulaIndex::new(&[]);
+        assert_eq!(index.find((0, 0)), None);
+    }
+
+    #[test]
+    fn test_push_cell_ref_masks_flags() {
+        // Test that the relative flags aren't read as part of the column.
+        // Column C with the column relative flag is 0x4002. Read as a whole,
+        // that is column index 16386, past the last column of a worksheet.
+        let cell_ref = |col: u16| {
+            let mut formula = String::new();
+            push_cell_ref(0, col, &mut formula);
+            formula
+        };
+        assert_eq!(cell_ref(0x4002), "C$1");
+        assert_eq!(cell_ref(0x8002), "$C1");
+        assert_eq!(cell_ref(0xC003), "D1");
+        assert_eq!(cell_ref(0x3FFF), "$XFD$1");
     }
 
     #[test]

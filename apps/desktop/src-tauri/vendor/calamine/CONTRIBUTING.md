@@ -20,7 +20,7 @@ The CI runs the following on every pull request. Run them locally first:
 cargo test --all-features
 cargo fmt -- --check
 cargo clippy --all-targets --all-features -- -Dwarnings
-cargo +1.88 check --all-features
+cargo +1.89 check --all-features
 cargo check --target wasm32-unknown-unknown --all-features
 typos  # cargo install typos-cli
 ```
@@ -32,6 +32,8 @@ typos  # cargo install typos-cli
   behaviour instead. The exception is the end of a test comment, see below.
 - Avoid adding panics. Malformed input should return an error.
 - Comments should be formatted as sentences with proper punctuation.
+- Comments should describe what the code does not what it did or what was
+  changed.
 
 ## Tests
 
@@ -41,6 +43,7 @@ typos  # cargo install typos-cli
   is `fn test_format_what_it_tests()` where format is one of
   all/xlsx/xlsb/xls/ods/xlsm. For example `test_xlsb_truncated_name_record`. The
   test name shouldn't include the issue number.
+- Test files should not be generated on the fly in a test.
 - Start each test with a comment saying what it tests. An issue reference, if
   any, goes at the end:
 
@@ -53,6 +56,7 @@ typos  # cargo install typos-cli
   }
   ```
 
+
 ## Commits and pull requests
 
 - Title the pull request `area: what the change does`, for example
@@ -63,4 +67,5 @@ typos  # cargo install typos-cli
 - Reference the issue in the description with `Fixes #NNN` or `Closes #NNN`.
 - If you make incremental changes due to review comments please rebase the
   changes back into the relevant commit.
+- Mark any requested changes as "Resolved".
 

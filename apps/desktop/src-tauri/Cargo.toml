@@ -66,7 +66,7 @@ async-trait = "0.1"
 parking_lot = "0.12"
 dirs = "5"
 regex = "1"
-calamine = { version = "0.38.0", features = ["dates"] }
+calamine = { version = "0.40.0", features = ["dates"] }
 # The engine alone. The `ironcalc` wrapper adds only xlsx import/export, which
 # GlassWork does itself, through zip 0.6 with default features (zstd-safe 5,
 # RUSTSEC-2026-0403).
@@ -197,8 +197,8 @@ custom-protocol = ["tauri/custom-protocol"]
 # complete dirty formula set; see vendor/ironcalc_base/PATCHES.md.
 [patch.crates-io]
 ironcalc_base = { path = "vendor/ironcalc_base" }
-# BIFF PtgGe/PtgGt tokens are reversed upstream, including 0.36.1.
-# Keep the correction in the parser, never rewrite decoded formula strings.
+# Keep the BIFF unsupported-formula refusal and XLSX authored-text safeguards
+# in the parser. See vendor/calamine/PATCHES.md for the reviewed local changes.
 calamine = { path = "vendor/calamine" }
 chromiumoxide_fetcher = { path = "vendor/chromiumoxide_fetcher" }
 # glasspdf-core needs the GlassPDF workspace's pdfium-render fork (checkbox

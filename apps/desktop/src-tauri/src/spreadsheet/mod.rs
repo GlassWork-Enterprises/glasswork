@@ -15,6 +15,7 @@ pub use crate::sheet_core::{operation, ops};
 
 mod apply;
 mod assertions;
+mod compatibility_formulas;
 pub(crate) mod date_system;
 #[cfg(test)]
 mod defined_name_tests;
@@ -47,6 +48,9 @@ pub(crate) mod xlsx_recovery;
 mod xlsx_surgery;
 
 pub use assertions::{checks_for_model, SpreadsheetAssertionResult, SpreadsheetCheckRow};
+pub(crate) use compatibility_formulas::compatibility_formula_range;
+#[cfg(test)]
+pub(crate) use compatibility_formulas::tests::{xlsb_fixture, FormulaKind};
 pub use error_triage::{SpreadsheetErrorTriage, SpreadsheetErrorTriageCell};
 
 pub use apply::{
