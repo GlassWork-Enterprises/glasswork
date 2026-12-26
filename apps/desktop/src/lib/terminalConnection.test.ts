@@ -16,7 +16,7 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 const views: Array<{ id: string; output: Channel<ArrayBuffer> }> = [];
 
 function connect(write = vi.fn<[Uint8Array, () => void], void>()) {
-  const connection = connectTerminal({ sessionId: 's', workingDirectory: null, cols: 80, rows: 24, write });
+  const connection = connectTerminal({ sessionId: 's', workingDirectory: null, cols: 80, rows: 24, scrollbackLines: 100, write });
   return { ...connection, write };
 }
 

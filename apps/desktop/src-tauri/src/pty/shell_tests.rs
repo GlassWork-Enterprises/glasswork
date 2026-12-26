@@ -1,5 +1,6 @@
 //! The terminal manager against real shells.
 
+use super::history::History;
 use super::output::WINDOW_BYTES;
 use super::*;
 use parking_lot::{Condvar, Mutex};
@@ -40,7 +41,20 @@ impl Received {
                 received.changed.notify_all();
                 Ok(())
             }),
+            cols: 80,
+            rows: 24,
+            scrollback_lines: MAX_LINES,
         }
+    }
+
+    /// What came after the snapshot, which is the first message.
+    fn after_snapshot(&self) -> Vec<u8> {
+        let seen = self.seen.lock();
+        let snapshot = seen.1.iter().find_map(|event| match event {
+            Event::Output(length) => Some(*length),
+            Event::Status(_) => None,
+        });
+        seen.0[snapshot.expect("a snapshot")..].to_vec()
     }
 
     fn wait_until(&self, what: &str, done: impl Fn(&[u8], &[Event]) -> bool) {
@@ -77,8 +91,6 @@ fn run(manager: &PtyManager, id: &str, view_id: &str, script: &str) -> Arc<Recei
         .reconnect(id, received.view(view_id), || {
             Ok(ShellRequest {
                 command,
-                cols: 80,
-                rows: 24,
                 on_status: Box::new(move |status| {
                     listener.seen.lock().1.push(Event::Status(status));
                     listener.changed.notify_all();
@@ -92,13 +104,15 @@ fn run(manager: &PtyManager, id: &str, view_id: &str, script: &str) -> Arc<Recei
 
 fn reattach(manager: &PtyManager, id: &str, view_id: &str) -> Arc<Received> {
     let received = Arc::new(Received::default());
+    reattach_view(manager, id, received.view(view_id));
+    received
+}
+
+fn reattach_view(manager: &PtyManager, id: &str, view: OutputView) {
     let created = manager
-        .reconnect(id, received.view(view_id), || {
-            panic!("the shell is still alive")
-        })
+        .reconnect(id, view, || panic!("the shell is still alive"))
         .unwrap();
     assert!(!created);
-    received
 }
 
 fn assert_closes_promptly(manager: &PtyManager, id: &str) {
@@ -130,9 +144,8 @@ fn three_byte_characters_arrive_whole_and_in_order_before_the_exit() {
         events.last() == Some(&Event::Status(PtyStatus::Exited))
     });
 
-    let seen = received.seen.lock();
     assert!(
-        String::from_utf8(seen.0.clone()).unwrap() == lines,
+        String::from_utf8(received.after_snapshot()).unwrap() == lines,
         "the output differs from the file"
     );
 }
@@ -179,6 +192,50 @@ fn a_new_view_resumes_a_paused_shell_and_the_old_one_has_no_say() {
 
     manager.acknowledge("a", "second", 1000);
     second.wait_for_length(WINDOW_BYTES + 1000);
+    manager.close_session("a");
+}
+
+#[test]
+fn lines_printed_without_a_view_come_back_once_and_in_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let printed = directory.path().join("printed");
+    let manager = PtyManager::default();
+    let script = format!(
+        "echo ready; read go; seq -f 'line %g.' 5000; touch '{}'; read go; echo after; sleep 30",
+        printed.display()
+    );
+    let first = run(&manager, "a", "first", &script);
+    first.wait_for_text("ready");
+    manager.detach("a", "first");
+    manager.write("a", b"\n").unwrap();
+    wait_for_file(&printed);
+
+    let second = reattach(&manager, "a", "second");
+    manager.write("a", b"\n").unwrap();
+    second.wait_for_text("after");
+    // The view can attach in the middle of a line, so look at what it shows.
+    let mut shown = History::new(80, 24, MAX_LINES);
+    shown.feed(&second.seen.lock().0);
+    let printed = (1..=5000).map(|line| format!("line {line}."));
+    let expected: Vec<String> = std::iter::once("ready".to_string())
+        .chain(printed)
+        .collect();
+    let mut rows = shown.rows();
+    rows.retain(|row| row == "ready" || row.starts_with("line"));
+    assert!(rows == expected, "{} rows came back", rows.len());
+    manager.close_session("a");
+}
+
+#[test]
+fn attaching_gives_the_shell_the_size_of_the_view() {
+    let manager = PtyManager::default();
+    run(&manager, "a", "first", "read go; stty size; sleep 30");
+    let second = Arc::new(Received::default());
+    let mut view = second.view("second");
+    (view.cols, view.rows) = (100, 30);
+    reattach_view(&manager, "a", view);
+    manager.write("a", b"\n").unwrap();
+    second.wait_for_text("30 100");
     manager.close_session("a");
 }
 

@@ -9,7 +9,10 @@ export interface TerminalConnection {
 }
 
 interface TerminalConnectionOptions extends Omit<PtyReconnectRequest, 'viewId'> {
-  /** Shows `bytes`, then calls `parsed`. */
+  /**
+   * Shows `bytes`, then calls `parsed`. The first message rebuilds the screen
+   * and history as the shell left them.
+   */
   write: (bytes: Uint8Array, parsed: () => void) => void;
 }
 
