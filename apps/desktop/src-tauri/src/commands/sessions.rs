@@ -76,11 +76,12 @@ pub async fn delete_session(
     thread: Option<storage::sessions::ThreadRemoval>,
     app: tauri::AppHandle,
     agent_state: State<'_, Arc<crate::commands::agent::AgentState>>,
+    programs: State<'_, Arc<crate::managed_programs::ProgramManager>>,
     pty_manager: State<'_, PtyManager>,
 ) -> Result<(), String> {
     use storage::sessions::ThreadRemoval;
     if thread.is_some() {
-        crate::commands::agent::stop_run(&agent_state, &session_id).await;
+        crate::commands::agent::stop_thread(&agent_state, &programs, &session_id).await;
     }
     storage::sessions::remove_session(&session_id, thread)
         .map_err(|e| format!("Failed to delete session: {e}"))?;

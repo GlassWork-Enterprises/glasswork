@@ -369,6 +369,12 @@ function countedForm(result: Record<string, unknown>): boolean | undefined {
   return count === undefined ? undefined : count > 0;
 }
 
+/** The shell tool's `check` or `stop` on a running program: no command. */
+function programControl(input: Record<string, unknown>): string | undefined {
+  const [action, id] = [firstText(input, ['action']), firstText(input, ['id'])];
+  return (action === 'check' || action === 'stop') && id ? `${action} ${id}` : undefined;
+}
+
 function commandEvidence(
   input: Record<string, unknown>,
   result: Record<string, unknown>,
@@ -383,7 +389,7 @@ function commandEvidence(
     kind: 'command_result',
     title: 'Command result',
     sourceEventId,
-    command: firstText(input, ['command', 'cmd']) ?? 'Command',
+    command: firstText(input, ['command', 'cmd']) ?? programControl(input) ?? 'Command',
     cwd: firstText(input, ['cwd', 'workingDirectory']),
     exitCode,
     failed,

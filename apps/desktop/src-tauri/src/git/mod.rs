@@ -440,7 +440,7 @@ pub async fn worktree_prepare_run(
 }
 
 /// What `worktree_cleanup_run` did with a run copy. Only `Removed` deleted
-/// everything; the other two say what was kept and why.
+/// everything; the others say what was kept and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunCopyCleanup {
@@ -452,6 +452,9 @@ pub enum RunCopyCleanup {
     /// The worktree was clean and is gone, but git would not delete the
     /// branch: it holds commits that exist nowhere else.
     KeptBranch,
+    /// A program the agent started is still running in the copy: nothing was
+    /// removed.
+    KeptRunning,
 }
 
 /// Remove a run copy that holds no work, and never one that does.
@@ -559,7 +562,12 @@ async fn delete_merged_run_copy_branch(
 /// contains work therefore survives and is reported in `kept` rather than
 /// deleted. That is deliberate: a leaked directory is an annoyance, and agent
 /// work thrown away is not.
-pub async fn worktree_sweep_orphaned_run_copies(cwd: &str) -> RunCopySweepReport {
+///
+/// `in_use` says whether a program still runs in a copy, which keeps it too.
+pub async fn worktree_sweep_orphaned_run_copies(
+    cwd: &str,
+    in_use: impl Fn(&std::path::Path) -> bool,
+) -> RunCopySweepReport {
     let mut report = RunCopySweepReport::default();
     if !is_git_repo(cwd).await {
         return report;
@@ -572,7 +580,12 @@ pub async fn worktree_sweep_orphaned_run_copies(cwd: &str) -> RunCopySweepReport
         }
     };
     for (path, branch) in copies {
-        match worktree_cleanup_run(cwd, &path, &branch).await {
+        let outcome = if in_use(std::path::Path::new(&path)) {
+            Ok(RunCopyCleanup::KeptRunning)
+        } else {
+            worktree_cleanup_run(cwd, &path, &branch).await
+        };
+        match outcome {
             Ok(RunCopyCleanup::Removed) => report.removed.push(path),
             Ok(RunCopyCleanup::KeptBranch) => {
                 tracing::info!(
@@ -580,6 +593,11 @@ pub async fn worktree_sweep_orphaned_run_copies(cwd: &str) -> RunCopySweepReport
                      commits that exist nowhere else"
                 );
                 report.removed.push(path);
+            }
+            Ok(RunCopyCleanup::KeptRunning) => {
+                let reason = "a program is still running in it";
+                tracing::info!("Kept orphaned run copy {path}: {reason}");
+                report.kept.push((path, reason.to_string()));
             }
             Ok(RunCopyCleanup::KeptChanges) => {
                 let reason = "it has uncommitted, untracked or ignored files";
@@ -973,7 +991,14 @@ mod tests {
             .unwrap();
         assert!(Path::new(&copy.path).exists());
 
-        let report = worktree_sweep_orphaned_run_copies(repo_text).await;
+        // Not while a program an earlier session left running is in it.
+        let kept =
+            worktree_sweep_orphaned_run_copies(repo_text, |path| path == Path::new(&copy.path))
+                .await;
+        assert_eq!(kept.kept.len(), 1);
+        assert!(Path::new(&copy.path).exists());
+
+        let report = worktree_sweep_orphaned_run_copies(repo_text, |_| false).await;
 
         assert_eq!(report.removed, vec![copy.path.clone()]);
         assert!(report.kept.is_empty(), "{:?}", report.kept);
@@ -999,7 +1024,7 @@ mod tests {
         )
         .unwrap();
 
-        let report = worktree_sweep_orphaned_run_copies(repo_text).await;
+        let report = worktree_sweep_orphaned_run_copies(repo_text, |_| false).await;
 
         assert!(
             report.removed.is_empty(),
@@ -1033,7 +1058,7 @@ mod tests {
         run_git(&copy_path, &["add", "NOTES.md"]);
         run_git(&copy_path, &["commit", "-m", "agent work"]);
 
-        let report = worktree_sweep_orphaned_run_copies(repo_text).await;
+        let report = worktree_sweep_orphaned_run_copies(repo_text, |_| false).await;
 
         assert_eq!(report.removed, vec![copy.path.clone()]);
         assert!(
@@ -1056,7 +1081,7 @@ mod tests {
             .unwrap();
         std::fs::remove_dir_all(&copy.path).unwrap();
 
-        let report = worktree_sweep_orphaned_run_copies(repo_text).await;
+        let report = worktree_sweep_orphaned_run_copies(repo_text, |_| false).await;
 
         assert_eq!(report.removed, vec![copy.path.clone()]);
         assert!(report.kept.is_empty(), "{:?}", report.kept);
@@ -1078,7 +1103,7 @@ mod tests {
             .await
             .unwrap();
 
-        let report = worktree_sweep_orphaned_run_copies(repo_text).await;
+        let report = worktree_sweep_orphaned_run_copies(repo_text, |_| false).await;
 
         assert!(report.removed.is_empty(), "{:?}", report.removed);
         assert!(report.kept.is_empty(), "{:?}", report.kept);

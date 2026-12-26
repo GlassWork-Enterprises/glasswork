@@ -1,6 +1,6 @@
 use crate::{
-    commands, crash_report, git, headless, llm, mcp, memory, pty, routines, security, storage,
-    voice,
+    commands, crash_report, git, headless, llm, managed_programs, mcp, memory, pty, routines,
+    security, storage, voice,
 };
 use tauri::{Emitter, Manager};
 
@@ -10,6 +10,9 @@ const STARTUP_ERROR_WINDOW: &str = "startup-error";
 /// Named here so the Rust emitter and the TypeScript listener are one
 /// grep apart.
 pub const CHROMIUM_DOWNLOAD_EVENT: &str = "chromium:download";
+
+/// Frontend event naming the thread whose running programs changed.
+pub const PROGRAMS_CHANGED_EVENT: &str = "programs:changed";
 
 /// What the quit confirmation says, for `active` live runs (at least one).
 fn quit_during_run_message(active: usize) -> String {
@@ -219,6 +222,20 @@ pub fn setup(
     // a grace period before it is killed.
     tauri::async_runtime::spawn_blocking(headless::sweep_orphaned_sessions);
 
+    // Programs the Code agent leaves running. Opening it takes back what a
+    // crashed session left alive; the frontend then offers to stop those.
+    let programs_handle = app.handle().clone();
+    let programs = managed_programs::ProgramManager::open(
+        app.path().app_data_dir()?.join("running-programs.json"),
+        Box::new(move |thread_id| {
+            let changed = serde_json::json!({ "threadId": thread_id });
+            if let Err(error) = programs_handle.emit(PROGRAMS_CHANGED_EVENT, changed) {
+                tracing::warn!("Could not emit {PROGRAMS_CHANGED_EVENT}: {error}");
+            }
+        }),
+    );
+    app.manage(programs.clone());
+
     // Run copies are git worktrees plus a branch inside the USER's repository,
     // and nothing durable records one — the owner is in-memory frontend state.
     // A reload or crash therefore leaks both, permanently, with no UI able to
@@ -226,7 +243,8 @@ pub fn setup(
     // no longer be driven, so it is safe to reap; the sweep never forces, so a
     // copy holding real work survives it. Off the setup path: this shells out
     // to git once per project and nothing at boot depends on the result.
-    tauri::async_runtime::spawn(async {
+    // A copy a left-over program still runs in is kept until a later launch.
+    tauri::async_runtime::spawn(async move {
         let projects = match storage::projects::list_projects() {
             Ok(projects) => projects,
             Err(error) => {
@@ -235,7 +253,10 @@ pub fn setup(
             }
         };
         for project in projects {
-            git::worktree_sweep_orphaned_run_copies(&project.working_directory).await;
+            git::worktree_sweep_orphaned_run_copies(&project.working_directory, |copy| {
+                programs.runs_inside(copy)
+            })
+            .await;
         }
     });
 
@@ -273,6 +294,10 @@ fn resolve_native_embedding_runtime_dir(
 
 pub fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     if matches!(event, tauri::RunEvent::Exit) {
+        if let Some(programs) = app.try_state::<std::sync::Arc<managed_programs::ProgramManager>>()
+        {
+            programs.shutdown();
+        }
         if let Some(manager) = app.try_state::<llm::native_embeddings::NativeEmbeddingManager>() {
             manager.shutdown();
         }

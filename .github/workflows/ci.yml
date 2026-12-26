@@ -842,6 +842,26 @@ jobs:
             if ($testLog -notmatch $pattern) { throw "Required Windows regression did not pass: $name" }
           }
 
+      # Real processes under a job object, which no other runner has.
+      - name: Run Windows running-program regressions
+        working-directory: apps/desktop/src-tauri
+        shell: pwsh
+        run: |
+          cargo test --lib --jobs 2 managed_programs::tests 2>&1 | Tee-Object -Variable programTestOutput
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $testLog = $programTestOutput -join "`n"
+          foreach ($name in @(
+            'a_server_answers_until_it_is_stopped_and_its_child_goes_with_it',
+            'closing_the_job_ends_its_programs'
+          )) {
+            $pattern = '(?m)^test managed_programs::tests::' + [regex]::Escape($name) + ' \.\.\. ok\r?$'
+            if ($testLog -notmatch $pattern) { throw "Required Windows regression did not pass: $name" }
+          }
+          cargo test --lib --jobs 2 agent::shell_tools::tests::a_started_server_outlives_its_run_and_stops_by_id
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --lib --jobs 2 commands::agent::tests::stop_run_cancels_the_registered_run_and_waits_for_its_release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Vendor Windows PDFium
         shell: bash
         run: |
@@ -934,7 +954,7 @@ jobs:
             echo "::notice::Could not compute the changed-file set; running the parity smokes."
             exit 0
           fi
-          pattern='^(scripts/|resources/|\.github/workflows/|apps/desktop/src-tauri/(tauri\.conf\.json|tauri\.release\.conf\.json|Cargo\.toml|Cargo\.lock|build\.rs|capabilities/|icons/))'
+          pattern='^(scripts/|resources/|\.github/workflows/|apps/desktop/src-tauri/(tauri\.conf\.json|tauri\.release\.conf\.json|Cargo\.toml|Cargo\.lock|build\.rs|capabilities/|icons/|src/(background_process|managed_programs)))'
           if echo "$changed" | grep -qE "$pattern"; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
             echo "::notice::Packaging-relevant changes detected; parity smokes run."
@@ -991,6 +1011,22 @@ jobs:
           dest="resources/pdfium/aarch64-apple-darwin"
           bash scripts/vendor-pdfium.sh mac-arm64 "$dest"
           test -f "$dest/libpdfium.dylib"
+
+      # The process group, start time and exit rules differ from Linux's.
+      # Before the bundles: it needs only a dist folder to compile.
+      - name: Run macOS running-program regressions
+        working-directory: apps/desktop/src-tauri
+        run: |
+          set -euo pipefail
+          mkdir -p ../dist
+          cargo test --lib managed_programs::tests 2>&1 | tee "$RUNNER_TEMP/programs.log"
+          for name in \
+            a_server_answers_until_it_is_stopped_and_its_child_goes_with_it \
+            a_reused_process_id_is_never_stopped; do
+            grep -qF "test managed_programs::tests::$name ... ok" "$RUNNER_TEMP/programs.log"
+          done
+          cargo test --lib agent::shell_tools::tests::a_started_server_outlives_its_run_and_stops_by_id
+          cargo test --lib commands::agent::tests::stop_run_cancels_the_registered_run_and_waits_for_its_release
 
       - name: Build app and DMG bundles
         run: pnpm --dir apps/desktop exec tauri build --bundles app,dmg

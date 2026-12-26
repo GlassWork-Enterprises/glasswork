@@ -32,6 +32,7 @@ mod gr;
 pub mod headless;
 mod image_preview;
 mod llm;
+mod managed_programs;
 pub mod mcp;
 mod memory;
 mod model_catalog;
@@ -269,6 +270,12 @@ pub(crate) fn invoke_handler(
         commands::agent::agent_start,
         commands::agent::agent_approve,
         commands::agent::agent_stop,
+        // Programs the Code agent left running
+        commands::programs::programs_list,
+        commands::programs::programs_left_over,
+        commands::programs::program_output,
+        commands::programs::program_stop,
+        commands::programs::program_dismiss,
         commands::agent::agent_runtime_queue_message,
         commands::agent::agent_runtime_queue_remove,
         commands::agent::agent_runtime_steer_now,

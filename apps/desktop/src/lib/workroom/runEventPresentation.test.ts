@@ -83,6 +83,24 @@ describe('run event presentation', () => {
     }
   });
 
+  it('names what a shell call did to a program that keeps running', () => {
+    const steps: AgentSession['steps'] = [];
+    for (const [input, isError] of [
+      [{ action: 'start', command: 'pnpm dev', label: 'Preview' }, false],
+      [{ action: 'check', id: 'ab12' }, false],
+      [{ action: 'stop', id: 'ab12' }, true],
+    ] as const) {
+      steps.push(
+        { type: 'tool_execution_start', toolName: 'shell', toolInput: JSON.stringify(input), timestamp: steps.length + 1000 },
+        { type: 'tool_execution_end', toolName: 'shell', toolResult: 'said so', isError, timestamp: steps.length + 1001 },
+      );
+    }
+    const log = agentSessionToRunLog(sessionWithSteps(steps), { ...lane, runMode: 'code' }, 'running');
+    expect(log?.events.map((event) => event.label)).toEqual([
+      'Started Preview', 'Checked a running program', 'Couldn’t stop a running program',
+    ]);
+  });
+
   it.each(['work', 'code', 'grounded_research', 'workmate'] as const)('keeps command identity and separate invocations in %s', (runMode) => {
     const steps: AgentSession['steps'] = [];
     for (const command of ['rg -n schema src', 'cargo test --lib', 'cargo test --lib']) {

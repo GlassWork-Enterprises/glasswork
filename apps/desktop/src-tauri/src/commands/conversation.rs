@@ -406,12 +406,13 @@ pub async fn conversation_delete_thread(
     app: AppHandle,
     request: ConversationDeleteThreadRequest,
     agent_state: tauri::State<'_, std::sync::Arc<crate::commands::agent::AgentState>>,
+    programs: tauri::State<'_, std::sync::Arc<crate::managed_programs::ProgramManager>>,
 ) -> Result<ConversationThread, String> {
-    // A run on this thread stops first. Deleting under it cascades the
+    // A run on this thread stops first, and so do the programs it left running. Deleting under it cascades the
     // ledger away while the loop keeps calling tools, and every later
     // append fails. Runs register under their thread id, a run on a copy
     // included: the copy changes the working folder, not the session.
-    crate::commands::agent::stop_run(&agent_state, request.thread_id.trim()).await;
+    crate::commands::agent::stop_thread(&agent_state, &programs, request.thread_id.trim()).await;
     let thread = store::delete_thread(&request.thread_id).map_err(|error| error.to_string())?;
     emit_conversation_projection_changed(&app, &thread.id, None, Some("thread.deleted"), None);
     Ok(thread)

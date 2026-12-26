@@ -990,6 +990,8 @@ function runCopyCleanupMessage(
       return `Kept run copy ${runCopy.branch} at ${runCopy.path}: it has uncommitted or git-ignored files, such as build output. Delete that folder when you no longer need it; GlassWork clears its record at the next launch.`;
     case 'kept_branch':
       return `Removed the run copy folder but kept branch ${runCopy.branch}: it has commits that exist nowhere else.`;
+    case 'kept_running':
+      return `Kept run copy ${runCopy.branch} at ${runCopy.path}: a program the agent started is still running there. Delete that folder when you no longer need it; GlassWork clears its record at the next launch.`;
   }
 }
 
@@ -1007,7 +1009,7 @@ async function requestRunCopyCleanup(
     const outcome = await deps.cleanupRunCopy(runCopy);
     const message = runCopyCleanupMessage(outcome, runCopy, reason);
     deps.updateRunCopy(sessionId, {
-      status: outcome === 'kept_changes' ? 'ready' : 'cleaned',
+      status: outcome === 'kept_changes' || outcome === 'kept_running' ? 'ready' : 'cleaned',
       message,
     });
     deps.appendTurn({ role: 'system', content: message, threadKey });

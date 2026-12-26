@@ -14,6 +14,8 @@ use std::time::Duration;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const CREATE_SUSPENDED: u32 = 0x0000_0004;
 
 /// Drop-in constructor namespace for modules with many Tokio command sites.
 pub(crate) mod tokio_background {
@@ -389,6 +391,251 @@ pub(crate) fn kill_process_group(pid: u32) {
     }
     #[cfg(not(unix))]
     let _ = pid;
+}
+
+/// A long-running child and everything it starts, stoppable as one.
+///
+/// On Unix this is the process group [`own_process_group`] made; on Windows,
+/// where [`kill_process_group`] does nothing, a job object that ends its
+/// programs when its last handle closes, so a crash of GlassWork ends them
+/// too. A Unix program that moves itself to a session of its own (`setsid`)
+/// leaves the group and survives.
+pub(crate) struct ProcessTree {
+    #[cfg(unix)]
+    pid: u32,
+    #[cfg(windows)]
+    job: std::os::windows::io::OwnedHandle,
+}
+
+impl ProcessTree {
+    /// Spawn `command`, which must already have its own process group.
+    #[cfg(unix)]
+    pub(crate) fn spawn(
+        mut command: std::process::Command,
+    ) -> std::io::Result<(std::process::Child, Self)> {
+        let child = command.spawn()?;
+        let tree = Self { pid: child.id() };
+        Ok((child, tree))
+    }
+
+    /// Spawn `command` suspended, so it is inside the job before it can
+    /// start anything of its own.
+    #[cfg(windows)]
+    pub(crate) fn spawn(
+        mut command: std::process::Command,
+    ) -> std::io::Result<(std::process::Child, Self)> {
+        use std::os::windows::io::AsRawHandle;
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+
+        let job = kill_on_close_job()?;
+        command.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+        let mut child = command.spawn()?;
+        // SAFETY: both handles are open for the length of the call.
+        let assigned =
+            unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) };
+        let ready = if assigned == 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            resume_process(child.id())
+        };
+        if let Err(error) = ready {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        Ok((child, Self { job }))
+    }
+
+    /// End the whole tree now. On Unix, call it only while the child is
+    /// unreaped, for the reason [`kill_process_group`] gives.
+    pub(crate) fn kill(&self) {
+        #[cfg(unix)]
+        kill_process_group(self.pid);
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            // SAFETY: the job handle is open while `self` lives.
+            unsafe {
+                windows_sys::Win32::System::JobObjects::TerminateJobObject(
+                    self.job.as_raw_handle(),
+                    1,
+                )
+            };
+        }
+    }
+}
+
+/// Block until `child` ends, leaving it unreaped on Unix so its pid (the
+/// group id) still names it when the caller ends what it left behind.
+pub(crate) fn wait_until_ended(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    loop {
+        // SAFETY: a zeroed siginfo_t is valid for waitid to fill in.
+        let waited = unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            libc::waitid(
+                libc::P_PID,
+                child.id() as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        };
+        if waited == 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+        {
+            return;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = child.wait();
+}
+
+/// When the live process `pid` started, as text that no later process given
+/// the same id repeats. None when no such process runs or it cannot be read.
+#[cfg(target_os = "linux")]
+pub(crate) fn process_start_time(pid: u32) -> Option<String> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The name in parentheses may itself hold spaces and parentheses.
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+    if matches!(fields.next()?, "Z" | "X") {
+        return None;
+    }
+    // Field 22, counted in ticks since boot, so the boot is part of it.
+    let ticks = fields.nth(18)?;
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    Some(format!("{}:{ticks}", boot.trim()))
+}
+
+/// When the live process `pid` started, as text that no later process given
+/// the same id repeats. None when no such process runs or it cannot be read.
+#[cfg(target_os = "macos")]
+pub(crate) fn process_start_time(pid: u32) -> Option<String> {
+    let pid = libc::c_int::try_from(pid).ok()?;
+    let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_bsdinfo>()).ok()?;
+    // SAFETY: `info` is `size` bytes and outlives the call, which reports
+    // how many it filled in.
+    let info = unsafe {
+        let mut info: libc::proc_bsdinfo = std::mem::zeroed();
+        let filled = libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            std::ptr::from_mut(&mut info).cast(),
+            size,
+        );
+        (filled == size).then_some(info)?
+    };
+    (info.pbi_status != libc::SZOMB)
+        .then(|| format!("{}.{:06}", info.pbi_start_tvsec, info.pbi_start_tvusec))
+}
+
+/// When the live process `pid` started, as text that no later process given
+/// the same id repeats. None when no such process runs or it cannot be read.
+#[cfg(windows)]
+pub(crate) fn process_start_time(pid: u32) -> Option<String> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: the handle is checked before use and closed on drop; the four
+    // times outlive the call. An ended process has an exit time.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let handle = OwnedHandle::from_raw_handle(handle);
+        let mut times: [FILETIME; 4] = std::mem::zeroed();
+        let [created, exited, kernel, user] = &mut times;
+        if GetProcessTimes(handle.as_raw_handle(), created, exited, kernel, user) == 0
+            || exited.dwLowDateTime != 0
+            || exited.dwHighDateTime != 0
+        {
+            return None;
+        }
+        Some(format!(
+            "{}",
+            (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime)
+        ))
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+pub(crate) fn process_start_time(_pid: u32) -> Option<String> {
+    None
+}
+
+/// A job object that ends every process in it when its handle closes.
+#[cfg(windows)]
+fn kill_on_close_job() -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::JobObjects::{
+        CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    // SAFETY: the handle is checked before it is owned, and `limits` is the
+    // structure this information class names, at its own size.
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let job = OwnedHandle::from_raw_handle(job);
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let set = SetInformationJobObject(
+            job.as_raw_handle(),
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast(),
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        if set == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(job)
+    }
+}
+
+/// Let a process started with `CREATE_SUSPENDED` run. The standard library
+/// keeps its thread handle to itself, so the thread is looked up.
+#[cfg(windows)]
+fn resume_process(pid: u32) -> std::io::Result<()> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+    };
+    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+    // SAFETY: each handle is checked before it is owned, and `entry` carries
+    // its size as the API requires.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
+        }
+        let snapshot = OwnedHandle::from_raw_handle(snapshot);
+        let mut entry: THREADENTRY32 = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+        let mut more = Thread32First(snapshot.as_raw_handle(), &mut entry);
+        while more != 0 {
+            if entry.th32OwnerProcessID == pid {
+                let thread = OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID);
+                if thread.is_null() {
+                    return Err(std::io::Error::last_os_error());
+                }
+                let thread = OwnedHandle::from_raw_handle(thread);
+                if ResumeThread(thread.as_raw_handle()) == u32::MAX {
+                    return Err(std::io::Error::last_os_error());
+                }
+                return Ok(());
+            }
+            more = Thread32Next(snapshot.as_raw_handle(), &mut entry);
+        }
+    }
+    Err(std::io::Error::other(
+        "the new process has no thread to resume",
+    ))
 }
 
 pub(crate) fn std_command(program: impl AsRef<OsStr>) -> std::process::Command {

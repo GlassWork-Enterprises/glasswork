@@ -50,7 +50,12 @@ pub async fn git_worktree_cleanup_run_copy(
     cwd: String,
     path: String,
     branch: String,
+    programs: tauri::State<'_, std::sync::Arc<crate::managed_programs::ProgramManager>>,
 ) -> Result<git::RunCopyCleanup, String> {
+    // A preview outlives its run, so its folder must too.
+    if programs.runs_inside(std::path::Path::new(path.trim())) {
+        return Ok(git::RunCopyCleanup::KeptRunning);
+    }
     git::worktree_cleanup_run(&cwd, &path, &branch)
         .await
         .map_err(|e| format!("Failed to clean up run copy: {}", e))

@@ -4048,6 +4048,34 @@ fn auto_apply_descriptions_state_the_prompts_approvals() {
     );
 }
 
+/// PROGRAMS LOCK: a program the Code agent left running ends with the app,
+/// its thread and its run, and the Workroom hears that it did. Each is one
+/// call in a file no unit test drives, and each is silent when it goes missing.
+#[test]
+fn programs_end_with_the_app_the_thread_and_the_run() {
+    let runtime = read("src/app_runtime.rs");
+    let exit = runtime
+        .split("if matches!(event, tauri::RunEvent::Exit) {")
+        .nth(1)
+        .expect("on_run_event handles Exit");
+    assert!(
+        exit.contains("programs.shutdown();"),
+        "quitting must stop them"
+    );
+    assert!(runtime.contains("app.manage(programs.clone());"));
+    for file in ["src/commands/conversation.rs", "src/commands/sessions.rs"] {
+        assert!(
+            read(file).contains("commands::agent::stop_thread(&agent_state, &programs, "),
+            "{file} must stop the deleted thread's programs"
+        );
+    }
+    let event = r#"PROGRAMS_CHANGED_EVENT: &str = "programs:changed";"#;
+    assert!(runtime.contains(event));
+    assert!(
+        read("../src/lib/ipc/programs.ts").contains("PROGRAMS_CHANGED_EVENT = 'programs:changed';")
+    );
+}
+
 /// EXIT LOCK: a failed shell command's run row says how it ended only when
 /// `COMMAND_EXIT_PATTERN` in `runEventPresentation.ts` matches what
 /// `failed_command_ending` in `shell_tools.rs` writes; otherwise the row falls

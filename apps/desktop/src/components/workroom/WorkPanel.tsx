@@ -14,6 +14,7 @@ import { liveRuntimeIdForThread } from '@/lib/services/threadRuntime';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { WorkroomInput } from './WorkroomInput';
+import { RunningPrograms } from './RunningPrograms';
 import { PromptGallery } from './PromptGallery';
 import { api } from '@/lib/tauri';
 import { artifactToOutputKind } from '@/components/output/outputTabRegistry';
@@ -676,6 +677,7 @@ export function WorkPanel() {
                 }}>Review recovery draft</button>
               </div>
             )}
+            <RunningPrograms threadId={activeSessionId} />
             <WorkroomInput />
           </div>
         </div>

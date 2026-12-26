@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { ConversationCheckpoint } from '@/components/conversation/ConversationCheckpoint';
 import { showError } from '@/lib/toast';
 import { useAgentStore } from '@/stores/agentStore';
-import { approvalWarnings, describeApprovalInput, describeFullApprovalInput } from './approvalInput';
+import { approvalNote, approvalWarnings, describeApprovalInput, describeFullApprovalInput } from './approvalInput';
 
 interface AgentApprovalPromptProps {
   sessionId: string | null | undefined;
@@ -28,10 +28,11 @@ export function AgentApprovalPrompt({
   const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
   const toolName = pendingApproval?.toolName ?? '';
   const toolInput = pendingApproval?.toolInput;
-  const { preview, full, warnings } = useMemo(() => ({
+  const { preview, full, warnings, note } = useMemo(() => ({
     preview: describeApprovalInput(toolName, toolInput).join('\n'),
     full: describeFullApprovalInput(toolName, toolInput).join('\n'),
     warnings: approvalWarnings(toolInput),
+    note: approvalNote(toolName, toolInput),
   }), [toolName, toolInput]);
 
   if (!sessionId || !pendingApproval) return null;
@@ -77,6 +78,11 @@ export function AgentApprovalPrompt({
             >
               {expanded ? 'Show less' : `Show full input (${full.length.toLocaleString()} characters)`}
             </button>
+          )}
+          {note && (
+            <span className="mt-1 block text-xs text-foreground" data-testid={`${testId}-note`}>
+              {note}
+            </span>
           )}
           {warnings.length > 0 && (
             <ul className="mt-1 space-y-0.5 text-xs text-destructive" data-testid={`${testId}-warnings`}>

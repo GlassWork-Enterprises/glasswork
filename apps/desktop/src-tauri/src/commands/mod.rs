@@ -24,6 +24,7 @@ pub mod local_models;
 pub mod mcp;
 pub mod native_dialog;
 pub mod native_embeddings;
+pub mod programs;
 pub mod project_memory;
 pub mod projects;
 pub mod pty;
