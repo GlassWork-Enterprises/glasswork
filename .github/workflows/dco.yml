@@ -35,27 +35,22 @@ jobs:
           HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_AUTHOR_ID: ${{ github.event.pull_request.user.id }}
-          AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
         run: |
           # GitHub-provided repository and account metadata, not the mutable
           # Git author/committer name or email, determines eligibility.
-          # An association alone is not proof of write access. Confirm the
-          # PR author's current repository permission with the read-only API.
+          # Author association is not definitive (even an admin can appear
+          # as CONTRIBUTOR). Confirm current repository permission via API.
           if [[ -n "$BASE_REPO_ID" && "$BASE_REPO_ID" == "$GITHUB_REPOSITORY_ID" &&
                 "$HEAD_REPO_ID" == "$BASE_REPO_ID" &&
                 -n "$PR_AUTHOR" && -n "$PR_AUTHOR_ID" ]]; then
-            case "$AUTHOR_ASSOCIATION" in
-              OWNER|MEMBER|COLLABORATOR)
-                if permission="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$PR_AUTHOR/permission")" &&
-                   printf '%s\n' "$permission" | jq -e --arg id "$PR_AUTHOR_ID" \
-                     '((.user.id | tostring) == $id) and (.permission == "admin" or .permission == "write")' \
-                     >/dev/null; then
-                  echo "Authorized same-repository collaborator PR: per-commit DCO is not required."
-                  exit 0
-                fi
-                echo "::warning::Could not verify write access; normal DCO validation applies."
-                ;;
-            esac
+            if permission="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$PR_AUTHOR/permission")" &&
+               printf '%s\n' "$permission" | jq -e --arg id "$PR_AUTHOR_ID" \
+                 '((.user.id | tostring) == $id) and (.permission == "admin" or .permission == "write")' \
+                 >/dev/null; then
+              echo "Authorized same-repository collaborator PR: per-commit DCO is not required."
+              exit 0
+            fi
+            echo "::warning::Could not verify write access; normal DCO validation applies."
           fi
           echo "DCO validation applies to this contribution."
           echo "Checking commits ${BASE_SHA}..${HEAD_SHA}"
