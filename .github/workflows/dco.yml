@@ -16,15 +16,43 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          persist-credentials: false
 
+      # Keep the existing check name while removing per-commit sign-off for
+      # authorized first-party work. This is an attestation policy only;
+      # branch protection and human review govern merging.
       # Merge commits are skipped, as the DCO GitHub App skips them
       # (github.com/dcoapp/app): a clean merge adds no change of its own,
       # and GitHub's "Update branch" button makes one without a sign-off.
       # CONTRIBUTING.md says so.
-      - name: Verify DCO sign-off on every commit
+      - name: Check contribution sign-off policy
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REPO_ID: ${{ github.event.pull_request.base.repo.id }}
+          HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_ID: ${{ github.event.pull_request.user.id }}
         run: |
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          # GitHub-provided repository and account metadata, not the mutable
+          # Git author/committer name or email, determines eligibility.
+          # Author association is not definitive (even an admin can appear
+          # as CONTRIBUTOR). Confirm current repository permission via API.
+          if [[ -n "$BASE_REPO_ID" && "$BASE_REPO_ID" == "$GITHUB_REPOSITORY_ID" &&
+                "$HEAD_REPO_ID" == "$BASE_REPO_ID" &&
+                -n "$PR_AUTHOR" && -n "$PR_AUTHOR_ID" ]]; then
+            if permission="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$PR_AUTHOR/permission")" &&
+               printf '%s\n' "$permission" | jq -e --arg id "$PR_AUTHOR_ID" \
+                 '((.user.id | tostring) == $id) and (.permission == "admin" or .permission == "write")' \
+                 >/dev/null; then
+              echo "Authorized same-repository collaborator PR: per-commit DCO is not required."
+              exit 0
+            fi
+            echo "::warning::Could not verify write access; normal DCO validation applies."
+          fi
+          echo "DCO validation applies to this contribution."
           echo "Checking commits ${BASE_SHA}..${HEAD_SHA}"
 
           # Listed first: a failure inside `< <(...)` would leave the loop no
@@ -42,7 +70,7 @@ jobs:
 
           if [ "$missing" -gt 0 ]; then
             echo ""
-            echo "DCO sign-off is required on every commit. Add it with:"
+            echo "DCO sign-off is required on every non-merge commit for this PR. Add it with:"
             echo "  git commit --amend -s              # for the most recent commit"
             echo "  git rebase --signoff <base-branch> # for older commits"
             echo ""
