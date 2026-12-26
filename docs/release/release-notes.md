@@ -7,6 +7,12 @@ release.
 
 ## v0.0.2-beta.1 — unreleased
 
+- **File search reads documents.** It searches the text of Word, Excel,
+  PowerPoint and PDF files, says which page, slide, row or paragraph matched,
+  and lists what it could not search. Scanned PDFs are listed, not read.
+- A damaged `.xls`, `.xlsb` or `.ods` file is less likely to crash the app.
+  Old `.xls` workbooks with shared formulas now import; ones with array
+  formulas still need saving as `.xlsx` first.
 - **Approvals show the whole action.** A long command shows its start and
   end, expands in full, and is checked for risky text throughout. In
   Workbench, Enter and Space now press Approve or Deny.

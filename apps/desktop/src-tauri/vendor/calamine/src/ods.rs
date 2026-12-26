@@ -21,11 +21,13 @@ use zip::read::{ZipArchive, ZipFile};
 use zip::result::ZipError;
 
 use crate::attrs::{decode_attr, RawAttributes};
-use crate::utils::unescape_entity_to_buffer;
+#[cfg(feature = "picture")]
+use crate::utils::{picture_extension, zip_entry_by_index};
+use crate::utils::{unescape_entity_to_buffer, zip_entry_by_name};
 use crate::vba::VbaProject;
 use crate::{
-    Data, DataType, HeaderRow, Metadata, Range, Reader, Sheet, SheetType, SheetVisible,
-    WorkbookProperties,
+    CellErrorType, Data, DataType, HeaderRow, Metadata, Range, Reader, Sheet, SheetType,
+    SheetVisible, WorkbookProperties, MAX_CELLS,
 };
 use std::marker::PhantomData;
 
@@ -37,61 +39,84 @@ const MAX_ROWS: u32 = 1_048_576;
 /// Maximum number of columns allowed in an ODS file (matches XLSX limit).
 const MAX_COLUMNS: u32 = 16_384;
 
-/// Maximum number of cells to prevent memory exhaustion from malicious files.
-const MAX_CELLS: usize = 100_000_000;
+/// Maximum number of spaces that `text:s` elements can add to a cell. This is
+/// the maximum length of a cell string in Excel.
+const MAX_CELL_SPACES: usize = 32_767;
 
 /// Maximum size of the `meta.xml` document properties part.
 const MAX_META_XML_SIZE: u64 = 1024 * 1024;
 
 type OdsReader<'a, RS> = XmlReader<BufReader<ZipFile<'a, RS>>>;
 
-/// An enum for ods specific errors
+/// An enum for ODS specific errors.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum OdsError {
-    /// Io error
+    /// A wrapper for a variety of [`std::io::Error`] errors such as file
+    /// permissions when reading a file. This can be caused by a non-existent
+    /// file or parent directory or, commonly on Windows, if the file is already
+    /// open in Excel.
     Io(std::io::Error),
-    /// Zip error
+
+    /// A wrapper for a variety of [`zip::result::ZipError`] errors from
+    /// [`zip::ZipArchive`]. These relate to errors arising from reading the
+    /// file's zip container.
     Zip(zip::result::ZipError),
-    /// Xml error
+
+    /// A wrapper for a variety of [`quick_xml::Error`] XML parsing errors, but
+    /// most commonly for missing data in the target file.
     Xml(quick_xml::Error),
-    /// Xml attribute error
+
+    /// A wrapper for a variety of [`quick_xml::events::attributes::AttrError`]
+    /// errors related to attributes in XML elements.
     XmlAttr(quick_xml::events::attributes::AttrError),
-    /// Error while parsing string
+
+    /// A wrapper for a variety of [`std::string::ParseError`] errors when
+    /// parsing strings.
     Parse(std::string::ParseError),
-    /// Error while parsing integer
+
+    /// A wrapper for a variety of [`std::num::ParseIntError`] errors when
+    /// parsing integers.
     ParseInt(std::num::ParseIntError),
-    /// Error while parsing float
+
+    /// A wrapper for a variety of [`std::num::ParseFloatError`] errors when
+    /// parsing floats.
     ParseFloat(std::num::ParseFloatError),
-    /// Error while parsing bool
+
+    /// A wrapper for a variety of [`std::str::ParseBoolError`] errors when
+    /// parsing booleans.
     ParseBool(std::str::ParseBoolError),
 
-    /// Invalid MIME
+    /// Invalid MIME type.
     InvalidMime(Vec<u8>),
-    /// File not found
+
+    /// File not found in the zip container.
     FileNotFound(&'static str),
-    /// Unexpected end of file
+
+    /// Unexpected end of XML file, usually when an end tag is missing.
     Eof(&'static str),
-    /// Unexpected error
+
+    /// Unexpected value.
     Mismatch {
-        /// Expected
+        /// The expected value.
         expected: &'static str,
-        /// Found
+
+        /// The value found.
         found: String,
     },
-    /// Workbook is password protected
+
+    /// Workbook is password protected.
     Password,
-    /// Worksheet not found
+
+    /// Specified worksheet was not found.
     WorksheetNotFound(String),
 
-    /// XML attribute error
-    AttrError(quick_xml::events::attributes::AttrError),
-    /// XML encoding error
-    EncodingError(quick_xml::encoding::EncodingError),
-    /// File exceeds maximum cell count
+    /// File exceeds maximum cell count.
     CellLimitExceeded {
-        /// Number of cells requested
+        /// Number of cells requested.
         requested: usize,
-        /// Maximum allowed cells
+
+        /// Maximum allowed cells.
         max: usize,
     },
 }
@@ -131,8 +156,6 @@ impl std::fmt::Display for OdsError {
             }
             OdsError::Password => write!(f, "Workbook is password protected"),
             OdsError::WorksheetNotFound(name) => write!(f, "Worksheet '{name}' not found"),
-            OdsError::AttrError(e) => write!(f, "XML attribute Error: {e}"),
-            OdsError::EncodingError(e) => write!(f, "XML encoding Error: {e}"),
             OdsError::CellLimitExceeded { requested, max } => {
                 write!(
                     f,
@@ -152,8 +175,6 @@ impl std::error::Error for OdsError {
             OdsError::Parse(e) => Some(e),
             OdsError::ParseInt(e) => Some(e),
             OdsError::ParseFloat(e) => Some(e),
-            OdsError::AttrError(e) => Some(e),
-            OdsError::EncodingError(e) => Some(e),
             _ => None,
         }
     }
@@ -208,7 +229,7 @@ where
         let mut zip = ZipArchive::new(reader)?;
 
         // check mimetype
-        match zip.by_name("mimetype") {
+        match zip_entry_by_name(&mut zip, "mimetype") {
             Ok(mut f) => {
                 let mut buf = [0u8; 46];
                 f.read_exact(&mut buf)?;
@@ -314,7 +335,7 @@ struct Content {
 
 /// Check password protection
 fn check_for_password_protected<RS: Read + Seek>(zip: &mut ZipArchive<RS>) -> Result<(), OdsError> {
-    let mut reader = match zip.by_name("META-INF/manifest.xml") {
+    let mut reader = match zip_entry_by_name(zip, "META-INF/manifest.xml") {
         Ok(f) => {
             let mut r = XmlReader::from_reader(BufReader::new(f));
             let config = r.config_mut();
@@ -357,7 +378,7 @@ fn check_for_password_protected<RS: Read + Seek>(zip: &mut ZipArchive<RS>) -> Re
 
 /// Parses content.xml and store the result in `self.content`
 fn parse_content<RS: Read + Seek>(mut zip: ZipArchive<RS>) -> Result<Content, OdsError> {
-    let mut reader = match zip.by_name("content.xml") {
+    let mut reader = match zip_entry_by_name(&mut zip, "content.xml") {
         Ok(f) => {
             let mut r = XmlReader::from_reader(BufReader::new(f));
             let config = r.config_mut();
@@ -475,6 +496,7 @@ where
             }
             Ok(Event::End(e)) if e.name() == QName("table:table") => break,
             Err(e) => return Err(OdsError::Xml(e)),
+            Ok(Event::Eof) => return Err(OdsError::Eof("table:table")),
             Ok(_) => (),
         }
         buf.clear();
@@ -668,6 +690,9 @@ where
                     reader.read_to_end_into(e.name(), cell_buf)?;
                 }
             }
+            Ok(Event::Text(e))
+                if e.bytes()
+                    .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n')) => {}
             Ok(Event::End(e)) if e.name() == QName("table:table-row") => break,
             Err(e) => return Err(OdsError::Xml(e)),
             Ok(e) => {
@@ -721,8 +746,16 @@ where
                 val = Data::Bool(b);
                 is_value_set = true;
             }
-            "office:value-type" if !is_value_set => is_string = value == "string",
-            "calcext:value-type" => is_error = value == "error",
+            "office:value-type" => {
+                if !is_value_set {
+                    is_string = value == "string";
+                }
+                // Excel writes error cells with an "error" value type.
+                is_error |= value == "error";
+            }
+            // LibreOffice writes error cells with a "string" value type and an
+            // "error" extension value type.
+            "calcext:value-type" => is_error |= value == "error",
             "table:formula" => {
                 formula = decode_attr(value)?;
             }
@@ -736,6 +769,8 @@ where
         // also stores error text in the content with an empty string-value.
         let mut s = String::new();
         let mut first_paragraph = true;
+        let mut cell_spaces = 0;
+        let mut spaces_capped = false;
         loop {
             buf.clear();
             match reader.read_event_into(buf) {
@@ -749,7 +784,7 @@ where
                     if e.name() == QName("table:table-cell")
                         || e.name() == QName("table:covered-table-cell") =>
                 {
-                    return Ok((Data::String(s), formula, true));
+                    return Ok((string_or_error(s, is_error), formula, true));
                 }
                 Ok(Event::Start(e)) if e.name() == QName("office:annotation") => loop {
                     match reader.read_event_into(buf) {
@@ -757,6 +792,7 @@ where
                             break;
                         }
                         Err(e) => return Err(OdsError::Xml(e)),
+                        Ok(Event::Eof) => return Err(OdsError::Eof("office:annotation")),
                         _ => (),
                     }
                 },
@@ -768,13 +804,23 @@ where
                     }
                 }
                 Ok(Event::Start(e)) if e.name() == QName("text:s") => {
-                    let count = match e.raw_attr("text:c")? {
+                    let count: i32 = match e.raw_attr("text:c")? {
                         Some(v) => decode_attr(v)?.parse()?,
                         None => 1,
                     };
-                    for _ in 0..count {
-                        s.push(' ');
+
+                    // Cap the "text:c" spaces so that a large count can't exhaust memory.
+                    let count = usize::try_from(count).unwrap_or(0);
+                    let cap = count.min(MAX_CELL_SPACES - cell_spaces);
+                    if count > cap && !spaces_capped {
+                        spaces_capped = true;
+                        warn!(
+                            "ods space count capped ({count} -> {cap}, max spaces {MAX_CELL_SPACES})"
+                        );
                     }
+
+                    s.extend(std::iter::repeat_n(' ', cap));
+                    cell_spaces += cap;
                 }
                 Ok(Event::Start(e)) if e.name() == QName("text:tab") => s.push('\t'),
                 Ok(Event::Start(e)) if e.name() == QName("text:line-break") => s.push('\n'),
@@ -784,7 +830,23 @@ where
             }
         }
     } else {
+        let val = match val {
+            Data::String(s) => string_or_error(s, is_error),
+            val => val,
+        };
         Ok((val, formula, false))
+    }
+}
+
+/// Returns the text of a cell as a string, or as an error value for an error
+/// cell. ODS stores errors as the text that the application displays, which
+/// can be in the language of the user, so text that isn't a known error value
+/// is returned as `CellErrorType::Other`.
+fn string_or_error(s: String, is_error: bool) -> Data {
+    if is_error {
+        Data::Error(s.parse().unwrap_or(CellErrorType::Other(s)))
+    } else {
+        Data::String(s)
     }
 }
 
@@ -841,7 +903,7 @@ where
 /// missing, oversized or unreadable part is ignored rather than preventing
 /// the workbook from being opened.
 fn read_meta_xml<RS: Read + Seek>(zip: &mut ZipArchive<RS>) -> Option<Vec<u8>> {
-    let mut f = match zip.by_name("meta.xml") {
+    let mut f = match zip_entry_by_name(zip, "meta.xml") {
         Ok(f) => f,
         Err(ZipError::FileNotFound) => return None,
         Err(e) => {
@@ -944,24 +1006,14 @@ fn read_pictures<RS: Read + Seek>(
 ) -> Result<Option<Vec<(String, Vec<u8>)>>, OdsError> {
     let mut pics = Vec::new();
     for i in 0..zip.len() {
-        let mut zfile = zip.by_index(i)?;
-        let zname = zfile.name()?;
-        // no Thumbnails
-        if zname.starts_with("Pictures") {
-            if let Some(ext) = zname.split('.').next_back() {
-                if [
-                    "emf", "wmf", "pict", "jpeg", "jpg", "png", "dib", "gif", "tiff", "eps", "bmp",
-                    "wpg",
-                ]
-                .contains(&ext)
-                {
-                    let ext = ext.to_string();
-                    let mut buf: Vec<u8> = Vec::new();
-                    zfile.read_to_end(&mut buf)?;
-                    pics.push((ext, buf));
-                }
-            }
-        }
+        let mut zfile = zip_entry_by_index(zip, i)?;
+        // Only the Pictures folder, not Thumbnails.
+        let Some(ext) = picture_extension(zfile.name_raw(), b"Pictures") else {
+            continue;
+        };
+        let mut buf: Vec<u8> = Vec::new();
+        zfile.read_to_end(&mut buf)?;
+        pics.push((ext.to_string(), buf));
     }
     if pics.is_empty() {
         Ok(None)

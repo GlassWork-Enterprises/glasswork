@@ -3,6 +3,7 @@
 // Copyright 2016-2026, Johann Tuffe.
 
 use quick_xml::events::{BytesStart, Event};
+use std::collections::HashMap;
 use std::io::{Read, Seek};
 
 use super::{
@@ -15,7 +16,7 @@ use crate::{
     formats::{format_excel_f64_ref, CellFormat},
     style::Style,
     utils::{unescape_entity_to_buffer, unescape_xml},
-    Cell, XlsxError,
+    Cell, CellErrorType, XlsxError,
 };
 
 #[derive(Clone, Debug)]
@@ -189,7 +190,8 @@ where
     buf: Vec<u8>,
     cell_buf: Vec<u8>,
     value_bufs: ValueBufs,
-    formulas: Vec<Option<SharedFormula>>,
+    formulas: HashMap<usize, SharedFormula>,
+    array_formulas: Vec<SharedFormula>,
 }
 
 impl<'a, RS> XlsxCellReader<'a, RS>
@@ -247,7 +249,8 @@ where
             buf: Vec::with_capacity(1024),
             cell_buf: Vec::with_capacity(1024),
             value_bufs: ValueBufs::new(),
-            formulas: Vec::with_capacity(1024),
+            formulas: HashMap::new(),
+            array_formulas: Vec::new(),
         })
     }
 
@@ -404,7 +407,8 @@ where
 
     fn read_formula_record(
         xml: &mut XlReader<'_, RS>,
-        formulas: &mut Vec<Option<SharedFormula>>,
+        formulas: &mut HashMap<usize, SharedFormula>,
+        array_formulas: &mut Vec<SharedFormula>,
         e: &BytesStart<'_>,
         pos: (u32, u32),
         expand_shared_derived: bool,
@@ -430,13 +434,15 @@ where
                     let range = get_dimension(res)?;
                     let formula = formula.unwrap_or_default();
                     if expand_shared_derived {
-                        if formulas.len() <= shared_index {
-                            formulas.resize(shared_index + 1, None);
-                        }
-                        formulas[shared_index] = Some(SharedFormula {
-                            formula: formula.clone(),
-                            range,
-                        });
+                        // Keep the formula so that the other cells that share
+                        // it can look it up by its shared formula index.
+                        formulas.insert(
+                            shared_index,
+                            SharedFormula {
+                                formula: formula.clone(),
+                                range,
+                            },
+                        );
                     }
                     Ok(Some(FormulaMetadata::Shared {
                         shared_index,
@@ -447,8 +453,7 @@ where
                 None => {
                     let translated_formula = if expand_shared_derived {
                         formulas
-                            .get(shared_index)
-                            .and_then(|template| template.as_ref())
+                            .get(&shared_index)
                             .map(|template| {
                                 expand_shared_formula(&template.formula, template.range.start, pos)
                             })
@@ -464,13 +469,43 @@ where
             };
         }
 
+        // An array formula is stored on the top-left cell of its range, and the
+        // other cells in the range only hold values. Keep the formula so that
+        // it can be returned for those cells too.
+        if t_attr == Some("array") && expand_shared_derived {
+            if let (Some(range), Some(formula)) = (ref_attr, &formula) {
+                array_formulas.push(SharedFormula {
+                    formula: formula.clone(),
+                    range: get_dimension(range)?,
+                });
+            }
+        }
+
         Ok(formula.map(|formula| FormulaMetadata::Normal { formula }))
+    }
+
+    /// Return the array formula whose range contains `pos`, for a cell that has
+    /// no formula of its own.
+    fn array_formula_at(&mut self, pos: (u32, u32)) -> Option<String> {
+        if self.array_formulas.is_empty() {
+            return None;
+        }
+
+        // Rows are in ascending order, so an array formula whose range ends
+        // above this row isn't needed again.
+        self.array_formulas
+            .retain(|array| array.range.end.0 >= pos.0);
+        self.array_formulas
+            .iter()
+            .find(|array| array.range.contains(pos.0, pos.1))
+            .map(|array| array.formula.clone())
     }
 
     /// Return the next cell record, exposing cached/literal value plus expanded
     /// per-cell formula text. Shared-formula metadata is intentionally not
     /// exposed through this compatibility-oriented one-pass API; use
     /// [`Self::next_cell_with_formula_metadata`] when shared-formula metadata is needed.
+    /// An array formula is returned for every cell of its range.
     pub fn next_cell_with_formula(&mut self) -> Result<Option<XlsxCellFormula<'a>>, XlsxError> {
         Ok(self
             .next_cell_formula_record_impl(true)?
@@ -534,6 +569,7 @@ where
                                 formula = Self::read_formula_record(
                                     &mut self.xml,
                                     &mut self.formulas,
+                                    &mut self.array_formulas,
                                     &e,
                                     pos,
                                     expand_shared_derived,
@@ -560,6 +596,11 @@ where
                             _ => (),
                         }
                     }
+                    if formula.is_none() && expand_shared_derived {
+                        formula = self
+                            .array_formula_at(pos)
+                            .map(|formula| FormulaMetadata::Normal { formula });
+                    }
                     self.col_index += 1;
                     return Ok(Some(XlsxCellFormulaMetadataRecordInternal {
                         pos,
@@ -578,6 +619,8 @@ where
     }
 
     /// Return the next formula in XML stream order, expanding shared formulas.
+    ///
+    /// An array formula is returned for every cell of its range.
     pub fn next_formula(&mut self) -> Result<Option<Cell<String>>, XlsxError> {
         loop {
             self.buf.clear();
@@ -607,6 +650,7 @@ where
                                 let formula_record = Self::read_formula_record(
                                     &mut self.xml,
                                     &mut self.formulas,
+                                    &mut self.array_formulas,
                                     &e,
                                     pos,
                                     true,
@@ -622,6 +666,9 @@ where
                             Err(e) => return Err(XlsxError::Xml(e)),
                             _ => (),
                         }
+                    }
+                    if value.is_none() {
+                        value = self.array_formula_at(pos);
                     }
                     self.col_index += 1;
                     return Ok(Some(Cell::new(pos, value.unwrap_or_default())));
@@ -728,7 +775,7 @@ where
             DataRef::Empty
         }
         "v" => match type_attr {
-            Some("n") | Some("s") | Some("b") | Some("e") | None => {
+            Some("n") | Some("s") | Some("b") | None => {
                 // These types are always plain ASCII (no CR/LF or entities), so we can
                 // parse directly from raw bytes, skipping `xml10_content()` + String
                 bufs.xml.clear();
@@ -743,7 +790,8 @@ where
                 val
             }
             _ => {
-                // Types that may contain entities, or need owned Strings (eg: "str", "d")
+                // Types that may contain entities, or need owned Strings (eg: "str", "d",
+                // or an "e" error value that isn't recognised)
                 bufs.value.clear();
                 loop {
                     bufs.xml.clear();
@@ -787,7 +835,10 @@ fn read_v<'s>(
             if v.is_empty() {
                 return Ok(DataRef::Empty);
             }
-            let idx = atoi_simd::parse::<usize, true, false>(v.as_bytes()).unwrap_or(0);
+            // Convert the index string to an integer while ignoring any whitespace padding.
+            let idx = atoi_simd::parse::<usize, true, false>(v.as_bytes())
+                .or_else(|_| atoi_simd::parse::<usize, true, false>(v.trim_ascii().as_bytes()))
+                .unwrap_or(0);
             ctx.strings
                 .get(idx)
                 .map(|s| DataRef::SharedString(s))
@@ -797,15 +848,22 @@ fn read_v<'s>(
         }
         Some("b") => read_bool(v),
         Some("d") => Ok(DataRef::DateTimeIso(v.to_string())),
-        Some("e") => Ok(DataRef::Error(v.parse()?)),
+        Some("e") => {
+            // Keep error values that aren't recognised, rather than failing the whole sheet.
+            let error = v
+                .parse()
+                .unwrap_or_else(|_| CellErrorType::Other(v.to_string()));
+            Ok(DataRef::Error(error))
+        }
         Some("str") => Ok(DataRef::String(unescape_xml(v).into_owned())),
         Some("n") | None => {
             if v.is_empty() {
                 return Ok(DataRef::Empty);
             }
             // If type is not known, we try to parse as Float for utility, but fall back to
-            // String if this fails.
+            // String if this fails. Any whitespace padding around the number is ignored.
             fast_float2::parse::<f64, _>(v.as_bytes())
+                .or_else(|_| fast_float2::parse::<f64, _>(v.trim_ascii().as_bytes()))
                 .map(|n| format_excel_f64_ref(n, cell_format, ctx.is_1904))
                 .or_else(|_| {
                     if type_attr.is_none() {

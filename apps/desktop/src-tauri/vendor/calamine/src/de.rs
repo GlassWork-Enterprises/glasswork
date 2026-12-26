@@ -10,31 +10,38 @@ use std::{fmt, slice, str};
 
 use super::{CellErrorType, CellType, Data, Range, Rows};
 
-/// A cell deserialization specific error enum
+/// An enum for deserialization specific errors.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum DeError {
-    /// Cell out of range
+    /// Cell out of range.
     CellOutOfRange {
-        /// Position tried
+        /// The position tried.
         try_pos: (u32, u32),
-        /// Minimum position
+
+        /// The minimum position.
         min_pos: (u32, u32),
     },
-    /// The cell value is an error
+
+    /// The cell value is an error.
     CellError {
-        /// Cell value error
+        /// The cell error value.
         err: CellErrorType,
-        /// Cell position
+
+        /// The cell position.
         pos: (u32, u32),
     },
-    /// Unexpected end of row
+
+    /// Unexpected end of row.
     UnexpectedEndOfRow {
-        /// Cell position
+        /// The cell position.
         pos: (u32, u32),
     },
-    /// Required header not found
+
+    /// Required header not found.
     HeaderNotFound(String),
-    /// Serde specific error
+
+    /// Serde specific error.
     Custom(String),
 }
 
@@ -208,7 +215,7 @@ impl<'h, H: AsRef<str> + Clone + 'h> RangeDeserializerBuilder<'h, H> {
     }
 }
 
-impl<'h> RangeDeserializerBuilder<'h, &str> {
+impl RangeDeserializerBuilder<'_, &str> {
     /// Build a `RangeDeserializer` from this configuration and keep only selected headers
     /// from the specified deserialization struct.
     ///
@@ -249,7 +256,7 @@ impl<'h> RangeDeserializerBuilder<'h, &str> {
             fields: &'h mut Option<&'static [&'static str]>,
         }
 
-        impl<'de, 'h> Deserializer<'de> for StructFieldsDeserializer<'h> {
+        impl<'de> Deserializer<'de> for StructFieldsDeserializer<'_> {
             type Error = de::value::Error;
 
             fn deserialize_any<V>(self, _visitor: V) -> Result<V::Value, Self::Error>
@@ -646,7 +653,7 @@ pub struct DataDeserializer<'a> {
     pos: (u32, u32),
 }
 
-impl<'a, 'de> serde::Deserializer<'de> for DataDeserializer<'a> {
+impl<'de> serde::Deserializer<'de> for DataDeserializer<'_> {
     type Error = DeError;
 
     fn deserialize_any<V>(self, visitor: V) -> Result<V::Value, Self::Error>
