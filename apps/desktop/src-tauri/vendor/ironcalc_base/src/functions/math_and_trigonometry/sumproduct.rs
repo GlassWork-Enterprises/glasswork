@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. It marks its arguments, where COLUMN gives an array.
+// See ../../../PATCHES.md (patch 19). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use crate::{
     calc_result::CalcResult,
     expressions::{
@@ -27,7 +32,11 @@ impl<'a> Model<'a> {
         let mut ref_cols: Option<usize> = None;
 
         for arg in args {
-            let arr = match self.eval_to_array(arg, cell) {
+            // GlassWork patch 19: COLUMN gives an array in here.
+            let in_sumproduct = std::mem::replace(&mut self.in_sumproduct, true);
+            let evaluated = self.eval_to_array(arg, cell);
+            self.in_sumproduct = in_sumproduct;
+            let arr = match evaluated {
                 Ok(a) => a,
                 Err(e) => return e,
             };

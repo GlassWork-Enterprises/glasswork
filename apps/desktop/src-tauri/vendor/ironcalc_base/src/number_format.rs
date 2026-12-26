@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. It adds `number_to_text`.
+// See ../PATCHES.md (patch 17). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use crate::{
     formatter::{self, format::Formatted},
     locale::get_locale,
@@ -159,6 +164,51 @@ pub fn to_precision_str(value: f64, precision: usize) -> String {
     text.to_string()
 }
 
+/// GlassWork patch 17: a number as Excel writes it into text, as in `A1&""`.
+///
+/// At most 15 significant digits. Plain digits while they fit: numbers from
+/// 1E+20 up, and small ones that would need more than 20 characters, use
+/// scientific notation with a two-digit exponent (`1E+21`,
+/// `3.33333333333333E-05`). The two limits are the ones Apache POI's
+/// `NumberToTextConverter` records from Excel.
+pub(crate) fn number_to_text(value: f64) -> String {
+    if !value.is_finite() {
+        return format!("{value}");
+    }
+    // Most numbers are whole, and an integer prints fastest. It also prints
+    // negative zero as "0".
+    if value.fract() == 0.0 && value.abs() < 1e15 {
+        return format!("{}", value as i64);
+    }
+    // "-1.23400000000000e-5": sign, 15 digits and exponent, already rounded
+    let scientific = format!("{:.14e}", value.abs());
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let digits = mantissa.replace('.', "");
+    let digits = digits.trim_end_matches('0');
+    let sign = if value < 0.0 { "-" } else { "" };
+
+    // "0." and the zeros before the first digit
+    let small_length = 1 + exponent.unsigned_abs() as usize + digits.len();
+    if exponent >= 20 || (exponent < 0 && small_length > 20) {
+        let (first, rest) = digits.split_at(1);
+        let point = if rest.is_empty() { "" } else { "." };
+        let exponent_sign = if exponent < 0 { '-' } else { '+' };
+        let exponent = exponent.unsigned_abs();
+        return format!("{sign}{first}{point}{rest}E{exponent_sign}{exponent:02}");
+    }
+    if exponent < 0 {
+        let zeros = "0".repeat(exponent.unsigned_abs() as usize - 1);
+        return format!("{sign}0.{zeros}{digits}");
+    }
+    let whole = exponent as usize + 1;
+    if digits.len() <= whole {
+        return format!("{sign}{digits:0<whole$}");
+    }
+    let (integer, fraction) = digits.split_at(whole);
+    format!("{sign}{integer}.{fraction}")
+}
+
 pub fn format_number(value: f64, format_code: &str, locale: &str) -> Formatted {
     let locale = match get_locale(locale) {
         Ok(l) => l,
@@ -197,6 +247,41 @@ mod tests {
         assert_eq!(get_num_fmt(25, &[]), "general");
         // Out-of-range falls back to "general" too.
         assert_eq!(get_num_fmt(500, &[]), "general");
+    }
+
+    // GlassWork patch 17. The expected texts are among those Apache POI records
+    // from Excel, except the last three.
+    #[test]
+    fn numbers_convert_to_text_as_in_excel() {
+        for (value, text) in [
+            (0.0, "0"),
+            (-0.0, "0"),
+            (1.0, "1"),
+            (756.0, "756"),
+            (7.56, "7.56"),
+            (123.45678901234568, "123.456789012346"),
+            (1.2345678901234568E-5, "1.23456789012346E-05"),
+            (1.2345678901234567E-4, "0.000123456789012346"),
+            (1.23456789E-5, "0.0000123456789"),
+            (5.6789012345E-8, "0.000000056789012345"),
+            (5.67890123456E-8, "5.67890123456E-08"),
+            (2.0E-50, "2E-50"),
+            (1.2345678901234567E14, "123456789012346"),
+            (1.2345678901234568E15, "1234567890123460"),
+            (1.2345678901234567E19, "12345678901234600000"),
+            (-1.2345678901234567E19, "-12345678901234600000"),
+            (1.2345678901234568E20, "1.23456789012346E+20"),
+            (999999.9999999999, "1000000"),
+            (9.999999999999999E20, "1E+21"),
+            (9.999999999999999E-19, "0.000000000000000001"),
+            (9.999999999999999E-20, "1E-19"),
+            (-9.999999999999999E-9, "-0.00000001"),
+            (0.1 + 0.2, "0.3"),
+            (1.0 / 3.0, "0.333333333333333"),
+            (1E21, "1E+21"),
+        ] {
+            assert_eq!(number_to_text(value), text, "{value:e}");
+        }
     }
 
     // A workbook-defined `numFmt` still wins over the default table.

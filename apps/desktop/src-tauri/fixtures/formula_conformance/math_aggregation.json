@@ -141,7 +141,7 @@
         "value": 170.0
       }
     },
-    "known_fail": true
+    "known_fail": false
   },
   {
     "name": "countif_text_match",
@@ -382,6 +382,460 @@
     "expect": {
       "cell": "A1",
       "formatted": "$1,234.50"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_direct_text_is_value_error",
+    "cells": {
+      "Z1": "=MAX(1,\"a\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#VALUE!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "min_direct_text_is_value_error",
+    "cells": {
+      "Z1": "=MIN(1,\"a\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#VALUE!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_counts_direct_numeric_text",
+    "cells": {
+      "Z1": "=MAX(1,\"5\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 5.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_counts_direct_boolean",
+    "cells": {
+      "Z1": "=MAX(0,TRUE)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 1.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "min_counts_direct_boolean",
+    "cells": {
+      "Z1": "=MIN(1,FALSE)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 0.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_ignores_referenced_text",
+    "cells": {
+      "A1": "a",
+      "Z1": "=MAX(1,A1)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 1.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "min_ignores_referenced_text",
+    "cells": {
+      "A1": "a",
+      "Z1": "=MIN(1,A1)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 1.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_ignores_referenced_boolean",
+    "cells": {
+      "A1": "TRUE",
+      "Z1": "=MAX(0,A1)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 0.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_ignores_text_and_booleans_in_range",
+    "cells": {
+      "A1": "a",
+      "A2": "TRUE",
+      "A3": "-2",
+      "Z1": "=MAX(A1:A3)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -2.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_ignores_text_and_booleans_in_array",
+    "cells": {
+      "Z1": "=MAX({-1,\"a\",TRUE,\"5\"})"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -1.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_ignores_text_returned_by_index",
+    "cells": {
+      "A1": "a",
+      "A2": "3",
+      "Z1": "=MAX(1,INDEX(A1:A2,1))"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 1.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_without_numbers_is_zero",
+    "cells": {
+      "A1": "a",
+      "Z1": "=MAX(A1:A2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 0.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "min_without_numbers_is_zero",
+    "cells": {
+      "A1": "a",
+      "Z1": "=MIN(A1:A2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 0.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "iferror_sees_exp_overflow",
+    "cells": {
+      "Z1": "=IFERROR(EXP(1000),\"e\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "e"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "iferror_sees_sum_overflow",
+    "cells": {
+      "Z1": "=IFERROR(SUM(1E308,1E308),\"e\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "e"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "iferror_sees_product_overflow",
+    "cells": {
+      "Z1": "=IFERROR(PRODUCT(1E308,10),\"e\")"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "text",
+        "value": "e"
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "overflow_is_num_error",
+    "cells": {
+      "Z1": "=EXP(1000)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#NUM!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_propagates_overflow",
+    "cells": {
+      "Z1": "=MAX(5,EXP(1000))"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#NUM!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "min_propagates_overflow",
+    "cells": {
+      "Z1": "=MIN(5,EXP(1000))"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#NUM!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "max_propagates_overflow_from_a_cell",
+    "cells": {
+      "A1": "=EXP(1000)",
+      "A2": "5",
+      "Z1": "=MAX(A1:A2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "error": "#NUM!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "iferror_sees_overflow_inside_an_array",
+    "cells": {
+      "Z1": "=SUM(IFERROR(EXP({1000,0}),5))"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 6.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "round_half_despite_binary_noise",
+    "cells": {
+      "Z1": "=ROUND(1.005,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 1.01
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "round_negative_half_away_from_zero",
+    "cells": {
+      "Z1": "=ROUND(-1.005,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -1.01
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "round_negative_number_negative_digits",
+    "cells": {
+      "Z1": "=ROUND(-1250,-2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -1300.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "roundup_away_from_zero",
+    "cells": {
+      "Z1": "=ROUNDUP(-1.001,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -1.01
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "roundup_leaves_a_rounded_number",
+    "cells": {
+      "Z1": "=ROUNDUP(2.03,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 2.03
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "rounddown_toward_zero",
+    "cells": {
+      "Z1": "=ROUNDDOWN(-1.009,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -1.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "rounddown_leaves_a_rounded_number",
+    "cells": {
+      "Z1": "=ROUNDDOWN(2.03,2)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 2.03
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "sumproduct_double_minus_condition",
+    "cells": {
+      "A1": "1",
+      "B1": "2",
+      "C1": "3",
+      "Z1": "=SUMPRODUCT(--(A1:C1=2),A1:C1)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 2.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "sumproduct_double_minus_counts",
+    "cells": {
+      "A1": "1",
+      "B1": "2",
+      "C1": "3",
+      "Z1": "=SUMPRODUCT(--(A1:C1>1))"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 2.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "sum_of_negated_range",
+    "cells": {
+      "A1": "1",
+      "B1": "2",
+      "C1": "3",
+      "Z1": "=SUM(-A1:C1)"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": -6.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "subtract_negative_cell",
+    "cells": {
+      "A1": "1",
+      "B1": "2",
+      "C1": "3",
+      "Z1": "=C1--A1"
+    },
+    "expect": {
+      "cell": "Z1",
+      "value": {
+        "kind": "number",
+        "value": 4.0
+      }
     },
     "known_fail": false
   }

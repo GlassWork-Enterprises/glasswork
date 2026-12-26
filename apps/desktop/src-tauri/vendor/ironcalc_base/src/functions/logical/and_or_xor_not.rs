@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. AND, OR and XOR reject text given directly.
+// See ../../../PATCHES.md (patch 15). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use crate::{
     calc_result::CalcResult,
     expressions::{
@@ -52,7 +57,9 @@ impl<'a> Model<'a> {
     /// - Number: 0 is FALSE, all other values are TRUE.
     /// - Range: Each cell in the range is evaluated as if they were individual arguments with some caveats
     /// - Empty arg: FALSE
-    /// - Empty cell & String: Ignored, behaves exactly like the argument wasn't passed in at all
+    /// - Empty cell: Ignored, behaves exactly like the argument wasn't passed in at all
+    /// - String: Ignored if it comes from a reference or an array. Given directly, "TRUE" and
+    ///   "FALSE" are converted and any other text is a #VALUE! error
     /// - Error: Propagated
     ///
     /// If no arguments are provided, or all arguments are ignored, the function returns a #VALUE! error
@@ -121,12 +128,13 @@ impl<'a> Model<'a> {
                 }
                 error @ CalcResult::Error { .. } => return error,
                 CalcResult::EmptyArg => result = Some(result.unwrap_or(false)),
-                // Strings are ignored unless they are "TRUE" or "FALSE" (case insensitive). EXCEPT if the string value
-                // comes from a reference, in which case it is always ignored regardless of its value.
-                CalcResult::String(..) => {
-                    if !matches!(arg, Node::ReferenceKind { .. }) {
-                        if let Ok(f) = self.get_boolean(arg, cell) {
-                            result = Some(fold_fn(result, f));
+                // GlassWork patch 15: text from a reference is ignored, whatever it says. Text given
+                // directly has to be "TRUE" or "FALSE" (case insensitive).
+                value @ CalcResult::String(_) => {
+                    if !self.comes_from_reference(arg, cell) {
+                        match self.cast_to_bool(value, cell) {
+                            Ok(f) => result = Some(fold_fn(result, f)),
+                            Err(error) => return error,
                         }
                     }
                 }

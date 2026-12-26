@@ -1,6 +1,6 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. It registers GlassWork's tests; see
-// ../../PATCHES.md (patches 13 and 14). Redistributed under the MIT license,
+// ../../PATCHES.md (patch 13 onwards). Redistributed under the MIT license,
 // elected from upstream's "MIT OR Apache-2.0" offer.
 
 mod conditional_formatting;
@@ -31,6 +31,7 @@ mod test_fn_count;
 mod test_fn_depreciation;
 mod test_fn_financial_simple;
 mod test_forecast;
+mod test_formula_semantics;
 mod test_statistical_functions;
 // FIXME: These tests are failing
 // mod test_fn_datevalue_datedif;

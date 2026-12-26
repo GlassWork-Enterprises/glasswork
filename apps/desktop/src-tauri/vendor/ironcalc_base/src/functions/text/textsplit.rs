@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. Numbers become text at 15 digits.
+// See ../../../PATCHES.md (patch 17). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use crate::{
     calc_result::CalcResult,
     expressions::{
@@ -6,6 +11,7 @@ use crate::{
         types::CellReferenceIndex,
     },
     model::Model,
+    number_format::number_to_text,
 };
 
 impl<'a> Model<'a> {
@@ -185,7 +191,7 @@ impl<'a> Model<'a> {
         let result = self.evaluate_node_in_context(node, cell);
         match result {
             CalcResult::String(s) => Ok(vec![s]),
-            CalcResult::Number(n) => Ok(vec![n.to_string()]),
+            CalcResult::Number(n) => Ok(vec![number_to_text(n)]),
             CalcResult::EmptyArg | CalcResult::EmptyCell => Ok(vec![]),
             CalcResult::Array(arr) => {
                 let mut delims = Vec::new();
@@ -193,7 +199,7 @@ impl<'a> Model<'a> {
                     for item in row {
                         match item {
                             ArrayNode::String(s) => delims.push(s),
-                            ArrayNode::Number(n) => delims.push(n.to_string()),
+                            ArrayNode::Number(n) => delims.push(number_to_text(n)),
                             ArrayNode::Empty => {}
                             _ => {
                                 return Err(CalcResult::new_error(
@@ -214,7 +220,7 @@ impl<'a> Model<'a> {
                     for item in row {
                         match item {
                             ArrayNode::String(s) => delims.push(s),
-                            ArrayNode::Number(n) => delims.push(n.to_string()),
+                            ArrayNode::Number(n) => delims.push(number_to_text(n)),
                             ArrayNode::Empty => {}
                             _ => {
                                 return Err(CalcResult::new_error(

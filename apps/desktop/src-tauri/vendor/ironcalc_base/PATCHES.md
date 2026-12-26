@@ -16,7 +16,7 @@ notice travel with the code. Keep the election if the fork stays patched.
 GlassWork carries the engine patches below, each marked in its files.
 Patches 1, 2 and 5 are tested through the host adapter
 (`src/calc/ironcalc_engine.rs`); patches 3 and 4 by tests inside this crate;
-patches 7, 13 and 14 by both.
+patches 7, 13, 14 and later ones by both.
 
 1. **Incremental evaluation API** (`src/model.rs`).
    `Model::evaluate_dirty_cells` invalidates and recursively evaluates a
@@ -161,6 +161,79 @@ patches 7, 13 and 14 by both.
     power is `#DIV/0!`; 0^0 and overflow are `#NUM!`. Upstream 0.9.1 also
     types `^`, but reports overflow as `#DIV/0!`.
 
+15. **Text given directly to a function is not ignored** (`src/cast.rs`,
+    `src/functions/math_and_trigonometry/mathematical.rs`,
+    `src/functions/logical/and_or_xor_not.rs`). Upstream skipped it as if it
+    came from a cell, so `MAX(1,"a")` was 1 and `OR("x",TRUE)` was TRUE.
+    MAX and MIN now convert direct booleans and numeric text and reject other
+    text with `#VALUE!`; AND, OR and XOR reject text other than "TRUE" and
+    "FALSE". Text and booleans read from a reference or an array are still
+    ignored, also through a defined name, `@`, INDEX, OFFSET, INDIRECT,
+    CHOOSE, XLOOKUP, IF, IFS or SWITCH (`Model::comes_from_reference`). A LET
+    or LAMBDA variable counts as a reference, as its origin is not recorded.
+    AND and OR still stop at the first deciding argument, so `OR(TRUE,"x")`
+    is TRUE where Excel reports `#VALUE!`. MAX and MIN share one body, adapted
+    from IronCalc 0.9.1.
+
+16. **A function result that is not finite is an error**
+    (`src/functions/mod.rs`, `src/calc_result.rs`,
+    `src/functions/math_and_trigonometry/mathematical.rs`). Patch 14 covers
+    operators; functions still returned infinity and NaN as numbers, so
+    `IFERROR(EXP(1000),"e")` showed `#NUM!` and `MAX(5,EXP(1000))` was 0.
+    `Model::evaluate_function`, which every function call goes through, now
+    turns such a result into `#NUM!`, also element by element in an array.
+    MAX and MIN return 0 only when there were no numbers.
+
+17. **Numbers become text at 15 significant digits** (`src/number_format.rs`,
+    `src/cast.rs`, `src/functions/text/`, `src/functions/database.rs`,
+    `src/functions/lookup_and_reference/xmatch.rs`,
+    `src/functions/engineering/complex.rs`). Upstream printed every digit, so
+    `1/3&""` had 16 decimals, `0.1+0.2&""` was `0.30000000000000004` and
+    `1E21&""` was written out. `number_to_text` replaces each copy of that
+    conversion: `&`, CONCAT, CONCATENATE, TEXTJOIN, LEN, TRIM, UNICODE,
+    TEXTSPLIT, ARRAYTOTEXT, XMATCH's regex mode, number headers in the database
+    functions, and every function that asks for text. The existing
+    `to_precision_str` was not enough: it writes `1e21` and `1e-5`. The points
+    where scientific notation starts are those Apache POI records from Excel.
+    Stored numbers and formula text do not change; complex-number functions
+    read a number argument directly, so it keeps its digits. As in Excel, a
+    criterion built with `&`, such as `">="&A1`, now carries 15 digits.
+
+18. **TEXTJOIN, ROUND and XLOOKUP** (`src/functions/text/common.rs`,
+    `src/functions/math_and_trigonometry/mathematical.rs`,
+    `src/functions/xlookup.rs`, `src/functions/spill_functions.rs`).
+    TEXTJOIN with ignore-empty on now also skips empty text, whether typed or
+    from a cell or array, and accepts array arguments, which were `#N/IMPL!`.
+    ROUND, ROUNDUP and ROUNDDOWN take the scaled value at 15 significant
+    digits, so `ROUND(1.005,2)` is 1.01 and `ROUNDDOWN(2.03,2)` stays 2.03;
+    adapted from IronCalc 0.9.1, but negative digits multiply by an exact
+    power of ten, and a position past the 15th digit leaves the number alone.
+    TRUNC is unpatched. XLOOKUP accepted only ranges and returned `#N/A` for
+    anything else, ignoring if-not-found; its lookup and return arguments may
+    now each be a range or an array. Its search code is unchanged.
+
+19. **COLUMN of several columns in SUMPRODUCT** (`src/model.rs`,
+    `src/new_empty.rs`, `src/functions/math_and_trigonometry/sumproduct.rs`,
+    `src/functions/lookup_and_reference/mod.rs`). COLUMN gave only the first
+    column of a wide reference, so `SUMPRODUCT(COLUMN(A1:C1))` was 1, not 6.
+    Inside a SUMPRODUCT argument it is now a row with each column number; `@`
+    and referenced cells still give one value. IronCalc 0.9.1 returns the array
+    everywhere, but 0.8.3 rejects arrays as single-value arguments, as in
+    `INDEX(A1:C1,1,COLUMN(B1:C1))`, so elsewhere COLUMN still gives the first
+    column. ROW has the same limit and is unpatched. A function that takes no
+    array, such as MOD, is `#N/IMPL!` over such a COLUMN in SUMPRODUCT.
+
+20. **Unary minus and results of IFS and SWITCH** (`src/model.rs`,
+    `src/expressions/parser/mod.rs`, `src/expressions/parser/stringify.rs`,
+    `src/expressions/parser/static_analysis.rs`). The parser dropped every pair
+    of minus signs, from the formula text too, so `SUMPRODUCT(--(A1:C1=2),A1:C1)`
+    was 0. Each minus is now kept, as in IronCalc 0.9.1, and unary minus and `%`
+    work on each element of an array, which was `#N/IMPL!`. IFS and SWITCH were
+    declared to return one value, so `IFS(TRUE,A1:C1)` was `#VALUE!`, or a panic
+    in debug builds; they now spill like IF. Moving a formula
+    (`move_formula.rs`, which the host does not use) still loses some
+    parentheses, as upstream does.
+
 Prefer upstreaming each patch and removing it from this fork when a
 compatible release contains the behavior.
 
@@ -172,24 +245,45 @@ without being listed here, when a modified Rust source lacks the GlassWork
 notice at its top, or when a listed file no longer differs.
 
 - `src/formatter/format.rs` — patch 9 and its unit regressions.
-- `src/model.rs` — patches 1, 2 and 14.
+- `src/model.rs` — patches 1, 2, 14, 19 and 20.
+- `src/new_empty.rs` — patch 19.
+- `src/functions/math_and_trigonometry/sumproduct.rs` — patch 19.
+- `src/functions/lookup_and_reference/mod.rs` — patch 19.
 - `src/functions/util.rs` — patch 8 and its unit regressions.
 - `src/functions/financial/financial_util.rs` — patch 11 and its unit regressions; retains the earlier IRR invalid-root guard.
 - `src/expressions/utils/mod.rs` — patch 3, plus unit assertions.
 - `src/formatter/lexer.rs` — patches 4 and 5.
 - `src/expressions/lexer/ranges.rs` — patch 6.
 - `src/expressions/lexer/test/test_ranges.rs` — tests for patch 6.
-- `src/expressions/parser/stringify.rs` — patches 7 and 13.
+- `src/expressions/parser/stringify.rs` — patches 7, 13 and 20.
+- `src/expressions/parser/mod.rs` — patch 20.
 - `src/expressions/parser/tests/test_print_round_trip.rs` — added: tests for
   patch 13.
 - `src/expressions/parser/tests/test_stringify.rs` — patch 13; upstream's
   `1 + (3+5)` case now keeps its parentheses.
 - `src/expressions/parser/tests/mod.rs` — registers patch 13's tests.
 - `src/arithmetic.rs` — patch 14.
-- `src/functions/math_and_trigonometry/mathematical.rs` — patch 14.
+- `src/functions/math_and_trigonometry/mathematical.rs` — patches 14 to 16
+  and 18.
+- `src/functions/mod.rs` — patch 16.
+- `src/calc_result.rs` — patch 16.
+- `src/cast.rs` — patches 15 and 17.
+- `src/number_format.rs` — patch 17 and its unit regression.
+- `src/functions/text/common.rs` — patches 17 and 18.
+- `src/functions/xlookup.rs` — patch 18.
+- `src/functions/spill_functions.rs` — patch 18.
+- `src/functions/text/textsplit.rs` — patch 17.
+- `src/functions/text/arraytotext.rs` — patch 17.
+- `src/functions/lookup_and_reference/xmatch.rs` — patch 17.
+- `src/functions/database.rs` — patch 17.
+- `src/functions/engineering/complex.rs` — patch 17.
+- `src/functions/logical/and_or_xor_not.rs` — patch 15.
+- `src/test/test_fn_or_xor.rs` — patch 15; upstream's `OR("",TRUE)`,
+  `OR("",FALSE)` and the XOR pair now expect `#VALUE!`.
+- `src/test/test_formula_semantics.rs` — added: tests from patch 15 on.
 - `src/test/test_operator_semantics.rs` — added: tests for patches 13 and 14.
 - `src/test/mod.rs` — registers them.
-- `src/expressions/parser/static_analysis.rs` — patch 10.
+- `src/expressions/parser/static_analysis.rs` — patches 10 and 20.
 - `src/test/test_actions.rs` — tests for patch 7; upstream's
   `test_delete_columns` FIXME now asserts Excel's `SUM(D4:K4)`.
 - `src/test/test_sheets.rs` — test for patch 3.

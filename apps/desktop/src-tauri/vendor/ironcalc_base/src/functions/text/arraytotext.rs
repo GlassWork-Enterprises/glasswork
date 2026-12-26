@@ -1,9 +1,15 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. Numbers become text at 15 digits.
+// See ../../../PATCHES.md (patch 17). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 // DOLLAR, FIXED, NUMBERVALUE, PROPER, REPLACE, ARRAYTOTEXT
 
 use crate::{
     calc_result::CalcResult,
     expressions::{parser::ArrayNode, parser::Node, token::Error, types::CellReferenceIndex},
     model::Model,
+    number_format::number_to_text,
 };
 
 impl<'a> Model<'a> {
@@ -86,13 +92,7 @@ impl<'a> Model<'a> {
 
 fn format_array_value(node: &ArrayNode, strict: bool) -> String {
     match node {
-        ArrayNode::Number(n) => {
-            if *n == n.floor() && n.abs() < 1e15 {
-                format!("{}", *n as i64)
-            } else {
-                format!("{}", n)
-            }
-        }
+        ArrayNode::Number(n) => number_to_text(*n),
         ArrayNode::Boolean(b) => {
             if *b {
                 "TRUE".to_string()

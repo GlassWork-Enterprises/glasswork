@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. It adds `CalcResult::with_finite_numbers`.
+// See ../PATCHES.md (patch 16). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use std::cmp::Ordering;
 
 use crate::expressions::{parser::ArrayNode, token::Error, types::CellReferenceIndex};
@@ -45,6 +50,27 @@ impl CalcResult {
     }
     pub fn is_error(&self) -> bool {
         matches!(self, CalcResult::Error { .. })
+    }
+
+    /// GlassWork patch 16: a number that is not finite, alone or in an array,
+    /// becomes `#NUM!`, which IFERROR and ISERROR can see.
+    pub(crate) fn with_finite_numbers(self, origin: CellReferenceIndex) -> CalcResult {
+        match self {
+            CalcResult::Number(value) if !value.is_finite() => CalcResult::new_error(
+                Error::NUM,
+                origin,
+                "Result is not a finite number".to_string(),
+            ),
+            CalcResult::Array(mut array) => {
+                for node in array.iter_mut().flatten() {
+                    if matches!(node, ArrayNode::Number(value) if !value.is_finite()) {
+                        *node = ArrayNode::Error(Error::NUM);
+                    }
+                }
+                CalcResult::Array(array)
+            }
+            other => other,
+        }
     }
 }
 

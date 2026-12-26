@@ -1,6 +1,7 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
-// upstream IronCalc Base 0.8.3. POWER shares its rules with the `^` operator.
-// See ../../../PATCHES.md (patch 14). Redistributed under the MIT license,
+// upstream IronCalc Base 0.8.3. POWER shares its rules with the `^` operator,
+// MAX and MIN convert values given directly, and ROUND, ROUNDUP and ROUNDDOWN
+// round at 15 digits. See ../../../PATCHES.md (patches 14 to 16 and 18). Redistributed under the MIT license,
 // elected from upstream's "MIT OR Apache-2.0" offer.
 
 use crate::arithmetic::power;
@@ -15,72 +16,77 @@ use crate::{
 };
 use std::f64::consts::PI;
 
+/// How ROUND, ROUNDUP and ROUNDDOWN round.
+#[derive(Clone, Copy)]
+enum Rounding {
+    Nearest,
+    AwayFromZero,
+    TowardZero,
+}
+
+/// GlassWork patch 18: `value` (already at 15 significant digits) rounded at
+/// `digits` decimals, a whole number, negative for tens, hundreds, ...
+///
+/// The scaled value is taken at 15 significant digits before rounding, so
+/// binary noise does not cross a rounding boundary: 1.005 * 100 is
+/// 100.49999999999999, and ROUND(1.005,2) is 1.01. Adapted from
+/// `round_to_digits` in IronCalc 0.9.1.
+fn round_result(value: f64, digits: f64, mode: Rounding) -> CalcResult {
+    // A power of ten above 1 is exact (up to 1E22); its inverse is not.
+    let unit = 10f64.powf(digits.abs());
+    let scaled = if digits < 0.0 {
+        value / unit
+    } else {
+        value * unit
+    };
+    // Also when the product overflows
+    if digits >= 0.0 && scaled.abs() >= 1e15 {
+        // Every one of the 15 digits is before the rounding position.
+        return CalcResult::Number(value);
+    }
+    let scaled = to_precision(scaled, 15);
+    let rounded = match mode {
+        Rounding::Nearest => scaled.round(),
+        Rounding::AwayFromZero if value > 0.0 => scaled.ceil(),
+        Rounding::AwayFromZero => scaled.floor(),
+        Rounding::TowardZero => scaled.trunc(),
+    };
+    if rounded == 0.0 {
+        return CalcResult::Number(0.0);
+    }
+    CalcResult::Number(if digits < 0.0 {
+        rounded * unit
+    } else {
+        rounded / unit
+    })
+}
+
 impl<'a> Model<'a> {
     pub(crate) fn fn_min(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        let mut result = f64::NAN;
-        for arg in args {
-            match self.evaluate_node_in_context(arg, cell) {
-                CalcResult::Number(value) => result = value.min(result),
-                CalcResult::Range { left, right } => {
-                    if left.sheet != right.sheet {
-                        return CalcResult::new_error(
-                            Error::VALUE,
-                            cell,
-                            "Ranges are in different sheets".to_string(),
-                        );
-                    }
-                    for row in left.row..(right.row + 1) {
-                        for column in left.column..(right.column + 1) {
-                            match self.evaluate_cell(CellReferenceIndex {
-                                sheet: left.sheet,
-                                row,
-                                column,
-                            }) {
-                                CalcResult::Number(value) => {
-                                    result = value.min(result);
-                                }
-                                error @ CalcResult::Error { .. } => return error,
-                                _ => {
-                                    // We ignore booleans and strings
-                                }
-                            }
-                        }
-                    }
-                }
-                CalcResult::Array(array) => {
-                    for row in array {
-                        for node in row {
-                            match node {
-                                ArrayNode::Number(value) => result = value.min(result),
-                                ArrayNode::Error(error) => {
-                                    return CalcResult::Error {
-                                        error,
-                                        origin: cell,
-                                        message: String::new(),
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                }
-                error @ CalcResult::Error { .. } => return error,
-                _ => {
-                    // We ignore booleans and strings
-                }
-            };
-        }
-        if result.is_nan() || result.is_infinite() {
-            return CalcResult::Number(0.0);
-        }
-        CalcResult::Number(result)
+        self.min_or_max(args, cell, f64::min)
     }
 
     pub(crate) fn fn_max(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+        self.min_or_max(args, cell, f64::max)
+    }
+
+    /// GlassWork patch 15: MIN and MAX, where `pick` chooses between two numbers.
+    ///
+    /// In references and arrays only numbers count; text and booleans are
+    /// ignored. A value given directly must be a number: booleans and text that
+    /// reads as a number are converted, and any other text is an error.
+    /// Adapted from IronCalc 0.9.1, which shares one body in the same way.
+    fn min_or_max(
+        &mut self,
+        args: &[Node],
+        cell: CellReferenceIndex,
+        pick: fn(f64, f64) -> f64,
+    ) -> CalcResult {
+        // `f64::min` and `f64::max` return the other operand when one is NaN.
         let mut result = f64::NAN;
         for arg in args {
             match self.evaluate_node_in_context(arg, cell) {
-                CalcResult::Number(value) => result = value.max(result),
+                CalcResult::Number(value) => result = pick(value, result),
                 CalcResult::Range { left, right } => {
                     if left.sheet != right.sheet {
                         return CalcResult::new_error(
@@ -97,7 +103,7 @@ impl<'a> Model<'a> {
                                 column,
                             }) {
                                 CalcResult::Number(value) => {
-                                    result = value.max(result);
+                                    result = pick(value, result);
                                 }
                                 error @ CalcResult::Error { .. } => return error,
                                 _ => {
@@ -111,7 +117,7 @@ impl<'a> Model<'a> {
                     for row in array {
                         for node in row {
                             match node {
-                                ArrayNode::Number(value) => result = value.max(result),
+                                ArrayNode::Number(value) => result = pick(value, result),
                                 ArrayNode::Error(error) => {
                                     return CalcResult::Error {
                                         error,
@@ -125,12 +131,29 @@ impl<'a> Model<'a> {
                     }
                 }
                 error @ CalcResult::Error { .. } => return error,
-                _ => {
-                    // We ignore booleans and strings
+                value @ (CalcResult::Boolean(_) | CalcResult::String(_)) => {
+                    if self.comes_from_reference(arg, cell) {
+                        continue;
+                    }
+                    match self.cast_to_number(value, cell) {
+                        Ok(value) if value.is_finite() => result = pick(value, result),
+                        // Rust reads "inf" and "nan" as numbers; Excel does not.
+                        Ok(_) => {
+                            return CalcResult::new_error(
+                                Error::VALUE,
+                                cell,
+                                "Expecting number".to_string(),
+                            )
+                        }
+                        Err(error) => return error,
+                    }
                 }
+                CalcResult::EmptyCell | CalcResult::EmptyArg | CalcResult::Lambda(_) => {}
             };
         }
-        if result.is_nan() || result.is_infinite() {
+        // Still NaN: there were no numbers. Infinity stays, to become `#NUM!`
+        // (patch 16).
+        if result.is_nan() {
             return CalcResult::Number(0.0);
         }
         CalcResult::Number(result)
@@ -645,8 +668,7 @@ impl<'a> Model<'a> {
             }
             Err(s) => return s,
         };
-        let scale = 10.0_f64.powf(number_of_digits);
-        CalcResult::Number((value * scale).round() / scale)
+        round_result(value, number_of_digits, Rounding::Nearest)
     }
 
     pub(crate) fn fn_roundup(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
@@ -667,12 +689,7 @@ impl<'a> Model<'a> {
             }
             Err(s) => return s,
         };
-        let scale = 10.0_f64.powf(number_of_digits);
-        if value > 0.0 {
-            CalcResult::Number((value * scale).ceil() / scale)
-        } else {
-            CalcResult::Number((value * scale).floor() / scale)
-        }
+        round_result(value, number_of_digits, Rounding::AwayFromZero)
     }
 
     pub(crate) fn fn_rounddown(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
@@ -693,12 +710,7 @@ impl<'a> Model<'a> {
             }
             Err(s) => return s,
         };
-        let scale = 10.0_f64.powf(number_of_digits);
-        if value > 0.0 {
-            CalcResult::Number((value * scale).floor() / scale)
-        } else {
-            CalcResult::Number((value * scale).ceil() / scale)
-        }
+        round_result(value, number_of_digits, Rounding::TowardZero)
     }
 
     // (number, divisor)

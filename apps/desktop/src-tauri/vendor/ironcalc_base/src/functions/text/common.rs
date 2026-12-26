@@ -1,3 +1,9 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. Numbers become text at 15 digits,
+// and TEXTJOIN skips empty text and reads arrays.
+// See ../../../PATCHES.md (patches 17 and 18). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use crate::{
     arithmetic::bcast_idx,
     calc_result::CalcResult,
@@ -14,7 +20,7 @@ use crate::{
         util::from_wildcard_to_regex,
     },
     model::Model,
-    number_format::to_precision,
+    number_format::{number_to_text, to_precision},
 };
 
 /// A LEFT/RIGHT/MID argument: a single scalar value or a 2-D array of values.
@@ -207,7 +213,7 @@ impl<'a> Model<'a> {
         for arg in args {
             match self.evaluate_node_in_context(arg, cell) {
                 CalcResult::String(value) => result = format!("{result}{value}"),
-                CalcResult::Number(value) => result = format!("{result}{value}"),
+                CalcResult::Number(value) => result.push_str(&number_to_text(value)),
                 CalcResult::EmptyCell | CalcResult::EmptyArg => {}
                 CalcResult::Boolean(value) => {
                     if value {
@@ -235,7 +241,9 @@ impl<'a> Model<'a> {
                                 CalcResult::String(value) => {
                                     result = format!("{result}{value}");
                                 }
-                                CalcResult::Number(value) => result = format!("{result}{value}"),
+                                CalcResult::Number(value) => {
+                                    result.push_str(&number_to_text(value))
+                                }
                                 CalcResult::Boolean(value) => {
                                     if value {
                                         result = format!("{result}TRUE");
@@ -469,7 +477,7 @@ impl<'a> Model<'a> {
     pub(crate) fn fn_len(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
         if args.len() == 1 {
             let s = match self.evaluate_node_in_context(&args[0], cell) {
-                CalcResult::Number(v) => format!("{v}"),
+                CalcResult::Number(v) => number_to_text(v),
                 CalcResult::String(v) => v,
                 CalcResult::Boolean(b) => {
                     if b {
@@ -504,7 +512,7 @@ impl<'a> Model<'a> {
     pub(crate) fn fn_trim(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
         if args.len() == 1 {
             let s = match self.evaluate_node_in_context(&args[0], cell) {
-                CalcResult::Number(v) => format!("{v}"),
+                CalcResult::Number(v) => number_to_text(v),
                 CalcResult::String(v) => v,
                 CalcResult::Boolean(b) => {
                     if b {
@@ -584,7 +592,7 @@ impl<'a> Model<'a> {
     pub(crate) fn fn_unicode(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
         if args.len() == 1 {
             let s = match self.evaluate_node_in_context(&args[0], cell) {
-                CalcResult::Number(v) => format!("{v}"),
+                CalcResult::Number(v) => number_to_text(v),
                 CalcResult::String(v) => v,
                 CalcResult::Boolean(b) => {
                     if b {
@@ -986,7 +994,7 @@ impl<'a> Model<'a> {
         let mut values = Vec::new();
         for arg in &args[2..] {
             match self.evaluate_node_in_context(arg, cell) {
-                CalcResult::Number(value) => values.push(format!("{value}")),
+                CalcResult::Number(value) => values.push(number_to_text(value)),
                 CalcResult::Range { left, right } => {
                     if left.sheet != right.sheet {
                         return CalcResult::new_error(
@@ -1031,7 +1039,7 @@ impl<'a> Model<'a> {
                                 column,
                             }) {
                                 CalcResult::Number(value) => {
-                                    values.push(format!("{value}"));
+                                    values.push(number_to_text(value));
                                 }
                                 CalcResult::String(value) => values.push(value),
                                 CalcResult::Boolean(value) => {
@@ -1041,11 +1049,7 @@ impl<'a> Model<'a> {
                                         values.push("FALSE".to_string())
                                     }
                                 }
-                                CalcResult::EmptyCell => {
-                                    if !ignore_empty {
-                                        values.push("".to_string())
-                                    }
-                                }
+                                CalcResult::EmptyCell => values.push("".to_string()),
                                 error @ CalcResult::Error { .. } => return error,
                                 CalcResult::EmptyArg | CalcResult::Range { .. } => {}
                                 CalcResult::Array(_) | CalcResult::Lambda(_) => {
@@ -1068,13 +1072,23 @@ impl<'a> Model<'a> {
                         values.push("FALSE".to_string())
                     }
                 }
-                CalcResult::EmptyCell => {
-                    if !ignore_empty {
-                        values.push("".to_string())
+                CalcResult::EmptyCell => values.push("".to_string()),
+                CalcResult::EmptyArg => {}
+                CalcResult::Array(array) => {
+                    for node in array.iter().flatten() {
+                        match array_node_to_string(node) {
+                            Ok(value) => values.push(value),
+                            Err(error) => {
+                                return CalcResult::new_error(
+                                    error,
+                                    cell,
+                                    "Error in array".to_string(),
+                                )
+                            }
+                        }
                     }
                 }
-                CalcResult::EmptyArg => {}
-                CalcResult::Array(_) | CalcResult::Lambda(_) => {
+                CalcResult::Lambda(_) => {
                     return CalcResult::Error {
                         error: Error::NIMPL,
                         origin: cell,
@@ -1082,6 +1096,10 @@ impl<'a> Model<'a> {
                     }
                 }
             };
+        }
+        // GlassWork patch 18: empty text counts as empty, wherever it came from.
+        if ignore_empty {
+            values.retain(|value| !value.is_empty());
         }
         let result = values.join(&delimiter);
         CalcResult::String(result)

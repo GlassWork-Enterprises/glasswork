@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. A number argument is not converted to text first.
+// See ../../../PATCHES.md (patch 17). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use std::fmt;
 
 use crate::{
@@ -188,7 +193,11 @@ impl<'a> Model<'a> {
         node: &Node,
         cell: CellReferenceIndex,
     ) -> Result<(f64, f64, Suffix), CalcResult> {
-        let value = self.get_string(node, cell)?;
+        // GlassWork patch 17: a number keeps every digit; only text is parsed.
+        let value = match self.evaluate_node_in_context(node, cell) {
+            CalcResult::Number(x) => return Ok((x, 0.0, Suffix::I)),
+            other => self.cast_to_string(other, cell)?,
+        };
         if value.is_empty() {
             return Ok((0.0, 0.0, Suffix::I));
         }

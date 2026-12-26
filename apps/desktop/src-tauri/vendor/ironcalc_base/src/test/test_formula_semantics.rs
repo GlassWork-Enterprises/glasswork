@@ -1,0 +1,430 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3, which does not have it; see
+// ../../PATCHES.md (patch 15 onwards).
+#![allow(clippy::unwrap_used)]
+
+use crate::test::util::new_empty_model;
+
+/// Evaluates each formula in its own cell (column Z) beside the given inputs
+/// and compares what the cell shows.
+fn check(inputs: &[(&str, &str)], cases: &[(&str, &str)]) {
+    let mut model = new_empty_model();
+    for (cell, value) in inputs {
+        model._set(cell, value);
+    }
+    for (index, (formula, _)) in cases.iter().enumerate() {
+        model._set(&format!("Z{}", index + 1), formula);
+    }
+    model.evaluate();
+    let mut failures = Vec::new();
+    for (index, (formula, expected)) in cases.iter().enumerate() {
+        let actual = model._get_text(&format!("Z{}", index + 1));
+        if actual != *expected {
+            failures.push(format!("{formula}: expected {expected}, got {actual}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+// Patch 15
+
+const REFERENCED_TEXT: &[(&str, &str)] = &[
+    ("A1", "a"),
+    ("A2", "TRUE"),
+    ("A3", "'5"),
+    ("A4", "2"),
+    ("A5", "'TRUE"),
+];
+
+#[test]
+fn max_and_min_convert_direct_arguments() {
+    check(
+        &[],
+        &[
+            (r#"=MAX(1,"a")"#, "#VALUE!"),
+            (r#"=MIN(1,"a")"#, "#VALUE!"),
+            (r#"=MAX(1,"")"#, "#VALUE!"),
+            (r#"=MAX(1,"nan")"#, "#VALUE!"),
+            (r#"=MAX(1,"inf")"#, "#VALUE!"),
+            (r#"=MAX(1,"5")"#, "5"),
+            (r#"=MIN(1,"-5")"#, "-5"),
+            ("=MAX(0,TRUE)", "1"),
+            ("=MIN(1,FALSE)", "0"),
+            ("=MAX(0,2>1)", "1"),
+            (r#"=MAX(1,"a"&"b")"#, "#VALUE!"),
+            (r#"=MAX(1,IF(TRUE,"a",A1))"#, "#VALUE!"),
+            ("=MAX()", "0"),
+        ],
+    );
+}
+
+#[test]
+fn max_and_min_ignore_referenced_text_and_booleans() {
+    check(
+        REFERENCED_TEXT,
+        &[
+            ("=MAX(1,A1)", "1"),
+            ("=MIN(1,A1)", "1"),
+            ("=MAX(0,A2)", "0"),
+            ("=MAX(1,A3)", "1"),
+            ("=MAX(A1:A5)", "2"),
+            ("=MIN(A1:A5)", "2"),
+            (r#"=MAX({1,"a",TRUE,"5"})"#, "1"),
+            // No numbers at all
+            ("=MAX(A1)", "0"),
+            ("=MIN(A1:A3)", "0"),
+            (r#"=MAX({"a"})"#, "0"),
+            // Functions and operators that return a reference
+            ("=MAX(1,INDEX(A1:A5,1))", "1"),
+            ("=MAX(1,OFFSET(A4,-3,0))", "1"),
+            ("=MAX(1,INDIRECT(\"A1\"))", "1"),
+            ("=MAX(1,CHOOSE(2,5,A1))", "1"),
+            ("=MAX(1,IF(TRUE,A1,5))", "1"),
+            ("=MAX(1,IF(FALSE,5,A1))", "1"),
+            ("=MAX(1,XLOOKUP(2,A4:A4,A1:A1))", "1"),
+            ("=MAX(1,LET(x,A1,MAX(3,x)))", "3"),
+            ("=MAX(1,1/0)", "#DIV/0!"),
+        ],
+    );
+}
+
+#[test]
+fn defined_names_count_as_references() {
+    let mut model = new_empty_model();
+    model._set("A1", "a");
+    model
+        .new_defined_name("label", None, "Sheet1!$A$1")
+        .unwrap();
+    model._set("B1", "=MAX(1,label)");
+    model._set("B2", "=OR(label,TRUE)");
+    model.evaluate();
+    assert_eq!(model._get_text("B1"), *"1");
+    assert_eq!(model._get_text("B2"), *"TRUE");
+}
+
+#[test]
+fn and_or_xor_reject_direct_text() {
+    check(
+        REFERENCED_TEXT,
+        &[
+            (r#"=OR("x",TRUE)"#, "#VALUE!"),
+            (r#"=AND("x",TRUE)"#, "#VALUE!"),
+            (r#"=XOR("x",TRUE)"#, "#VALUE!"),
+            (r#"=AND(TRUE,"x")"#, "#VALUE!"),
+            (r#"=OR("true",FALSE)"#, "TRUE"),
+            (r#"=AND("FALSE",TRUE)"#, "FALSE"),
+            // Referenced text is ignored, whatever it says
+            ("=OR(A1,TRUE)", "TRUE"),
+            ("=AND(A1,TRUE)", "TRUE"),
+            ("=XOR(A1,TRUE)", "TRUE"),
+            ("=OR(A5,FALSE)", "FALSE"),
+            ("=AND(A1:A2)", "TRUE"),
+            ("=OR(INDEX(A1:A5,1),TRUE)", "TRUE"),
+            (r#"=AND({"x",TRUE})"#, "TRUE"),
+            ("=AND(A1)", "#VALUE!"),
+        ],
+    );
+}
+
+// Patch 16
+
+#[test]
+fn function_results_that_overflow_are_errors() {
+    check(
+        &[("A1", "=EXP(1000)"), ("A2", "1"), ("A3", "1E308")],
+        &[
+            (r#"=IFERROR(EXP(1000),"e")"#, "e"),
+            (r#"=IFERROR(SUM(1E308,1E308),"e")"#, "e"),
+            (r#"=IFERROR(PRODUCT(1E308,10),"e")"#, "e"),
+            ("=EXP(1000)", "#NUM!"),
+            ("=ISERROR(EXP(1000))", "TRUE"),
+            ("=ISNUMBER(EXP(1000))", "FALSE"),
+            ("=MAX(5,EXP(1000))", "#NUM!"),
+            ("=MIN(5,EXP(1000))", "#NUM!"),
+            ("=MAX(A1:A2)", "#NUM!"),
+            ("=SUM(A3,A3)", "#NUM!"),
+            ("=COUNT(A1:A2)", "1"),
+            // Element by element in arrays
+            (r#"=SUM(IFERROR(EXP({1000,0}),5))"#, "6"),
+            ("=MAX(EXP({0,1000}))", "#NUM!"),
+            ("=EXP(0)", "1"),
+        ],
+    );
+}
+
+#[test]
+fn one_overflowing_element_leaves_the_others() {
+    let mut model = new_empty_model();
+    model._set("A1", "=EXP({0,1000,0})");
+    model.evaluate();
+    assert_eq!(model._get_text("A1"), *"1");
+    assert_eq!(model._get_text("B1"), *"#NUM!");
+    assert_eq!(model._get_text("C1"), *"1");
+}
+
+// Patch 17
+
+#[test]
+fn numbers_become_text_at_fifteen_digits() {
+    check(
+        &[("A1", "=1/3"), ("A2", "=0.1+0.2"), ("A3", "x")],
+        &[
+            (r#"=1/3&"""#, "0.333333333333333"),
+            (r#"=0.1+0.2&"""#, "0.3"),
+            (r#"=1E21&"""#, "1E+21"),
+            (r#"=-1/3&"""#, "-0.333333333333333"),
+            (r#"=0.00001&"""#, "0.00001"),
+            (r#"=1/30000&"""#, "3.33333333333333E-05"),
+            (r#"=-0&"""#, "0"),
+            (r#"=1234567&"""#, "1234567"),
+            ("=A1&A3", "0.333333333333333x"),
+            (
+                r#"=CONCAT(A1,"|",A1:A2)"#,
+                "0.333333333333333|0.3333333333333330.3",
+            ),
+            ("=CONCATENATE(1/3,A3)", "0.333333333333333x"),
+            (
+                r#"=TEXTJOIN("|",TRUE,1/3,A1:A2)"#,
+                "0.333333333333333|0.333333333333333|0.3",
+            ),
+            ("=LEN(1/3)", "17"),
+            ("=LEFT(0.1+0.2,5)", "0.3"),
+            ("=TRIM(0.1+0.2)", "0.3"),
+            ("=VALUETOTEXT(0.1+0.2)", "0.3"),
+            ("=ARRAYTOTEXT(A1:A2)", "0.333333333333333, 0.3"),
+            ("=UPPER(1/3)", "0.333333333333333"),
+            (r#"=INDEX({1,2}/3&"",1)"#, "0.333333333333333"),
+            ("=SUBSTITUTE(1/3,\".\",\",\")", "0,333333333333333"),
+            // Functions that read the text back
+            ("=NUMBERVALUE(1/30000)*30000", "1"),
+            ("=IMREAL(1/3)=1/3", "TRUE"),
+            ("=IMCOS(1/30000)", "0.999999999444444"),
+            // The number itself is unchanged
+            ("=A1*3=1", "TRUE"),
+            ("=A1-0.333333333333333>0", "TRUE"),
+        ],
+    );
+}
+
+#[test]
+fn text_conversion_leaves_values_and_formulas_alone() {
+    let mut model = new_empty_model();
+    model._set("A1", "0.12345678901234567");
+    model._set("A2", "=A1&\"\"");
+    model.evaluate();
+    assert_eq!(
+        model.get_cell_value_by_ref("Sheet1!A1"),
+        Ok(crate::cell::CellValue::Number(0.12345678901234567))
+    );
+    assert_eq!(model._get_formula("A2"), "=A1&\"\"");
+    assert_eq!(model._get_text("A2"), *"0.123456789012346");
+}
+
+// Patch 18
+
+#[test]
+fn textjoin_skips_empty_text() {
+    check(
+        &[("A1", "a"), ("A2", "=\"\""), ("A4", "b"), ("B1", "=\"\"")],
+        &[
+            (r#"=TEXTJOIN("-",TRUE,"a","","b")"#, "a-b"),
+            (r#"=TEXTJOIN("-",FALSE,"a","","b")"#, "a--b"),
+            (r#"=TEXTJOIN("-",TRUE,A1:A4)"#, "a-b"),
+            (r#"=TEXTJOIN("-",FALSE,A1:A4)"#, "a---b"),
+            (r#"=TEXTJOIN("-",TRUE,A1,B1,A4)"#, "a-b"),
+            (r#"=TEXTJOIN("-",TRUE,{"a","","b"})"#, "a-b"),
+            (r#"=TEXTJOIN("-",FALSE,{"a","","b"})"#, "a--b"),
+            (r#"=TEXTJOIN("-",TRUE,{"a",1;TRUE,"b"})"#, "a-1-TRUE-b"),
+            (r#"=TEXTJOIN("-",TRUE,{"a",#N/A})"#, "#N/A"),
+            (r#"=TEXTJOIN("-",TRUE,IF(A1:A4="a","x",""))"#, "x"),
+            (r#"=TEXTJOIN("-",TRUE,"","")"#, ""),
+            ("=TEXTJOIN(\"|\",TRUE,TEXTSPLIT(\"a0.3b\",0.1+0.2))", "a|b"),
+        ],
+    );
+}
+
+#[test]
+fn rounding_uses_fifteen_digits() {
+    check(
+        &[],
+        &[
+            ("=ROUND(1.005,2)=1.01", "TRUE"),
+            ("=ROUND(-1.005,2)=-1.01", "TRUE"),
+            ("=ROUND(2.675,2)=2.68", "TRUE"),
+            ("=ROUND(1.0049,2)=1", "TRUE"),
+            ("=ROUND(2.5,0)", "3"),
+            ("=ROUND(-2.5,0)", "-3"),
+            ("=ROUND(1250,-2)", "1300"),
+            ("=ROUND(-1250,-2)", "-1300"),
+            ("=ROUND(1249,-2)", "1200"),
+            ("=ROUND(4,-1)", "0"),
+            ("=ROUND(5,-400)", "0"),
+            ("=ROUND(1.5,400)", "1.5"),
+            ("=ROUNDUP(1.001,2)=1.01", "TRUE"),
+            ("=ROUNDUP(-1.001,2)=-1.01", "TRUE"),
+            ("=ROUNDUP(1.1,1)=1.1", "TRUE"),
+            ("=ROUNDUP(2.03,2)=2.03", "TRUE"),
+            ("=ROUNDUP(1201,-2)", "1300"),
+            ("=ROUNDUP(0,2)", "0"),
+            ("=ROUNDDOWN(1.009,2)=1", "TRUE"),
+            ("=ROUNDDOWN(-1.009,2)=-1", "TRUE"),
+            ("=ROUNDDOWN(2.03,2)=2.03", "TRUE"),
+            ("=ROUNDDOWN(-2.03,2)=-2.03", "TRUE"),
+            ("=ROUNDDOWN(1299,-2)", "1200"),
+        ],
+    );
+}
+
+#[test]
+fn xlookup_reads_arrays() {
+    check(
+        &[
+            ("A1", "1"),
+            ("A2", "2"),
+            ("A3", "3"),
+            ("B1", "x"),
+            ("B2", "y"),
+            ("B3", "z"),
+        ],
+        &[
+            (r#"=XLOOKUP(9,{1,2,3},{4,5,6},"none")"#, "none"),
+            (r#"=XLOOKUP(2.5,{1,2,3},{4,5,6},"none",-1)"#, "5"),
+            (r#"=XLOOKUP(2.5,{1,2,3},{4,5,6},"none",1)"#, "6"),
+            ("=XLOOKUP(2,{1,2,3},{4,5,6})", "5"),
+            ("=XLOOKUP(9,{1,2,3},{4,5,6})", "#N/A"),
+            ("=XLOOKUP(2,{1;2;3},{4;5;6})", "5"),
+            (r#"=XLOOKUP("b*",{"ab","bc"},{1,2},,2)"#, "2"),
+            ("=XLOOKUP(1,{1,2,1},{4,5,6},,0,-1)", "6"),
+            ("=XLOOKUP(2,{1,2,3},{4,5,6},,0,2)", "5"),
+            ("=XLOOKUP(2,{3,2,1},{4,5,6},,0,-2)", "5"),
+            (r#"=XLOOKUP(2.5,{1,2,3},{4,5,6},"none",0,2)"#, "none"),
+            // Different shapes
+            ("=XLOOKUP(2,{1,2,3},{4,5})", "#VALUE!"),
+            ("=XLOOKUP(2,{1,2,3},{4;5;6})", "#VALUE!"),
+            // An array beside a range, both ways round
+            ("=XLOOKUP(2,A1:A3,{4;5;6})", "5"),
+            ("=XLOOKUP(2,{1;2;3},B1:B3)", "y"),
+            // A calculated array
+            ("=XLOOKUP(4,A1:A3*2,B1:B3)", "y"),
+            (r#"=XLOOKUP(9,A1:A3,B1:B3,"none")"#, "none"),
+            ("=XLOOKUP(1,{1,2},{#DIV/0!,3})", "#DIV/0!"),
+        ],
+    );
+}
+
+// Patch 19
+
+#[test]
+fn column_of_a_wide_reference_is_an_array_in_sumproduct() {
+    check(
+        &[
+            ("A1", "1"),
+            ("B1", "2"),
+            ("C1", "3"),
+            ("A2", "=COLUMN(A1:C1)"),
+        ],
+        &[
+            ("=SUMPRODUCT(COLUMN(INDEX(A1:C1,1,0)))", "6"),
+            (
+                "=SUMPRODUCT({10,20,30}*2^(COLUMN(INDEX(A1:C1,1,0))-1))",
+                "170",
+            ),
+            ("=SUMPRODUCT(COLUMN(A1:C1))", "6"),
+            ("=SUMPRODUCT(A1:C1,COLUMN(A1:C1))", "14"),
+            ("=SUMPRODUCT((COLUMN(A1:C1)>1)*A1:C1)", "5"),
+            // One column is one number
+            ("=SUMPRODUCT(COLUMN(C1:C3))", "3"),
+            ("=SUMPRODUCT(COLUMN())", "26"),
+            // `@` asks for one value, and a referenced cell keeps its own
+            ("=SUMPRODUCT(@COLUMN(B1:C1))", "2"),
+            ("=SUMPRODUCT(A2)", "1"),
+        ],
+    );
+}
+
+#[test]
+fn column_outside_sumproduct_is_one_number() {
+    check(
+        &[("A1", "1"), ("B1", "2"), ("C1", "3")],
+        &[
+            ("=COLUMN(C1)", "3"),
+            ("=COLUMN(B1:C1)", "2"),
+            ("=COLUMN()", "26"),
+            ("=INDEX(A1:C1,1,COLUMN(B1:C1))", "2"),
+            ("=IFS(TRUE,COLUMN(B1:C1))", "2"),
+            ("=SUMPRODUCT(COLUMN(A1:C1))+COLUMN(B1:C1)", "8"),
+        ],
+    );
+}
+
+#[test]
+fn unary_minus_makes_numbers_of_each_element() {
+    check(
+        &[
+            ("A1", "1"),
+            ("B1", "2"),
+            ("C1", "3"),
+            ("A2", "'5"),
+            ("B2", "TRUE"),
+        ],
+        &[
+            ("=SUMPRODUCT(--(A1:C1=2),A1:C1)", "2"),
+            ("=SUMPRODUCT(--(A1:C1>1))", "2"),
+            ("=SUMPRODUCT(--(COLUMN(A1:C1)=2),A1:C1)", "2"),
+            ("=SUM(--(A1:C1>1))", "2"),
+            ("=SUM(-A1:C1)", "-6"),
+            ("=SUM({100,200}%)", "3"),
+            ("=SUM(--{1,\"a\"})", "#VALUE!"),
+            // One value
+            ("=ISNUMBER(--A2)", "TRUE"),
+            ("=--A2", "5"),
+            ("=--B2", "1"),
+            ("=---A1", "-1"),
+            ("=1--A1", "2"),
+            ("=--\"a\"", "#VALUE!"),
+            ("=-INDEX(A1:C1,1,2)", "-2"),
+            // A plus still changes nothing
+            ("=ISTEXT(+A2)", "TRUE"),
+        ],
+    );
+}
+
+#[test]
+fn double_minus_stays_in_the_formula() {
+    let mut model = new_empty_model();
+    model._set("A5", "=SUMPRODUCT(--(A1:C1=2),A1:C1)");
+    model.evaluate();
+    assert_eq!(
+        model._get_formula("A5"),
+        "=SUMPRODUCT(--(A1:C1=2),A1:C1)".to_string()
+    );
+}
+
+#[test]
+fn ifs_and_switch_can_return_a_range() {
+    for formula in [
+        "=IFS(TRUE,A1:C1)",
+        "=IFS(FALSE,1,TRUE,{1,2,3})",
+        "=SWITCH(1,1,A1:C1)",
+        "=SWITCH(2,1,0,A1:C1)",
+        "=-IFS(TRUE,-A1:C1)",
+        "=IFS(TRUE,INDEX(A1:C1,1,0))",
+    ] {
+        let mut model = new_empty_model();
+        model._set("A1", "1");
+        model._set("B1", "2");
+        model._set("C1", "3");
+        model._set("E5", formula);
+        model.evaluate();
+        let shown = ["E5", "F5", "G5", "H5"].map(|cell| model._get_text(cell));
+        assert_eq!(shown, ["1", "2", "3", ""], "{formula}");
+    }
+    check(
+        &[("A1", "1"), ("B1", "2")],
+        &[
+            ("=IFS(A1=2,\"x\",TRUE,B1)", "2"),
+            ("=SWITCH(A1,1,\"one\",\"other\")", "one"),
+            ("=SUM(IFS(TRUE,A1:B1))", "3"),
+        ],
+    );
+}

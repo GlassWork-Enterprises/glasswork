@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. A function result that is not a finite number
+// is an error. See ../../PATCHES.md (patch 16). Redistributed under the MIT
+// license, elected from upstream's "MIT OR Apache-2.0" offer.
+
 use std::array::IntoIter;
 
 use crate::{
@@ -2296,7 +2301,19 @@ impl Function {
 }
 
 impl<'a> Model<'a> {
+    /// GlassWork patch 16: every function's result passes through here, so one
+    /// check turns infinity and NaN into `#NUM!`.
     pub(crate) fn evaluate_function(
+        &mut self,
+        kind: &Function,
+        args: &[Node],
+        cell: CellReferenceIndex,
+    ) -> CalcResult {
+        self.dispatch_function(kind, args, cell)
+            .with_finite_numbers(cell)
+    }
+
+    fn dispatch_function(
         &mut self,
         kind: &Function,
         args: &[Node],

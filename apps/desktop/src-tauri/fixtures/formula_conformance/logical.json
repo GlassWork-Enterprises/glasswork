@@ -82,5 +82,71 @@
     "cells": { "A1": "=SWITCH(9,1,\"one\",\"other\")" },
     "expect": { "cell": "A1", "value": { "kind": "text", "value": "other" } },
     "known_fail": false
+  },
+  {
+    "name": "or_direct_text_is_value_error",
+    "cells": { "Z1": "=OR(\"x\",TRUE)" },
+    "expect": { "cell": "Z1", "error": "#VALUE!" },
+    "known_fail": false
+  },
+  {
+    "name": "and_direct_text_is_value_error",
+    "cells": { "Z1": "=AND(\"x\",TRUE)" },
+    "expect": { "cell": "Z1", "error": "#VALUE!" },
+    "known_fail": false
+  },
+  {
+    "name": "xor_direct_text_is_value_error",
+    "cells": { "Z1": "=XOR(\"x\",TRUE)" },
+    "expect": { "cell": "Z1", "error": "#VALUE!" },
+    "known_fail": false
+  },
+  {
+    "name": "or_accepts_direct_logical_text",
+    "cells": { "Z1": "=OR(\"true\",FALSE)" },
+    "expect": { "cell": "Z1", "value": { "kind": "bool", "value": true } },
+    "known_fail": false
+  },
+  {
+    "name": "or_ignores_referenced_text",
+    "cells": { "A1": "x", "Z1": "=OR(A1,TRUE)" },
+    "expect": { "cell": "Z1", "value": { "kind": "bool", "value": true } },
+    "known_fail": false
+  },
+  {
+    "name": "and_ignores_referenced_text",
+    "cells": { "A1": "x", "Z1": "=AND(A1,TRUE)" },
+    "expect": { "cell": "Z1", "value": { "kind": "bool", "value": true } },
+    "known_fail": false
+  },
+  {
+    "name": "xor_ignores_referenced_text",
+    "cells": { "A1": "x", "Z1": "=XOR(A1,TRUE)" },
+    "expect": { "cell": "Z1", "value": { "kind": "bool", "value": true } },
+    "known_fail": false
+  },
+  {
+    "name": "double_minus_turns_boolean_into_number",
+    "cells": { "Z1": "=--TRUE" },
+    "expect": { "cell": "Z1", "value": { "kind": "number", "value": 1.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "ifs_returns_range",
+    "cells": { "A1": "1", "B1": "2", "C1": "3", "Z1": "=SUM(IFS(TRUE,A1:C1))" },
+    "expect": { "cell": "Z1", "value": { "kind": "number", "value": 6.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "ifs_spills_range",
+    "cells": { "A1": "1", "B1": "2", "C1": "3", "Z1": "=IFS(TRUE,B1:C1)" },
+    "expect": { "cell": "Z1", "value": { "kind": "number", "value": 2.0 } },
+    "known_fail": false
+  },
+  {
+    "name": "switch_spills_range",
+    "cells": { "A1": "1", "B1": "2", "C1": "3", "Z1": "=SWITCH(1,1,B1:C1)" },
+    "expect": { "cell": "Z1", "value": { "kind": "number", "value": 2.0 } },
+    "known_fail": false
   }
 ]

@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. COLUMN of a wide reference is an array in SUMPRODUCT.
+// See ../../../PATCHES.md (patch 19). Redistributed under the MIT license,
+// elected from upstream's "MIT OR Apache-2.0" offer.
+
 use crate::calc_result::Range;
 use crate::cast::{calc_result_to_array_node, NumberOrArray};
 use crate::constants::{LAST_COLUMN, LAST_ROW};
@@ -723,7 +728,9 @@ impl<'a> Model<'a> {
 
     // COLUMN([reference])
     // If reference is not present returns the column of the present cell.
-    // Otherwise returns the column number of reference
+    // Otherwise returns the column number of reference. GlassWork patch 19: inside
+    // SUMPRODUCT, a reference that spans several columns gives a row with each
+    // number, as IronCalc 0.9.1 does everywhere.
     pub(crate) fn fn_column(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
         if args.len() > 1 {
             return CalcResult::new_args_number_error(cell);
@@ -733,7 +740,16 @@ impl<'a> Model<'a> {
         }
 
         match self.get_reference(&args[0], cell) {
-            Ok(range) => CalcResult::Number(range.left.column as f64),
+            Ok(range) => {
+                let first = range.left.column.min(range.right.column);
+                let last = range.left.column.max(range.right.column);
+                if !self.in_sumproduct || first == last {
+                    return CalcResult::Number(range.left.column as f64);
+                }
+                CalcResult::Array(vec![(first..=last)
+                    .map(|column| ArrayNode::Number(column as f64))
+                    .collect()])
+            }
             Err(s) => s,
         }
     }
