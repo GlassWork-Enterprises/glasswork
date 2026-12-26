@@ -70,21 +70,29 @@ named `GlassWork v<version> (UNVERIFIED)` (or `(UNSIGNED TEST BUILD)`).
 The `publish-release` job is the only publisher, and it runs only for a
 tag push (`git push origin v<version>`). It starts after
 `tauri-release` has built, uploaded and passed all of its checks:
-signing, notarization, updater signatures and the packaged smoke. A failed Mac build blocks it. Then it:
+signing, notarization, updater signatures and the packaged smoke. The Mac
+job fingerprints the unique local DMG, updater archive and signature before
+checking them, then proves those files stayed unchanged. It downloads the
+four canonical draft assets, checks the manifest and update signatures, and
+compares the uploaded binaries and detached signature against the local
+ones. The resulting SHA-256 map of exact asset names and bytes appears in
+the job output and notice. A failed Mac build blocks publication. Then
+`publish-release`:
 
 1. waits in the `release` environment for your approval and rechecks
    its protection before publishing;
-2. checks that `latest.json` names this version and contains the two Mac
-   updater keys (`darwin-aarch64`, `darwin-x86_64`), plus only their optional
-   `-app` aliases, all pointing to the same release archive; it also checks
-   that the draft contains only one DMG, the archive, its signature and the
-   manifest;
-3. downloads the file each `latest.json` entry names and verifies the
-   entry's signature against it with the public key the app ships, as
-   every installed copy will;
+2. checks that the draft contains only the four recorded asset names:
+   one DMG, the Mac archive, its signature and `latest.json`. Downloads
+   all four, checks that the manifest names this version and contains the
+   two Mac updater keys (`darwin-aarch64`, `darwin-x86_64`), plus only their
+   optional `-app` aliases, all pointing to the same archive;
+3. verifies each manifest signature with the public key the app ships,
+   then checks all downloaded asset SHA-256 values against the exact Mac
+   job output. A same-name replacement, even a different archive validly
+   signed by the same updater key, cannot pass this check;
 4. renames the draft `GlassWork v<version>` and publishes it.
 
-Step 3 matters because only `latest.json` ships, and tauri-action never
+Both manifest and exact-byte checks matter because tauri-action never
 replaces a macOS entry the draft's `latest.json` already holds, while it
 does replace the archive that entry names
 ([`upload-version-json.ts`](https://github.com/tauri-apps/tauri-action/blob/v0/src/upload-version-json.ts)).
@@ -131,15 +139,29 @@ a passing release-policy check, and each protected job checks again before
 using signing credentials or publishing. No missing environment is
 silently created and trusted.
 
-**To release,** push the tag. While `publish-release` waits for your
-approval, run the clean-machine tests (step 11) on both an Apple Silicon
-Mac and an Intel Mac for the universal DMG from that draft. Check the site
-and the draft offer only the Mac download. Do not approve if either Mac
-test is missing or fails. Then approve. GitHub fails a job not approved within 30 days
+**To release,** push the reviewed tag. While `publish-release` waits for your
+approval, download the exact universal DMG from that tag-built draft and
+compare its SHA-256 (`shasum -a 256 <downloaded DMG>`) with the Mac job's
+**Checked draft asset SHA-256 map** notice. Run the clean-machine tests
+(step 11) on both an Apple Silicon Mac and an Intel Mac, using that same
+installer. Check the site and the draft offer only the Mac download.
+Do not approve if either Mac test is missing or fails. Don't replace
+or add assets: the publication job requires the four recorded assets,
+not a separate checksum file. Keep release-write permissions constrained;
+GitHub does not make download-and-publish a single atomic operation against
+another actor concurrently changing a draft.
+
+Update the draft **body only**, with the matching version's text from
+`docs/release/release-notes.md` at the exact tag commit (not an older draft
+or uncommitted working copy). Keep the draft and prerelease settings and
+the UNVERIFIED title; save the draft, do not press Publish. Read back the
+notes and confirm they describe the tested build. Then approve
+`publish-release` in Actions. GitHub fails a job not approved within 30 days
 ([GitHub: Controlling deployments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments)).
 A manual run is a test build, and its draft stays a draft. A tag push of
 the same commit reuses that draft but rebuilds the Mac installer and replaces
-its files, so certify the tag build's draft, not the manual one.
+its files, so certify the tag build's draft, not the manual one. If a rebuild
+runs, use its new asset digest map and test its exact installer again.
 
 ## Secrets
 

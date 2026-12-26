@@ -1207,18 +1207,76 @@ fn release_publishes_only_a_verified_mac_draft() {
     assert!(!policy_job.contains("secrets.APPLE_"));
     assert!(!policy_job.contains("secrets.TAURI_SIGNING_"));
     assert!(policy_job.contains("actions: read"));
-    let run_tests = "run: node --test .github/scripts/release-environment-guard.test.mjs";
-    for (name, job) in [("ci.yml", "test"), ("release.yml", "preflight-web")] {
-        assert!(
-            workflow_steps(&workflow_job(&workflow(name), job))
-                .iter()
-                .any(|(_, body)| body.trim() == run_tests),
-            "{name} must test the release environment guard"
-        );
+    for run_tests in [
+        "run: node --test .github/scripts/release-environment-guard.test.mjs",
+        "run: node --test .github/scripts/verify-release-assets.test.mjs",
+    ] {
+        for (name, job) in [("ci.yml", "test"), ("release.yml", "preflight-web")] {
+            assert!(
+                workflow_steps(&workflow_job(&workflow(name), job))
+                    .iter()
+                    .any(|(_, body)| body.trim() == run_tests),
+                "{name} must run {run_tests}"
+            );
+        }
     }
     let manifest = "node .github/scripts/verify-updater-signatures.mjs --manifest";
     let scope = "node .github/scripts/verify-mac-preview.mjs";
-    for needle in [guard_run, reviewer, scope, manifest] {
+    let inspect_assets = "node .github/scripts/verify-release-assets.mjs inspect";
+    let bind_assets = "node .github/scripts/verify-release-assets.mjs bind";
+    let check_draft = "node .github/scripts/verify-release-assets.mjs check-draft";
+    let match_assets = "node .github/scripts/verify-release-assets.mjs match";
+    let download_all = r#"--pattern latest.json --pattern '*.dmg' --pattern '*.app.tar.gz' --pattern '*.app.tar.gz.sig'"#;
+
+    assert!(position(&build, "uses: tauri-apps/tauri-action@") < position(&build, inspect_assets));
+    assert!(position(&build, inspect_assets) < position(&build, "codesign --verify --strict"));
+    assert!(
+        position(&build, inspect_assets)
+            < position(
+                &build,
+                "node .github/scripts/verify-updater-signatures.mjs apps/desktop"
+            )
+    );
+    assert!(position(&build, "scripts/unix-package-smoke.sh") < position(&build, bind_assets));
+    for step in [
+        "Verify macOS signing and notarization",
+        "Smoke packaged macOS release",
+    ] {
+        let check = workflow_step(&build, step);
+        assert!(check.contains("steps.local_assets.outputs.dmg_name"));
+        assert!(check.contains("$BUNDLE_DIR/dmg/$DMG_NAME"));
+    }
+    let binding = workflow_step(&build, "Bind checked release assets to the draft");
+    assert!(binding.contains("steps.local_assets.outputs.receipt"));
+    // Manual unsigned drafts carry a unique tag, but the manifest carries
+    // the actual version input, not the -unsigned.<run number> suffix.
+    assert!(binding.contains("expected_version=\"$RELEASE_VERSION\""));
+    let draft = "node .github/scripts/verify-release-assets.mjs draft";
+    assert!(binding.find(draft).unwrap() < binding.find(download_all).unwrap());
+    assert!(binding.find(download_all).unwrap() < binding.find(scope).unwrap());
+    assert!(binding.find(scope).unwrap() < binding.find(manifest).unwrap());
+    assert!(binding.find(manifest).unwrap() < binding.find(bind_assets).unwrap());
+    assert!(build_job.contains("asset_digests: ${{ steps.verified_assets.outputs.digests }}"));
+    assert!(binding.contains("digests=%s"));
+    assert!(binding.contains("$GITHUB_OUTPUT"));
+
+    let final_check = workflow_step(
+        &publish,
+        "Verify Mac-only draft, every update signature and checked asset",
+    );
+    assert!(final_check.contains("ASSET_DIGESTS: ${{ needs.tauri-release.outputs.asset_digests }}"));
+    assert!(final_check.find(check_draft).unwrap() < final_check.find(download_all).unwrap());
+    assert!(final_check.find(download_all).unwrap() < final_check.find(scope).unwrap());
+    assert!(final_check.find(scope).unwrap() < final_check.find(manifest).unwrap());
+    assert!(final_check.find(manifest).unwrap() < final_check.find(match_assets).unwrap());
+    for needle in [
+        guard_run,
+        reviewer,
+        scope,
+        manifest,
+        check_draft,
+        match_assets,
+    ] {
         assert!(
             position(&publish, needle) < position(&publish, undraft),
             "publish-release must run `{needle}` before it publishes"
