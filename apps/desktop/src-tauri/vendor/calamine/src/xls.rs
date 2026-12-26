@@ -1807,7 +1807,7 @@ fn is_shared_formula_cell(rgce: &[u8]) -> bool {
         return false;
     }
     let cce = read_u16(rgce) as usize;
-    cce > 0 && rgce.len() >= 2 + cce && rgce[2] == 0x01
+    cce == 5 && rgce.len() >= 2 + cce && rgce[2] == 0x01
 }
 
 /// Formula parsing
@@ -2866,6 +2866,9 @@ mod tests {
         // formula cell.
         let ptg_exp = [0x01, 0x09, 0x00, 0x0C, 0x00];
         assert!(is_shared_formula_cell(&cell_formula(&ptg_exp)));
+        let mut with_trailing_token = ptg_exp.to_vec();
+        with_trailing_token.push(0x03);
+        assert!(!is_shared_formula_cell(&cell_formula(&with_trailing_token)));
 
         // An ordinary reference isn't a shared formula cell.
         let token = ptg_ref_n(0x4C, 0, 0, true, true);

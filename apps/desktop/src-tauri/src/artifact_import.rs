@@ -1518,6 +1518,9 @@ pub(crate) fn parse_spreadsheet_workbook_model_with_progress(
                 if is_legacy_xls {
                     return Err(format!("Could not read XLS sheet {name}: {error}"));
                 }
+                if matches!(&workbook, calamine::Sheets::Xlsb(_)) {
+                    return Err(format!("Could not read XLSB sheet {name}: {error}. Save the workbook as XLSX in Excel or LibreOffice and try again."));
+                }
                 sheets.push(ImportedSpreadsheetSheet {
                     name,
                     rows: vec![vec![format!("Could not read sheet: {error}")]],
@@ -1607,9 +1610,7 @@ pub(crate) fn parse_spreadsheet_workbook_model_with_progress(
             formulas.extend(source_formulas);
             formulas
         } else {
-            workbook
-                .worksheet_formula(&name)
-                .ok()
+            crate::spreadsheet::compatibility_formula_range(&mut workbook, &name)?
                 .map(|range| spreadsheet_formula_map(&range))
                 .unwrap_or_default()
         };
@@ -2330,6 +2331,42 @@ pub(crate) fn format_from_path(path: &str) -> String {
 mod tests {
     use super::*;
     use crate::glass_slides::SlidesDocument;
+
+    #[test]
+    fn xlsb_compatibility_import_refuses_loss_and_preserves_ordinary_formulas() {
+        use crate::spreadsheet::{xlsb_fixture, FormulaKind};
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("Control.xlsb");
+        for kind in [
+            FormulaKind::Shared,
+            FormulaKind::SparseShared,
+            FormulaKind::Ordinary,
+        ] {
+            std::fs::write(&source, xlsb_fixture(kind)).unwrap();
+            let imported = parse_spreadsheet_workbook_model(source.to_str().unwrap()).unwrap();
+            assert_eq!(imported.sheets[0].formulas["B1"], "=A1+1");
+            assert_eq!(imported.sheets[0].formulas["B2"], "=A2+1");
+        }
+        for kind in [
+            FormulaKind::Array,
+            FormulaKind::Missing,
+            FormulaKind::WrongRow,
+            FormulaKind::WrongColumn,
+            FormulaKind::MissingExtra,
+            FormulaKind::Empty,
+            FormulaKind::Mixed,
+            FormulaKind::Unreadable,
+            FormulaKind::InvalidRow,
+        ] {
+            let source_bytes = xlsb_fixture(kind);
+            std::fs::write(&source, &source_bytes).unwrap();
+            let error = parse_spreadsheet_workbook_model(source.to_str().unwrap())
+                .err()
+                .expect("lossy XLSB must refuse");
+            assert!(error.contains("Save the workbook as XLSX"), "{error}");
+            assert_eq!(std::fs::read(&source).unwrap(), source_bytes);
+        }
+    }
 
     #[test]
     fn legacy_xls_cached_error_and_text_kinds_survive_unsupported_formula_export() {

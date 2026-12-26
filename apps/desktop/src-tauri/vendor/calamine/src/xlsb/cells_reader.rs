@@ -1,15 +1,16 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// calamine 0.40.0. See PATCHES.md for XLSB formula refusal.
 // SPDX-License-Identifier: MIT
 //
 // Copyright 2016-2026, Johann Tuffe.
 
+use std::collections::HashMap;
 use std::io::{Read, Seek};
-
-use log::debug;
 
 use crate::{
     datatype::DataRef,
     formats::{format_excel_f64_ref, format_excel_i64_ref, CellFormat},
-    utils::{read_f64, read_i32, read_u32, read_usize, SharedFormulaIndex},
+    utils::{read_f64, read_i32, read_u32, read_usize},
     Cell, CellErrorType, Dimensions, XlsbError,
 };
 
@@ -31,6 +32,8 @@ where
     row: u32,
     /// The column of the last cell record in the current row, if any.
     col: Option<u32>,
+    // A BrtShrFmla must immediately follow its own shared-formula anchor cell.
+    previous_anchor: Option<(u32, u32)>,
     is_1904: bool,
     dimensions: Dimensions,
     buf: Vec<u8>,
@@ -86,6 +89,7 @@ where
             typ: 0,
             row: 0,
             col: None,
+            previous_anchor: None,
             buf,
         })
     }
@@ -199,8 +203,11 @@ where
                     // BrtRowHdr
                     self.row = read_u32(&self.buf);
                     self.col = None;
-                    if self.row > 0x0010_0000 {
-                        return Ok(None); // invalid row
+                    if self.row > 1_048_575 {
+                        return Err(XlsbError::Unrecognized {
+                            typ: "BrtRowHdr row index",
+                            val: self.row.to_string(),
+                        });
                     }
                     continue;
                 }
@@ -218,16 +225,14 @@ where
     /// Each call returns the next cell in the worksheet that contains a
     /// formula, along with the formula text.
     ///
-    /// Formulas that were filled or copied across a range, and array
-    /// formulas, are returned as empty strings. Use
-    /// [`XlsbCellsReader::formulas`] to read all formulas with these cells
-    /// filled in.
+    /// Ordinary shared formulas are returned as empty strings here. Use
+    /// [`XlsbCellsReader::formulas`] to resolve them. Array formulas are refused.
     pub fn next_formula(&mut self) -> Result<Option<Cell<String>>, XlsbError> {
         loop {
             match self.next_formula_record()? {
                 None => return Ok(None),
                 Some(FormulaRecord::Cell(cell)) => return Ok(Some(cell)),
-                Some(FormulaRecord::SharedFormulaCell { pos }) => {
+                Some(FormulaRecord::SharedFormulaCell { pos, .. }) => {
                     return Ok(Some(Cell::new(pos, String::new())))
                 }
                 Some(FormulaRecord::SharedFormula { .. }) => continue,
@@ -240,50 +245,59 @@ where
     /// Returns every cell in the worksheet that contains a formula, along with
     /// the formula text, in row and column order.
     ///
-    /// Unlike [`XlsbCellsReader::next_formula`], formulas that were filled or
-    /// copied across a range, and array formulas, are returned for every cell
-    /// in the range.
+    /// Unlike [`XlsbCellsReader::next_formula`], ordinary formulas that were
+    /// filled or copied across a range are returned for every cell in the range.
+    /// Array formulas are refused rather than returned as ordinary formula text.
     pub fn formulas(&mut self) -> Result<Vec<Cell<String>>, XlsbError> {
-        // A shared or array formula is stored once, as a BrtShrFmla or
-        // BrtArrFmla record over a range, and each cell in the range holds a
-        // lone PtgExp pointing back to it. The shared formula follows the first
-        // cell, so the shared formula cells are collected in one pass and
-        // resolved at the end. Its tokens use the relative PtgRefN and PtgAreaN
+        // A shared formula is stored once as a BrtShrFmla record over a
+        // range, and each cell holds a lone PtgExp pointing back to it.
+        // The shared formula follows the first cell, so shared formula cells
+        // are collected in one pass and resolved at the end. Its tokens use
+        // the relative PtgRefN and PtgAreaN
         // forms, so it is decoded once per cell, anchored at that cell's
         // position.
         let mut cells = Vec::new();
-        let mut shared_formula_cells: Vec<(u32, u32)> = Vec::new();
-        let mut shared_formulas: Vec<(Dimensions, Vec<u8>)> = Vec::new();
+        let mut shared_formula_cells = Vec::new();
+        let mut shared_formulas = HashMap::new();
 
         while let Some(record) = self.next_formula_record()? {
             match record {
-                FormulaRecord::Cell(cell) => {
-                    if !cell.get_value().is_empty() {
-                        cells.push(cell);
+                FormulaRecord::Cell(cell) => cells.push(cell),
+                FormulaRecord::SharedFormulaCell { pos, anchor } => {
+                    shared_formula_cells.push((pos, anchor));
+                }
+                FormulaRecord::SharedFormula {
+                    anchor,
+                    range,
+                    rgce,
+                } => {
+                    if shared_formulas.insert(anchor, (range, rgce)).is_some() {
+                        return Err(XlsbError::Unrecognized {
+                            typ: "BrtShrFmla",
+                            val: "duplicate shared formula anchor".into(),
+                        });
                     }
                 }
-                FormulaRecord::SharedFormulaCell { pos } => shared_formula_cells.push(pos),
-                FormulaRecord::SharedFormula { range, rgce } => shared_formulas.push((range, rgce)),
             }
         }
 
-        let shared_formula_index =
-            SharedFormulaIndex::new(shared_formulas.iter().map(|(range, _)| range));
-        for pos in shared_formula_cells {
-            let Some(index) = shared_formula_index.find(pos) else {
-                continue;
+        // MS-XLSB PtgExp identifies the actual formula cell immediately
+        // preceding BrtShrFmla. A shared range can include non-formula cells,
+        // so its top-left position is not necessarily that anchor.
+        for (pos, anchor) in shared_formula_cells {
+            let unresolved = || XlsbError::UnresolvedSharedFormula {
+                row: pos.0,
+                column: pos.1,
             };
-
-            // Decode the shared formula anchored at this cell's position, and
-            // add the result if it isn't empty. If the shared formula can't be
-            // decoded, log the error and skip the cell, so that the other
-            // formulas on the sheet are still returned.
-            let rgce = &shared_formulas[index].1;
-            match parse_formula(rgce, self.extern_sheets, self.metadata_names, pos) {
-                Ok(formula) if !formula.is_empty() => cells.push(Cell::new(pos, formula)),
-                Ok(_) => {}
-                Err(e) => debug!("{e}"),
+            let (range, rgce) = shared_formulas.get(&anchor).ok_or_else(unresolved)?;
+            if !range.contains(pos.0, pos.1) {
+                return Err(unresolved());
             }
+            let formula = parse_formula(rgce, self.extern_sheets, self.metadata_names, pos)?;
+            if formula.is_empty() {
+                return Err(unresolved());
+            }
+            cells.push(Cell::new(pos, formula));
         }
 
         // Sort the cells into row and column order, as documented.
@@ -298,8 +312,9 @@ where
             self.typ = self.iter.read_type()?;
             let len = self.iter.fill_buffer(&mut self.buf)?;
             let record = &self.buf[..len];
+            let previous_anchor = self.previous_anchor.take();
 
-            let rgce = match self.typ {
+            let (rgce, extra) = match self.typ {
                 0x0008 => {
                     // BrtFmlaString
                     check_record_len("formula record length", len, 12)?;
@@ -318,20 +333,36 @@ where
                     // BrtRowHdr
                     check_record_len("cell record length", len, 4)?;
                     self.row = read_u32(&self.buf);
-                    if self.row > 0x0010_0000 {
-                        return Ok(None); // invalid row
+                    if self.row > 1_048_575 {
+                        return Err(XlsbError::Unrecognized {
+                            typ: "BrtRowHdr row index",
+                            val: self.row.to_string(),
+                        });
                     }
                     continue;
                 }
-                0x01AA | 0x01AB => {
-                    // BrtArrFmla | BrtShrFmla.
-                    // BrtArrFmla has a one-byte flags field between the range
-                    // and the token stream. BrtShrFmla doesn't.
-                    let offset = if self.typ == 0x01AA { 17 } else { 16 };
-                    match parse_shared_formula(record, offset) {
-                        Some(shared_formula) => return Ok(Some(shared_formula)),
-                        None => continue,
+                0x01AA => {
+                    // BrtArrFmla: array context and range are lost when a
+                    // formula is returned as independent per-cell text.
+                    return Err(XlsbError::UnsupportedArrayFormula);
+                }
+                0x01AB => {
+                    // BrtShrFmla: ordinary shared formula, safe to translate
+                    // relative to each cell. A missing definition is not safe.
+                    let malformed = || XlsbError::Unrecognized {
+                        typ: "BrtShrFmla",
+                        val: "malformed shared formula or missing preceding anchor".into(),
+                    };
+                    let anchor = previous_anchor.ok_or_else(malformed)?;
+                    let (range, rgce) = parse_shared_formula(record, 16).ok_or_else(malformed)?;
+                    if !range.contains(anchor.0, anchor.1) {
+                        return Err(malformed());
                     }
+                    return Ok(Some(FormulaRecord::SharedFormula {
+                        anchor,
+                        range,
+                        rgce,
+                    }));
                 }
                 // BrtEndSheetData marks the end of the sheet's cell data.
                 0x0092 => return Ok(None),
@@ -340,17 +371,44 @@ where
             };
 
             let pos = (self.row, read_u32(&self.buf));
-            if shared_formula_anchor_row(rgce).is_some() {
-                return Ok(Some(FormulaRecord::SharedFormulaCell { pos }));
+            if let Some(row) = shared_formula_anchor_row(rgce) {
+                // A lone PtgExp has exactly one PtgExtraCol in its extra
+                // stream (a four-byte size followed by the column itself).
+                let anchor_col = extra
+                    .get(..8)
+                    .filter(|_| extra.len() == 8 && read_u32(extra) == 4)
+                    .map(|bytes| read_u32(&bytes[4..]))
+                    .filter(|&column| column <= 16_383)
+                    .ok_or(XlsbError::UnresolvedSharedFormula {
+                        row: pos.0,
+                        column: pos.1,
+                    })?;
+                if row > 1_048_575 {
+                    return Err(XlsbError::UnresolvedSharedFormula {
+                        row: pos.0,
+                        column: pos.1,
+                    });
+                }
+                let anchor = (row, anchor_col);
+                if pos == anchor {
+                    self.previous_anchor = Some(anchor);
+                }
+                return Ok(Some(FormulaRecord::SharedFormulaCell { pos, anchor }));
             }
             let formula = parse_formula(rgce, self.extern_sheets, self.metadata_names, pos)?;
+            if formula.is_empty() {
+                return Err(XlsbError::Unrecognized {
+                    typ: "cell formula",
+                    val: "empty formula".into(),
+                });
+            }
             return Ok(Some(FormulaRecord::Cell(Cell::new(pos, formula))));
         }
     }
 }
 
-/// Returns the rgce bytes of the formula that starts at `offset` in `record`.
-fn formula_rgce(record: &[u8], offset: usize) -> Result<&[u8], XlsbError> {
+/// Return the formula token stream and remaining extra data at this offset.
+fn formula_rgce(record: &[u8], offset: usize) -> Result<(&[u8], &[u8]), XlsbError> {
     let too_short = || XlsbError::Unrecognized {
         typ: "formula record length",
         val: record.len().to_string(),
@@ -360,7 +418,12 @@ fn formula_rgce(record: &[u8], offset: usize) -> Result<&[u8], XlsbError> {
         return Err(too_short());
     }
     let cce = read_u32(formula) as usize;
-    formula[4..].get(..cce).ok_or_else(too_short)
+    let tokens = formula[4..]
+        .get(..cce)
+        .filter(|tokens| !tokens.is_empty())
+        .ok_or_else(too_short)?;
+    let extra = formula[4..].get(cce..).ok_or_else(too_short)?;
+    Ok((tokens, extra))
 }
 
 /// A record encountered while scanning a sheet for formulas.
@@ -369,10 +432,14 @@ enum FormulaRecord {
     Cell(Cell<String>),
 
     /// A cell whose formula is a pointer to a shared formula.
-    SharedFormulaCell { pos: (u32, u32) },
+    SharedFormulaCell { pos: (u32, u32), anchor: (u32, u32) },
 
     /// A shared formula, with the range of cells that use it.
-    SharedFormula { range: Dimensions, rgce: Vec<u8> },
+    SharedFormula {
+        anchor: (u32, u32),
+        range: Dimensions,
+        rgce: Vec<u8>,
+    },
 }
 
 /// Split a `BrtShrFmla` or `BrtArrFmla` payload into the range it covers and
@@ -381,21 +448,18 @@ enum FormulaRecord {
 /// Returns `None` if the record is too short to hold the token length, if the
 /// token stream is empty, or if the token length runs past the end of the
 /// record.
-fn parse_shared_formula(buf: &[u8], offset: usize) -> Option<FormulaRecord> {
+fn parse_shared_formula(buf: &[u8], offset: usize) -> Option<(Dimensions, Vec<u8>)> {
     if buf.len() < offset + 4 {
         return None;
     }
 
     let range = parse_dimensions(buf.get(..16)?);
     let cce = read_u32(&buf[offset..]) as usize;
-    if cce == 0 || buf.len() < offset + 4 + cce {
+    let tokens = buf.get(offset + 4..)?.get(..cce)?;
+    if tokens.is_empty() {
         return None;
     }
-
-    Some(FormulaRecord::SharedFormula {
-        range,
-        rgce: buf[offset + 4..offset + 4 + cce].to_vec(),
-    })
+    Some((range, tokens.to_vec()))
 }
 
 pub(super) fn parse_dimensions(buf: &[u8]) -> Dimensions {
@@ -407,7 +471,7 @@ pub(super) fn parse_dimensions(buf: &[u8]) -> Dimensions {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_shared_formula, FormulaRecord};
+    use super::parse_shared_formula;
 
     /// Build a `BrtShrFmla` payload: the range as four `u32` values (first
     /// row, last row, first column, last column), then the token stream
@@ -435,10 +499,7 @@ mod tests {
         let tokens = [0x4C, 0, 0, 0, 0, 0xFF, 0xC0];
         let payload = shared_formula_payload(2, 65, 3, 3, &tokens);
 
-        let Some(FormulaRecord::SharedFormula { range, rgce }) = parse_shared_formula(&payload, 16)
-        else {
-            panic!("expected a shared formula");
-        };
+        let (range, rgce) = parse_shared_formula(&payload, 16).expect("expected a shared formula");
 
         assert_eq!((range.start, range.end), ((2, 3), (65, 3)));
         assert_eq!(rgce, tokens);
@@ -454,10 +515,7 @@ mod tests {
         let flags = 0x02;
         payload.insert(16, flags);
 
-        let Some(FormulaRecord::SharedFormula { range, rgce }) = parse_shared_formula(&payload, 17)
-        else {
-            panic!("expected a shared formula");
-        };
+        let (range, rgce) = parse_shared_formula(&payload, 17).expect("expected an array payload");
 
         assert_eq!((range.start, range.end), ((0, 2), (2, 2)));
         assert_eq!(rgce, tokens);

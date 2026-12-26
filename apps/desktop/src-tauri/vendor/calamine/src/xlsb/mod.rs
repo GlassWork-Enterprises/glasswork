@@ -1,3 +1,5 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// calamine 0.40.0. See PATCHES.md for XLSB formula refusal.
 // SPDX-License-Identifier: MIT
 //
 // Copyright 2016-2026, Johann Tuffe.
@@ -128,6 +130,17 @@ pub enum XlsbError {
         val: String,
     },
 
+    /// Array formulas cannot be represented safely as ordinary formula text.
+    UnsupportedArrayFormula,
+
+    /// A cell points at shared formula tokens that cannot be resolved.
+    UnresolvedSharedFormula {
+        /// Zero-based worksheet row.
+        row: u32,
+        /// Zero-based worksheet column.
+        column: u32,
+    },
+
     /// Workbook is password protected.
     Password,
 
@@ -214,6 +227,16 @@ impl std::fmt::Display for XlsbError {
             XlsbError::Unrecognized { typ, val } => {
                 write!(f, "Unrecognized {typ}: {val}")
             }
+            XlsbError::UnsupportedArrayFormula => write!(
+                f,
+                "XLSB array formulas are not supported for editable import"
+            ),
+            XlsbError::UnresolvedSharedFormula { row, column } => write!(
+                f,
+                "XLSB shared formula at row {}, column {} could not be resolved",
+                u64::from(*row) + 1,
+                u64::from(*column) + 1
+            ),
             XlsbError::Password => write!(f, "Workbook is password protected"),
             XlsbError::WorksheetNotFound(name) => write!(f, "Worksheet '{name}' not found"),
             XlsbError::Encoding(e) => write!(f, "XML encoding error: {e}"),
@@ -1184,7 +1207,7 @@ fn extern_sheet(sheets: &[String], ixti: u16) -> Result<&str, XlsbError> {
 /// of the shared formula's range. The actual token stream lives in a separate
 /// `BrtShrFmla` or `BrtArrFmla` record.
 pub(crate) fn shared_formula_anchor_row(rgce: &[u8]) -> Option<u32> {
-    (rgce.len() >= 5 && rgce[0] == 0x01).then(|| read_u32(&rgce[1..5]))
+    (rgce.len() == 5 && rgce[0] == 0x01).then(|| read_u32(&rgce[1..5]))
 }
 
 /// Formula parsing
@@ -1261,13 +1284,9 @@ fn parse_formula(
                 rgce = &rgce[14..];
             }
             0x01 => {
-                // PtgExp: a lone PtgExp is resolved earlier from its shared or
-                // array formula, so one found here is unexpected and is skipped.
-                debug!("ignoring PtgExp that isn't a cell's only token");
-                stack.push(formula.len());
-                // The operand is the first row of the shared formula's range.
-                check_token_len("PtgExp", rgce, 4)?;
-                rgce = &rgce[4..];
+                // Only a lone PtgExp can be resolved from a shared formula.
+                // Ignoring one within a longer formula would drop tokens.
+                return Err(XlsbError::Ptg(ptg));
             }
             0x03..=0x11 => {
                 // binary operation
@@ -1767,6 +1786,7 @@ mod tests {
         // An empty token stream, and a PtgExp too short to hold a row.
         assert_eq!(shared_formula_anchor_row(&[]), None);
         assert_eq!(shared_formula_anchor_row(&[0x01, 0x00]), None);
+        assert_eq!(shared_formula_anchor_row(&[0x01, 2, 0, 0, 0, 0x03]), None);
     }
 
     #[test]
