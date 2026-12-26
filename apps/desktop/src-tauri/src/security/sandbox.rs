@@ -266,7 +266,7 @@ impl FileSandbox {
     /// it judges: a raw home never prefixes a canonical path once the two
     /// spell it differently (Windows `C:\` versus `\\?\C:\`, a symlinked
     /// home), and the home-relative blocklist then matched nothing.
-    fn with_home(home_dir: PathBuf) -> Self {
+    pub(crate) fn with_home(home_dir: PathBuf) -> Self {
         Self {
             allowlist: Vec::new(),
             read_grants: Vec::new(),

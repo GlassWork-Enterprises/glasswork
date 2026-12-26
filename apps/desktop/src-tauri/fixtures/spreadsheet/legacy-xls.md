@@ -44,10 +44,11 @@ including the equality boundary that revealed upstream Calamine's reversal.
 
 `legacy-shared-formulas.xls` retains the original repeated `A2>0`/`A2>=0`
 patterns and their row-relative copies. LibreOffice groups these as shared
-BIFF formulas, which Calamine does not expand. The conversion must refuse
-this workbook with an actionable error, without publishing a file containing
-only stale cached constants. Users can first save it as XLSX in Excel or
-LibreOffice; GlassWork's normal XLSX import expands shared formulas.
+BIFF formulas. The conversion must keep each cell's own formula. The tests
+also edit one record in memory to make an array formula and a shared formula
+with no definition. Those must be refused with an actionable error, without
+publishing a file containing changed formulas or only stale cached constants.
+Users can first save such a workbook as XLSX in Excel or LibreOffice.
 
 `legacy-spreadsheetml.xls` is a synthetic Excel 2003 XML workbook, authored in
 this repository with a UTF-8 BOM and CRLF lines. It reproduces the format of a

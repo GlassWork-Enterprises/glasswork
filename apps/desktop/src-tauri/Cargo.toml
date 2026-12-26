@@ -64,7 +64,7 @@ async-trait = "0.1"
 parking_lot = "0.12"
 dirs = "5"
 regex = "1"
-calamine = { version = "0.38.0", features = ["dates"] }
+calamine = { version = "0.40.0", features = ["dates"] }
 # The engine alone. The `ironcalc` wrapper adds only xlsx import/export, which
 # GlassWork does itself, through zip 0.6 with default features (zstd-safe 5,
 # RUSTSEC-2026-0403).

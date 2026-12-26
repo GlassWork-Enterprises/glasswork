@@ -1509,7 +1509,12 @@ pub(crate) fn parse_spreadsheet_workbook_model_with_progress(
             is_legacy_xls.then_some(&mut legacy),
         ) {
             Ok(cells) => cells,
-            Err(error) => {
+            Err(SheetReadError::OutOfBounds) => {
+                return Err(format!(
+                    "Sheet {name} has a cell that is outside XLSX worksheet bounds"
+                ));
+            }
+            Err(SheetReadError::Unreadable(error)) => {
                 if is_legacy_xls {
                     return Err(format!("Could not read XLS sheet {name}: {error}"));
                 }
@@ -1835,17 +1840,38 @@ const XLSX_MAX_COLUMNS: usize = 16_384;
 /// Calamine's Range is dense even for two cells at opposite worksheet
 /// corners. Its XLSX cell reader keeps compatibility imports sparse all
 /// the way to the preview window, independently of our OOXML reader.
+enum SheetReadError {
+    /// A cell past the last XLSX row or column: the workbook is refused.
+    OutOfBounds,
+    Unreadable(String),
+}
+
+impl From<String> for SheetReadError {
+    fn from(error: String) -> Self {
+        Self::Unreadable(error)
+    }
+}
+
+impl From<calamine::XlsxError> for SheetReadError {
+    fn from(error: calamine::XlsxError) -> Self {
+        match error {
+            calamine::XlsxError::ColumnNumberOverflow | calamine::XlsxError::RowNumberOverflow => {
+                Self::OutOfBounds
+            }
+            error => Self::Unreadable(error.to_string()),
+        }
+    }
+}
+
 fn read_spreadsheet_import_cells<RS: std::io::Read + std::io::Seek>(
     workbook: &mut calamine::Sheets<RS>,
     name: &str,
     mut legacy: Option<&mut LegacyXlsCellMetadata>,
-) -> Result<Vec<SpreadsheetImportCell>, String> {
+) -> Result<Vec<SpreadsheetImportCell>, SheetReadError> {
     if let calamine::Sheets::Xlsx(workbook) = workbook {
-        let mut reader = workbook
-            .worksheet_cells_reader(name)
-            .map_err(|error| error.to_string())?;
+        let mut reader = workbook.worksheet_cells_reader(name)?;
         let mut cells = Vec::new();
-        while let Some(cell) = reader.next_cell().map_err(|error| error.to_string())? {
+        while let Some(cell) = reader.next_cell()? {
             let (row, column) = cell.get_position();
             let data: Data = cell.get_value().clone().into();
             // Explicit empty text still fixes the worksheet's origin and
@@ -1874,7 +1900,7 @@ fn read_spreadsheet_import_cells<RS: std::io::Read + std::io::Seek>(
                 };
                 Ok(((row, column), display))
             })
-            .collect::<Result<Vec<_>, String>>()
+            .collect()
     }
 }
 
@@ -2446,7 +2472,10 @@ mod tests {
     }
 
     #[test]
-    fn legacy_xls_shared_formulas_refuse_conversion_instead_of_losing_formulas() {
+    fn legacy_xls_shared_formulas_survive_conversion() {
+        let _ = crate::storage::db::init_with_connection(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
         let directory = tempfile::tempdir().unwrap();
         let source = directory.path().join("Shared.xls");
         std::fs::copy(
@@ -2455,32 +2484,79 @@ mod tests {
             &source,
         )
         .unwrap();
-        let original = std::fs::read(&source).unwrap();
-        let mut workbook = crate::spreadsheet::open_calamine_workbook(&source).unwrap();
-        let formulas = workbook.worksheet_formula("Comparisons").unwrap();
-        let shared_formula = formulas.get_value((1, 1)).unwrap();
-        assert!(
-            shared_formula.starts_with("Unrecognised formula for cell"),
-            "{shared_formula}"
-        );
-        assert!(
-            shared_formula.contains("array/shared formula"),
-            "{shared_formula}"
-        );
-        let error = convert_legacy_xls_to_xlsx(
+        let converted = convert_legacy_xls_to_xlsx(
             &directory.path().join("models"),
             &source,
             &SpreadsheetOperationContext::default(),
-            |_| panic!("unsupported shared formulas must fail before publication"),
+            |_| Ok(()),
         )
-        .unwrap_err();
-        assert!(error.contains("Could not read the XLS formula"), "{error}");
-        assert!(
-            error.contains("Save the workbook as XLSX in Excel or LibreOffice"),
-            "{error}"
-        );
-        assert!(!directory.path().join("Shared_v02.xlsx").exists());
-        assert_eq!(std::fs::read(&source).unwrap(), original);
+        .unwrap();
+        for path in [&source, &converted.path] {
+            let mut workbook = crate::spreadsheet::open_calamine_workbook(path).unwrap();
+            let formulas = workbook.worksheet_formula("Comparisons").unwrap();
+            for row in 1..=3u32 {
+                let cell = row + 1;
+                assert_eq!(
+                    formulas.get_value((row, 1)),
+                    Some(&format!("A{cell}>0")),
+                    "{path:?}"
+                );
+                assert_eq!(
+                    formulas.get_value((row, 2)),
+                    Some(&format!("A{cell}>=0")),
+                    "{path:?}"
+                );
+            }
+        }
+    }
+
+    /// An array formula would become an ordinary one, and a shared formula
+    /// whose definition is missing would become its cached value.
+    #[test]
+    fn legacy_xls_array_and_unresolved_shared_formulas_refuse_conversion() {
+        let fixture = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("fixtures/spreadsheet/legacy-shared-formulas.xls"),
+        )
+        .unwrap();
+        // The ShrFmla record of B2:B4: type, a 19-byte length, then its body.
+        let shared = [0xBC, 0x04, 0x13, 0x00, 0x01, 0x00, 0x03, 0x00, 0x01, 0x01];
+        let at = fixture
+            .windows(shared.len())
+            .position(|bytes| bytes == shared)
+            .unwrap();
+        // The same range as an Array record holding the formula `5`.
+        let mut array = fixture.clone();
+        array[at..at + 2].copy_from_slice(&[0x21, 0x02]);
+        array[at + 10..at + 23]
+            .copy_from_slice(&[0, 0, 0, 0, 0, 0, 0x03, 0x00, 0x1E, 0x05, 0x00, 0, 0]);
+        // A record type no reader knows, so the definition is missing.
+        let mut missing = fixture;
+        missing[at..at + 2].copy_from_slice(&[0xFF, 0x7F]);
+
+        for (bytes, reason) in [(array, "array formula"), (missing, "missing array/shared")] {
+            let directory = tempfile::tempdir().unwrap();
+            let source = directory.path().join("Shared.xls");
+            std::fs::write(&source, &bytes).unwrap();
+            let mut workbook = crate::spreadsheet::open_calamine_workbook(&source).unwrap();
+            let formulas = workbook.worksheet_formula("Comparisons").unwrap();
+            let formula = formulas.get_value((1, 1)).unwrap();
+            assert!(formula.contains(reason), "{formula}");
+            let error = convert_legacy_xls_to_xlsx(
+                &directory.path().join("models"),
+                &source,
+                &SpreadsheetOperationContext::default(),
+                |_| panic!("unsupported formulas must fail before publication"),
+            )
+            .unwrap_err();
+            assert!(error.contains("Could not read the XLS formula"), "{error}");
+            assert!(
+                error.contains("Save the workbook as XLSX in Excel or LibreOffice"),
+                "{error}"
+            );
+            assert!(!directory.path().join("Shared_v02.xlsx").exists());
+            assert_eq!(std::fs::read(&source).unwrap(), bytes);
+        }
     }
 
     #[test]

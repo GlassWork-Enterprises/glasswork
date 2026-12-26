@@ -1,26 +1,27 @@
 # Local Calamine safeguards
 
-This directory contains published calamine 0.38.0 under its MIT license.
+This directory contains published calamine 0.40.0 under its MIT license.
 The crate archive matches crates.io SHA-256
-`f431b67cba6122a1f7d26b7adafc71bbdf07026095fe811f5efc025d8748e1d8`.
+`553a225397137420dc7aac65d854e91063d61a311e642b5ab1ab65e4219418cb`.
 UPSTREAM-SHA256SUMS records every published file except generated Cargo.lock.
 
-GlassWork retains two BIFF safeguards in src/xls.rs: token 0x0C means >= and
-0x0D means >; unsupported PtgExp shared/array formulas return an explicit
-error instead of being discarded. Upstream still reverses those comparison
-tokens and ignores PtgExp. The host refuses unsupported formula conversion
-before publication rather than silently exporting cached values. Shared BIFF
-formula expansion is not implemented.
+0.39.0 fixes RUSTSEC-2026-0628: crafted .xls, .xlsb and .ods files could panic
+the reader or make it allocate without limit. 0.40.0 fixes more of the same
+kind, including truncated formula tokens and large ODS space counts. GlassWork
+release builds abort on a panic, so each of these closed the app.
 
-Upstream CFB fixes for RUSTSEC-2026-0436 are included in the actual release;
-commit b8ec4f09cba6aea7d8359ababc240c9ed064751b identifies the advisory fix.
-No parser backport or version relabeling is applied. ZIP 9 / MSRV 1.88 are
-upstream; old 0.24 boxed-reader adapter edits are no longer carried. Runtime
-compatibility and bounded malformed-input checks remain unverified here.
+GlassWork keeps one BIFF safeguard in src/xls.rs. Upstream now expands shared
+and array formulas, but leaves a formula empty when it cannot find or decode
+the shared one, and skips a PtgExp inside a longer formula. GlassWork reports
+"Unrecognised formula" instead, so the host refuses the conversion rather than
+silently exporting the cached value. It reports array formulas the same way:
+upstream returns them as ordinary formula text, which can calculate a different
+value once it is written to XLSX. The earlier fix for the reversed >= and >
+tokens is upstream since 0.39.0 and no longer carried.
 
-## Files that differ from 0.38.0
+## Files that differ from 0.40.0
 
-- `src/xls.rs` — comparison tokens, explicit PtgExp refusal and modification notice.
+- `src/xls.rs` — refusal of array and unresolved shared formulas and modification notice.
 - `PATCHES.md` — this modification record.
 - `UPSTREAM-SHA256SUMS` — published-crate baseline hashes.
 
@@ -29,9 +30,8 @@ compatibility and bounded malformed-input checks remain unverified here.
 ## Authored-text compatibility
 
 GlassWork retains leading/trailing run text even when xml:space is absent or
-explicitly default. This intentionally differs from upstream 0.38.0 trimming
+explicitly default. This intentionally differs from upstream 0.40.0 trimming
 and preserves the established streaming/compatibility importer contract.
 Shared and inline strings use the same boundary. Entity and OOXML escape
 decoding, CDATA and phonetic-run exclusion are unchanged. This is a local
 compatibility policy, not a claim that upstream's XML interpretation is invalid.
-
