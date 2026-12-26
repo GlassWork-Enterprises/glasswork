@@ -138,7 +138,7 @@ fn a_phrase_is_found_in_each_document_type_with_its_place() {
     write_xlsx(&root.join("model.xlsx"), 4, &filler(3, &phrase));
     // Calamine reads the package, not the content type, so a renamed XLSX
     // stands in for a macro workbook.
-    write_xlsx(&root.join("macros.xlsm"), 1, &[phrase.clone()]);
+    write_xlsx(&root.join("macros.xlsm"), 1, std::slice::from_ref(&phrase));
     write_pptx(&root.join("deck.pptx"), &filler(3, &phrase));
     create_text_pdf(
         &root.join("letter.pdf"),
