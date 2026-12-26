@@ -105,6 +105,9 @@ jobs:
       - name: Test the release updater signature checks
         run: node --test .github/scripts/verify-updater-signatures.test.mjs
 
+      - name: Test release environment protection
+        run: node --test .github/scripts/release-environment-guard.test.mjs
+
       - name: Test the release version check
         run: node --test scripts/check-desktop-version.test.mjs
 

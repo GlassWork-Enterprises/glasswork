@@ -886,6 +886,18 @@ fn no_release_or_ci_gate_is_switched_off() {
         "tauri-release must wait for every preflight job"
     );
     assert_eq!(
+        needs("release-secrets"),
+        BTreeSet::from(["release-policy".to_string()]),
+        "check the environment before scheduling a signing job"
+    );
+    for preflight in &preflights {
+        assert_eq!(
+            needs(preflight),
+            BTreeSet::from(["release-secrets".to_string()]),
+            "{preflight} must wait for the protected secret check"
+        );
+    }
+    assert_eq!(
         needs("publish-release"),
         BTreeSet::from(["tauri-release".to_string()])
     );
@@ -950,6 +962,33 @@ fn safety_gates_reuse_the_test_build_they_follow() {
 fn release_requires_every_signing_secret_it_uses() {
     let release = workflow("release.yml");
     let secrets_steps = workflow_steps(&workflow_job(&release, "release-secrets"));
+    let environment_guard = "run: bash .github/scripts/release-environment-guard.sh signing";
+    let ci = workflow("ci.yml");
+    assert!(!ci.contains("environment: signing"));
+    assert!(!ci.contains("environment: release"));
+    assert!(!ci.contains("secrets.APPLE_"));
+    assert!(!ci.contains("secrets.TAURI_SIGNING_"));
+    for (job, body) in workflow_jobs(&release) {
+        if body.contains("secrets.APPLE_") || body.contains("secrets.TAURI_SIGNING_") {
+            assert!(
+                body.lines().any(|line| line == "    environment: signing"),
+                "{job} must get signing credentials only from the protected environment"
+            );
+            let guard = body
+                .find(environment_guard)
+                .expect("recheck signing protection");
+            let first_secret = body
+                .find("secrets.APPLE_")
+                .into_iter()
+                .chain(body.find("secrets.TAURI_SIGNING_"))
+                .min()
+                .unwrap();
+            assert!(
+                guard < first_secret,
+                "{job} must recheck before reading secrets"
+            );
+        }
+    }
     let check_name = "Require signing, notarization and updater secrets";
     let check = workflow_step(&secrets_steps, check_name);
     let names = |pattern: &str, source: &str| -> HashSet<String> {
@@ -1155,13 +1194,28 @@ fn release_publishes_only_a_verified_mac_draft() {
     assert!(has_line("    environment: release"));
     let publish = workflow_steps(&publish_job);
     let undraft = "--draft=false";
-    let reviewer = r#"select(.type == "required_reviewers")"#;
-    let reviewer_step = workflow_step(&publish, "Require a reviewer on the release environment");
-    assert!(
-        reviewer_step.contains("repos/$GITHUB_REPOSITORY/environments/release")
-            && reviewer_step.contains(reviewer),
-        "publish-release must read the release environment's required reviewers"
-    );
+    let reviewer = "run: bash .github/scripts/release-environment-guard.sh release";
+    assert!(workflow_step(&publish, "Recheck release environment protection").contains(reviewer));
+
+    let policy_job = workflow_job(&release, "release-policy");
+    let policy_steps = workflow_steps(&policy_job);
+    let policy = workflow_step(&policy_steps, "Verify release environment protection");
+    assert!(policy.contains("bash .github/scripts/release-environment-guard.sh signing"));
+    assert!(policy.contains("bash .github/scripts/release-environment-guard.sh release"));
+    assert!(policy.contains("if [ \"$GITHUB_EVENT_NAME\" = push ]; then"));
+    assert!(!policy_job.contains("    environment:"));
+    assert!(!policy_job.contains("secrets.APPLE_"));
+    assert!(!policy_job.contains("secrets.TAURI_SIGNING_"));
+    assert!(policy_job.contains("actions: read"));
+    let run_tests = "run: node --test .github/scripts/release-environment-guard.test.mjs";
+    for (name, job) in [("ci.yml", "test"), ("release.yml", "preflight-web")] {
+        assert!(
+            workflow_steps(&workflow_job(&workflow(name), job))
+                .iter()
+                .any(|(_, body)| body.trim() == run_tests),
+            "{name} must test the release environment guard"
+        );
+    }
     let manifest = "node .github/scripts/verify-updater-signatures.mjs --manifest";
     let scope = "node .github/scripts/verify-mac-preview.mjs";
     for needle in [guard_run, reviewer, scope, manifest] {

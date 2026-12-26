@@ -43,21 +43,53 @@ env:
   RELEASE_TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.unsigned_test_build && format('v{0}-unsigned.{1}', inputs.version, github.run_number) || format('v{0}', inputs.version) }}
 
 jobs:
+  # GitHub creates an unprotected environment if its name does not exist.
+  # Verify the owner's configuration before scheduling any protected job.
+  # No signing credentials reach this job.
+  release-policy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Verify release environment protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/release-environment-guard.sh signing
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            bash .github/scripts/release-environment-guard.sh release
+          fi
+
   # Fails in seconds, before any build or upload, when a credential the
   # release needs is missing or the tag belongs to another commit's release.
   # docs/release/signing-setup.md says what each secret is and how to get it.
   release-secrets:
+    needs: release-policy
     runs-on: ubuntu-latest
+    environment: signing
     # Write only so `gh release view` sees drafts; this job runs no
-    # third-party code.
+    # third-party code. Actions read checks environment protection.
     permissions:
       contents: write
+      actions: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+
+      - name: Recheck signing environment protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-environment-guard.sh signing
 
       # The updater key has a password (signing-setup.md), which the
       # bundler needs as well.
@@ -118,6 +150,9 @@ jobs:
 
       - name: Test Mac preview release scope
         run: node --test .github/scripts/verify-mac-preview.test.mjs
+
+      - name: Test release environment protection
+        run: node --test .github/scripts/release-environment-guard.test.mjs
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
@@ -525,16 +560,24 @@ jobs:
     # The first public preview ships one universal Mac build. Broader
     # platform CI still runs separately; it does not publish installers.
     runs-on: macos-latest
+    environment: signing
     # Write to create the draft and upload into it. The checkout keeps the
     # token out of .git/config, so only the steps that name it hold it.
     permissions:
       contents: write
+      actions: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+
+      # Re-run failed jobs may skip the already-passed policy check.
+      - name: Recheck signing environment protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-environment-guard.sh signing
 
       # Again here, before any upload: "Re-run failed jobs" skips the
       # release-secrets job that passed, and the draft may have been
@@ -789,22 +832,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # Without a required reviewer GitHub runs this job at once, and the
-      # release would reach every user before anyone ran the clean-machine
-      # tests. GitHub offers required reviewers on the Free plan only for
-      # public repositories, so nothing publishes until the repository is
-      # public and the reviewer is set.
-      - name: Require a reviewer on the release environment
+      # Recheck the publication environment in case the owner changed its
+      # configuration after preflight or re-ran a failed job.
+      - name: Recheck release environment protection
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if ! reviewers="$(gh api "repos/$GITHUB_REPOSITORY/environments/release" \
-            --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length' 2>&1)" \
-            || [ "$reviewers" = 0 ]; then
-            echo "::error::The release environment has no required reviewer ($reviewers), so nothing held this job for the clean-machine tests. Add one (docs/release/signing-setup.md, Publishing), then re-run this job."
-            exit 1
-          fi
+        run: bash .github/scripts/release-environment-guard.sh release
 
       - name: Refuse a stale release for this tag
         env:
