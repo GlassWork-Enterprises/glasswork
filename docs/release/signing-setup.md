@@ -1,14 +1,25 @@
 # Release signing setup
 
 What each release secret is, how to get it, and what the release workflow
-(`.github/workflows/release.yml`) does with it. All secrets are repository
-secrets on `GlassWork-Enterprises/glasswork`.
+(`.github/workflows/release.yml`) does with it. The eight signing secrets
+belong only in the **`signing` environment** on
+`GlassWork-Enterprises/glasswork`, never in repository or organization
+secrets. GitHub isolates environment secrets from jobs that do not reference
+the environment, and releases them only after its protection rules pass.
 
 ## What the workflow enforces
 
 - **Every tag build (`v*`) must be signed and notarized for macOS.** The
-  `release-secrets` job runs first and fails in seconds, before any build or
-  upload, when a secret below is missing.
+  non-secret `release-policy` job checks the environment configuration
+  before scheduling the protected `release-secrets` job. That job fails
+  before any build or upload when a required secret is missing.
+- **Signing and publication have separate approvals.** Both
+  `release-secrets` and `tauri-release` use the protected `signing`
+  environment. Recheck protection before any secret-bearing step, including
+  on reruns. The owner may need to approve both signing jobs. Unsigned test
+  builds still need approval because they use the updater signing key.
+  `publish-release` uses a distinct `release` environment and never gets
+  the signing credentials. Ordinary PR CI has neither environment.
 - **A signed build fails when signing, notarization or stapling fails.** After
   the build, the workflow verifies the `.app` and the copy of it inside the
   `.dmg` (see [What the macOS checks prove](#what-the-macos-checks-prove)).
@@ -32,9 +43,14 @@ secrets on `GlassWork-Enterprises/glasswork`.
   re-run of the same commit reuses its own draft. `release-secrets`,
   `tauri-release` (before it uploads) and `publish-release` run
   it, because "Re-run failed jobs" does not re-run a job that passed.
-- **Runs for the same tag queue; they never cancel each other.** A cancel
-  during an upload would leave a partial draft. Each unsigned test build
-  has its own tag, so it never waits for or cancels a signed build.
+- **Same-tag runs are serialized, not all retained.** The workflow sets
+  `cancel-in-progress: false` so a later run does not cancel the running
+  one during an upload. GitHub's default permits only one pending run per
+  concurrency group; a later dispatch can replace that pending run
+  ([GitHub: Control workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
+  Avoid duplicate dispatches; inspect the intended run ID, attempt, tag,
+  commit and approval stage before retrying. Each unsigned test build has
+  its own tag, separate from a signed build.
 - **Only the jobs that make a release can write.** The workflow token is
   read-only, except in `release-secrets` (GitHub shows drafts only to push
   access), `tauri-release` and `publish-release`, and their checkouts keep
@@ -57,23 +73,36 @@ checks run, so a draft can hold files that failed a check. Every draft is
 named `GlassWork v<version> (UNVERIFIED)` (or `(UNSIGNED TEST BUILD)`).
 
 The `publish-release` job is the only publisher, and it runs only for a
-tag push (`git push origin v<version>`). It starts after
+release-tag push by the authenticated owner from their own Terminal
+(`git push origin refs/tags/v<version>`). Do not push the tag using
+GitHub Actions' built-in `GITHUB_TOKEN`: that token's push events do not
+start a downstream release workflow
+([GitHub: When GITHUB_TOKEN triggers workflow runs](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)).
+It starts after
 `tauri-release` has built, uploaded and passed all of its checks:
-signing, notarization, updater signatures and the packaged smoke. A failed Mac build blocks it. Then it:
+signing, notarization, updater signatures and the packaged smoke. The Mac
+job fingerprints the unique local DMG, updater archive and signature before
+checking them, then proves those files stayed unchanged. It downloads the
+four canonical draft assets, checks the manifest and update signatures, and
+compares the uploaded binaries and detached signature against the local
+ones. The resulting SHA-256 map of exact asset names and bytes appears in
+the job output and notice. A failed Mac build blocks publication. Then
+`publish-release`:
 
-1. waits in the `release` environment for your approval, and fails at
-   once if that environment has no required reviewer;
-2. checks that `latest.json` names this version and contains the two Mac
-   updater keys (`darwin-aarch64`, `darwin-x86_64`), plus only their optional
-   `-app` aliases, all pointing to the same release archive; it also checks
-   that the draft contains only one DMG, the archive, its signature and the
-   manifest;
-3. downloads the file each `latest.json` entry names and verifies the
-   entry's signature against it with the public key the app ships, as
-   every installed copy will;
+1. waits in the `release` environment for your approval and rechecks
+   its protection before publishing;
+2. checks that the draft contains only the four recorded asset names:
+   one DMG, the Mac archive, its signature and `latest.json`. Downloads
+   all four, checks that the manifest names this version and contains the
+   two Mac updater keys (`darwin-aarch64`, `darwin-x86_64`), plus only their
+   optional `-app` aliases, all pointing to the same archive;
+3. verifies each manifest signature with the public key the app ships,
+   then checks all downloaded asset SHA-256 values against the exact Mac
+   job output. A same-name replacement, even a different archive validly
+   signed by the same updater key, cannot pass this check;
 4. renames the draft `GlassWork v<version>` and publishes it.
 
-Step 3 matters because only `latest.json` ships, and tauri-action never
+Both manifest and exact-byte checks matter because tauri-action never
 replaces a macOS entry the draft's `latest.json` already holds, while it
 does replace the archive that entry names
 ([`upload-version-json.ts`](https://github.com/tauri-apps/tauri-action/blob/v0/src/upload-version-json.ts)).
@@ -83,39 +112,103 @@ signature for the second build's archive, and every Mac would refuse the
 update. The macOS leg also drops the draft's `darwin-*` entries before it
 builds, so a rebuild writes fresh ones.
 
-**Before the first tag push, once the repository is public:** create the
-`release` environment (Settings > Environments > New environment, named
-`release`), check Required reviewers and add yourself. Leave "Prevent
-self-review" off: you push the tag, and it would stop you approving your
-own run. GitHub offers required reviewers on the Free, Pro and Team plans
-only for public repositories, and with self-review prevented the person who
-started a deployment cannot approve it
-([GitHub: Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)).
-Until the environment has a reviewer, `publish-release` fails and nothing
-publishes; add the reviewer, then re-run the failed job.
+### Configure environment protection before adding signing secrets
 
-**To release,** push the tag. While `publish-release` waits for your
-approval, run the clean-machine tests (step 11) on both an Apple Silicon
-Mac and an Intel Mac for the universal DMG from that draft. Check the site
-and the draft offer only the Mac download. Do not approve if either Mac
-test is missing or fails. Then approve. GitHub fails a job not approved within 30 days
+In the public repository, go to **Settings > Environments** and create
+two environments:
+
+| Environment | Required reviewer | Selected branches and tags | Secrets |
+|---|---|---|---|
+| `signing` | One named owner-controlled user account | Branch `main`; Tag `v*` | All eight signing secrets below |
+| `release` | One named owner-controlled user account | Tag `v*` only | None |
+
+Choose the ref type (Branch or Tag) explicitly; a branch named `v*`
+is not the tag policy. Under Required reviewers, add only the human
+owner account, not a team or an agent's account. Uncheck **Allow
+administrators to bypass configured protection rules** on both
+environments. If the same human starts the workflow and approves, leave
+**Prevent self-review** off; if a separate actor starts it, turn it on
+and use the human-only reviewer account. GitHub offers required reviewers
+on Free, Pro and Team for public repositories
+([GitHub: Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)).
+
+Before installing secrets, restrict `main` to reviewed pull requests with
+required CI, and restrict creation, updates and deletion of release tags
+(`v*`) to the owner. Keep agent credentials separate from the owner and
+do not grant them administration or signing-environment review rights.
+A repository or organization secret with any signing-secret name would
+defeat the environment boundary; do not keep such fallback secrets.
+The guard verifies one named user reviewer and the exact typed ref policies
+using read-only metadata. It cannot verify who controls a GitHub account
+or the admin-bypass checkbox from the environment REST response; the owner
+must verify those settings and that no broader copy of a secret exists.
+
+Manual workflow runs are permitted only from `main`; tag runs only from
+`v*` tags. No protected signing or publishing job is scheduled without
+a passing release-policy check, and each protected job checks again before
+using signing credentials or publishing. No missing environment is
+silently created and trusted.
+
+For approval requests, the named reviewer can optionally enable **Requests
+to approve a deployment** in GitHub Mobile on iPhone (Profile > Settings >
+Notifications; [GitHub: Notifications](https://docs.github.com/en/subscriptions-and-notifications/get-started/configuring-notifications#managing-your-notification-settings-with-github-for-ios)).
+In the browser, including on iPhone if the app lacks the review control,
+sign in as that reviewer and open the repository's **Actions > exact Build
+and Release run > Review deployments**
+([GitHub: Reviewing deployments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments)).
+Confirm the run ID and attempt, tag/commit and expected job before selecting
+only the intended environment. Approve `signing` only for the reviewed
+candidate (preflight or build); approve `release` only after the exact
+tag-built DMG digest and both native test receipts below have been verified.
+Never bypass protection or approve all waiting jobs.
+
+**To release,** complete step 10, then have the authenticated owner push
+only the reviewed release tag from their own Terminal. Confirm that the
+Build and Release run started on that tag and exact reviewed commit.
+While `publish-release` waits for your approval, download the exact
+universal DMG from the tag-built draft and compare its SHA-256
+(`shasum -a 256 "<downloaded DMG>"`) with the Mac job's **Checked draft
+asset SHA-256 map** notice. If a tester has only read access, the owner
+downloads the verified DMG and hands off that exact file plus its expected
+digest through an authorized private download; do not grant write access
+or share release credentials to let someone see a draft. The tester
+downloads the DMG in a normal browser so macOS applies quarantine, verifies
+the digest again, and performs step 11 on the clean test Mac. Reserve both
+Apple Silicon and Intel test slots for this exact tag-built installer.
+Check the site and the draft offer only the Mac download.
+Do not approve if either Mac test is missing or fails. Don't replace
+or add assets: the publication job requires the four recorded assets,
+not a separate checksum file. Keep release-write permissions constrained;
+GitHub does not make download-and-publish a single atomic operation against
+another actor concurrently changing a draft.
+
+Update the draft **body only**, with the matching version's text from
+`docs/release/release-notes.md` at the exact tag commit (not an older draft
+or uncommitted working copy). Keep the draft and prerelease settings and
+the UNVERIFIED title; save the draft, do not press Publish. Read back the
+notes and confirm they describe the tested build. Then approve
+`publish-release` in Actions. GitHub fails a job not approved within 30 days
 ([GitHub: Controlling deployments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments)).
-A manual run is a test build, and its draft stays a draft. A tag push of
-the same commit reuses that draft but rebuilds the Mac installer and replaces
-its files, so certify the tag build's draft, not the manual one.
+An optional manual signed run is diagnostic only, and its draft stays a
+draft. A tag push of the same commit reuses that draft but rebuilds the Mac
+installer and replaces its files, so do not treat the manual run as release
+acceptance. If a rebuild runs, use its new asset digest map and test its
+exact installer again.
 
 ## Secrets
 
-| Secret | What it is | Status (2026-10-17) |
-|---|---|---|
-| `TAURI_SIGNING_PRIVATE_KEY` | Updater private key (minisign) | Set |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Its password | Set |
-| `APPLE_CERTIFICATE` | Base64 of the Developer ID Application `.p12` (certificate and private key) | **Missing** |
-| `APPLE_CERTIFICATE_PASSWORD` | The password you set when exporting that `.p12` | **Missing** |
-| `APPLE_SIGNING_IDENTITY` | The certificate's name, for example `Developer ID Application: GlassWork Enterprises Inc. (ABCDE12345)` | **Missing** |
-| `APPLE_ID` | Email of the Apple Account that notarizes (a member of the team) | **Missing** |
-| `APPLE_PASSWORD` | An app-specific password for that Apple Account, not its sign-in password | **Missing** |
-| `APPLE_TEAM_ID` | The team's 10-character Team ID | **Missing** |
+Set these in **Settings > Environments > signing > Environment secrets**.
+
+| Secret | What it is |
+|---|---|
+| `TAURI_SIGNING_PRIVATE_KEY` | Existing updater private key (minisign) |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Its password |
+| `APPLE_CERTIFICATE` | Base64 of the Developer ID Application `.p12` (certificate and private key) |
+| `APPLE_CERTIFICATE_PASSWORD` | The password you set when exporting that `.p12` |
+| `APPLE_SIGNING_IDENTITY` | The certificate's name, for example `Developer ID Application: GlassWork Enterprises Inc. (ABCDE12345)` |
+| `APPLE_ID` | Email of the Apple Account that notarizes (a member of the team) |
+| `APPLE_PASSWORD` | An app-specific password for that Apple Account, not its sign-in password |
+| `APPLE_TEAM_ID` | The team's 10-character Team ID |
 
 The Tauri bundler reads these names
 ([Tauri: macOS code signing](https://v2.tauri.app/distribute/sign/macos/)).
@@ -160,14 +253,10 @@ enrollment review begins.
    ([Apple: Notarizing macOS software](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)).
 5. **Export it as a `.p12`.** In Keychain Access, open the login keychain's
    My Certificates tab, expand the certificate, right-click its private key,
-   choose Export, and set a strong password. Then encode it:
-
-   ```bash
-   openssl base64 -A -in GlassWork-DeveloperID.p12 -out certificate-base64.txt
-   ```
-
-   ([Tauri: macOS code signing](https://v2.tauri.app/distribute/sign/macos/)).
-   Store the `.p12` and its password in the password manager as the backup.
+   choose Export, and set a strong password. Store its encrypted `.p12`
+   and password in the password manager as the backup. The command in step 9
+   encodes the file directly to GitHub without creating an additional base64
+   file ([Tauri: macOS code signing](https://v2.tauri.app/distribute/sign/macos/)).
 6. **Read the signing identity.** Run `security find-identity -v -p codesigning`
    and copy the `Developer ID Application: ...` name as printed,
    including the Team ID in parentheses. The name comes from Apple's record of
@@ -184,67 +273,108 @@ enrollment review begins.
    password revokes every app-specific password; generate a new one and update
    `APPLE_PASSWORD` when that happens
    ([Apple: App-specific passwords](https://support.apple.com/en-us/102654)).
-9. **Store the six secrets.** Values without `--body` are read from a prompt
-   or from standard input, so they never land in your shell history:
+9. **Store the eight secrets in the protected signing environment.** First
+   complete and independently verify the environment and repository
+   protection above. The owner runs these commands from their own Terminal;
+   values are read from standard input or a prompt, not put on the command
+   line or shared with an agent:
 
    ```bash
    REPO=GlassWork-Enterprises/glasswork
-   gh secret set APPLE_CERTIFICATE -R "$REPO" < certificate-base64.txt
-   gh secret set APPLE_CERTIFICATE_PASSWORD -R "$REPO"   # paste the .p12 password
-   gh secret set APPLE_SIGNING_IDENTITY -R "$REPO" --body 'Developer ID Application: GlassWork Enterprises Inc. (ABCDE12345)'
-   gh secret set APPLE_ID -R "$REPO" --body 'you@your-company-domain'
-   gh secret set APPLE_PASSWORD -R "$REPO"               # paste the app-specific password
-   gh secret set APPLE_TEAM_ID -R "$REPO" --body 'ABCDE12345'
-   gh secret list -R "$REPO"
-   rm certificate-base64.txt
+   openssl base64 -A -in GlassWork-DeveloperID.p12 | gh secret set APPLE_CERTIFICATE -R "$REPO" --env signing
+   gh secret set APPLE_CERTIFICATE_PASSWORD -R "$REPO" --env signing
+   gh secret set APPLE_SIGNING_IDENTITY -R "$REPO" --env signing
+   gh secret set APPLE_ID -R "$REPO" --env signing
+   gh secret set APPLE_PASSWORD -R "$REPO" --env signing
+   gh secret set APPLE_TEAM_ID -R "$REPO" --env signing
+   gh secret set TAURI_SIGNING_PRIVATE_KEY -R "$REPO" --env signing < "$HOME/.tauri/glasswork-updater.key"
+   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD -R "$REPO" --env signing
+   gh secret list -R "$REPO" --env signing
    ```
 
-   Replace the identity, email and Team ID with your own values.
-10. **Clear the way for the first signed build.**
-    - Check that the version has no release yet. 0.0.1, the current one,
-      has none. A version whose draft came from another commit needs a bump,
-      because `release-secrets` refuses to reuse that draft.
+   Use your existing updater key (see Updater signing below), not a new
+   keypair. Enter passwords only at the local CLI's prompts. The list
+   shows names, not secret values; confirm the eight names are present in
+   the environment. Do not store them as repository or organization secrets.
+10. **Clear the way for the intended release tag.**
+    - Select the exact reviewed, green main commit and intended version.
       `package.json`, `apps/desktop/package.json`,
       `apps/desktop/src-tauri/tauri.conf.json`,
       `apps/desktop/src-tauri/Cargo.toml` and the `glasswork` entry in
-      `apps/desktop/src-tauri/Cargo.lock` must all carry the new version
-      (`node scripts/check-desktop-version.mjs` checks them).
-    - A beta carries its whole version: to tag `v0.0.2-beta.1`, set those
-      files to `0.0.2-beta.1`, or preflight fails. v0.0.1-beta.2 was built
-      by hand, outside the workflow, and its app says 0.0.1. The updater
-      orders 0.0.1 above every 0.0.1 beta, so number the next beta 0.0.2.
-    - Delete the twelve old unsigned drafts (v1.1.0 to v1.1.13); none of
-      them may ever be published. List them, then delete each one. The
-      delete keeps the git tag
-      ([GitHub CLI manual](https://cli.github.com/manual/gh_release_delete)):
+      `apps/desktop/src-tauri/Cargo.lock` must all match that version
+      (`node scripts/check-desktop-version.mjs --expected <version>` checks
+      them). A beta carries its whole version: for example,
+      `v0.0.2-beta.1` requires `0.0.2-beta.1` in all five files.
+      The manually built v0.0.1-beta.2 app says 0.0.1, which orders above
+      every 0.0.1 beta.
+    - Check only the intended tag and release for a collision. For example:
 
       ```bash
-      gh release list -R "$REPO" --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName'
-      gh release delete v1.1.13 -R "$REPO" --yes   # repeat for each listed tag
+      REPO=GlassWork-Enterprises/glasswork
+      TAG=v0.0.2-beta.1  # replace with the intended tag
+      git ls-remote --tags https://github.com/"$REPO".git "refs/tags/$TAG" "refs/tags/$TAG^{}"
+      gh release view "$TAG" -R "$REPO" --json tagName,isDraft,targetCommitish,assets
       ```
 
+      No matching remote ref and a confirmed "release not found" mean
+      the version is unused. Stop on any access or network error, not just
+      on a collision. An existing published release or draft from a
+      different commit blocks that version; agree a version bump instead
+      of deleting, moving or overwriting anything. An existing unpublished
+      draft from the same commit can be reused only by the release
+      workflow. If the exact intended tag already exists for the reviewed
+      commit and its build failed, inspect and re-run that exact tag-built
+      workflow as appropriate; never move the tag or push it again to
+      manufacture a new trigger. Leave all unrelated tags and drafts alone.
     - Make sure `evals/safety/xfail.toml` lists no gaps, or preflight fails.
-    - Once the repository is public, create the `release` environment with
-      yourself as its required reviewer (see [Publishing](#publishing)).
-      Until then `publish-release` refuses to publish.
-11. **Test one signed build.** Run the Build and Release workflow by hand with
-    the new version and `unsigned_test_build` unchecked. A green run
-    leaves a signed, notarized draft, which nothing publishes (see
-    [Publishing](#publishing)). Download its `.dmg` with Safari on a Mac
-    that has never run GlassWork, so it is quarantined, then install and open
-    it. Apple recommends this clean-machine test because a Mac that has seen
-    the app caches its notarization
-    ([Apple Developer Forums: Testing a notarised product](https://developer.apple.com/forums/thread/130560)).
-    macOS still asks once whether to open an app downloaded from the
-    internet; a notarized build must show only that question, with no
-    "unidentified developer" or malware warning
-    ([Apple: Safely open apps on your Mac](https://support.apple.com/en-us/102445)).
-    Also try voice input by hand. Notarization requires the hardened runtime,
-    which denies the microphone unless the app is signed with the
-    `com.apple.security.device.audio-input` entitlement
-    ([Apple: Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime)).
-    `apps/desktop/src-tauri/Entitlements.plist` declares it, and
-    `contract_locks.rs` keeps it there, but no CI job runs a signed build.
+      Confirm both protected environments and ref policies remain configured
+      (see [Publishing](#publishing)). Until then the release workflow
+      refuses to proceed.
+    - If diagnosing signing or packaging before tagging, an **optional**
+      manual Build and Release run from `main` with the intended version
+      and `unsigned_test_build` unchecked can leave a signed diagnostic
+      draft. No such rehearsal is required for acceptance because the
+      actual tag push rebuilds the binaries. Its result never substitutes
+      for the tag-built DMG.
+11. **Accept the exact tag-built installer, not a rehearsal.** After
+    the authenticated owner's tag push, wait for the signed and notarized
+    build, all packaging checks and the verified asset digest notice.
+    While publication is still awaiting approval:
+    - Download the exact DMG from that draft, or provide it privately to
+      an authorized read-only tester with the matching digest as described
+      in [Publishing](#publishing). Use a clean Apple Silicon Mac and a
+      clean Intel Mac, recording architecture and macOS version for each.
+      Download in a normal browser such as Safari so the file is
+      quarantined, verify its SHA-256 against the tag-built notice, then
+      install and open it. A redirected, repackaged or changed file is not
+      the checked installer. Apple recommends clean-machine testing because
+      a Mac that has seen the app caches its notarization
+      ([Apple Developer Forums: Testing a notarised product](https://developer.apple.com/forums/thread/130560)).
+      macOS may ask once whether to open an internet download; the
+      notarized build must not show an unidentified-developer or malware
+      warning. Do not disable Gatekeeper or strip quarantine to make it
+      launch
+      ([Apple: Safely open apps on your Mac](https://support.apple.com/en-us/102445)).
+    - Try the supported core file workflows and the embedded terminal on
+      the signed app. Run a harmless local terminal command, switch away
+      and back and confirm output/history is intact; start a harmless
+      managed running program, confirm its running state/output, then
+      stop it and verify that it ends.
+    - Try real microphone and voice input with a short synthetic phrase.
+      Confirm the macOS microphone permission and actual capture and
+      transcription, not just an entitlement or visible button. Notarization
+      requires the hardened runtime, which denies the microphone unless the
+      app carries the `com.apple.security.device.audio-input` entitlement
+      ([Apple: Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime)).
+      `apps/desktop/src-tauri/Entitlements.plist` declares it and the
+      contract lock checks the declaration. The workflow does verify the
+      signed app, notarization and packaged smoke, but no automated CI
+      check exercises actual microphone capture or voice behavior.
+    - Record the tag, full commit SHA, DMG name and SHA-256, both Mac
+      architectures/OS versions, and the pass/fail results. If either
+      platform slot or required check is missing or fails, leave publication
+      waiting; never count a development build, prior installer or manual
+      rehearsal as acceptance.
 
 ## What the macOS checks prove
 
@@ -276,10 +406,11 @@ without notarization when the item inside carries its own stapled ticket
 
 ## Updater signing (all platforms)
 
-**Done (2026-08-16).** Both secrets are set, and the matching public key
-(minisign key id `4EEDC34CBECA8E7C`) sits in `tauri.conf.json` under
-`plugins.updater.pubkey`. The key has a password, so `release-secrets`
-requires `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` too. Every build must produce
+The existing matching public key (minisign key id `4EEDC34CBECA8E7C`)
+sits in `tauri.conf.json` under `plugins.updater.pubkey`. Install the
+existing private key and its password only in the protected signing
+environment; do not assume a historical repository secret still exists.
+The key has a password, so `release-secrets` requires `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` too. Every build must produce
 `.sig` files, and `.github/scripts/verify-updater-signatures.mjs` checks
 each one against that public key, as the installed updater will. A key
 secret that does not match it fails the build instead of shipping updates
@@ -292,8 +423,9 @@ pnpm --dir apps/desktop exec tauri signer generate -w ~/.tauri/glasswork-updater
 ```
 
 Losing this private key means shipped apps can never auto-update again. It
-lives in `~/.tauri/glasswork-updater.key` on the generating machine and its
-password in the password manager; keep an offline backup of both. Rotating it
+was generated at `~/.tauri/glasswork-updater.key` on the generating machine;
+recover the existing key from there or a backup and its password from the
+password manager. Keep an offline backup of both. Rotating it
 requires shipping a release signed by the old key whose config carries the new
 public key.
 
@@ -320,5 +452,6 @@ unsigned installer.
 ## Google OAuth built-in client (optional, not signing)
 
 `GLASSWORK_GOOGLE_OAUTH_CLIENT_ID` / `GLASSWORK_GOOGLE_OAUTH_CLIENT_SECRET`
-compile a default Google client into the binary. Absent secrets only disable
-the built-in client; bring-your-own still works.
+compile a default Google client into the binary. If used, keep them in the
+same signing environment. Absent secrets only disable the built-in client;
+bring-your-own still works.
