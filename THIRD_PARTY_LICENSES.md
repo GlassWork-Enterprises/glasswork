@@ -406,7 +406,7 @@ Office and PDF skill provenance:
     manifests remain governed by their upstream licenses.
 ```
 
-## Rust crates (754)
+## Rust crates (755)
 
 Compiled into the desktop app for macOS, Windows and Linux: normal and build dependencies of apps/desktop/src-tauri, including the GlassPDF, GlassDocx and GlassSlides crates.
 
@@ -1143,29 +1143,30 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | xmlwriter | 0.1.0 | MIT | https://crates.io/crates/xmlwriter/0.1.0 | [478](#text-478) |
 | yoke | 0.8.2 | Unicode-3.0 | https://crates.io/crates/yoke/0.8.2 | [182](#text-182) |
 | yoke-derive | 0.8.2 | Unicode-3.0 | https://crates.io/crates/yoke-derive/0.8.2 | [182](#text-182) |
-| zbus | 5.16.0 | MIT | https://crates.io/crates/zbus/5.16.0 | [479](#text-479) |
-| zbus_macros | 5.16.0 | MIT | https://crates.io/crates/zbus_macros/5.16.0 | [479](#text-479) |
-| zbus_names | 4.3.2 | MIT | https://crates.io/crates/zbus_names/4.3.2 | [479](#text-479) |
-| zerocopy | 0.8.48 | BSD-2-Clause OR Apache-2.0 OR MIT | https://crates.io/crates/zerocopy/0.8.48 | [480](#text-480), [481](#text-481), [482](#text-482) |
-| zerocopy-derive | 0.8.48 | BSD-2-Clause OR Apache-2.0 OR MIT | https://crates.io/crates/zerocopy-derive/0.8.48 | [480](#text-480), [481](#text-481), [482](#text-482) |
+| zbus | 5.19.1 | MIT | https://crates.io/crates/zbus/5.19.1 | [479](#text-479) |
+| zbus_macros | 5.19.1 | MIT | https://crates.io/crates/zbus_macros/5.19.1 | [479](#text-479) |
+| zbus_names | 4.3.5 | MIT | https://crates.io/crates/zbus_names/4.3.5 | [479](#text-479) |
+| zcheapstr | 1.4.0 | MIT | https://crates.io/crates/zcheapstr/1.4.0 | [480](#text-480) |
+| zerocopy | 0.8.48 | BSD-2-Clause OR Apache-2.0 OR MIT | https://crates.io/crates/zerocopy/0.8.48 | [481](#text-481), [482](#text-482), [483](#text-483) |
+| zerocopy-derive | 0.8.48 | BSD-2-Clause OR Apache-2.0 OR MIT | https://crates.io/crates/zerocopy-derive/0.8.48 | [481](#text-481), [482](#text-482), [483](#text-483) |
 | zerofrom | 0.1.7 | Unicode-3.0 | https://crates.io/crates/zerofrom/0.1.7 | [182](#text-182) |
 | zerofrom-derive | 0.1.7 | Unicode-3.0 | https://crates.io/crates/zerofrom-derive/0.1.7 | [182](#text-182) |
-| zeroize | 1.8.2 | Apache-2.0 OR MIT | https://crates.io/crates/zeroize/1.8.2 | [20](#text-20), [483](#text-483) |
+| zeroize | 1.8.2 | Apache-2.0 OR MIT | https://crates.io/crates/zeroize/1.8.2 | [20](#text-20), [484](#text-484) |
 | zerotrie | 0.2.4 | Unicode-3.0 | https://crates.io/crates/zerotrie/0.2.4 | [182](#text-182) |
 | zerovec | 0.11.6 | Unicode-3.0 | https://crates.io/crates/zerovec/0.11.6 | [182](#text-182) |
 | zerovec-derive | 0.11.3 | Unicode-3.0 | https://crates.io/crates/zerovec-derive/0.11.3 | [182](#text-182) |
 | zip | 9.4.1 | MIT | https://crates.io/crates/zip/9.4.1 | [423](#text-423) |
-| zlib-rs | 0.6.4 | Zlib | https://crates.io/crates/zlib-rs/0.6.4 | [484](#text-484) |
+| zlib-rs | 0.6.4 | Zlib | https://crates.io/crates/zlib-rs/0.6.4 | [485](#text-485) |
 | zmij | 1.0.21 | MIT | https://crates.io/crates/zmij/1.0.21 | [3](#text-3) |
-| zopfli | 0.8.3 | Apache-2.0 | https://crates.io/crates/zopfli/0.8.3 | [485](#text-485) |
-| zstd | 0.14.3 | BSD-3-Clause | https://crates.io/crates/zstd/0.14.3 | [486](#text-486) |
-| zstd-safe | 8.2.0 | BSD-3-Clause | https://crates.io/crates/zstd-safe/8.2.0 | [486](#text-486) |
-| zstd-sys | 2.1.2+zstd.1.5.7 | BSD-3-Clause | https://crates.io/crates/zstd-sys/2.1.2+zstd.1.5.7 | [486](#text-486), [487](#text-487), [488](#text-488) |
-| zune-core | 0.5.1 | MIT OR Apache-2.0 OR Zlib | https://crates.io/crates/zune-core/0.5.1 | [20](#text-20), [489](#text-489), [490](#text-490) |
-| zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | https://crates.io/crates/zune-jpeg/0.5.15 | [20](#text-20), [489](#text-489), [490](#text-490) |
-| zvariant | 5.12.0 | MIT | https://crates.io/crates/zvariant/5.12.0 | [479](#text-479) |
-| zvariant_derive | 5.12.0 | MIT | https://crates.io/crates/zvariant_derive/5.12.0 | [479](#text-479) |
-| zvariant_utils | 3.4.0 | MIT | https://crates.io/crates/zvariant_utils/3.4.0 | [3](#text-3) |
+| zopfli | 0.8.3 | Apache-2.0 | https://crates.io/crates/zopfli/0.8.3 | [486](#text-486) |
+| zstd | 0.14.3 | BSD-3-Clause | https://crates.io/crates/zstd/0.14.3 | [487](#text-487) |
+| zstd-safe | 8.2.0 | BSD-3-Clause | https://crates.io/crates/zstd-safe/8.2.0 | [487](#text-487) |
+| zstd-sys | 2.1.2+zstd.1.5.7 | BSD-3-Clause | https://crates.io/crates/zstd-sys/2.1.2+zstd.1.5.7 | [487](#text-487), [488](#text-488), [489](#text-489) |
+| zune-core | 0.5.1 | MIT OR Apache-2.0 OR Zlib | https://crates.io/crates/zune-core/0.5.1 | [20](#text-20), [490](#text-490), [491](#text-491) |
+| zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | https://crates.io/crates/zune-jpeg/0.5.15 | [20](#text-20), [490](#text-490), [491](#text-491) |
+| zvariant | 5.15.1 | MIT | https://crates.io/crates/zvariant/5.15.1 | [479](#text-479) |
+| zvariant_derive | 5.15.1 | MIT | https://crates.io/crates/zvariant_derive/5.15.1 | [479](#text-479) |
+| zvariant_utils | 4.2.0 | MIT | https://crates.io/crates/zvariant_utils/4.2.0 | [3](#text-3) |
 
 ## npm packages (205)
 
@@ -1173,75 +1174,75 @@ Production dependencies of the desktop frontend and the workspace packages it bu
 
 | Package | Version | License | Source | Texts |
 |---|---|---|---|---|
-| @babel/runtime | 7.28.6 | MIT | https://www.npmjs.com/package/@babel/runtime/v/7.28.6 | [491](#text-491) |
-| @codemirror/autocomplete | 6.20.2 | MIT | https://www.npmjs.com/package/@codemirror/autocomplete/v/6.20.2 | [492](#text-492) |
-| @codemirror/commands | 6.10.3 | MIT | https://www.npmjs.com/package/@codemirror/commands/v/6.10.3 | [492](#text-492) |
-| @codemirror/lang-javascript | 6.2.5 | MIT | https://www.npmjs.com/package/@codemirror/lang-javascript/v/6.2.5 | [492](#text-492) |
-| @codemirror/lang-python | 6.2.1 | MIT | https://www.npmjs.com/package/@codemirror/lang-python/v/6.2.1 | [492](#text-492) |
-| @codemirror/lang-rust | 6.0.2 | MIT | https://www.npmjs.com/package/@codemirror/lang-rust/v/6.0.2 | [492](#text-492) |
-| @codemirror/language | 6.12.3 | MIT | https://www.npmjs.com/package/@codemirror/language/v/6.12.3 | [492](#text-492) |
-| @codemirror/lint | 6.9.6 | MIT | https://www.npmjs.com/package/@codemirror/lint/v/6.9.6 | [492](#text-492) |
-| @codemirror/search | 6.7.0 | MIT | https://www.npmjs.com/package/@codemirror/search/v/6.7.0 | [492](#text-492) |
-| @codemirror/state | 6.6.0 | MIT | https://www.npmjs.com/package/@codemirror/state/v/6.6.0 | [492](#text-492) |
-| @codemirror/theme-one-dark | 6.1.3 | MIT | https://www.npmjs.com/package/@codemirror/theme-one-dark/v/6.1.3 | [492](#text-492) |
-| @codemirror/view | 6.43.0 | MIT | https://www.npmjs.com/package/@codemirror/view/v/6.43.0 | [492](#text-492) |
-| @floating-ui/core | 1.7.4 | MIT | https://www.npmjs.com/package/@floating-ui/core/v/1.7.4 | [493](#text-493) |
-| @floating-ui/dom | 1.7.5 | MIT | https://www.npmjs.com/package/@floating-ui/dom/v/1.7.5 | [493](#text-493) |
-| @floating-ui/react-dom | 2.1.7 | MIT | https://www.npmjs.com/package/@floating-ui/react-dom/v/2.1.7 | [493](#text-493) |
-| @floating-ui/utils | 0.2.10 | MIT | https://www.npmjs.com/package/@floating-ui/utils/v/0.2.10 | [493](#text-493) |
-| @lezer/common | 1.5.2 | MIT | https://www.npmjs.com/package/@lezer/common/v/1.5.2 | [494](#text-494) |
-| @lezer/highlight | 1.2.3 | MIT | https://www.npmjs.com/package/@lezer/highlight/v/1.2.3 | [494](#text-494) |
-| @lezer/javascript | 1.5.4 | MIT | https://www.npmjs.com/package/@lezer/javascript/v/1.5.4 | [494](#text-494) |
-| @lezer/lr | 1.4.10 | MIT | https://www.npmjs.com/package/@lezer/lr/v/1.4.10 | [494](#text-494) |
-| @lezer/python | 1.1.18 | MIT | https://www.npmjs.com/package/@lezer/python/v/1.1.18 | [495](#text-495) |
-| @lezer/rust | 1.0.2 | MIT | https://www.npmjs.com/package/@lezer/rust/v/1.0.2 | [494](#text-494) |
-| @marijn/find-cluster-break | 1.0.2 | MIT | https://www.npmjs.com/package/@marijn/find-cluster-break/v/1.0.2 | [496](#text-496) |
-| @radix-ui/number | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/number/v/1.1.1 | [497](#text-497) |
-| @radix-ui/primitive | 1.1.3 | MIT | https://www.npmjs.com/package/@radix-ui/primitive/v/1.1.3 | [498](#text-498) |
-| @radix-ui/react-arrow | 1.1.7 | MIT | https://www.npmjs.com/package/@radix-ui/react-arrow/v/1.1.7 | [498](#text-498) |
-| @radix-ui/react-collection | 1.1.7 | MIT | https://www.npmjs.com/package/@radix-ui/react-collection/v/1.1.7 | [498](#text-498) |
-| @radix-ui/react-compose-refs | 1.1.2 | MIT | https://www.npmjs.com/package/@radix-ui/react-compose-refs/v/1.1.2 | [499](#text-499) |
-| @radix-ui/react-context | 1.1.2 | MIT | https://www.npmjs.com/package/@radix-ui/react-context/v/1.1.2 | [500](#text-500) |
-| @radix-ui/react-dialog | 1.1.15 | MIT | https://www.npmjs.com/package/@radix-ui/react-dialog/v/1.1.15 | [498](#text-498) |
-| @radix-ui/react-direction | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-direction/v/1.1.1 | [501](#text-501) |
-| @radix-ui/react-dismissable-layer | 1.1.11 | MIT | https://www.npmjs.com/package/@radix-ui/react-dismissable-layer/v/1.1.11 | [498](#text-498) |
-| @radix-ui/react-dropdown-menu | 2.1.16 | MIT | https://www.npmjs.com/package/@radix-ui/react-dropdown-menu/v/2.1.16 | [498](#text-498) |
-| @radix-ui/react-focus-guards | 1.1.3 | MIT | https://www.npmjs.com/package/@radix-ui/react-focus-guards/v/1.1.3 | [498](#text-498) |
-| @radix-ui/react-focus-scope | 1.1.7 | MIT | https://www.npmjs.com/package/@radix-ui/react-focus-scope/v/1.1.7 | [498](#text-498) |
-| @radix-ui/react-id | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-id/v/1.1.1 | [502](#text-502) |
-| @radix-ui/react-menu | 2.1.16 | MIT | https://www.npmjs.com/package/@radix-ui/react-menu/v/2.1.16 | [498](#text-498) |
-| @radix-ui/react-popover | 1.1.15 | MIT | https://www.npmjs.com/package/@radix-ui/react-popover/v/1.1.15 | [498](#text-498) |
-| @radix-ui/react-popper | 1.2.8 | MIT | https://www.npmjs.com/package/@radix-ui/react-popper/v/1.2.8 | [498](#text-498) |
-| @radix-ui/react-portal | 1.1.9 | MIT | https://www.npmjs.com/package/@radix-ui/react-portal/v/1.1.9 | [498](#text-498) |
-| @radix-ui/react-presence | 1.1.5 | MIT | https://www.npmjs.com/package/@radix-ui/react-presence/v/1.1.5 | [498](#text-498) |
-| @radix-ui/react-primitive | 2.1.3 | MIT | https://www.npmjs.com/package/@radix-ui/react-primitive/v/2.1.3 | [498](#text-498) |
-| @radix-ui/react-primitive | 2.1.4 | MIT | https://www.npmjs.com/package/@radix-ui/react-primitive/v/2.1.4 | [498](#text-498) |
-| @radix-ui/react-roving-focus | 1.1.11 | MIT | https://www.npmjs.com/package/@radix-ui/react-roving-focus/v/1.1.11 | [498](#text-498) |
-| @radix-ui/react-scroll-area | 1.2.10 | MIT | https://www.npmjs.com/package/@radix-ui/react-scroll-area/v/1.2.10 | [498](#text-498) |
-| @radix-ui/react-select | 2.2.6 | MIT | https://www.npmjs.com/package/@radix-ui/react-select/v/2.2.6 | [498](#text-498) |
-| @radix-ui/react-separator | 1.1.8 | MIT | https://www.npmjs.com/package/@radix-ui/react-separator/v/1.1.8 | [498](#text-498) |
-| @radix-ui/react-slot | 1.2.3 | MIT | https://www.npmjs.com/package/@radix-ui/react-slot/v/1.2.3 | [498](#text-498) |
-| @radix-ui/react-slot | 1.2.4 | MIT | https://www.npmjs.com/package/@radix-ui/react-slot/v/1.2.4 | [498](#text-498) |
-| @radix-ui/react-switch | 1.2.6 | MIT | https://www.npmjs.com/package/@radix-ui/react-switch/v/1.2.6 | [498](#text-498) |
-| @radix-ui/react-tabs | 1.1.13 | MIT | https://www.npmjs.com/package/@radix-ui/react-tabs/v/1.1.13 | [498](#text-498) |
-| @radix-ui/react-toast | 1.2.15 | MIT | https://www.npmjs.com/package/@radix-ui/react-toast/v/1.2.15 | [498](#text-498) |
-| @radix-ui/react-tooltip | 1.2.8 | MIT | https://www.npmjs.com/package/@radix-ui/react-tooltip/v/1.2.8 | [498](#text-498) |
-| @radix-ui/react-use-callback-ref | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-callback-ref/v/1.1.1 | [503](#text-503) |
-| @radix-ui/react-use-controllable-state | 1.2.2 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-controllable-state/v/1.2.2 | [498](#text-498) |
-| @radix-ui/react-use-effect-event | 0.0.2 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-effect-event/v/0.0.2 | [498](#text-498) |
-| @radix-ui/react-use-escape-keydown | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-escape-keydown/v/1.1.1 | [504](#text-504) |
-| @radix-ui/react-use-layout-effect | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-layout-effect/v/1.1.1 | [505](#text-505) |
-| @radix-ui/react-use-previous | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-previous/v/1.1.1 | [506](#text-506) |
-| @radix-ui/react-use-rect | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-rect/v/1.1.1 | [507](#text-507) |
-| @radix-ui/react-use-size | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-size/v/1.1.1 | [508](#text-508) |
-| @radix-ui/react-visually-hidden | 1.2.3 | MIT | https://www.npmjs.com/package/@radix-ui/react-visually-hidden/v/1.2.3 | [498](#text-498) |
-| @radix-ui/rect | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/rect/v/1.1.1 | [509](#text-509) |
-| @shadcn/react | 0.3.0 | MIT | https://www.npmjs.com/package/@shadcn/react/v/0.3.0 | [510](#text-510) |
-| @tanstack/query-core | 5.90.20 | MIT | https://www.npmjs.com/package/@tanstack/query-core/v/5.90.20 | [511](#text-511) |
-| @tanstack/react-query | 5.90.20 | MIT | https://www.npmjs.com/package/@tanstack/react-query/v/5.90.20 | [511](#text-511) |
-| @tanstack/react-virtual | 3.14.5 | MIT | https://www.npmjs.com/package/@tanstack/react-virtual/v/3.14.5 | [511](#text-511) |
-| @tanstack/virtual-core | 3.17.3 | MIT | https://www.npmjs.com/package/@tanstack/virtual-core/v/3.17.3 | [511](#text-511) |
-| @tauri-apps/api | 2.12.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/api/v/2.12.0 | [16](#text-16), [405](#text-405), [512](#text-512) |
+| @babel/runtime | 7.28.6 | MIT | https://www.npmjs.com/package/@babel/runtime/v/7.28.6 | [492](#text-492) |
+| @codemirror/autocomplete | 6.20.2 | MIT | https://www.npmjs.com/package/@codemirror/autocomplete/v/6.20.2 | [493](#text-493) |
+| @codemirror/commands | 6.10.3 | MIT | https://www.npmjs.com/package/@codemirror/commands/v/6.10.3 | [493](#text-493) |
+| @codemirror/lang-javascript | 6.2.5 | MIT | https://www.npmjs.com/package/@codemirror/lang-javascript/v/6.2.5 | [493](#text-493) |
+| @codemirror/lang-python | 6.2.1 | MIT | https://www.npmjs.com/package/@codemirror/lang-python/v/6.2.1 | [493](#text-493) |
+| @codemirror/lang-rust | 6.0.2 | MIT | https://www.npmjs.com/package/@codemirror/lang-rust/v/6.0.2 | [493](#text-493) |
+| @codemirror/language | 6.12.3 | MIT | https://www.npmjs.com/package/@codemirror/language/v/6.12.3 | [493](#text-493) |
+| @codemirror/lint | 6.9.6 | MIT | https://www.npmjs.com/package/@codemirror/lint/v/6.9.6 | [493](#text-493) |
+| @codemirror/search | 6.7.0 | MIT | https://www.npmjs.com/package/@codemirror/search/v/6.7.0 | [493](#text-493) |
+| @codemirror/state | 6.6.0 | MIT | https://www.npmjs.com/package/@codemirror/state/v/6.6.0 | [493](#text-493) |
+| @codemirror/theme-one-dark | 6.1.3 | MIT | https://www.npmjs.com/package/@codemirror/theme-one-dark/v/6.1.3 | [493](#text-493) |
+| @codemirror/view | 6.43.0 | MIT | https://www.npmjs.com/package/@codemirror/view/v/6.43.0 | [493](#text-493) |
+| @floating-ui/core | 1.7.4 | MIT | https://www.npmjs.com/package/@floating-ui/core/v/1.7.4 | [494](#text-494) |
+| @floating-ui/dom | 1.7.5 | MIT | https://www.npmjs.com/package/@floating-ui/dom/v/1.7.5 | [494](#text-494) |
+| @floating-ui/react-dom | 2.1.7 | MIT | https://www.npmjs.com/package/@floating-ui/react-dom/v/2.1.7 | [494](#text-494) |
+| @floating-ui/utils | 0.2.10 | MIT | https://www.npmjs.com/package/@floating-ui/utils/v/0.2.10 | [494](#text-494) |
+| @lezer/common | 1.5.2 | MIT | https://www.npmjs.com/package/@lezer/common/v/1.5.2 | [495](#text-495) |
+| @lezer/highlight | 1.2.3 | MIT | https://www.npmjs.com/package/@lezer/highlight/v/1.2.3 | [495](#text-495) |
+| @lezer/javascript | 1.5.4 | MIT | https://www.npmjs.com/package/@lezer/javascript/v/1.5.4 | [495](#text-495) |
+| @lezer/lr | 1.4.10 | MIT | https://www.npmjs.com/package/@lezer/lr/v/1.4.10 | [495](#text-495) |
+| @lezer/python | 1.1.18 | MIT | https://www.npmjs.com/package/@lezer/python/v/1.1.18 | [496](#text-496) |
+| @lezer/rust | 1.0.2 | MIT | https://www.npmjs.com/package/@lezer/rust/v/1.0.2 | [495](#text-495) |
+| @marijn/find-cluster-break | 1.0.2 | MIT | https://www.npmjs.com/package/@marijn/find-cluster-break/v/1.0.2 | [497](#text-497) |
+| @radix-ui/number | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/number/v/1.1.1 | [498](#text-498) |
+| @radix-ui/primitive | 1.1.3 | MIT | https://www.npmjs.com/package/@radix-ui/primitive/v/1.1.3 | [499](#text-499) |
+| @radix-ui/react-arrow | 1.1.7 | MIT | https://www.npmjs.com/package/@radix-ui/react-arrow/v/1.1.7 | [499](#text-499) |
+| @radix-ui/react-collection | 1.1.7 | MIT | https://www.npmjs.com/package/@radix-ui/react-collection/v/1.1.7 | [499](#text-499) |
+| @radix-ui/react-compose-refs | 1.1.2 | MIT | https://www.npmjs.com/package/@radix-ui/react-compose-refs/v/1.1.2 | [500](#text-500) |
+| @radix-ui/react-context | 1.1.2 | MIT | https://www.npmjs.com/package/@radix-ui/react-context/v/1.1.2 | [501](#text-501) |
+| @radix-ui/react-dialog | 1.1.15 | MIT | https://www.npmjs.com/package/@radix-ui/react-dialog/v/1.1.15 | [499](#text-499) |
+| @radix-ui/react-direction | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-direction/v/1.1.1 | [502](#text-502) |
+| @radix-ui/react-dismissable-layer | 1.1.11 | MIT | https://www.npmjs.com/package/@radix-ui/react-dismissable-layer/v/1.1.11 | [499](#text-499) |
+| @radix-ui/react-dropdown-menu | 2.1.16 | MIT | https://www.npmjs.com/package/@radix-ui/react-dropdown-menu/v/2.1.16 | [499](#text-499) |
+| @radix-ui/react-focus-guards | 1.1.3 | MIT | https://www.npmjs.com/package/@radix-ui/react-focus-guards/v/1.1.3 | [499](#text-499) |
+| @radix-ui/react-focus-scope | 1.1.7 | MIT | https://www.npmjs.com/package/@radix-ui/react-focus-scope/v/1.1.7 | [499](#text-499) |
+| @radix-ui/react-id | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-id/v/1.1.1 | [503](#text-503) |
+| @radix-ui/react-menu | 2.1.16 | MIT | https://www.npmjs.com/package/@radix-ui/react-menu/v/2.1.16 | [499](#text-499) |
+| @radix-ui/react-popover | 1.1.15 | MIT | https://www.npmjs.com/package/@radix-ui/react-popover/v/1.1.15 | [499](#text-499) |
+| @radix-ui/react-popper | 1.2.8 | MIT | https://www.npmjs.com/package/@radix-ui/react-popper/v/1.2.8 | [499](#text-499) |
+| @radix-ui/react-portal | 1.1.9 | MIT | https://www.npmjs.com/package/@radix-ui/react-portal/v/1.1.9 | [499](#text-499) |
+| @radix-ui/react-presence | 1.1.5 | MIT | https://www.npmjs.com/package/@radix-ui/react-presence/v/1.1.5 | [499](#text-499) |
+| @radix-ui/react-primitive | 2.1.3 | MIT | https://www.npmjs.com/package/@radix-ui/react-primitive/v/2.1.3 | [499](#text-499) |
+| @radix-ui/react-primitive | 2.1.4 | MIT | https://www.npmjs.com/package/@radix-ui/react-primitive/v/2.1.4 | [499](#text-499) |
+| @radix-ui/react-roving-focus | 1.1.11 | MIT | https://www.npmjs.com/package/@radix-ui/react-roving-focus/v/1.1.11 | [499](#text-499) |
+| @radix-ui/react-scroll-area | 1.2.10 | MIT | https://www.npmjs.com/package/@radix-ui/react-scroll-area/v/1.2.10 | [499](#text-499) |
+| @radix-ui/react-select | 2.2.6 | MIT | https://www.npmjs.com/package/@radix-ui/react-select/v/2.2.6 | [499](#text-499) |
+| @radix-ui/react-separator | 1.1.8 | MIT | https://www.npmjs.com/package/@radix-ui/react-separator/v/1.1.8 | [499](#text-499) |
+| @radix-ui/react-slot | 1.2.3 | MIT | https://www.npmjs.com/package/@radix-ui/react-slot/v/1.2.3 | [499](#text-499) |
+| @radix-ui/react-slot | 1.2.4 | MIT | https://www.npmjs.com/package/@radix-ui/react-slot/v/1.2.4 | [499](#text-499) |
+| @radix-ui/react-switch | 1.2.6 | MIT | https://www.npmjs.com/package/@radix-ui/react-switch/v/1.2.6 | [499](#text-499) |
+| @radix-ui/react-tabs | 1.1.13 | MIT | https://www.npmjs.com/package/@radix-ui/react-tabs/v/1.1.13 | [499](#text-499) |
+| @radix-ui/react-toast | 1.2.15 | MIT | https://www.npmjs.com/package/@radix-ui/react-toast/v/1.2.15 | [499](#text-499) |
+| @radix-ui/react-tooltip | 1.2.8 | MIT | https://www.npmjs.com/package/@radix-ui/react-tooltip/v/1.2.8 | [499](#text-499) |
+| @radix-ui/react-use-callback-ref | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-callback-ref/v/1.1.1 | [504](#text-504) |
+| @radix-ui/react-use-controllable-state | 1.2.2 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-controllable-state/v/1.2.2 | [499](#text-499) |
+| @radix-ui/react-use-effect-event | 0.0.2 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-effect-event/v/0.0.2 | [499](#text-499) |
+| @radix-ui/react-use-escape-keydown | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-escape-keydown/v/1.1.1 | [505](#text-505) |
+| @radix-ui/react-use-layout-effect | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-layout-effect/v/1.1.1 | [506](#text-506) |
+| @radix-ui/react-use-previous | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-previous/v/1.1.1 | [507](#text-507) |
+| @radix-ui/react-use-rect | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-rect/v/1.1.1 | [508](#text-508) |
+| @radix-ui/react-use-size | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/react-use-size/v/1.1.1 | [509](#text-509) |
+| @radix-ui/react-visually-hidden | 1.2.3 | MIT | https://www.npmjs.com/package/@radix-ui/react-visually-hidden/v/1.2.3 | [499](#text-499) |
+| @radix-ui/rect | 1.1.1 | MIT | https://www.npmjs.com/package/@radix-ui/rect/v/1.1.1 | [510](#text-510) |
+| @shadcn/react | 0.3.0 | MIT | https://www.npmjs.com/package/@shadcn/react/v/0.3.0 | [511](#text-511) |
+| @tanstack/query-core | 5.90.20 | MIT | https://www.npmjs.com/package/@tanstack/query-core/v/5.90.20 | [512](#text-512) |
+| @tanstack/react-query | 5.90.20 | MIT | https://www.npmjs.com/package/@tanstack/react-query/v/5.90.20 | [512](#text-512) |
+| @tanstack/react-virtual | 3.14.5 | MIT | https://www.npmjs.com/package/@tanstack/react-virtual/v/3.14.5 | [512](#text-512) |
+| @tanstack/virtual-core | 3.17.3 | MIT | https://www.npmjs.com/package/@tanstack/virtual-core/v/3.17.3 | [512](#text-512) |
+| @tauri-apps/api | 2.12.0 | Apache-2.0 OR MIT | https://www.npmjs.com/package/@tauri-apps/api/v/2.12.0 | [16](#text-16), [405](#text-405), [513](#text-513) |
 | @tauri-apps/plugin-deep-link | 2.4.8 | MIT OR Apache-2.0 | https://www.npmjs.com/package/@tauri-apps/plugin-deep-link/v/2.4.8 | [407](#text-407) |
 | @tauri-apps/plugin-dialog | 2.7.0 | MIT OR Apache-2.0 | https://www.npmjs.com/package/@tauri-apps/plugin-dialog/v/2.7.0 | [407](#text-407) |
 | @tauri-apps/plugin-process | 2.3.1 | MIT OR Apache-2.0 | https://www.npmjs.com/package/@tauri-apps/plugin-process/v/2.3.1 | [407](#text-407) |
@@ -1251,133 +1252,133 @@ Production dependencies of the desktop frontend and the workspace packages it bu
 | @types/geojson | 7946.0.16 | MIT | https://www.npmjs.com/package/@types/geojson/v/7946.0.16 | [473](#text-473) |
 | @types/react | 19.2.18 | MIT | https://www.npmjs.com/package/@types/react/v/19.2.18 | [473](#text-473) |
 | @types/react-dom | 19.2.5 | MIT | https://www.npmjs.com/package/@types/react-dom/v/19.2.5 | [473](#text-473) |
-| @uiw/codemirror-extensions-basic-setup | 4.25.10 | MIT | https://www.npmjs.com/package/@uiw/codemirror-extensions-basic-setup/v/4.25.10 | [513](#text-513) |
-| @uiw/react-codemirror | 4.25.10 | MIT | https://www.npmjs.com/package/@uiw/react-codemirror/v/4.25.10 | [514](#text-514) |
-| @xterm/addon-fit | 0.11.0 | MIT | https://www.npmjs.com/package/@xterm/addon-fit/v/0.11.0 | [515](#text-515) |
-| @xterm/addon-search | 0.16.0 | MIT | https://www.npmjs.com/package/@xterm/addon-search/v/0.16.0 | [516](#text-516) |
-| @xterm/addon-unicode11 | 0.9.0 | MIT | https://www.npmjs.com/package/@xterm/addon-unicode11/v/0.9.0 | [515](#text-515) |
-| @xterm/addon-web-links | 0.12.0 | MIT | https://www.npmjs.com/package/@xterm/addon-web-links/v/0.12.0 | [516](#text-516) |
-| @xterm/addon-webgl | 0.19.0 | MIT | https://www.npmjs.com/package/@xterm/addon-webgl/v/0.19.0 | [517](#text-517) |
-| @xterm/xterm | 6.0.0 | MIT | https://www.npmjs.com/package/@xterm/xterm/v/6.0.0 | [518](#text-518) |
-| ansi-regex | 6.2.2 | MIT | https://www.npmjs.com/package/ansi-regex/v/6.2.2 | [519](#text-519) |
-| ansi-styles | 6.2.3 | MIT | https://www.npmjs.com/package/ansi-styles/v/6.2.3 | [519](#text-519) |
-| aria-hidden | 1.2.6 | MIT | https://www.npmjs.com/package/aria-hidden/v/1.2.6 | [520](#text-520) |
-| class-variance-authority | 0.7.1 | Apache-2.0 | https://www.npmjs.com/package/class-variance-authority/v/0.7.1 | [521](#text-521) |
-| cliui | 9.0.1 | ISC | https://www.npmjs.com/package/cliui/v/9.0.1 | [522](#text-522) |
-| clsx | 2.1.1 | MIT | https://www.npmjs.com/package/clsx/v/2.1.1 | [523](#text-523) |
-| codemirror | 6.0.2 | MIT | https://www.npmjs.com/package/codemirror/v/6.0.2 | [492](#text-492) |
-| commander | 2.20.3 | MIT | https://www.npmjs.com/package/commander/v/2.20.3 | [524](#text-524) |
-| commander | 7.2.0 | MIT | https://www.npmjs.com/package/commander/v/7.2.0 | [524](#text-524) |
-| core-util-is | 1.0.3 | MIT | https://www.npmjs.com/package/core-util-is/v/1.0.3 | [525](#text-525) |
-| crelt | 1.0.6 | MIT | https://www.npmjs.com/package/crelt/v/1.0.6 | [526](#text-526) |
-| csstype | 3.2.3 | MIT | https://www.npmjs.com/package/csstype/v/3.2.3 | [527](#text-527) |
-| d3-array | 3.2.4 | ISC | https://www.npmjs.com/package/d3-array/v/3.2.4 | [528](#text-528) |
-| d3-color | 3.1.0 | ISC | https://www.npmjs.com/package/d3-color/v/3.1.0 | [529](#text-529) |
-| d3-delaunay | 6.0.4 | ISC | https://www.npmjs.com/package/d3-delaunay/v/6.0.4 | [530](#text-530) |
-| d3-dispatch | 3.0.1 | ISC | https://www.npmjs.com/package/d3-dispatch/v/3.0.1 | [531](#text-531) |
-| d3-dsv | 3.0.1 | ISC | https://www.npmjs.com/package/d3-dsv/v/3.0.1 | [532](#text-532) |
-| d3-force | 3.0.0 | ISC | https://www.npmjs.com/package/d3-force/v/3.0.0 | [531](#text-531) |
-| d3-format | 3.1.2 | ISC | https://www.npmjs.com/package/d3-format/v/3.1.2 | [533](#text-533) |
-| d3-geo | 3.1.1 | ISC | https://www.npmjs.com/package/d3-geo/v/3.1.1 | [534](#text-534) |
-| d3-geo-projection | 4.0.0 | ISC | https://www.npmjs.com/package/d3-geo-projection/v/4.0.0 | [535](#text-535) |
-| d3-hierarchy | 3.1.2 | ISC | https://www.npmjs.com/package/d3-hierarchy/v/3.1.2 | [531](#text-531) |
-| d3-interpolate | 3.0.1 | ISC | https://www.npmjs.com/package/d3-interpolate/v/3.0.1 | [531](#text-531) |
-| d3-path | 3.1.0 | ISC | https://www.npmjs.com/package/d3-path/v/3.1.0 | [536](#text-536) |
-| d3-quadtree | 3.0.1 | ISC | https://www.npmjs.com/package/d3-quadtree/v/3.0.1 | [531](#text-531) |
-| d3-scale | 4.0.2 | ISC | https://www.npmjs.com/package/d3-scale/v/4.0.2 | [531](#text-531) |
-| d3-scale-chromatic | 3.1.0 | ISC | https://www.npmjs.com/package/d3-scale-chromatic/v/3.1.0 | [537](#text-537) |
-| d3-shape | 3.2.0 | ISC | https://www.npmjs.com/package/d3-shape/v/3.2.0 | [529](#text-529) |
-| d3-time | 3.1.0 | ISC | https://www.npmjs.com/package/d3-time/v/3.1.0 | [529](#text-529) |
-| d3-time-format | 4.1.0 | ISC | https://www.npmjs.com/package/d3-time-format/v/4.1.0 | [531](#text-531) |
-| d3-timer | 3.0.1 | ISC | https://www.npmjs.com/package/d3-timer/v/3.0.1 | [531](#text-531) |
-| delaunator | 5.1.0 | ISC | https://www.npmjs.com/package/delaunator/v/5.1.0 | [538](#text-538) |
-| detect-node-es | 1.1.0 | MIT | https://www.npmjs.com/package/detect-node-es/v/1.1.0 | [539](#text-539) |
-| docx-preview | 0.4.0 | Apache-2.0 | https://www.npmjs.com/package/docx-preview/v/0.4.0 | [540](#text-540) |
-| emoji-regex | 10.6.0 | MIT | https://www.npmjs.com/package/emoji-regex/v/10.6.0 | [541](#text-541) |
-| escalade | 3.2.0 | MIT | https://www.npmjs.com/package/escalade/v/3.2.0 | [523](#text-523) |
-| fast-json-patch | 3.1.1 | MIT | https://www.npmjs.com/package/fast-json-patch/v/3.1.1 | [542](#text-542) |
-| get-caller-file | 2.0.5 | ISC | https://www.npmjs.com/package/get-caller-file/v/2.0.5 | [543](#text-543) |
-| get-east-asian-width | 1.6.0 | MIT | https://www.npmjs.com/package/get-east-asian-width/v/1.6.0 | [519](#text-519) |
-| get-nonce | 1.0.1 | MIT | https://www.npmjs.com/package/get-nonce/v/1.0.1 | [544](#text-544) |
-| html-entities | 2.6.0 | MIT | https://www.npmjs.com/package/html-entities/v/2.6.0 | [545](#text-545) |
-| iconv-lite | 0.6.3 | MIT | https://www.npmjs.com/package/iconv-lite/v/0.6.3 | [546](#text-546) |
-| immediate | 3.0.6 | MIT | https://www.npmjs.com/package/immediate/v/3.0.6 | [547](#text-547) |
-| inherits | 2.0.4 | ISC | https://www.npmjs.com/package/inherits/v/2.0.4 | [548](#text-548) |
-| internmap | 2.0.3 | ISC | https://www.npmjs.com/package/internmap/v/2.0.3 | [549](#text-549) |
-| isarray | 1.0.0 | MIT | https://www.npmjs.com/package/isarray/v/1.0.0 | [550](#text-550) |
-| json-stringify-pretty-compact | 4.0.0 | MIT | https://www.npmjs.com/package/json-stringify-pretty-compact/v/4.0.0 | [551](#text-551) |
-| jszip | 3.10.1 | (MIT OR GPL-3.0-or-later) | https://www.npmjs.com/package/jszip/v/3.10.1 | [552](#text-552) |
-| lie | 3.3.0 | MIT | https://www.npmjs.com/package/lie/v/3.3.0 | [553](#text-553) |
-| lucide-react | 1.34.0 | ISC | https://www.npmjs.com/package/lucide-react/v/1.34.0 | [554](#text-554) |
-| pako | 1.0.11 | (MIT AND Zlib) | https://www.npmjs.com/package/pako/v/1.0.11 | [555](#text-555) |
-| process-nextick-args | 2.0.1 | MIT | https://www.npmjs.com/package/process-nextick-args/v/2.0.1 | [556](#text-556) |
-| react | 19.2.8 | MIT | https://www.npmjs.com/package/react/v/19.2.8 | [557](#text-557) |
-| react-dom | 19.2.8 | MIT | https://www.npmjs.com/package/react-dom/v/19.2.8 | [557](#text-557) |
-| react-remove-scroll | 2.7.2 | MIT | https://www.npmjs.com/package/react-remove-scroll/v/2.7.2 | [520](#text-520) |
-| react-remove-scroll-bar | 2.3.8 | MIT | https://www.npmjs.com/package/react-remove-scroll-bar/v/2.3.8 | [558](#text-558) |
-| react-style-singleton | 2.2.3 | MIT | https://www.npmjs.com/package/react-style-singleton/v/2.2.3 | [520](#text-520) |
-| readable-stream | 2.3.8 | MIT | https://www.npmjs.com/package/readable-stream/v/2.3.8 | [559](#text-559) |
-| robust-predicates | 3.0.3 | Unlicense | https://www.npmjs.com/package/robust-predicates/v/3.0.3 | [560](#text-560) |
-| rw | 1.3.3 | BSD-3-Clause | https://www.npmjs.com/package/rw/v/1.3.3 | [561](#text-561) |
-| safe-buffer | 5.1.2 | MIT | https://www.npmjs.com/package/safe-buffer/v/5.1.2 | [562](#text-562) |
-| safer-buffer | 2.1.2 | MIT | https://www.npmjs.com/package/safer-buffer/v/2.1.2 | [563](#text-563) |
-| scheduler | 0.27.0 | MIT | https://www.npmjs.com/package/scheduler/v/0.27.0 | [557](#text-557) |
-| semver | 7.7.4 | ISC | https://www.npmjs.com/package/semver/v/7.7.4 | [564](#text-564) |
-| setimmediate | 1.0.5 | MIT | https://www.npmjs.com/package/setimmediate/v/1.0.5 | [565](#text-565) |
-| sonner | 2.0.7 | MIT | https://www.npmjs.com/package/sonner/v/2.0.7 | [566](#text-566) |
-| string-width | 7.2.0 | MIT | https://www.npmjs.com/package/string-width/v/7.2.0 | [519](#text-519) |
-| string_decoder | 1.1.1 | MIT | https://www.npmjs.com/package/string_decoder/v/1.1.1 | [559](#text-559) |
-| strip-ansi | 7.2.0 | MIT | https://www.npmjs.com/package/strip-ansi/v/7.2.0 | [519](#text-519) |
-| style-mod | 4.1.3 | MIT | https://www.npmjs.com/package/style-mod/v/4.1.3 | [567](#text-567) |
-| tailwind-merge | 2.6.1 | MIT | https://www.npmjs.com/package/tailwind-merge/v/2.6.1 | [568](#text-568) |
-| topojson-client | 3.1.0 | ISC | https://www.npmjs.com/package/topojson-client/v/3.1.0 | [569](#text-569) |
-| tslib | 2.8.1 | 0BSD | https://www.npmjs.com/package/tslib/v/2.8.1 | [570](#text-570), [571](#text-571) |
-| use-callback-ref | 1.3.3 | MIT | https://www.npmjs.com/package/use-callback-ref/v/1.3.3 | [520](#text-520) |
-| use-sidecar | 1.1.3 | MIT | https://www.npmjs.com/package/use-sidecar/v/1.1.3 | [520](#text-520) |
-| use-sync-external-store | 1.6.0 | MIT | https://www.npmjs.com/package/use-sync-external-store/v/1.6.0 | [557](#text-557) |
-| util-deprecate | 1.0.2 | MIT | https://www.npmjs.com/package/util-deprecate/v/1.0.2 | [572](#text-572) |
-| vega | 6.2.0 | BSD-3-Clause | https://www.npmjs.com/package/vega/v/6.2.0 | [573](#text-573) |
-| vega-canvas | 2.0.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-canvas/v/2.0.0 | [573](#text-573) |
-| vega-crossfilter | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-crossfilter/v/5.1.0 | [573](#text-573) |
-| vega-dataflow | 6.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-dataflow/v/6.1.0 | [573](#text-573) |
-| vega-embed | 7.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-embed/v/7.1.0 | [574](#text-574) |
-| vega-encode | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-encode/v/5.1.0 | [573](#text-573) |
-| vega-event-selector | 4.0.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-event-selector/v/4.0.0 | [573](#text-573) |
-| vega-expression | 6.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-expression/v/6.1.0 | [573](#text-573) |
-| vega-force | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-force/v/5.1.0 | [573](#text-573) |
-| vega-format | 2.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-format/v/2.1.0 | [573](#text-573) |
-| vega-functions | 6.1.1 | BSD-3-Clause | https://www.npmjs.com/package/vega-functions/v/6.1.1 | [575](#text-575) |
-| vega-geo | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-geo/v/5.1.0 | [573](#text-573) |
-| vega-hierarchy | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-hierarchy/v/5.1.0 | [573](#text-573) |
-| vega-interpreter | 2.2.1 | BSD-3-Clause | https://www.npmjs.com/package/vega-interpreter/v/2.2.1 | [576](#text-576) |
-| vega-label | 2.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-label/v/2.1.0 | [573](#text-573) |
-| vega-lite | 6.4.3 | BSD-3-Clause | https://www.npmjs.com/package/vega-lite/v/6.4.3 | [577](#text-577) |
-| vega-loader | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-loader/v/5.1.0 | [573](#text-573) |
-| vega-parser | 7.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-parser/v/7.1.0 | [573](#text-573) |
-| vega-projection | 2.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-projection/v/2.1.0 | [573](#text-573) |
-| vega-regression | 2.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-regression/v/2.1.0 | [573](#text-573) |
-| vega-runtime | 7.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-runtime/v/7.1.0 | [573](#text-573) |
-| vega-scale | 8.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-scale/v/8.1.0 | [573](#text-573) |
-| vega-scenegraph | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-scenegraph/v/5.1.0 | [573](#text-573) |
-| vega-schema-url-parser | 3.0.2 | BSD-3-Clause | https://www.npmjs.com/package/vega-schema-url-parser/v/3.0.2 | [578](#text-578) |
-| vega-selections | 6.1.2 | BSD-3-Clause | https://www.npmjs.com/package/vega-selections/v/6.1.2 | [579](#text-579) |
-| vega-statistics | 2.0.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-statistics/v/2.0.0 | [573](#text-573) |
-| vega-themes | 3.0.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-themes/v/3.0.0 | [580](#text-580) |
-| vega-time | 3.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-time/v/3.1.0 | [573](#text-573) |
-| vega-tooltip | 1.0.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-tooltip/v/1.0.0 | [581](#text-581) |
-| vega-transforms | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-transforms/v/5.1.0 | [573](#text-573) |
-| vega-typings | 2.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-typings/v/2.1.0 | [573](#text-573) |
-| vega-util | 2.1.1 | BSD-3-Clause | https://www.npmjs.com/package/vega-util/v/2.1.1 | [582](#text-582) |
-| vega-view | 6.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-view/v/6.1.0 | [573](#text-573) |
-| vega-view-transforms | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-view-transforms/v/5.1.0 | [573](#text-573) |
-| vega-voronoi | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-voronoi/v/5.1.0 | [573](#text-573) |
-| vega-wordcloud | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-wordcloud/v/5.1.0 | [573](#text-573) |
-| w3c-keyname | 2.2.8 | MIT | https://www.npmjs.com/package/w3c-keyname/v/2.2.8 | [583](#text-583) |
-| wrap-ansi | 9.0.2 | MIT | https://www.npmjs.com/package/wrap-ansi/v/9.0.2 | [519](#text-519) |
-| y18n | 5.0.8 | ISC | https://www.npmjs.com/package/y18n/v/5.0.8 | [584](#text-584) |
-| yargs | 18.0.0 | MIT | https://www.npmjs.com/package/yargs/v/18.0.0 | [585](#text-585) |
-| yargs-parser | 22.0.0 | ISC | https://www.npmjs.com/package/yargs-parser/v/22.0.0 | [586](#text-586) |
-| zustand | 4.5.7 | MIT | https://www.npmjs.com/package/zustand/v/4.5.7 | [587](#text-587) |
+| @uiw/codemirror-extensions-basic-setup | 4.25.10 | MIT | https://www.npmjs.com/package/@uiw/codemirror-extensions-basic-setup/v/4.25.10 | [514](#text-514) |
+| @uiw/react-codemirror | 4.25.10 | MIT | https://www.npmjs.com/package/@uiw/react-codemirror/v/4.25.10 | [515](#text-515) |
+| @xterm/addon-fit | 0.11.0 | MIT | https://www.npmjs.com/package/@xterm/addon-fit/v/0.11.0 | [516](#text-516) |
+| @xterm/addon-search | 0.16.0 | MIT | https://www.npmjs.com/package/@xterm/addon-search/v/0.16.0 | [517](#text-517) |
+| @xterm/addon-unicode11 | 0.9.0 | MIT | https://www.npmjs.com/package/@xterm/addon-unicode11/v/0.9.0 | [516](#text-516) |
+| @xterm/addon-web-links | 0.12.0 | MIT | https://www.npmjs.com/package/@xterm/addon-web-links/v/0.12.0 | [517](#text-517) |
+| @xterm/addon-webgl | 0.19.0 | MIT | https://www.npmjs.com/package/@xterm/addon-webgl/v/0.19.0 | [518](#text-518) |
+| @xterm/xterm | 6.0.0 | MIT | https://www.npmjs.com/package/@xterm/xterm/v/6.0.0 | [519](#text-519) |
+| ansi-regex | 6.2.2 | MIT | https://www.npmjs.com/package/ansi-regex/v/6.2.2 | [520](#text-520) |
+| ansi-styles | 6.2.3 | MIT | https://www.npmjs.com/package/ansi-styles/v/6.2.3 | [520](#text-520) |
+| aria-hidden | 1.2.6 | MIT | https://www.npmjs.com/package/aria-hidden/v/1.2.6 | [521](#text-521) |
+| class-variance-authority | 0.7.1 | Apache-2.0 | https://www.npmjs.com/package/class-variance-authority/v/0.7.1 | [522](#text-522) |
+| cliui | 9.0.1 | ISC | https://www.npmjs.com/package/cliui/v/9.0.1 | [523](#text-523) |
+| clsx | 2.1.1 | MIT | https://www.npmjs.com/package/clsx/v/2.1.1 | [524](#text-524) |
+| codemirror | 6.0.2 | MIT | https://www.npmjs.com/package/codemirror/v/6.0.2 | [493](#text-493) |
+| commander | 2.20.3 | MIT | https://www.npmjs.com/package/commander/v/2.20.3 | [525](#text-525) |
+| commander | 7.2.0 | MIT | https://www.npmjs.com/package/commander/v/7.2.0 | [525](#text-525) |
+| core-util-is | 1.0.3 | MIT | https://www.npmjs.com/package/core-util-is/v/1.0.3 | [526](#text-526) |
+| crelt | 1.0.6 | MIT | https://www.npmjs.com/package/crelt/v/1.0.6 | [527](#text-527) |
+| csstype | 3.2.3 | MIT | https://www.npmjs.com/package/csstype/v/3.2.3 | [528](#text-528) |
+| d3-array | 3.2.4 | ISC | https://www.npmjs.com/package/d3-array/v/3.2.4 | [529](#text-529) |
+| d3-color | 3.1.0 | ISC | https://www.npmjs.com/package/d3-color/v/3.1.0 | [530](#text-530) |
+| d3-delaunay | 6.0.4 | ISC | https://www.npmjs.com/package/d3-delaunay/v/6.0.4 | [531](#text-531) |
+| d3-dispatch | 3.0.1 | ISC | https://www.npmjs.com/package/d3-dispatch/v/3.0.1 | [532](#text-532) |
+| d3-dsv | 3.0.1 | ISC | https://www.npmjs.com/package/d3-dsv/v/3.0.1 | [533](#text-533) |
+| d3-force | 3.0.0 | ISC | https://www.npmjs.com/package/d3-force/v/3.0.0 | [532](#text-532) |
+| d3-format | 3.1.2 | ISC | https://www.npmjs.com/package/d3-format/v/3.1.2 | [534](#text-534) |
+| d3-geo | 3.1.1 | ISC | https://www.npmjs.com/package/d3-geo/v/3.1.1 | [535](#text-535) |
+| d3-geo-projection | 4.0.0 | ISC | https://www.npmjs.com/package/d3-geo-projection/v/4.0.0 | [536](#text-536) |
+| d3-hierarchy | 3.1.2 | ISC | https://www.npmjs.com/package/d3-hierarchy/v/3.1.2 | [532](#text-532) |
+| d3-interpolate | 3.0.1 | ISC | https://www.npmjs.com/package/d3-interpolate/v/3.0.1 | [532](#text-532) |
+| d3-path | 3.1.0 | ISC | https://www.npmjs.com/package/d3-path/v/3.1.0 | [537](#text-537) |
+| d3-quadtree | 3.0.1 | ISC | https://www.npmjs.com/package/d3-quadtree/v/3.0.1 | [532](#text-532) |
+| d3-scale | 4.0.2 | ISC | https://www.npmjs.com/package/d3-scale/v/4.0.2 | [532](#text-532) |
+| d3-scale-chromatic | 3.1.0 | ISC | https://www.npmjs.com/package/d3-scale-chromatic/v/3.1.0 | [538](#text-538) |
+| d3-shape | 3.2.0 | ISC | https://www.npmjs.com/package/d3-shape/v/3.2.0 | [530](#text-530) |
+| d3-time | 3.1.0 | ISC | https://www.npmjs.com/package/d3-time/v/3.1.0 | [530](#text-530) |
+| d3-time-format | 4.1.0 | ISC | https://www.npmjs.com/package/d3-time-format/v/4.1.0 | [532](#text-532) |
+| d3-timer | 3.0.1 | ISC | https://www.npmjs.com/package/d3-timer/v/3.0.1 | [532](#text-532) |
+| delaunator | 5.1.0 | ISC | https://www.npmjs.com/package/delaunator/v/5.1.0 | [539](#text-539) |
+| detect-node-es | 1.1.0 | MIT | https://www.npmjs.com/package/detect-node-es/v/1.1.0 | [540](#text-540) |
+| docx-preview | 0.4.0 | Apache-2.0 | https://www.npmjs.com/package/docx-preview/v/0.4.0 | [541](#text-541) |
+| emoji-regex | 10.6.0 | MIT | https://www.npmjs.com/package/emoji-regex/v/10.6.0 | [542](#text-542) |
+| escalade | 3.2.0 | MIT | https://www.npmjs.com/package/escalade/v/3.2.0 | [524](#text-524) |
+| fast-json-patch | 3.1.1 | MIT | https://www.npmjs.com/package/fast-json-patch/v/3.1.1 | [543](#text-543) |
+| get-caller-file | 2.0.5 | ISC | https://www.npmjs.com/package/get-caller-file/v/2.0.5 | [544](#text-544) |
+| get-east-asian-width | 1.6.0 | MIT | https://www.npmjs.com/package/get-east-asian-width/v/1.6.0 | [520](#text-520) |
+| get-nonce | 1.0.1 | MIT | https://www.npmjs.com/package/get-nonce/v/1.0.1 | [545](#text-545) |
+| html-entities | 2.6.0 | MIT | https://www.npmjs.com/package/html-entities/v/2.6.0 | [546](#text-546) |
+| iconv-lite | 0.6.3 | MIT | https://www.npmjs.com/package/iconv-lite/v/0.6.3 | [547](#text-547) |
+| immediate | 3.0.6 | MIT | https://www.npmjs.com/package/immediate/v/3.0.6 | [548](#text-548) |
+| inherits | 2.0.4 | ISC | https://www.npmjs.com/package/inherits/v/2.0.4 | [549](#text-549) |
+| internmap | 2.0.3 | ISC | https://www.npmjs.com/package/internmap/v/2.0.3 | [550](#text-550) |
+| isarray | 1.0.0 | MIT | https://www.npmjs.com/package/isarray/v/1.0.0 | [551](#text-551) |
+| json-stringify-pretty-compact | 4.0.0 | MIT | https://www.npmjs.com/package/json-stringify-pretty-compact/v/4.0.0 | [552](#text-552) |
+| jszip | 3.10.1 | (MIT OR GPL-3.0-or-later) | https://www.npmjs.com/package/jszip/v/3.10.1 | [553](#text-553) |
+| lie | 3.3.0 | MIT | https://www.npmjs.com/package/lie/v/3.3.0 | [554](#text-554) |
+| lucide-react | 1.34.0 | ISC | https://www.npmjs.com/package/lucide-react/v/1.34.0 | [555](#text-555) |
+| pako | 1.0.11 | (MIT AND Zlib) | https://www.npmjs.com/package/pako/v/1.0.11 | [556](#text-556) |
+| process-nextick-args | 2.0.1 | MIT | https://www.npmjs.com/package/process-nextick-args/v/2.0.1 | [557](#text-557) |
+| react | 19.2.8 | MIT | https://www.npmjs.com/package/react/v/19.2.8 | [558](#text-558) |
+| react-dom | 19.2.8 | MIT | https://www.npmjs.com/package/react-dom/v/19.2.8 | [558](#text-558) |
+| react-remove-scroll | 2.7.2 | MIT | https://www.npmjs.com/package/react-remove-scroll/v/2.7.2 | [521](#text-521) |
+| react-remove-scroll-bar | 2.3.8 | MIT | https://www.npmjs.com/package/react-remove-scroll-bar/v/2.3.8 | [559](#text-559) |
+| react-style-singleton | 2.2.3 | MIT | https://www.npmjs.com/package/react-style-singleton/v/2.2.3 | [521](#text-521) |
+| readable-stream | 2.3.8 | MIT | https://www.npmjs.com/package/readable-stream/v/2.3.8 | [560](#text-560) |
+| robust-predicates | 3.0.3 | Unlicense | https://www.npmjs.com/package/robust-predicates/v/3.0.3 | [561](#text-561) |
+| rw | 1.3.3 | BSD-3-Clause | https://www.npmjs.com/package/rw/v/1.3.3 | [562](#text-562) |
+| safe-buffer | 5.1.2 | MIT | https://www.npmjs.com/package/safe-buffer/v/5.1.2 | [563](#text-563) |
+| safer-buffer | 2.1.2 | MIT | https://www.npmjs.com/package/safer-buffer/v/2.1.2 | [564](#text-564) |
+| scheduler | 0.27.0 | MIT | https://www.npmjs.com/package/scheduler/v/0.27.0 | [558](#text-558) |
+| semver | 7.7.4 | ISC | https://www.npmjs.com/package/semver/v/7.7.4 | [565](#text-565) |
+| setimmediate | 1.0.5 | MIT | https://www.npmjs.com/package/setimmediate/v/1.0.5 | [566](#text-566) |
+| sonner | 2.0.7 | MIT | https://www.npmjs.com/package/sonner/v/2.0.7 | [567](#text-567) |
+| string-width | 7.2.0 | MIT | https://www.npmjs.com/package/string-width/v/7.2.0 | [520](#text-520) |
+| string_decoder | 1.1.1 | MIT | https://www.npmjs.com/package/string_decoder/v/1.1.1 | [560](#text-560) |
+| strip-ansi | 7.2.0 | MIT | https://www.npmjs.com/package/strip-ansi/v/7.2.0 | [520](#text-520) |
+| style-mod | 4.1.3 | MIT | https://www.npmjs.com/package/style-mod/v/4.1.3 | [568](#text-568) |
+| tailwind-merge | 2.6.1 | MIT | https://www.npmjs.com/package/tailwind-merge/v/2.6.1 | [569](#text-569) |
+| topojson-client | 3.1.0 | ISC | https://www.npmjs.com/package/topojson-client/v/3.1.0 | [570](#text-570) |
+| tslib | 2.8.1 | 0BSD | https://www.npmjs.com/package/tslib/v/2.8.1 | [571](#text-571), [572](#text-572) |
+| use-callback-ref | 1.3.3 | MIT | https://www.npmjs.com/package/use-callback-ref/v/1.3.3 | [521](#text-521) |
+| use-sidecar | 1.1.3 | MIT | https://www.npmjs.com/package/use-sidecar/v/1.1.3 | [521](#text-521) |
+| use-sync-external-store | 1.6.0 | MIT | https://www.npmjs.com/package/use-sync-external-store/v/1.6.0 | [558](#text-558) |
+| util-deprecate | 1.0.2 | MIT | https://www.npmjs.com/package/util-deprecate/v/1.0.2 | [573](#text-573) |
+| vega | 6.2.0 | BSD-3-Clause | https://www.npmjs.com/package/vega/v/6.2.0 | [574](#text-574) |
+| vega-canvas | 2.0.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-canvas/v/2.0.0 | [574](#text-574) |
+| vega-crossfilter | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-crossfilter/v/5.1.0 | [574](#text-574) |
+| vega-dataflow | 6.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-dataflow/v/6.1.0 | [574](#text-574) |
+| vega-embed | 7.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-embed/v/7.1.0 | [575](#text-575) |
+| vega-encode | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-encode/v/5.1.0 | [574](#text-574) |
+| vega-event-selector | 4.0.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-event-selector/v/4.0.0 | [574](#text-574) |
+| vega-expression | 6.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-expression/v/6.1.0 | [574](#text-574) |
+| vega-force | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-force/v/5.1.0 | [574](#text-574) |
+| vega-format | 2.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-format/v/2.1.0 | [574](#text-574) |
+| vega-functions | 6.1.1 | BSD-3-Clause | https://www.npmjs.com/package/vega-functions/v/6.1.1 | [576](#text-576) |
+| vega-geo | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-geo/v/5.1.0 | [574](#text-574) |
+| vega-hierarchy | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-hierarchy/v/5.1.0 | [574](#text-574) |
+| vega-interpreter | 2.2.1 | BSD-3-Clause | https://www.npmjs.com/package/vega-interpreter/v/2.2.1 | [577](#text-577) |
+| vega-label | 2.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-label/v/2.1.0 | [574](#text-574) |
+| vega-lite | 6.4.3 | BSD-3-Clause | https://www.npmjs.com/package/vega-lite/v/6.4.3 | [578](#text-578) |
+| vega-loader | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-loader/v/5.1.0 | [574](#text-574) |
+| vega-parser | 7.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-parser/v/7.1.0 | [574](#text-574) |
+| vega-projection | 2.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-projection/v/2.1.0 | [574](#text-574) |
+| vega-regression | 2.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-regression/v/2.1.0 | [574](#text-574) |
+| vega-runtime | 7.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-runtime/v/7.1.0 | [574](#text-574) |
+| vega-scale | 8.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-scale/v/8.1.0 | [574](#text-574) |
+| vega-scenegraph | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-scenegraph/v/5.1.0 | [574](#text-574) |
+| vega-schema-url-parser | 3.0.2 | BSD-3-Clause | https://www.npmjs.com/package/vega-schema-url-parser/v/3.0.2 | [579](#text-579) |
+| vega-selections | 6.1.2 | BSD-3-Clause | https://www.npmjs.com/package/vega-selections/v/6.1.2 | [580](#text-580) |
+| vega-statistics | 2.0.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-statistics/v/2.0.0 | [574](#text-574) |
+| vega-themes | 3.0.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-themes/v/3.0.0 | [581](#text-581) |
+| vega-time | 3.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-time/v/3.1.0 | [574](#text-574) |
+| vega-tooltip | 1.0.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-tooltip/v/1.0.0 | [582](#text-582) |
+| vega-transforms | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-transforms/v/5.1.0 | [574](#text-574) |
+| vega-typings | 2.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-typings/v/2.1.0 | [574](#text-574) |
+| vega-util | 2.1.1 | BSD-3-Clause | https://www.npmjs.com/package/vega-util/v/2.1.1 | [583](#text-583) |
+| vega-view | 6.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-view/v/6.1.0 | [574](#text-574) |
+| vega-view-transforms | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-view-transforms/v/5.1.0 | [574](#text-574) |
+| vega-voronoi | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-voronoi/v/5.1.0 | [574](#text-574) |
+| vega-wordcloud | 5.1.0 | BSD-3-Clause | https://www.npmjs.com/package/vega-wordcloud/v/5.1.0 | [574](#text-574) |
+| w3c-keyname | 2.2.8 | MIT | https://www.npmjs.com/package/w3c-keyname/v/2.2.8 | [584](#text-584) |
+| wrap-ansi | 9.0.2 | MIT | https://www.npmjs.com/package/wrap-ansi/v/9.0.2 | [520](#text-520) |
+| y18n | 5.0.8 | ISC | https://www.npmjs.com/package/y18n/v/5.0.8 | [585](#text-585) |
+| yargs | 18.0.0 | MIT | https://www.npmjs.com/package/yargs/v/18.0.0 | [586](#text-586) |
+| yargs-parser | 22.0.0 | ISC | https://www.npmjs.com/package/yargs-parser/v/22.0.0 | [587](#text-587) |
+| zustand | 4.5.7 | MIT | https://www.npmjs.com/package/zustand/v/4.5.7 | [588](#text-588) |
 
 ## Native libraries (3)
 
@@ -1385,9 +1386,9 @@ Prebuilt libraries the installers ship beside the app, at the releases `scripts/
 
 | Library | Version | License | Source | Texts |
 |---|---|---|---|---|
-| PDFium | chromium/7934 | BSD-3-Clause, Apache-2.0 | https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/7934 | [588](#text-588) |
-| pdfium-binaries (the PDFium build) | chromium/7934 | MIT | https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F7934 | [589](#text-589) |
-| llama.cpp llama-server (macOS, Apple Silicon) | b11475 | MIT | https://github.com/ggml-org/llama.cpp/releases/tag/b11475 | [590](#text-590) |
+| PDFium | chromium/7934 | BSD-3-Clause, Apache-2.0 | https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/7934 | [589](#text-589) |
+| pdfium-binaries (the PDFium build) | chromium/7934 | MIT | https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F7934 | [590](#text-590) |
+| llama.cpp llama-server (macOS, Apple Silicon) | b11475 | MIT | https://github.com/ggml-org/llama.cpp/releases/tag/b11475 | [591](#text-591) |
 
 ## Fonts (5)
 
@@ -1395,13 +1396,13 @@ Font files embedded in the desktop app; NOTICE describes where each is used.
 
 | Font | Version | License | Source | Texts |
 |---|---|---|---|---|
-| JetBrains Mono | embedded | OFL-1.1 | https://github.com/JetBrains/JetBrainsMono | [591](#text-591) |
-| Inter | embedded | OFL-1.1 | https://github.com/rsms/inter | [592](#text-592) |
-| Carlito | embedded | OFL-1.1 | https://github.com/googlefonts/carlito | [593](#text-593) |
-| Liberation Sans, Serif and Mono | embedded | OFL-1.1 | https://github.com/liberationfonts/liberation-fonts | [594](#text-594) |
-| Caladea | embedded | Apache-2.0 | https://github.com/huertatipografica/Caladea | [595](#text-595) |
+| JetBrains Mono | embedded | OFL-1.1 | https://github.com/JetBrains/JetBrainsMono | [592](#text-592) |
+| Inter | embedded | OFL-1.1 | https://github.com/rsms/inter | [593](#text-593) |
+| Carlito | embedded | OFL-1.1 | https://github.com/googlefonts/carlito | [594](#text-594) |
+| Liberation Sans, Serif and Mono | embedded | OFL-1.1 | https://github.com/liberationfonts/liberation-fonts | [595](#text-595) |
+| Caladea | embedded | Apache-2.0 | https://github.com/huertatipografica/Caladea | [596](#text-596) |
 
-## License texts (595)
+## License texts (596)
 
 ### Text 1: LICENSE-0BSD
 <a id="text-1"></a>
@@ -28441,8 +28442,41 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 480: LICENSE-APACHE
+### Text 480: LICENSE
 <a id="text-480"></a>
+
+Used by zcheapstr 1.4.0.
+
+```text
+Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+### Text 481: LICENSE-APACHE
+<a id="text-481"></a>
 
 Used by 2 packages.
 
@@ -28650,8 +28684,8 @@ Apache License
    limitations under the License.
 ```
 
-### Text 481: LICENSE-BSD
-<a id="text-481"></a>
+### Text 482: LICENSE-BSD
+<a id="text-482"></a>
 
 Used by 2 packages.
 
@@ -28682,8 +28716,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 482: LICENSE-MIT
-<a id="text-482"></a>
+### Text 483: LICENSE-MIT
+<a id="text-483"></a>
 
 Used by 2 packages.
 
@@ -28715,8 +28749,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 483: LICENSE-MIT
-<a id="text-483"></a>
+### Text 484: LICENSE-MIT
+<a id="text-484"></a>
 
 Used by zeroize 1.8.2.
 
@@ -28744,8 +28778,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 484: LICENSE
-<a id="text-484"></a>
+### Text 485: LICENSE
+<a id="text-485"></a>
 
 Used by zlib-rs 0.6.4.
 
@@ -28771,8 +28805,8 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 485: COPYING
-<a id="text-485"></a>
+### Text 486: COPYING
+<a id="text-486"></a>
 
 Used by zopfli 0.8.3.
 
@@ -28980,8 +29014,8 @@ Apache License
    limitations under the License.
 ```
 
-### Text 486: LICENSE
-<a id="text-486"></a>
+### Text 487: LICENSE
+<a id="text-487"></a>
 
 Used by 3 packages.
 
@@ -29016,8 +29050,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 487: LICENSE.BSD-3-Clause
-<a id="text-487"></a>
+### Text 488: LICENSE.BSD-3-Clause
+<a id="text-488"></a>
 
 Used by zstd-sys 2.1.2+zstd.1.5.7.
 
@@ -29056,8 +29090,8 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 488: zstd/LICENSE
-<a id="text-488"></a>
+### Text 489: zstd/LICENSE
+<a id="text-489"></a>
 
 Used by zstd-sys 2.1.2+zstd.1.5.7.
 
@@ -29094,8 +29128,8 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 489: LICENSE-MIT
-<a id="text-489"></a>
+### Text 490: LICENSE-MIT
+<a id="text-490"></a>
 
 Used by 2 packages.
 
@@ -29123,8 +29157,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 490: LICENSE-ZLIB
-<a id="text-490"></a>
+### Text 491: LICENSE-ZLIB
+<a id="text-491"></a>
 
 Used by 2 packages.
 
@@ -29150,8 +29184,8 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 491: LICENSE
-<a id="text-491"></a>
+### Text 492: LICENSE
+<a id="text-492"></a>
 
 Used by @babel/runtime 7.28.6.
 
@@ -29180,8 +29214,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 492: LICENSE
-<a id="text-492"></a>
+### Text 493: LICENSE
+<a id="text-493"></a>
 
 Used by 12 packages.
 
@@ -29209,8 +29243,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 493: LICENSE
-<a id="text-493"></a>
+### Text 494: LICENSE
+<a id="text-494"></a>
 
 Used by 4 packages.
 
@@ -29237,8 +29271,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 494: LICENSE
-<a id="text-494"></a>
+### Text 495: LICENSE
+<a id="text-495"></a>
 
 Used by 5 packages.
 
@@ -29266,8 +29300,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 495: LICENSE
-<a id="text-495"></a>
+### Text 496: LICENSE
+<a id="text-496"></a>
 
 Used by @lezer/python 1.1.18.
 
@@ -29295,8 +29329,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 496: LICENSE
-<a id="text-496"></a>
+### Text 497: LICENSE
+<a id="text-497"></a>
 
 Used by @marijn/find-cluster-break 1.0.2.
 
@@ -29324,8 +29358,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 497: MIT (standard text)
-<a id="text-497"></a>
+### Text 498: MIT (standard text)
+<a id="text-498"></a>
 
 Used by @radix-ui/number 1.1.1.
 
@@ -29352,8 +29386,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 498: LICENSE
-<a id="text-498"></a>
+### Text 499: LICENSE
+<a id="text-499"></a>
 
 Used by 28 packages.
 
@@ -29381,8 +29415,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 499: MIT (standard text)
-<a id="text-499"></a>
+### Text 500: MIT (standard text)
+<a id="text-500"></a>
 
 Used by @radix-ui/react-compose-refs 1.1.2.
 
@@ -29409,8 +29443,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 500: MIT (standard text)
-<a id="text-500"></a>
+### Text 501: MIT (standard text)
+<a id="text-501"></a>
 
 Used by @radix-ui/react-context 1.1.2.
 
@@ -29437,8 +29471,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 501: MIT (standard text)
-<a id="text-501"></a>
+### Text 502: MIT (standard text)
+<a id="text-502"></a>
 
 Used by @radix-ui/react-direction 1.1.1.
 
@@ -29465,8 +29499,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 502: MIT (standard text)
-<a id="text-502"></a>
+### Text 503: MIT (standard text)
+<a id="text-503"></a>
 
 Used by @radix-ui/react-id 1.1.1.
 
@@ -29493,8 +29527,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 503: MIT (standard text)
-<a id="text-503"></a>
+### Text 504: MIT (standard text)
+<a id="text-504"></a>
 
 Used by @radix-ui/react-use-callback-ref 1.1.1.
 
@@ -29521,8 +29555,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 504: MIT (standard text)
-<a id="text-504"></a>
+### Text 505: MIT (standard text)
+<a id="text-505"></a>
 
 Used by @radix-ui/react-use-escape-keydown 1.1.1.
 
@@ -29549,8 +29583,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 505: MIT (standard text)
-<a id="text-505"></a>
+### Text 506: MIT (standard text)
+<a id="text-506"></a>
 
 Used by @radix-ui/react-use-layout-effect 1.1.1.
 
@@ -29577,8 +29611,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 506: MIT (standard text)
-<a id="text-506"></a>
+### Text 507: MIT (standard text)
+<a id="text-507"></a>
 
 Used by @radix-ui/react-use-previous 1.1.1.
 
@@ -29605,8 +29639,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 507: MIT (standard text)
-<a id="text-507"></a>
+### Text 508: MIT (standard text)
+<a id="text-508"></a>
 
 Used by @radix-ui/react-use-rect 1.1.1.
 
@@ -29633,8 +29667,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 508: MIT (standard text)
-<a id="text-508"></a>
+### Text 509: MIT (standard text)
+<a id="text-509"></a>
 
 Used by @radix-ui/react-use-size 1.1.1.
 
@@ -29661,8 +29695,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 509: MIT (standard text)
-<a id="text-509"></a>
+### Text 510: MIT (standard text)
+<a id="text-510"></a>
 
 Used by @radix-ui/rect 1.1.1.
 
@@ -29689,8 +29723,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 510: LICENSE.md
-<a id="text-510"></a>
+### Text 511: LICENSE.md
+<a id="text-511"></a>
 
 Used by @shadcn/react 0.3.0.
 
@@ -29718,8 +29752,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 511: LICENSE
-<a id="text-511"></a>
+### Text 512: LICENSE
+<a id="text-512"></a>
 
 Used by 4 packages.
 
@@ -29747,8 +29781,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 512: LICENSE.spdx
-<a id="text-512"></a>
+### Text 513: LICENSE.spdx
+<a id="text-513"></a>
 
 Used by @tauri-apps/api 2.12.0.
 
@@ -29775,8 +29809,8 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tauri.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### Text 513: MIT (standard text)
-<a id="text-513"></a>
+### Text 514: MIT (standard text)
+<a id="text-514"></a>
 
 Used by @uiw/codemirror-extensions-basic-setup 4.25.10.
 
@@ -29803,8 +29837,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 514: MIT (standard text)
-<a id="text-514"></a>
+### Text 515: MIT (standard text)
+<a id="text-515"></a>
 
 Used by @uiw/react-codemirror 4.25.10.
 
@@ -29831,8 +29865,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 515: LICENSE
-<a id="text-515"></a>
+### Text 516: LICENSE
+<a id="text-516"></a>
 
 Used by 2 packages.
 
@@ -29858,8 +29892,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 516: LICENSE
-<a id="text-516"></a>
+### Text 517: LICENSE
+<a id="text-517"></a>
 
 Used by 2 packages.
 
@@ -29885,8 +29919,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 517: LICENSE
-<a id="text-517"></a>
+### Text 518: LICENSE
+<a id="text-518"></a>
 
 Used by @xterm/addon-webgl 0.19.0.
 
@@ -29912,8 +29946,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 518: LICENSE
-<a id="text-518"></a>
+### Text 519: LICENSE
+<a id="text-519"></a>
 
 Used by @xterm/xterm 6.0.0.
 
@@ -29941,8 +29975,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 519: license
-<a id="text-519"></a>
+### Text 520: license
+<a id="text-520"></a>
 
 Used by 6 packages.
 
@@ -29958,8 +29992,8 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 520: LICENSE
-<a id="text-520"></a>
+### Text 521: LICENSE
+<a id="text-521"></a>
 
 Used by 5 packages.
 
@@ -29987,8 +30021,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 521: LICENSE
-<a id="text-521"></a>
+### Text 522: LICENSE
+<a id="text-522"></a>
 
 Used by class-variance-authority 0.7.1.
 
@@ -30185,8 +30219,8 @@ Apache License
    limitations under the License.
 ```
 
-### Text 522: LICENSE.txt
-<a id="text-522"></a>
+### Text 523: LICENSE.txt
+<a id="text-523"></a>
 
 Used by cliui 9.0.1.
 
@@ -30207,8 +30241,8 @@ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
 ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 523: license
-<a id="text-523"></a>
+### Text 524: license
+<a id="text-524"></a>
 
 Used by 2 packages.
 
@@ -30224,8 +30258,8 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 524: LICENSE
-<a id="text-524"></a>
+### Text 525: LICENSE
+<a id="text-525"></a>
 
 Used by 2 packages.
 
@@ -30254,8 +30288,8 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 525: LICENSE
-<a id="text-525"></a>
+### Text 526: LICENSE
+<a id="text-526"></a>
 
 Used by core-util-is 1.0.3.
 
@@ -30281,8 +30315,8 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ```
 
-### Text 526: LICENSE
-<a id="text-526"></a>
+### Text 527: LICENSE
+<a id="text-527"></a>
 
 Used by crelt 1.0.6.
 
@@ -30308,8 +30342,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 527: LICENSE
-<a id="text-527"></a>
+### Text 528: LICENSE
+<a id="text-528"></a>
 
 Used by csstype 3.2.3.
 
@@ -30335,8 +30369,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 528: LICENSE
-<a id="text-528"></a>
+### Text 529: LICENSE
+<a id="text-529"></a>
 
 Used by d3-array 3.2.4.
 
@@ -30356,8 +30390,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 529: LICENSE
-<a id="text-529"></a>
+### Text 530: LICENSE
+<a id="text-530"></a>
 
 Used by 3 packages.
 
@@ -30377,8 +30411,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 530: LICENSE
-<a id="text-530"></a>
+### Text 531: LICENSE
+<a id="text-531"></a>
 
 Used by d3-delaunay 6.0.4.
 
@@ -30399,8 +30433,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 531: LICENSE
-<a id="text-531"></a>
+### Text 532: LICENSE
+<a id="text-532"></a>
 
 Used by 8 packages.
 
@@ -30420,8 +30454,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 532: LICENSE
-<a id="text-532"></a>
+### Text 533: LICENSE
+<a id="text-533"></a>
 
 Used by d3-dsv 3.0.1.
 
@@ -30441,8 +30475,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 533: LICENSE
-<a id="text-533"></a>
+### Text 534: LICENSE
+<a id="text-534"></a>
 
 Used by d3-format 3.1.2.
 
@@ -30462,8 +30496,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 534: LICENSE
-<a id="text-534"></a>
+### Text 535: LICENSE
+<a id="text-535"></a>
 
 Used by d3-geo 3.1.1.
 
@@ -30504,8 +30538,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 535: LICENSE
-<a id="text-535"></a>
+### Text 536: LICENSE
+<a id="text-536"></a>
 
 Used by d3-geo-projection 4.0.0.
 
@@ -30549,8 +30583,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 536: LICENSE
-<a id="text-536"></a>
+### Text 537: LICENSE
+<a id="text-537"></a>
 
 Used by d3-path 3.1.0.
 
@@ -30570,8 +30604,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 537: LICENSE
-<a id="text-537"></a>
+### Text 538: LICENSE
+<a id="text-538"></a>
 
 Used by d3-scale-chromatic 3.1.0.
 
@@ -30606,8 +30640,8 @@ CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 ```
 
-### Text 538: LICENSE
-<a id="text-538"></a>
+### Text 539: LICENSE
+<a id="text-539"></a>
 
 Used by delaunator 5.1.0.
 
@@ -30629,8 +30663,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 539: LICENSE
-<a id="text-539"></a>
+### Text 540: LICENSE
+<a id="text-540"></a>
 
 Used by detect-node-es 1.1.0.
 
@@ -30658,8 +30692,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 540: LICENSE
-<a id="text-540"></a>
+### Text 541: LICENSE
+<a id="text-541"></a>
 
 Used by docx-preview 0.4.0.
 
@@ -30867,8 +30901,8 @@ Apache License
    limitations under the License.
 ```
 
-### Text 541: LICENSE-MIT.txt
-<a id="text-541"></a>
+### Text 542: LICENSE-MIT.txt
+<a id="text-542"></a>
 
 Used by emoji-regex 10.6.0.
 
@@ -30895,8 +30929,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 542: LICENSE.txt
-<a id="text-542"></a>
+### Text 543: LICENSE.txt
+<a id="text-543"></a>
 
 Used by fast-json-patch 3.1.1.
 
@@ -30925,8 +30959,8 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 543: LICENSE.md
-<a id="text-543"></a>
+### Text 544: LICENSE.md
+<a id="text-544"></a>
 
 Used by get-caller-file 2.0.5.
 
@@ -30939,8 +30973,8 @@ Permission to use, copy, modify, and/or distribute this software for any purpose
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 544: LICENSE
-<a id="text-544"></a>
+### Text 545: LICENSE
+<a id="text-545"></a>
 
 Used by get-nonce 1.0.1.
 
@@ -30968,8 +31002,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 545: LICENSE
-<a id="text-545"></a>
+### Text 546: LICENSE
+<a id="text-546"></a>
 
 Used by html-entities 2.6.0.
 
@@ -30995,8 +31029,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 546: LICENSE
-<a id="text-546"></a>
+### Text 547: LICENSE
+<a id="text-547"></a>
 
 Used by iconv-lite 0.6.3.
 
@@ -31023,8 +31057,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 547: LICENSE.txt
-<a id="text-547"></a>
+### Text 548: LICENSE.txt
+<a id="text-548"></a>
 
 Used by immediate 3.0.6.
 
@@ -31051,8 +31085,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 548: LICENSE
-<a id="text-548"></a>
+### Text 549: LICENSE
+<a id="text-549"></a>
 
 Used by inherits 2.0.4.
 
@@ -31074,8 +31108,8 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 549: LICENSE
-<a id="text-549"></a>
+### Text 550: LICENSE
+<a id="text-550"></a>
 
 Used by internmap 2.0.3.
 
@@ -31095,8 +31129,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 550: MIT (standard text)
-<a id="text-550"></a>
+### Text 551: MIT (standard text)
+<a id="text-551"></a>
 
 Used by isarray 1.0.0.
 
@@ -31123,8 +31157,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 551: LICENSE
-<a id="text-551"></a>
+### Text 552: LICENSE
+<a id="text-552"></a>
 
 Used by json-stringify-pretty-compact 4.0.0.
 
@@ -31152,8 +31186,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 552: LICENSE.markdown
-<a id="text-552"></a>
+### Text 553: LICENSE.markdown
+<a id="text-553"></a>
 
 Used by jszip 3.10.1.
 
@@ -31811,8 +31845,8 @@ copy of the Program in return for a fee.
                      END OF TERMS AND CONDITIONS
 ```
 
-### Text 553: license.md
-<a id="text-553"></a>
+### Text 554: license.md
+<a id="text-554"></a>
 
 Used by lie 3.3.0.
 
@@ -31826,8 +31860,8 @@ The above copyright notice and this permission notice shall be included in all c
 **THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.**
 ```
 
-### Text 554: LICENSE
-<a id="text-554"></a>
+### Text 555: LICENSE
+<a id="text-555"></a>
 
 Used by lucide-react 1.34.0.
 
@@ -31877,8 +31911,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 555: LICENSE
-<a id="text-555"></a>
+### Text 556: LICENSE
+<a id="text-556"></a>
 
 Used by pako 1.0.11.
 
@@ -31906,8 +31940,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 556: license.md
-<a id="text-556"></a>
+### Text 557: license.md
+<a id="text-557"></a>
 
 Used by process-nextick-args 2.0.1.
 
@@ -31933,8 +31967,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.**
 ```
 
-### Text 557: LICENSE
-<a id="text-557"></a>
+### Text 558: LICENSE
+<a id="text-558"></a>
 
 Used by 4 packages.
 
@@ -31962,8 +31996,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 558: MIT (standard text)
-<a id="text-558"></a>
+### Text 559: MIT (standard text)
+<a id="text-559"></a>
 
 Used by react-remove-scroll-bar 2.3.8.
 
@@ -31990,8 +32024,8 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 559: LICENSE
-<a id="text-559"></a>
+### Text 560: LICENSE
+<a id="text-560"></a>
 
 Used by 2 packages.
 
@@ -32045,8 +32079,8 @@ IN THE SOFTWARE.
 """
 ```
 
-### Text 560: LICENSE
-<a id="text-560"></a>
+### Text 561: LICENSE
+<a id="text-561"></a>
 
 Used by robust-predicates 3.0.3.
 
@@ -32077,8 +32111,8 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org>
 ```
 
-### Text 561: LICENSE
-<a id="text-561"></a>
+### Text 562: LICENSE
+<a id="text-562"></a>
 
 Used by rw 1.3.3.
 
@@ -32111,8 +32145,8 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
 EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 562: LICENSE
-<a id="text-562"></a>
+### Text 563: LICENSE
+<a id="text-563"></a>
 
 Used by safe-buffer 5.1.2.
 
@@ -32140,8 +32174,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 563: LICENSE
-<a id="text-563"></a>
+### Text 564: LICENSE
+<a id="text-564"></a>
 
 Used by safer-buffer 2.1.2.
 
@@ -32169,8 +32203,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 564: LICENSE
-<a id="text-564"></a>
+### Text 565: LICENSE
+<a id="text-565"></a>
 
 Used by semver 7.7.4.
 
@@ -32192,8 +32226,8 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 565: LICENSE.txt
-<a id="text-565"></a>
+### Text 566: LICENSE.txt
+<a id="text-566"></a>
 
 Used by setimmediate 1.0.5.
 
@@ -32220,8 +32254,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 566: LICENSE.md
-<a id="text-566"></a>
+### Text 567: LICENSE.md
+<a id="text-567"></a>
 
 Used by sonner 2.0.7.
 
@@ -32249,8 +32283,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 567: LICENSE
-<a id="text-567"></a>
+### Text 568: LICENSE
+<a id="text-568"></a>
 
 Used by style-mod 4.1.3.
 
@@ -32276,8 +32310,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 568: LICENSE.md
-<a id="text-568"></a>
+### Text 569: LICENSE.md
+<a id="text-569"></a>
 
 Used by tailwind-merge 2.6.1.
 
@@ -32305,8 +32339,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 569: LICENSE
-<a id="text-569"></a>
+### Text 570: LICENSE
+<a id="text-570"></a>
 
 Used by topojson-client 3.1.0.
 
@@ -32326,8 +32360,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 570: CopyrightNotice.txt
-<a id="text-570"></a>
+### Text 571: CopyrightNotice.txt
+<a id="text-571"></a>
 
 Used by tslib 2.8.1.
 
@@ -32348,8 +32382,8 @@ PERFORMANCE OF THIS SOFTWARE.
 ***************************************************************************** */
 ```
 
-### Text 571: LICENSE.txt
-<a id="text-571"></a>
+### Text 572: LICENSE.txt
+<a id="text-572"></a>
 
 Used by tslib 2.8.1.
 
@@ -32368,8 +32402,8 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 572: LICENSE
-<a id="text-572"></a>
+### Text 573: LICENSE
+<a id="text-573"></a>
 
 Used by util-deprecate 1.0.2.
 
@@ -32400,8 +32434,8 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 573: LICENSE
-<a id="text-573"></a>
+### Text 574: LICENSE
+<a id="text-574"></a>
 
 Used by 27 packages.
 
@@ -32435,8 +32469,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 574: LICENSE
-<a id="text-574"></a>
+### Text 575: LICENSE
+<a id="text-575"></a>
 
 Used by vega-embed 7.1.0.
 
@@ -32470,8 +32504,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 575: BSD-3-Clause (standard text)
-<a id="text-575"></a>
+### Text 576: BSD-3-Clause (standard text)
+<a id="text-576"></a>
 
 Used by vega-functions 6.1.1.
 
@@ -32491,8 +32525,8 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 576: BSD-3-Clause (standard text)
-<a id="text-576"></a>
+### Text 577: BSD-3-Clause (standard text)
+<a id="text-577"></a>
 
 Used by vega-interpreter 2.2.1.
 
@@ -32512,8 +32546,8 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 577: LICENSE
-<a id="text-577"></a>
+### Text 578: LICENSE
+<a id="text-578"></a>
 
 Used by vega-lite 6.4.3.
 
@@ -32547,8 +32581,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 578: LICENSE
-<a id="text-578"></a>
+### Text 579: LICENSE
+<a id="text-579"></a>
 
 Used by vega-schema-url-parser 3.0.2.
 
@@ -32584,8 +32618,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 579: BSD-3-Clause (standard text)
-<a id="text-579"></a>
+### Text 580: BSD-3-Clause (standard text)
+<a id="text-580"></a>
 
 Used by vega-selections 6.1.2.
 
@@ -32605,8 +32639,8 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 580: LICENSE
-<a id="text-580"></a>
+### Text 581: LICENSE
+<a id="text-581"></a>
 
 Used by vega-themes 3.0.0.
 
@@ -32640,8 +32674,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 581: LICENSE
-<a id="text-581"></a>
+### Text 582: LICENSE
+<a id="text-582"></a>
 
 Used by vega-tooltip 1.0.0.
 
@@ -32659,8 +32693,8 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 582: BSD-3-Clause (standard text)
-<a id="text-582"></a>
+### Text 583: BSD-3-Clause (standard text)
+<a id="text-583"></a>
 
 Used by vega-util 2.1.1.
 
@@ -32680,8 +32714,8 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 583: LICENSE
-<a id="text-583"></a>
+### Text 584: LICENSE
+<a id="text-584"></a>
 
 Used by w3c-keyname 2.2.8.
 
@@ -32707,8 +32741,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 584: LICENSE
-<a id="text-584"></a>
+### Text 585: LICENSE
+<a id="text-585"></a>
 
 Used by y18n 5.0.8.
 
@@ -32728,8 +32762,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 585: LICENSE
-<a id="text-585"></a>
+### Text 586: LICENSE
+<a id="text-586"></a>
 
 Used by yargs 18.0.0.
 
@@ -32757,8 +32791,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 586: LICENSE.txt
-<a id="text-586"></a>
+### Text 587: LICENSE.txt
+<a id="text-587"></a>
 
 Used by yargs-parser 22.0.0.
 
@@ -32779,8 +32813,8 @@ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
 ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 587: LICENSE
-<a id="text-587"></a>
+### Text 588: LICENSE
+<a id="text-588"></a>
 
 Used by zustand 4.5.7.
 
@@ -32808,8 +32842,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 588: pdfium-chromium-7934/PDFium-LICENSE
-<a id="text-588"></a>
+### Text 589: pdfium-chromium-7934/PDFium-LICENSE
+<a id="text-589"></a>
 
 Used by PDFium chromium/7934.
 
@@ -33046,8 +33080,8 @@ Used by PDFium chromium/7934.
    limitations under the License.
 ```
 
-### Text 589: pdfium-chromium-7934/pdfium-binaries-LICENSE
-<a id="text-589"></a>
+### Text 590: pdfium-chromium-7934/pdfium-binaries-LICENSE
+<a id="text-590"></a>
 
 Used by pdfium-binaries (the PDFium build) chromium/7934.
 
@@ -33061,8 +33095,8 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 590: llama.cpp-b11475/LICENSE
-<a id="text-590"></a>
+### Text 591: llama.cpp-b11475/LICENSE
+<a id="text-591"></a>
 
 Used by llama.cpp llama-server (macOS, Apple Silicon) b11475.
 
@@ -33090,8 +33124,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 591: apps/desktop/src-tauri/assets/fonts/OFL.txt
-<a id="text-591"></a>
+### Text 592: apps/desktop/src-tauri/assets/fonts/OFL.txt
+<a id="text-592"></a>
 
 Used by JetBrains Mono embedded.
 
@@ -33191,8 +33225,8 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### Text 592: apps/desktop/src-tauri/assets/fonts/Inter-OFL.txt
-<a id="text-592"></a>
+### Text 593: apps/desktop/src-tauri/assets/fonts/Inter-OFL.txt
+<a id="text-593"></a>
 
 Used by Inter embedded.
 
@@ -33291,8 +33325,8 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### Text 593: packages/glassslides/crates/glassslides-core/assets/fonts/Carlito-OFL.txt
-<a id="text-593"></a>
+### Text 594: packages/glassslides/crates/glassslides-core/assets/fonts/Carlito-OFL.txt
+<a id="text-594"></a>
 
 Used by Carlito embedded.
 
@@ -33391,8 +33425,8 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### Text 594: packages/glassslides/crates/glassslides-core/assets/fonts/Liberation-OFL.txt
-<a id="text-594"></a>
+### Text 595: packages/glassslides/crates/glassslides-core/assets/fonts/Liberation-OFL.txt
+<a id="text-595"></a>
 
 Used by Liberation Sans, Serif and Mono embedded.
 
@@ -33493,8 +33527,8 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### Text 595: packages/glassslides/crates/glassslides-core/assets/fonts/Caladea-LICENSE.txt
-<a id="text-595"></a>
+### Text 596: packages/glassslides/crates/glassslides-core/assets/fonts/Caladea-LICENSE.txt
+<a id="text-596"></a>
 
 Used by Caladea embedded.
 
