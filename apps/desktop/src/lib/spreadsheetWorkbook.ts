@@ -24,7 +24,7 @@ type Bound<T extends { modelId: string }> = Omit<T, 'modelId'>;
  *  renamed sheet, an undo) it may not. */
 const KEEPS_CELL_ADDRESSES: ReadonlySet<SpreadsheetOperation['type']> = new Set([
   'set_cell', 'set_cells', 'set_cell_styles', 'fill_down', 'set_column_width', 'set_row_height',
-  'set_sheet_tab_color', 'add_chart', 'update_chart', 'delete_chart',
+  'set_sheet_tab_color', 'set_freeze_panes', 'add_chart', 'update_chart', 'delete_chart',
   'add_comment', 'attach_source', 'remove_source',
 ]);
 

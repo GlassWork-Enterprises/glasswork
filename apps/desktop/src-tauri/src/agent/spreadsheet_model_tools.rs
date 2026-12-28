@@ -3348,6 +3348,10 @@ const APPLY_OPERATION_TYPES: &[(&str, &str)] = &[
         "set_sheet_tab_color",
         r##"{"type":"set_sheet_tab_color","name":"Summary","color":"#7ee787"}"##,
     ),
+    (
+        "set_freeze_panes",
+        r#"{"type":"set_freeze_panes","sheet_name":"Sheet1","rows":1,"columns":0}"#,
+    ),
     ("undo", r#"{"type":"undo"}"#),
     ("redo", r#"{"type":"redo"}"#),
 ];
@@ -6116,6 +6120,7 @@ pub(crate) mod receipt_fixtures {
                     color: Some("#1F4E79".to_string()),
                 })
                 .collect(),
+            sheet_freeze_panes: Vec::new(),
             sheets,
             column_widths: Vec::new(),
             row_heights: Vec::new(),
@@ -8943,6 +8948,7 @@ mod tests {
             "actor",
             "refetch",
             "sheetTabColors",
+            "sheetFreezePanes",
             "columnWidths",
             "rowHeights",
         ] {

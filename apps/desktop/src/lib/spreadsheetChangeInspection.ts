@@ -124,6 +124,13 @@ export function presentSpreadsheetOperation(
         label: operation.color ? 'Changed tab color' : 'Cleared tab color',
         detail: operation.name,
       };
+    case 'set_freeze_panes':
+      return {
+        label: operation.rows || operation.columns ? 'Froze panes' : 'Unfroze panes',
+        detail: operation.rows || operation.columns
+          ? `${operation.sheet_name} · ${operation.rows} rows, ${operation.columns} columns`
+          : operation.sheet_name,
+      };
     case 'add_chart':
       return { label: 'Added chart', detail: `${operation.sheet_name} · ${operation.anchor_cell}` };
     case 'update_chart':

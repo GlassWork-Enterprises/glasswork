@@ -957,6 +957,7 @@ describe('resolveChartData', () => {
     sheetName: 'M',
     sheetNames: ['M'],
     sheetTabColors: [],
+    sheetFreezePanes: [],
     totalRows: 10,
     totalCols: 10,
     rowStart: 1,

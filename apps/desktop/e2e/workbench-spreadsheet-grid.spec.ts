@@ -498,6 +498,15 @@ test.describe('Workbench spreadsheet live grid', () => {
     await main.getByTestId('spreadsheet-freeze-panes').click();
     await expect(main.getByTestId('spreadsheet-freeze-row-boundary').first()).toBeVisible();
     await expect(main.getByTestId('spreadsheet-freeze-column-boundary').first()).toBeVisible();
+    // An edit of the workbook, not of the view: it is saved and undoable.
+    await expect
+      .poll(async () => (await applyOperationCalls(page)).at(-1)?.operations?.[0])
+      .toEqual({ type: 'set_freeze_panes', sheet_name: 'Sheet1', rows: 3, columns: 3 });
+    await cell(main, 'D4').click();
+    await page.keyboard.press('Control+z');
+    await expect(main.getByTestId('spreadsheet-freeze-row-boundary')).toHaveCount(0);
+    await main.getByTestId('spreadsheet-freeze-panes').click();
+    await expect(main.getByTestId('spreadsheet-freeze-row-boundary').first()).toBeVisible();
     await main.getByTestId('spreadsheet-unfreeze-panes').click();
     await expect(main.getByTestId('spreadsheet-freeze-row-boundary')).toHaveCount(0);
 

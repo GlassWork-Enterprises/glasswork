@@ -186,6 +186,7 @@ import {
   useSpreadsheetModelGrid,
   type ModelGridCell,
   type GridWindowRect,
+  type SheetFreezePanes,
   type SpreadsheetModelGrid,
 } from './useSpreadsheetModelGrid';
 import { useSpreadsheetCharts } from './useSpreadsheetCharts';
@@ -577,7 +578,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     minRow: number;
     maxRow: number;
   } | null>(null);
-  const [paneOverrides, setPaneOverrides] = useState<Record<string, { rows: number; columns: number }>>({});
+  /** Frozen panes shown before the workbook confirms them, by sheet. Without
+   *  a linked model there is nothing to confirm, and they stay a view. */
+  const [paneOverrides, setPaneOverrides] = useState<Record<string, SheetFreezePanes>>({});
   const [zoomPercent, setZoomPercent] = useState(100);
   const [pendingModelOps, setPendingModelOps] = useState(0);
   const [pendingHistoryCell, setPendingHistoryCell] = useState<string | null>(null);
@@ -872,9 +875,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
   const ordinarySelectionVisible = !crossSheetTargetActive;
   const activeImportSheet = importSheetTabs.find((sheet) => sheet.name === modelSheetName)
     ?? importSheetTabs[importSheetIndex >= 0 ? importSheetIndex : 0];
-  const paneOverride = paneOverrides[modelSheetName];
-  const frozenRows = paneOverride?.rows ?? activeImportSheet?.frozenRows ?? 0;
-  const frozenColumns = paneOverride?.columns ?? activeImportSheet?.frozenColumns ?? 0;
+  const frozenPanes = paneOverrides[modelSheetName] ?? modelGrid.sheetFreezePanes?.get(modelSheetName);
+  const frozenRows = frozenPanes?.rows ?? activeImportSheet?.frozenRows ?? 0;
+  const frozenColumns = frozenPanes?.columns ?? activeImportSheet?.frozenColumns ?? 0;
   // Floating chart cards (Track E): model-level list from the charts hook;
   // only the active sheet's charts render, inside the grid scroll content.
   const modelCharts = useSpreadsheetCharts(modelId);
@@ -2055,7 +2058,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
         modelGrid.applyAuthoritativeSheetState(
           response.sheetNames,
           response.sheetTabColors ?? [],
-          response.sequence
+          response.sequence,
+          response.sheetFreezePanes
         );
       }
       applied = true;
@@ -2071,6 +2075,25 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       }
       updatePendingModelOps(-1);
     }
+  };
+
+  /** Freeze the sheet's first rows and columns, or unfreeze it (0, 0), as an
+   *  edit of the workbook, so the setting is saved, undoable and in the file. */
+  const freezePanes = async (rows: number, columns: number) => {
+    if (rows === frozenRows && columns === frozenColumns) return;
+    const sheetName = modelSheetName;
+    const shown = { rows, columns };
+    setPaneOverrides((current) => ({ ...current, [sheetName]: shown }));
+    if (!modelActive) return;
+    await applyModelOperations([
+      { type: 'set_freeze_panes', sheet_name: sheetName, rows, columns },
+    ]);
+    setPaneOverrides((current) => {
+      if (current[sheetName] !== shown) return current;
+      const next = { ...current };
+      delete next[sheetName];
+      return next;
+    });
   };
 
   /** Arm the repeat register with the action that just applied (see the
@@ -3706,7 +3729,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
         modelGrid.applyAuthoritativeSheetState(
           response.sheetNames,
           response.sheetTabColors ?? [],
-          response.sequence
+          response.sequence,
+          response.sheetFreezePanes
         );
       }
     } catch (error) {
@@ -3732,7 +3756,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
         modelGrid.applyAuthoritativeSheetState(
           response.sheetNames,
           response.sheetTabColors ?? [],
-          response.sequence
+          response.sequence,
+          response.sheetFreezePanes
         );
       }
     } catch (error) {
@@ -3822,7 +3847,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
         modelGrid.applyAuthoritativeSheetState(
           response.sheetNames,
           response.sheetTabColors ?? [],
-          response.sequence
+          response.sequence,
+          response.sheetFreezePanes
         );
       }
       return;
@@ -4435,38 +4461,29 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
                 label="Freeze Panes"
                 testId="spreadsheet-freeze-panes"
                 title="Freeze rows above and columns left of the active cell"
-                onClick={() => setPaneOverrides((current) => ({
-                  ...current,
-                  [modelSheetName]: {
-                    rows: Math.max(0, selection.anchor.row - 1),
-                    columns: Math.max(0, selection.anchor.col),
-                  },
-                }))}
+                onClick={() => void freezePanes(
+                  Math.max(0, selection.anchor.row - 1),
+                  Math.max(0, selection.anchor.col)
+                )}
               />
               <SpreadsheetRibbonButton
                 icon={<Eye className="h-4 w-4" />}
                 label="Freeze Top Row"
                 testId="spreadsheet-freeze-top-row"
-                onClick={() => setPaneOverrides((current) => ({
-                  ...current,
-                  [modelSheetName]: { rows: 1, columns: frozenColumns },
-                }))}
+                onClick={() => void freezePanes(1, frozenColumns)}
               />
               <SpreadsheetRibbonButton
                 icon={<Eye className="h-4 w-4 rotate-90" />}
                 label="Freeze First Column"
                 testId="spreadsheet-freeze-first-column"
-                onClick={() => setPaneOverrides((current) => ({
-                  ...current,
-                  [modelSheetName]: { rows: frozenRows, columns: 1 },
-                }))}
+                onClick={() => void freezePanes(frozenRows, 1)}
               />
               <SpreadsheetRibbonButton
                 icon={<X className="h-4 w-4" />}
                 label="Unfreeze"
                 testId="spreadsheet-unfreeze-panes"
                 disabled={frozenRows === 0 && frozenColumns === 0}
-                onClick={() => setPaneOverrides((current) => ({ ...current, [modelSheetName]: { rows: 0, columns: 0 } }))}
+                onClick={() => void freezePanes(0, 0)}
               />
             </SpreadsheetRibbonGroup>
           ),

@@ -138,6 +138,13 @@ export interface SpreadsheetGridRowHeight {
   h: number;
 }
 
+/** Rows and columns one sheet keeps in view while it scrolls. */
+export interface SpreadsheetSheetFreezePanes {
+  sheetName: string;
+  rows: number;
+  columns: number;
+}
+
 export interface SpreadsheetGridRange {
   ledgerSeq?: number;
   snapshotId?: string | null;
@@ -147,6 +154,7 @@ export interface SpreadsheetGridRange {
   /** Canonical live workbook structure, returned on every viewport fetch. */
   sheetNames: string[];
   sheetTabColors: Array<{ sheetName: string; color: string | null }>;
+  sheetFreezePanes: SpreadsheetSheetFreezePanes[];
   totalRows: number;
   totalCols: number;
   rowStart: number;
@@ -261,6 +269,8 @@ export type SpreadsheetOperation =
   | { type: 'copy_sheet'; source: string; name: string; index: number }
   /** Workbook tab color; null clears it. */
   | { type: 'set_sheet_tab_color'; name: string; color: string | null }
+  /** Rows and columns kept in view while scrolling; zero for both unfreezes. */
+  | { type: 'set_freeze_panes'; sheet_name: string; rows: number; columns: number }
   /**
    * Chart ops (Track E). `width`/`height` are px (backend defaults 480x300);
    * `chart_id` on add_chart is accepted ONLY for inverse/replay so undo
@@ -361,6 +371,8 @@ export interface SpreadsheetApplyResponse {
   sheetNames: string[];
   /** Full post-apply sheet-tab color state. */
   sheetTabColors: Array<{ sheetName: string; color: string | null }>;
+  /** Full post-apply frozen panes, one entry per sheet. */
+  sheetFreezePanes: SpreadsheetSheetFreezePanes[];
 }
 
 export interface SpreadsheetTransferSheetRequest {
@@ -484,6 +496,8 @@ export interface SpreadsheetCellsUpdatedEvent {
   sheetNames: string[];
   /** Current tab colors keyed by sheet name; omitted by older app builds. */
   sheetTabColors?: Array<{ sheetName: string; color: string | null }>;
+  /** Current frozen panes, one entry per sheet; omitted by older app builds. */
+  sheetFreezePanes?: SpreadsheetSheetFreezePanes[];
   /**
    * Column-width delta of the batch (engine pixels; null = back to the
    * default). A bounded list that rides along even on refetch batches.

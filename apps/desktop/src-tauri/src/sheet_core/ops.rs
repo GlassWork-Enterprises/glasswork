@@ -947,6 +947,15 @@ pub enum SpreadsheetModelOperation {
         #[serde(default)]
         color: Option<String>,
     },
+    /// Keep the first `rows` rows and `columns` columns in view while the
+    /// sheet scrolls. Zero for both unfreezes. Projection and export state
+    /// ONLY, like styles. New variant: ledgers written before it existed
+    /// never contain it, so replay is unaffected.
+    SetFreezePanes {
+        sheet_name: String,
+        rows: u32,
+        columns: u32,
+    },
     /// Set per-cell display styles (font color, bold, fill). Projection and
     /// export state ONLY — styles never touch the calculation engine. Each
     /// entry sets ONLY the fields present; a present-but-null field clears
@@ -1154,6 +1163,7 @@ impl SpreadsheetModelOperation {
             self,
             Self::SetCellStyles { .. }
                 | Self::SetSheetTabColor { .. }
+                | Self::SetFreezePanes { .. }
                 | Self::AddComment { .. }
                 | Self::AddAssumption { .. }
                 | Self::AttachSource { .. }

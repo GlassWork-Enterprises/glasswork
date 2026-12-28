@@ -453,6 +453,7 @@ pub fn export_model_with_surgery(
                 && entry.origin.is_some()
                 && !entry.touched
                 && entry.tab_color_override.is_none()
+                && entry.freeze_panes_override.is_none()
                 && !changed_sheets.contains(&sheet.sheet_id)
         })
         .collect();
@@ -847,6 +848,10 @@ pub fn export_model_with_surgery(
                     Some(color) => set_worksheet_tab_color(&rebuilt, color.as_deref())?,
                     None => rebuilt,
                 };
+                let rebuilt = match entry.freeze_panes_override {
+                    Some((rows, columns)) => set_worksheet_freeze_panes(&rebuilt, rows, columns)?,
+                    None => rebuilt,
+                };
                 replacements.insert(package_sheet.part_name.clone(), rebuilt.into_bytes());
                 modeled_elements.push(serialize_sheet_element(&package_sheet.attrs, &sheet.name));
                 sheet_part_names.push(package_sheet.part_name.clone());
@@ -867,6 +872,12 @@ pub fn export_model_with_surgery(
                     .as_ref()
                     .unwrap_or(&sheet.tab_color);
                 let part = set_worksheet_tab_color(&part, color.as_deref())?;
+                let (rows, columns) = sheet.freeze_panes;
+                let part = if rows > 0 || columns > 0 {
+                    set_worksheet_freeze_panes(&part, rows, columns)?
+                } else {
+                    part
+                };
                 content_types_xml = package_wiring::append(&content_types_xml, Wiring::ContentTypes,
                     &format!(
                         "<Override PartName=\"/{part_name}\" ContentType=\"{WORKSHEET_CONTENT_TYPE}\"/>"
@@ -1735,6 +1746,9 @@ struct TrackedSheet {
     /// None = preserve the package's existing tab color. Some(None) =
     /// explicitly clear it; Some(Some(_)) = replace it.
     tab_color_override: Option<Option<String>>,
+    /// Frozen (rows, columns) set since import, zeros to unfreeze. `None`
+    /// keeps what the package has.
+    freeze_panes_override: Option<(u32, u32)>,
     /// Active writes follow sheet identity through renames, and canceled
     /// batches never enter this list. Bounds use source coordinates,
     /// splitting ranges around inserted/deleted bands through AxisMap.
@@ -1757,6 +1771,7 @@ impl TrackedSheet {
             origin,
             maps: SheetMaps::identity(),
             tab_color_override: None,
+            freeze_panes_override: None,
             cell_write_ranges: Vec::new(),
             restyle_ranges: Vec::new(),
             touched: false,
@@ -2053,6 +2068,14 @@ fn apply_tracking_operation(
             let position = tracked_position(tracked, name)?;
             tracked[position].tab_color_override = Some(color.clone());
         }
+        SpreadsheetModelOperation::SetFreezePanes {
+            sheet_name,
+            rows,
+            columns,
+        } => {
+            let position = tracked_position(tracked, sheet_name)?;
+            tracked[position].freeze_panes_override = Some((*rows, *columns));
+        }
         // Exhaustive on purpose: none of the rest writes a cell value. A new
         // value-writing operation must record its writes above, or export
         // would re-emit a retained data-table formula over the user's value.
@@ -2341,6 +2364,8 @@ struct ModelSheet {
     sheet_id: String,
     name: String,
     tab_color: Option<String>,
+    /// Frozen (rows, columns); zeros when nothing is frozen.
+    freeze_panes: (u32, u32),
     /// Sorted by (row, col).
     cells: Vec<ModelCell>,
     /// Custom column widths (1-based col -> engine pixels), from the
@@ -2368,7 +2393,8 @@ fn load_model_sheets(model_id: &str) -> SurgeryResult<Vec<ModelSheet>> {
     let mut sheets: Vec<ModelSheet> = Vec::new();
     {
         let mut stmt = conn.prepare(
-            "SELECT id, name, tab_color FROM sheets WHERE model_id = ?1 ORDER BY sheet_index",
+            "SELECT id, name, tab_color, COALESCE(frozen_rows, 0), COALESCE(frozen_columns, 0)
+             FROM sheets WHERE model_id = ?1 ORDER BY sheet_index",
         )?;
         let mut rows = stmt.query(duckdb::params![record.model_id.as_str()])?;
         while let Some(row) = rows.next()? {
@@ -2376,6 +2402,10 @@ fn load_model_sheets(model_id: &str) -> SurgeryResult<Vec<ModelSheet>> {
                 sheet_id: row.get(0)?,
                 name: row.get(1)?,
                 tab_color: row.get(2)?,
+                freeze_panes: (
+                    row.get::<_, i64>(3)?.max(0) as u32,
+                    row.get::<_, i64>(4)?.max(0) as u32,
+                ),
                 cells: Vec::new(),
                 widths: BTreeMap::new(),
                 heights: BTreeMap::new(),
@@ -6556,6 +6586,95 @@ fn set_worksheet_tab_color(xml: &str, color: Option<&str>) -> SurgeryResult<Stri
     ))
 }
 
+/// Freeze the first `rows` rows and `columns` columns of a worksheet, or
+/// unfreeze it when both are zero. Only `<pane>` and what depends on it
+/// changes: a view's `<selection>`s name the panes they sit in, so they are
+/// written again, and a frozen view drops the scroll offset it was saved
+/// with, because Excel counts the frozen rows and columns from that offset.
+fn set_worksheet_freeze_panes(xml: &str, rows: u32, columns: u32) -> SurgeryResult<String> {
+    let pane = freeze_pane_xml(rows, columns);
+    let Some(views) = qualified::root_child(xml, "sheetViews")? else {
+        if pane.is_empty() {
+            return Ok(xml.to_string());
+        }
+        // CT_Worksheet order: sheetPr, dimension, sheetViews, ...
+        let root = qualified::root(xml, "worksheet")?.ok_or("Worksheet root element is missing")?;
+        let mut insert_at = root.open.end;
+        for earlier in ["sheetPr", "dimension"] {
+            if let Some(found) = qualified::root_child(xml, earlier)? {
+                insert_at = insert_at.max(found.end());
+            }
+        }
+        let views =
+            format!("<sheetViews><sheetView workbookViewId=\"0\">{pane}</sheetView></sheetViews>");
+        return Ok(format!(
+            "{}{}{}",
+            &xml[..insert_at],
+            qualified::qualify(&views, &root.prefix)?,
+            &xml[insert_at..]
+        ));
+    };
+    let pane = qualified::qualify(&pane, &views.prefix)?;
+    let mut patched = xml.to_string();
+    // Last first, so the ranges of the views before stay valid.
+    for view in qualified::items(xml, "sheetViews", "sheetView")?
+        .into_iter()
+        .rev()
+    {
+        let kept = view
+            .children
+            .without(&["pane", "selection", "pivotSelection"]);
+        let tag = &xml[view.open.clone()];
+        let self_closing = tag.ends_with("/>");
+        let content_end = view.open.end + view.children.without(&[]).len();
+        let mut attributes = start_tag_attributes(tag)?;
+        if !pane.is_empty() {
+            attributes.retain(|(name, _)| name != "topLeftCell");
+        }
+        let name = tag[1..]
+            .split(|ch: char| ch.is_ascii_whitespace() || ch == '/' || ch == '>')
+            .next()
+            .unwrap_or("sheetView");
+        let open = format!("<{name}{}>", serialize_attributes(&attributes));
+        let close = if self_closing {
+            format!("</{name}>")
+        } else {
+            String::new()
+        };
+        patched.replace_range(
+            view.open.start..content_end,
+            &format!("{open}{pane}{kept}{close}"),
+        );
+    }
+    Ok(patched)
+}
+
+/// The `<pane>` for a freeze and an empty selection in each pane it makes,
+/// as Excel writes them; nothing when there is nothing to freeze.
+fn freeze_pane_xml(rows: u32, columns: u32) -> String {
+    let split = |axis: &str, count: u32| match count {
+        0 => String::new(),
+        count => format!(" {axis}=\"{count}\""),
+    };
+    let (active, panes): (&str, &[&str]) = match (rows, columns) {
+        (0, 0) => return String::new(),
+        (_, 0) => ("bottomLeft", &["bottomLeft"]),
+        (0, _) => ("topRight", &["topRight"]),
+        _ => ("bottomRight", &["topRight", "bottomLeft", "bottomRight"]),
+    };
+    let selections: String = panes
+        .iter()
+        .map(|pane| format!("<selection pane=\"{pane}\"/>"))
+        .collect();
+    format!(
+        "<pane{}{} topLeftCell=\"{}{}\" activePane=\"{active}\" state=\"frozen\"/>{selections}",
+        split("xSplit", columns),
+        split("ySplit", rows),
+        column_label_one_based(columns as usize + 1),
+        rows + 1
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6779,6 +6898,7 @@ mod tests {
                 sheet_id: "s1".to_string(),
                 name: "Plain".to_string(),
                 tab_color: None,
+                freeze_panes: (0, 0),
                 cells: Vec::new(),
                 widths: BTreeMap::new(),
                 heights: BTreeMap::new(),
@@ -6789,6 +6909,7 @@ mod tests {
                 sheet_id: "s2".to_string(),
                 name: "Charted".to_string(),
                 tab_color: None,
+                freeze_panes: (0, 0),
                 cells: vec![
                     ModelCell {
                         row: 1,
@@ -8015,6 +8136,46 @@ mod tests {
             format!(
                 "\u{FEFF}<?xml version=\"1.0\"?><worksheet xmlns:r=\"{RELATIONSHIPS_XMLNS}\"><drawing r:id=\"rId1\"/></worksheet>"
             )
+        );
+    }
+
+    #[test]
+    fn worksheet_freeze_patch_sets_replaces_and_clears() {
+        // No view yet: one is added where the schema puts it.
+        assert_eq!(
+            set_worksheet_freeze_panes(
+                r#"<worksheet xmlns="x"><sheetPr/><dimension ref="A1"/><sheetData/></worksheet>"#,
+                1,
+                0
+            )
+            .unwrap(),
+            r#"<worksheet xmlns="x"><sheetPr/><dimension ref="A1"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft"/></sheetView></sheetViews><sheetData/></worksheet>"#
+        );
+        // An existing view keeps its other settings and unknown children. Its
+        // scroll offset goes: Excel would freeze row 40 instead of row 1.
+        let view = r#"<worksheet xmlns="x"><sheetViews><sheetView showGridLines="0" topLeftCell="A40" workbookViewId="0"><selection activeCell="B7" sqref="B7"/><extLst/></sheetView></sheetViews><sheetData/></worksheet>"#;
+        let frozen = set_worksheet_freeze_panes(view, 2, 1).unwrap();
+        assert_eq!(
+            frozen,
+            r#"<worksheet xmlns="x"><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane xSplit="1" ySplit="2" topLeftCell="B3" activePane="bottomRight" state="frozen"/><selection pane="topRight"/><selection pane="bottomLeft"/><selection pane="bottomRight"/><extLst/></sheetView></sheetViews><sheetData/></worksheet>"#
+        );
+        let replaced = set_worksheet_freeze_panes(&frozen, 0, 3).unwrap();
+        assert_eq!(replaced.matches("<pane ").count(), 1);
+        assert!(replaced.contains(
+            r#"<pane xSplit="3" topLeftCell="D1" activePane="topRight" state="frozen"/><selection pane="topRight"/>"#
+        ));
+        let cleared = set_worksheet_freeze_panes(&replaced, 0, 0).unwrap();
+        assert!(!cleared.contains("pane"), "{cleared}");
+        assert!(cleared.contains("<extLst/>"), "{cleared}");
+        // A self-closing view is opened, in the part's own spelling.
+        assert_eq!(
+            set_worksheet_freeze_panes(
+                r#"<x:worksheet xmlns:x="m"><x:sheetViews><x:sheetView workbookViewId="0"/></x:sheetViews><x:sheetData/></x:worksheet>"#,
+                1,
+                0
+            )
+            .unwrap(),
+            r#"<x:worksheet xmlns:x="m"><x:sheetViews><x:sheetView workbookViewId="0"><x:pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><x:selection pane="bottomLeft"/></x:sheetView></x:sheetViews><x:sheetData/></x:worksheet>"#
         );
     }
 

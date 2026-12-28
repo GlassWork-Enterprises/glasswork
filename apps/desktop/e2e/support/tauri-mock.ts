@@ -2542,6 +2542,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
           color: candidate.tabColor ?? null,
         })
       ),
+      sheetFreezePanes: state.sheets.map((candidate: any) => ({
+        sheetName: candidate.name,
+        rows: 0,
+        columns: 0,
+        ...candidate.freezePanes,
+      })),
     };
   },
 
@@ -3023,6 +3029,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
         sheetsChanged = true;
         sheet.tabColor = op.color ?? null;
       }
+      if (op.type === 'set_freeze_panes') {
+        const sheet = state.sheets.find((entry: any) => entry.name === op.sheet_name);
+        if (!sheet) throw new Error(`Sheet '${op.sheet_name}' does not exist.`);
+        sheetsChanged = true;
+        sheet.freezePanes = { rows: op.rows, columns: op.columns };
+      }
     };
     // Chart ops mutate the mock chart list; a touched batch snapshots the
     // list before/after (whole-list restore on undo/redo — inverse ops are
@@ -3126,7 +3138,8 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
         op.type === 'delete_sheet' ||
         op.type === 'move_sheet' ||
         op.type === 'copy_sheet' ||
-        op.type === 'set_sheet_tab_color'
+        op.type === 'set_sheet_tab_color' ||
+        op.type === 'set_freeze_panes'
       ) {
         applySheetOp(op);
       } else if (op.type === 'add_chart' || op.type === 'update_chart' || op.type === 'delete_chart') {
@@ -3179,6 +3192,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       sheetTabColors: state.sheets.map((sheet: any) => ({
         sheetName: sheet.name,
         color: sheet.tabColor ?? null,
+      })),
+      sheetFreezePanes: state.sheets.map((sheet: any) => ({
+        sheetName: sheet.name,
+        rows: 0,
+        columns: 0,
+        ...sheet.freezePanes,
       })),
     };
   },
@@ -3257,6 +3276,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
         sheetName: sheet.name,
         color: sheet.tabColor ?? null,
       })),
+      sheetFreezePanes: state.sheets.map((sheet: any) => ({
+        sheetName: sheet.name,
+        rows: 0,
+        columns: 0,
+        ...sheet.freezePanes,
+      })),
     };
   },
   spreadsheet_redo: (args) => {
@@ -3320,6 +3345,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       sheetTabColors: state.sheets.map((sheet: any) => ({
         sheetName: sheet.name,
         color: sheet.tabColor ?? null,
+      })),
+      sheetFreezePanes: state.sheets.map((sheet: any) => ({
+        sheetName: sheet.name,
+        rows: 0,
+        columns: 0,
+        ...sheet.freezePanes,
       })),
     };
   },
@@ -3702,6 +3733,14 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
         sheetName: sheet.name,
         color: sheet.tabColor ?? null,
       }));
+      const sheetFreezePanes = (
+        (window as any).__TAURI_MOCK_SPREADSHEET_STATE__?.()?.sheets ?? []
+      ).map((sheet: any) => ({
+        sheetName: sheet.name,
+        rows: 0,
+        columns: 0,
+        ...sheet.freezePanes,
+      }));
       setTimeout(() => {
         (window as any).__TAURI_MOCK_EMIT__?.('spreadsheet_model:cells_updated', {
           modelId,
@@ -3711,6 +3750,7 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
           sheets,
           sheetNames,
           sheetTabColors,
+          sheetFreezePanes,
           columnWidths: changedWidths,
           rowHeights: changedHeights,
           ...(charts ? { charts } : {}),

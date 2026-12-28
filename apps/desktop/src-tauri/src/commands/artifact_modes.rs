@@ -147,6 +147,7 @@ pub struct SpreadsheetApplyResponse {
     /// (or outlive) its best-effort window event.
     pub sheet_names: Vec<String>,
     pub sheet_tab_colors: Vec<crate::spreadsheet::SpreadsheetSheetTabColor>,
+    pub sheet_freeze_panes: Vec<crate::storage::spreadsheet_model::SpreadsheetSheetFreezePanes>,
 }
 
 #[derive(Debug, Serialize)]
@@ -198,6 +199,7 @@ fn spreadsheet_apply_response(
         changed_cells: outcome.changed_cell_count,
         sheet_names: outcome.sheet_names,
         sheet_tab_colors: outcome.sheet_tab_colors,
+        sheet_freeze_panes: outcome.sheet_freeze_panes,
     }
 }
 
