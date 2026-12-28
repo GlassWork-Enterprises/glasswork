@@ -3091,9 +3091,12 @@ impl Tool for SpreadsheetModelCheckTool {
         "Audit a spreadsheet model's structural hygiene: cached error values, \
          circular references, hardcoded constants inside formula bands, \
          formulas inconsistent with their band's pattern (R1C1-normalized), \
-         plug constants embedded in formula text (=B12*1.15), and obvious \
-         semantic number-format mismatches (for example a margin without a \
-         percentage format or revenue without a currency format). The audit \
+         plug constants embedded in formula text (=B12*1.15), formulas that \
+         use an empty cell, and obvious semantic number-format mismatches \
+         (for example a margin without a percentage format or revenue without \
+         a currency format). A mistake repeated by copies of one formula, or \
+         one format used across a sheet, is a single finding whose evidence \
+         lists every cell: fix them all, not only the anchor. The audit \
          is total or loud: it returns every finding, or complete=false with \
          a cursor to page and truncatedRuleIds for rules whose scan budget \
          was exceeded — page with the cursor until complete is true or the \
@@ -3124,11 +3127,12 @@ impl Tool for SpreadsheetModelCheckTool {
                             "inconsistent_formula_in_band",
                             "plug_constant_in_formula",
                             "semantic_number_format",
+                            "reference_to_empty_cell",
                             "error_value",
                             "circular_reference"
                         ]
                     },
-                    "description": "Subset of rules to run; omit to run all six."
+                    "description": "Subset of rules to run; omit to run them all."
                 },
                 "cursor": {
                     "type": "string",
