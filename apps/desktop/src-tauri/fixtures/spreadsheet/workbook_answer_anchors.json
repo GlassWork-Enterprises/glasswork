@@ -1,0 +1,123 @@
+{
+  "cases": [
+    {
+      "answer": "Net is [[val:Model!G8]].",
+      "anchors": [
+        {
+          "kind": "val",
+          "reference": "Model!G8",
+          "workbook": null,
+          "inner": "Model!G8"
+        }
+      ]
+    },
+    {
+      "answer": "Net is [[val:[05-fixed.xlsx]Model!G8]], was [[val:[05-broken.xlsx]Model!G8]].",
+      "anchors": [
+        {
+          "kind": "val",
+          "reference": "[05-fixed.xlsx]Model!G8",
+          "workbook": "05-fixed.xlsx",
+          "inner": "Model!G8"
+        },
+        {
+          "kind": "val",
+          "reference": "[05-broken.xlsx]Model!G8",
+          "workbook": "05-broken.xlsx",
+          "inner": "Model!G8"
+        }
+      ]
+    },
+    {
+      "answer": "[[range:[2025/Budget.xlsx]Sheet 1!B4:D10]]",
+      "anchors": [
+        {
+          "kind": "range",
+          "reference": "[2025/Budget.xlsx]Sheet 1!B4:D10",
+          "workbook": "2025/Budget.xlsx",
+          "inner": "Sheet 1!B4:D10"
+        }
+      ]
+    },
+    {
+      "answer": "[[name:[Budget.xlsx]Rev_1Q27]] [[batch:[Budget.xlsx]12]]",
+      "anchors": [
+        {
+          "kind": "name",
+          "reference": "[Budget.xlsx]Rev_1Q27",
+          "workbook": "Budget.xlsx",
+          "inner": "Rev_1Q27"
+        },
+        {
+          "kind": "batch",
+          "reference": "[Budget.xlsx]12",
+          "workbook": "Budget.xlsx",
+          "inner": "12"
+        }
+      ]
+    },
+    {
+      "answer": "[[val:'[Bob''s plan.xlsx]P&L'!B4]]",
+      "anchors": [
+        {
+          "kind": "val",
+          "reference": "'[Bob''s plan.xlsx]P&L'!B4",
+          "workbook": "Bob's plan.xlsx",
+          "inner": "P&L'!B4"
+        }
+      ]
+    },
+    {
+      "answer": "[[val:[Bob's plan.xlsx]P&L!B4]]",
+      "anchors": [
+        {
+          "kind": "val",
+          "reference": "[Bob's plan.xlsx]P&L!B4",
+          "workbook": "Bob's plan.xlsx",
+          "inner": "P&L!B4"
+        }
+      ]
+    },
+    {
+      "answer": "[[val:'P&L'!B4]]",
+      "anchors": [
+        {
+          "kind": "val",
+          "reference": "'P&L'!B4",
+          "workbook": null,
+          "inner": "'P&L'!B4"
+        }
+      ]
+    },
+    {
+      "answer": "[[val:[Q4! [final] v2.xlsx]Model!B4]]",
+      "anchors": [
+        {
+          "kind": "val",
+          "reference": "[Q4! [final] v2.xlsx]Model!B4",
+          "workbook": "Q4! [final] v2.xlsx",
+          "inner": "Model!B4"
+        }
+      ]
+    },
+    {
+      "answer": "[[val:[a]] b.xlsx]Model!B4]]",
+      "anchors": [
+        {
+          "kind": "val",
+          "reference": "[a",
+          "workbook": null,
+          "inner": "[a"
+        }
+      ]
+    },
+    {
+      "answer": "[[val:[a.xlsx]Model!B4\n]]",
+      "anchors": []
+    },
+    {
+      "answer": "[[val:topmostSubform[0].Page1[0].f1_01[0]]]",
+      "anchors": []
+    }
+  ]
+}

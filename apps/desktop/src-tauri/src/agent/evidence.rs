@@ -268,10 +268,16 @@ pub struct ParsedAnswerAnchor {
     pub end: usize,
 }
 
+/// A reference may open with the workbook it means, as Excel writes it:
+/// `[Budget.xlsx]Sheet1!B4`. A file name may hold a single `]`, never two
+/// together. `ANSWER_ANCHOR_SOURCE` in citations.ts repeats this pattern;
+/// `fixtures/spreadsheet/workbook_answer_anchors.json` locks the two.
 pub fn parse_answer_anchors(answer: &str) -> Vec<ParsedAnswerAnchor> {
     static PATTERN: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
-        regex::Regex::new(r"\[\[(cell|range|val|name|assumption|batch):([^\]\r\n]+?)\]\]")
-            .expect("answer anchor regex")
+        regex::Regex::new(
+            r"\[\[(cell|range|val|name|assumption|batch):((?:'?\[(?:[^\]\r\n]|\][^\]\r\n])+?\])?[^\]\r\n]+?)\]\]",
+        )
+        .expect("answer anchor regex")
     });
     PATTERN
         .captures_iter(answer)
@@ -287,6 +293,24 @@ pub fn parse_answer_anchors(answer: &str) -> Vec<ParsedAnswerAnchor> {
             })
         })
         .collect()
+}
+
+/// Split `[Budget.xlsx]Sheet1!B4` into the workbook it names and the reference
+/// inside it. Excel quotes both together when either needs it
+/// (`'[Bob''s plan.xlsx]P&L'!B4`). No sheet or name can hold a bracket, so the
+/// last one closes the workbook.
+pub fn split_anchor_workbook(reference: &str) -> (Option<String>, String) {
+    let unquoted = reference
+        .strip_prefix('\'')
+        .map(|rest| rest.replace("''", "'"));
+    let text = unquoted.as_deref().unwrap_or(reference);
+    match text
+        .strip_prefix('[')
+        .and_then(|rest| rest.rsplit_once(']'))
+    {
+        Some((workbook, inner)) => (Some(workbook.trim().to_string()), inner.to_string()),
+        None => (None, reference.to_string()),
+    }
 }
 
 #[derive(Debug, Default)]
@@ -1798,6 +1822,31 @@ contentMeta.adMeta.site_attribute: wiki_topics=\"Switzerland;Argentina;England;S
             ]
         );
         assert!(parsed.windows(2).all(|pair| pair[0].end <= pair[1].start));
+    }
+
+    #[test]
+    fn workbook_answer_anchors_match_the_shared_fixture() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../fixtures/spreadsheet/workbook_answer_anchors.json"
+        ))
+        .unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let answer = case["answer"].as_str().unwrap();
+            let parsed = parse_answer_anchors(answer);
+            let anchors = parsed
+                .iter()
+                .map(|anchor| {
+                    let (workbook, inner) = split_anchor_workbook(&anchor.reference);
+                    serde_json::json!({
+                        "kind": anchor.kind,
+                        "reference": anchor.reference,
+                        "workbook": workbook,
+                        "inner": inner,
+                    })
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(serde_json::json!(anchors), case["anchors"], "{answer}");
+        }
     }
 
     #[test]

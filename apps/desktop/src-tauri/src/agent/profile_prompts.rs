@@ -128,7 +128,13 @@ Net = [[val:Sheet1!D8]]
 ```
 The host evaluates those anchors from the live projection and makes them \
 clickable. Continue to cite retrieved evidence with [n]; anchors and citations \
-coexist. One answer addresses one active workbook model.";
+coexist.
+
+When you opened more than one workbook, start every anchor with the file name \
+of the one it means, as Excel does: [[val:[Budget.xlsx]Sheet1!B4]], \
+[[name:[Budget.xlsx]Rev_1Q27]]. If two share a file name, add the folder \
+([2025/Budget.xlsx]) or use the resourceId. An anchor that could mean two \
+workbooks renders as a dead chip. With one workbook, leave the name out.";
 
 /// The spreadsheet model protocol, shared by every profile that ships the
 /// spreadsheet model tools. Workroom and Workbench each used to carry their
@@ -817,6 +823,8 @@ questions using ONLY the sources"
                 prompt.contains("PDF form fields included, are plain text, never [[...]] anchors")
             );
             assert!(prompt.contains("[[val:Sheet1!B4]]"));
+            assert!(prompt.contains("[[val:[Budget.xlsx]Sheet1!B4]]"));
+            assert!(!prompt.contains("One answer addresses one active workbook"));
             assert!(prompt.contains("fenced `steps` block"));
             assert!(prompt.contains("host evaluates those anchors from the live projection"));
             assert!(prompt.contains("actual business label and unit"));

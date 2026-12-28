@@ -244,7 +244,8 @@ pub struct ToolGate {
     /// `inspect`/`spreadsheet_edit` result that opened a model succeeds).
     /// Constructed empty per run — never persisted, never inherited. See
     /// `resource_scope_violation` for the security contract.
-    run_opened_models: Mutex<HashSet<String>>,
+    /// In the order they were opened.
+    run_opened_models: Mutex<Vec<String>>,
     /// Source paths consented alongside those opens (canonicalized). A
     /// later call naming the same path stays in scope even if resolution
     /// advances to a newer version-family model — path consent is consent
@@ -295,7 +296,7 @@ impl ToolGate {
             shell_dialect: ShellDialect::host(),
             trust_manager,
             sandbox,
-            run_opened_models: Mutex::new(HashSet::new()),
+            run_opened_models: Mutex::new(Vec::new()),
             run_opened_paths: Mutex::new(attachment_paths),
             run_added_gr_jobs: Mutex::new(HashSet::new()),
         }
@@ -367,7 +368,10 @@ impl ToolGate {
         if model_id.is_empty() {
             return;
         }
-        self.run_opened_models.lock().insert(model_id.to_string());
+        let mut models = self.run_opened_models.lock();
+        if !models.iter().any(|opened| opened == model_id) {
+            models.push(model_id.to_string());
+        }
     }
 
     /// Record the source path consented alongside an open (same consent
@@ -401,21 +405,27 @@ impl ToolGate {
     }
 
     /// Every model this run opened, for the failure path to ask what it
-    /// built. Unordered; callers filter for what is worth recovering.
+    /// built. In opening order; callers filter for what is worth recovering.
     pub fn run_opened_model_ids(&self) -> Vec<String> {
-        self.run_opened_models.lock().iter().cloned().collect()
+        self.run_opened_models.lock().clone()
     }
 
-    /// The model opened by this run when that identity is unambiguous.
-    /// Final answer anchors use the same run-earned scope as the tool gate;
-    /// multiple opened models intentionally return `None` rather than
-    /// attaching an answer to the wrong workbook.
-    pub fn single_run_opened_model(&self) -> Option<String> {
-        let models = self.run_opened_models.lock();
-        if models.len() != 1 {
-            return None;
+    /// Every workbook a final answer may refer to: the open Workbench one
+    /// first, then the ones this run opened. Same run-earned scope as the gate.
+    /// An answer anchor that fits more than one must name its workbook.
+    pub fn answer_model_ids(&self) -> Vec<String> {
+        let mut models: Vec<String> = self
+            .config
+            .spreadsheet_model_scope
+            .iter()
+            .cloned()
+            .collect();
+        for opened in self.run_opened_models.lock().iter() {
+            if !models.contains(opened) {
+                models.push(opened.clone());
+            }
         }
-        models.iter().next().cloned()
+        models
     }
 
     /// Persist final gate admission separately from execution outcomes. Never
@@ -1049,7 +1059,10 @@ impl ToolGate {
         {
             return true;
         }
-        self.run_opened_models.lock().contains(model_id)
+        self.run_opened_models
+            .lock()
+            .iter()
+            .any(|opened| opened == model_id)
     }
 
     /// The bash juncture: the run's bash rules, then the sends no prefix
@@ -3614,15 +3627,21 @@ mod tests {
     }
 
     #[test]
-    fn single_run_opened_model_requires_an_unambiguous_scope() {
-        let gate = gate(AgentConfig::default());
-        assert_eq!(gate.single_run_opened_model(), None);
+    fn answer_workbooks_are_the_open_one_then_the_opened_ones_in_order() {
+        let run = gate(AgentConfig::default());
+        assert!(run.answer_model_ids().is_empty());
+        run.note_run_opened_model("model-two");
+        run.note_run_opened_model("model-one");
+        run.note_run_opened_model("model-two");
+        assert_eq!(run.answer_model_ids(), ["model-two", "model-one"]);
 
-        gate.note_run_opened_model("model-one");
-        assert_eq!(gate.single_run_opened_model().as_deref(), Some("model-one"));
-
-        gate.note_run_opened_model("model-two");
-        assert_eq!(gate.single_run_opened_model(), None);
+        let workbench = gate(AgentConfig {
+            spreadsheet_model_scope: Some("model-open".to_string()),
+            ..AgentConfig::default()
+        });
+        workbench.note_run_opened_model("model-two");
+        workbench.note_run_opened_model("model-open");
+        assert_eq!(workbench.answer_model_ids(), ["model-open", "model-two"]);
     }
 
     #[test]

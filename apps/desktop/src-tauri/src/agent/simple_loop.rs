@@ -319,7 +319,8 @@ fn spreadsheet_narrative_revision_reminder(reasons: &[String]) -> String {
         .join("\n");
     format!(
         "<system_reminder>\nWorkbook narrative validation found live values described with \
-         the wrong business label or unit:\n{reasons}\nRevise the complete answer now. For \
+         the wrong business label or unit, or anchors that do not say which workbook they \
+         mean:\n{reasons}\nRevise the complete answer now. For \
          every [[val:...]] anchor, use the referenced cell's actual business label and unit \
          in the same line or clause. Do not substitute a related metric such as margin for \
          profit. Keep the live anchors; do not replace them with literals.\n</system_reminder>"
@@ -3328,15 +3329,10 @@ impl SimpleLoop {
         let Some(ledger) = self.grounding.as_ref() else {
             return answer;
         };
-        let run_opened_model = self.tool_gate.single_run_opened_model();
-        let model_scope = self
-            .config
-            .spreadsheet_model_scope
-            .as_deref()
-            .or(run_opened_model.as_deref());
+        let models = self.answer_models();
         let anchors = {
             let ledger = ledger.lock();
-            super::spreadsheet_model_tools::resolve_answer_anchors(&answer, model_scope, &ledger)
+            super::spreadsheet_model_tools::resolve_answer_anchors(&answer, &models, &ledger)
         };
         if anchors.is_empty() {
             return answer;
@@ -3356,21 +3352,19 @@ impl SimpleLoop {
         answer
     }
 
+    fn answer_models(&self) -> super::spreadsheet_model_tools::AnswerModels {
+        super::spreadsheet_model_tools::AnswerModels {
+            ids: self.tool_gate.answer_model_ids(),
+            saved_as: self.run_tool_state.exported_workbook_paths(),
+        }
+    }
+
     fn spreadsheet_narrative_failure_reasons(&self, answer: &str) -> Option<Vec<String>> {
         let ledger = self.grounding.as_ref()?;
-        let run_opened_model = self.tool_gate.single_run_opened_model();
-        let model_scope = self
-            .config
-            .spreadsheet_model_scope
-            .as_deref()
-            .or(run_opened_model.as_deref());
+        let models = self.answer_models();
         let reasons = {
             let ledger = ledger.lock();
-            super::spreadsheet_model_tools::spreadsheet_narrative_issues(
-                answer,
-                model_scope,
-                &ledger,
-            )
+            super::spreadsheet_model_tools::spreadsheet_narrative_issues(answer, &models, &ledger)
         };
         (!reasons.is_empty()).then_some(reasons)
     }
@@ -15785,6 +15779,77 @@ mod tests {
             anchors[0].get("displayValue").and_then(Value::as_str),
             Some("a")
         );
+    }
+
+    /// Two workbooks hold different values in the same cell. The first draft
+    /// does not say which it means, so the run asks once and the answer then
+    /// shows the named workbook's value, not the first one opened.
+    #[tokio::test]
+    async fn an_answer_from_two_workbooks_names_the_one_each_value_is_from() {
+        let dir = tempfile::tempdir().unwrap();
+        let _ = crate::storage::db::init_with_connection(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
+        let [broken, fixed] =
+            [("broken.xlsx", "2115.0"), ("fixed.xlsx", "1373.6")].map(|(file, value)| {
+                crate::storage::spreadsheet_model::create_model(
+                    &dir.path().join("duckdb"),
+                    crate::storage::spreadsheet_model::SpreadsheetModelCreateInput {
+                        project_id: None,
+                        session_id: None,
+                        title: file.to_string(),
+                        source_path: Some(dir.path().join(file).to_string_lossy().into_owned()),
+                        format: "xlsx".to_string(),
+                        sheets: vec![
+                            crate::storage::spreadsheet_model::SpreadsheetModelSheetInput {
+                                name: "Model".to_string(),
+                                rows: vec![vec!["Net income".to_string(), value.to_string()]],
+                                formulas: std::collections::BTreeMap::new(),
+                                number_formats: std::collections::BTreeMap::new(),
+                                start_row: Some(1),
+                                start_column: Some(1),
+                            },
+                        ],
+                        sources: Vec::new(),
+                        imported_metadata: std::collections::BTreeMap::new(),
+                    },
+                )
+                .unwrap()
+                .model_id
+            });
+        let (mut loop_, chat) = build_test_loop_with_options(
+            vec![
+                make_response("Net income is [[val:Model!B1]].", None),
+                make_response("Net income is [[val:[fixed.xlsx]Model!B1]].", None),
+            ],
+            Vec::new(),
+            HookRegistry::default(),
+            TestLoopOptions {
+                grounding: Some(Arc::new(Mutex::new(GroundingLedger::default()))),
+                ..TestLoopOptions::default()
+            },
+        );
+        loop_.tool_gate.note_run_opened_model(&broken);
+        loop_.tool_gate.note_run_opened_model(&fixed);
+
+        let answer = loop_
+            .run("What is net income in fixed.xlsx?".to_string())
+            .await
+            .into_result()
+            .unwrap();
+
+        assert_eq!(answer, "Net income is [[val:[fixed.xlsx]Model!B1]].");
+        assert_eq!(chat.calls().len(), 2);
+        assert!(loop_.history.iter().any(|message| {
+            message.content.contains("which workbook they mean")
+                && message.content.contains("[broken.xlsx], [fixed.xlsx]")
+        }));
+        let anchors = loop_.resolved_anchors();
+        assert_eq!(anchors.len(), 1);
+        assert_eq!(anchors[0]["displayValue"], "1373.6");
+        assert_eq!(anchors[0]["modelId"], fixed.as_str());
+        crate::spreadsheet::evict_session(&broken);
+        crate::spreadsheet::evict_session(&fixed);
     }
 
     #[tokio::test]

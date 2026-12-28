@@ -7,7 +7,9 @@ use crate::agent::evidence::{
     resolve_supported_evidence_anchor, EvidenceAnchor, EvidenceRecord, EvidenceRegistry,
     NUMERIC_CELL_EVIDENCE_KEY,
 };
-use crate::agent::spreadsheet_model_tools::{resolve_answer_anchors, ResolvedAnswerAnchor};
+use crate::agent::spreadsheet_model_tools::{
+    resolve_answer_anchors, AnswerModels, ResolvedAnswerAnchor,
+};
 use crate::conversation::context::{self, BuildContextInput, BuiltContext};
 use crate::conversation::store::{
     self, AppendMessageInput, AppendRunEventInput, Citation, ConversationThread, CreateThreadInput,
@@ -880,7 +882,10 @@ pub async fn conversation_resolve_message_anchors(
     };
     Ok(resolve_answer_anchors(
         &message.content,
-        Some(&model_id),
+        &AnswerModels {
+            ids: vec![model_id],
+            ..AnswerModels::default()
+        },
         &EvidenceRegistry::default(),
     ))
 }
