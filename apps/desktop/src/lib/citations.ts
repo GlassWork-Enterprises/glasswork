@@ -11,6 +11,17 @@ export interface CitedAnswerToken {
   anchorRef?: string;
 }
 
+/** A reference may open with the workbook it means, as Excel writes it:
+ * `[[val:[Budget.xlsx]Sheet1!B4]]`. The native resolver repeats this pattern
+ * (`parse_answer_anchors`), locked by workbook_answer_anchors.json. */
+const ANSWER_ANCHOR_SOURCE =
+  String.raw`\[\[(cell|range|val|name|assumption|batch):((?:'?\[(?:[^\]\r\n]|\][^\]\r\n])+?\])?[^\]\r\n]+?)\]\]`;
+
+/** A fresh global matcher: group 1 is the kind, group 2 the reference. */
+export function answerAnchorPattern(): RegExp {
+  return new RegExp(ANSWER_ANCHOR_SOURCE, 'gi');
+}
+
 export function tokenizeAnchoredAnswer(
   answer: string,
   availableCitationIds: Iterable<string>,
@@ -22,7 +33,7 @@ export function tokenizeAnchoredAnswer(
 ): CitedAnswerToken[] {
   const citationIds = Array.from(availableCitationIds);
   const anchors = Array.from(knownAnchors);
-  const pattern = /\[\[(cell|range|val|name|assumption|batch):([^\]\n]+?)\]\]/gi;
+  const pattern = answerAnchorPattern();
   const tokens: CitedAnswerToken[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;

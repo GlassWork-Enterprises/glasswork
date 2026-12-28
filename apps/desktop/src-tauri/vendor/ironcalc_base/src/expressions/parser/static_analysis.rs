@@ -1,8 +1,8 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. It makes `run_static_analysis_on_node`
-// public, and IFS and SWITCH can return a range; see ../../../PATCHES.md
-// (patches 10 and 20). Redistributed under the MIT
-// license, retained in ../../../LICENSE-MIT.
+// public, IFS and SWITCH can return a range, and COUNTIF one count for each
+// value in a list; see ../../../PATCHES.md (patches 10, 20 and 21).
+// Redistributed under the MIT license, retained in ../../../LICENSE-MIT.
 use crate::functions::Function;
 
 use super::Node;
@@ -435,10 +435,10 @@ fn static_analysis_switch(args: &[Node]) -> StaticResult {
     scalar_arguments(args.iter().skip(2).step_by(2).chain(default))
 }
 
-/// SUMIF spills according to the shape of its criteria argument (`args[1]`); the
-/// criteria_range and sum_range arguments are consumed, not broadcast. A scalar
-/// criterion yields a scalar; a range/array criterion yields an array of the
-/// same dimensions.
+/// SUMIF and COUNTIF (GlassWork patch 21) spill according to the shape of their
+/// criteria argument (`args[1]`); the criteria_range and sum_range arguments are
+/// consumed, not broadcast. A scalar criterion yields a scalar; a range/array
+/// criterion yields an array of the same dimensions.
 fn sumif_static_result(args: &[Node]) -> StaticResult {
     match args.get(1) {
         Some(criteria) => match run_static_analysis_on_node(criteria) {
@@ -588,8 +588,9 @@ fn args_signature_sumif(arg_count: usize) -> Vec<Signature> {
 
 /// SUMIF signature with the criteria argument as a `Vector` instead of a
 /// `Scalar`. This stops a range/array criteria from being collapsed by implicit
-/// intersection, so SUMIF can spill one sum per criterion. (COUNTIF/AVERAGEIF
-/// keep the classic [`args_signature_sumif`], intersecting range criteria.)
+/// intersection, so SUMIF can spill one sum per criterion, and COUNTIF one count
+/// (GlassWork patch 21). (AVERAGEIF keeps the classic [`args_signature_sumif`],
+/// intersecting range criteria.)
 fn args_signature_sumif_spill(arg_count: usize) -> Vec<Signature> {
     if arg_count == 2 {
         vec![Signature::Vector, Signature::Vector]
@@ -1139,7 +1140,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
         Function::Count => vec![Signature::Vector; arg_count],
         Function::Counta => vec![Signature::Vector; arg_count],
         Function::Countblank => vec![Signature::Vector; arg_count],
-        Function::Countif => args_signature_sumif(arg_count),
+        Function::Countif => args_signature_sumif_spill(arg_count),
         Function::Countifs => vec![Signature::Vector; arg_count],
         Function::Maxifs => vec![Signature::Vector; arg_count],
         Function::Minifs => vec![Signature::Vector; arg_count],
@@ -1810,7 +1811,7 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
         Function::Count => not_implemented(args),
         Function::Counta => not_implemented(args),
         Function::Countblank => not_implemented(args),
-        Function::Countif => not_implemented(args),
+        Function::Countif => sumif_static_result(args),
         Function::Countifs => not_implemented(args),
         Function::Maxifs => not_implemented(args),
         Function::Minifs => not_implemented(args),

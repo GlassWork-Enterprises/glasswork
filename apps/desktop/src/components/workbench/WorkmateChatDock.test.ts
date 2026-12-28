@@ -39,6 +39,24 @@ describe('gridLensAnchorsForAnswer', () => {
     ]);
   });
 
+  it('matches steps anchors that name their workbook', () => {
+    const anchors = [anchor('[Budget.xlsx]Sheet1!D8', 'output', '=D2-D3')];
+    expect(gridLensAnchorsForAnswer(
+      '```steps\nNet = [[val:[Budget.xlsx]Sheet1!D8]]\n```',
+      anchors,
+    )).toEqual([{ ...anchors[0], role: 'intermediate' }]);
+  });
+
+  it('keeps the cells of another workbook out of the open grid', () => {
+    const open = { ...anchor('[a.xlsx]Sheet1!B2', 'input'), modelId: 'model-a', sourcePath: '/a.xlsx' };
+    const other = { ...anchor('[b.xlsx]Sheet1!B2', 'input'), modelId: 'model-b', sourcePath: '/b.xlsx' };
+    const reimported = { ...open, modelId: 'model-a-before' };
+    expect(gridLensAnchorsForAnswer(
+      '', [open, other, reimported], { modelId: 'model-a', sourcePath: '/a.xlsx' },
+    )).toEqual([open, reimported]);
+    expect(gridLensAnchorsForAnswer('', [open, other])).toEqual([open, other]);
+  });
+
   it('does not reinterpret formula roles outside a steps block', () => {
     const anchors = [anchor('Sheet1!D8', 'output', '=D2-D3')];
     expect(gridLensAnchorsForAnswer('Net: [[val:Sheet1!D8]]', anchors)).toBe(anchors);

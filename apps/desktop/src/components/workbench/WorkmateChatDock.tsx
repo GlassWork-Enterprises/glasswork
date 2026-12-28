@@ -117,6 +117,13 @@ export function WorkmateChatDock({
     () => turns.filter((turn) => turn.threadKey === threadKey),
     [threadKey, turns]
   );
+  const openWorkbook = useMemo(
+    () => ({
+      modelId: session.importModel?.spreadsheet?.modelId,
+      sourcePath: session.sourcePath,
+    }),
+    [session.importModel?.spreadsheet?.modelId, session.sourcePath]
+  );
   useEffect(() => {
     const anchoredTurn = [...chatTurns]
       .reverse()
@@ -124,10 +131,10 @@ export function WorkmateChatDock({
     if (anchoredTurn?.anchors) {
       setGridLensAnchors(
         session.id,
-        gridLensAnchorsForAnswer(anchoredTurn.content, anchoredTurn.anchors),
+        gridLensAnchorsForAnswer(anchoredTurn.content, anchoredTurn.anchors, openWorkbook),
       );
     }
-  }, [chatTurns, session.id, setGridLensAnchors]);
+  }, [chatTurns, openWorkbook, session.id, setGridLensAnchors]);
   useEffect(
     () => () => clearGridLens(session.id),
     [clearGridLens, session.id],
@@ -355,7 +362,7 @@ export function WorkmateChatDock({
                   if (turn.anchors) {
                     setGridLensAnchors(
                       session.id,
-                      gridLensAnchorsForAnswer(turn.content, turn.anchors),
+                      gridLensAnchorsForAnswer(turn.content, turn.anchors, openWorkbook),
                     );
                   }
                   onOpenAnchor(anchor);

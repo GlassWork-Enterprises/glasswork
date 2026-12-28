@@ -5,6 +5,7 @@ import type { ConversationCitation, GrAnalysis } from '@/lib/ipc/research';
 import { api, tauriInvoke, tauriListen } from '@/lib/tauri';
 import { claimFromPrecedingText } from '@/lib/citationHighlight';
 import {
+  answerAnchorPattern,
   canonicalCitationSourceUri,
   citationMetadataString,
   citationQuote,
@@ -1106,11 +1107,8 @@ export async function hydrateTurnCitations(turns: WorkroomTurn[]): Promise<Workr
   });
 }
 
-const ANSWER_ANCHOR_PATTERN =
-  /\[\[(?:cell|range|val|name|assumption|batch):[^\]\r\n]+\]\]/i;
-
 function hasExplicitAnswerAnchors(content: string): boolean {
-  return ANSWER_ANCHOR_PATTERN.test(content);
+  return answerAnchorPattern().test(content);
 }
 
 interface ResolvedAnswerAnchorPayload {

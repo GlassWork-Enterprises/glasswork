@@ -1,4 +1,6 @@
-use super::evidence::{parse_answer_anchors, EvidenceRecord, ParsedAnswerAnchor};
+use super::evidence::{
+    parse_answer_anchors, split_anchor_workbook, EvidenceRecord, ParsedAnswerAnchor,
+};
 use super::grounding::GroundingLedger;
 use super::path_util::resolve_path;
 use super::tool_gate::{AdmittedCall, PublicationRefusalCheck};
@@ -19,7 +21,7 @@ use calamine::{Data, Reader};
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
@@ -1548,26 +1550,121 @@ pub struct ResolvedAnswerAnchor {
     pub assumption: Option<Value>,
 }
 
+/// The live models an answer may take values from.
+#[derive(Debug, Default)]
+pub(crate) struct AnswerModels {
+    pub ids: Vec<String>,
+    /// Model id to the file this run last saved it as.
+    pub saved_as: HashMap<String, String>,
+}
+
+/// A workbook that an answer may take values from.
+struct AnswerWorkbook {
+    model_id: String,
+    source_path: Option<String>,
+    saved_path: Option<String>,
+    title: Option<String>,
+}
+
+impl AnswerWorkbook {
+    /// Whether an anchor's `[name]` means this workbook: its resource id, its
+    /// title, or the path it came from or was saved as, or the end of one.
+    fn is_named(&self, name: &str) -> bool {
+        let name = name.replace('\\', "/").to_lowercase();
+        if name.is_empty() {
+            return false;
+        }
+        let title = self.title.as_deref().unwrap_or_default().trim();
+        name == self.model_id.to_lowercase()
+            || name == title.to_lowercase()
+            || [&self.source_path, &self.saved_path]
+                .into_iter()
+                .flatten()
+                .map(|path| path.replace('\\', "/").to_lowercase())
+                .any(|path| path == name || path.ends_with(&format!("/{name}")))
+    }
+}
+
+/// The workbooks behind an answer: the caller's, then any other that this
+/// run's evidence came from.
+fn answer_workbooks(
+    models: &AnswerModels,
+    ledger: &super::evidence::EvidenceRegistry,
+) -> Vec<AnswerWorkbook> {
+    let evidence = ledger.records_for_source_types(&["spreadsheet"]);
+    let cited = evidence
+        .iter()
+        .filter_map(|record| record.metadata.get("modelId")?.as_str());
+    let mut seen = HashSet::new();
+    models
+        .ids
+        .iter()
+        .map(String::as_str)
+        .chain(cited)
+        .filter(|model_id| seen.insert(model_id.to_string()))
+        .map(|model_id| AnswerWorkbook {
+            model_id: model_id.to_string(),
+            source_path: spreadsheet_model::get_model_record(model_id)
+                .ok()
+                .and_then(|record| record.source_path),
+            saved_path: models.saved_as.get(model_id).cloned(),
+            title: spreadsheet_model::model_title(model_id).ok(),
+        })
+        .collect()
+}
+
+/// The shortest name an anchor can use for this workbook and no other: the
+/// file name, a longer end of the path, or the resource id.
+fn answer_workbook_name(workbook: &AnswerWorkbook, workbooks: &[AnswerWorkbook]) -> String {
+    let path = workbook.source_path.as_deref().unwrap_or_default();
+    let path = path.replace('\\', "/");
+    path.rmatch_indices('/')
+        .map(|(slash, _)| &path[slash + 1..])
+        .chain(workbook.title.as_deref())
+        .find(|name| {
+            // `]]` would end the anchor early.
+            !name.contains("]]")
+                && !name.ends_with(']')
+                && workbooks
+                    .iter()
+                    .filter(|other| other.is_named(name))
+                    .count()
+                    == 1
+        })
+        .unwrap_or(&workbook.model_id)
+        .to_string()
+}
+
+/// How an anchor refers to a cell that this run's evidence read: with its
+/// workbook only when the answer has more than one.
+fn evidence_reference(
+    record: &EvidenceRecord,
+    reference: &str,
+    workbooks: &[AnswerWorkbook],
+) -> String {
+    let model_id = record.metadata.get("modelId").and_then(Value::as_str);
+    match workbooks
+        .iter()
+        .find(|workbook| Some(workbook.model_id.as_str()) == model_id)
+    {
+        Some(workbook) if workbooks.len() > 1 => {
+            format!("[{}]{reference}", answer_workbook_name(workbook, workbooks))
+        }
+        _ => reference.to_string(),
+    }
+}
+
+/// Resolve an answer's anchors against the workbooks it may take values from.
+/// An anchor that names its workbook resolves there. One that names none
+/// resolves when only one workbook has what it points at, or when all that do
+/// agree on it; otherwise it stays dead with no model id, because showing one
+/// workbook's number for another's looks right and is wrong.
 pub(crate) fn resolve_answer_anchors(
     answer: &str,
-    scoped_model_id: Option<&str>,
+    models: &AnswerModels,
     ledger: &super::evidence::EvidenceRegistry,
 ) -> Vec<ResolvedAnswerAnchor> {
-    let evidence_model_id = ledger
-        .records_for_source_types(&["spreadsheet"])
-        .into_iter()
-        .find_map(|record| {
-            record
-                .metadata
-                .get("modelId")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        });
-    let model_id = scoped_model_id.map(str::to_string).or(evidence_model_id);
-    let source_path = model_id
-        .as_deref()
-        .and_then(|id| spreadsheet_model::get_model_record(id).ok())
-        .and_then(|record| record.source_path);
+    let workbooks = answer_workbooks(models, ledger);
     let mut parsed_anchors = parse_answer_anchors(answer);
     // Prompt compliance is not a correctness boundary. When a model returns
     // a plain A1 reference instead of explicit anchor syntax, promote an
@@ -1575,140 +1672,20 @@ pub(crate) fn resolve_answer_anchors(
     // is evidence-bounded (never a global A1 regex over arbitrary prose) and
     // gives the renderer a live navigation target instead of a dead string.
     if parsed_anchors.is_empty() {
-        parsed_anchors = bare_answer_cell_anchors(answer, ledger);
+        parsed_anchors = bare_answer_cell_anchors(answer, ledger, &workbooks);
     }
     // Presentation must not depend on perfect anchor syntax or on repeating
     // every cell reference in prose. A small final query already proves the
     // exact cells behind a lookup; surface those cells in the Answer map even
     // when the model states only the total.
     if parsed_anchors.is_empty() {
-        parsed_anchors = latest_small_query_cell_anchors(ledger);
+        parsed_anchors = latest_small_query_cell_anchors(ledger, &workbooks);
     }
     let mut resolved = parsed_anchors
         .into_iter()
-        .map(|parsed| {
-            let mut resolved = ResolvedAnswerAnchor {
-                kind: parsed.kind.clone(),
-                raw: parsed.raw,
-                reference: parsed.reference.clone(),
-                model_id: model_id.clone(),
-                source_path: source_path.clone(),
-                sheet_name: None,
-                cell_ref: None,
-                range_ref: None,
-                alive: false,
-                role: "ghost".to_string(),
-                display_value: None,
-                formula: None,
-                number_format: None,
-                label: None,
-                unit: None,
-                source_id: None,
-                assumption: None,
-            };
-            let Some(model_id) = model_id.as_deref() else {
-                return resolved;
-            };
-            match parsed.kind.as_str() {
-                "cell" | "range" | "val" => {
-                    let (sheet, raw_ref) = parsed
-                        .reference
-                        .rsplit_once('!')
-                        .map(|(sheet, value)| (Some(sheet.trim_matches('\'').to_string()), value))
-                        .unwrap_or((None, parsed.reference.as_str()));
-                    let mut endpoints = raw_ref.split(':');
-                    let Some(cell_ref) = endpoints.next().and_then(normalize_cell_ref) else {
-                        return resolved;
-                    };
-                    let end_ref = endpoints
-                        .next()
-                        .and_then(normalize_cell_ref)
-                        .unwrap_or_else(|| cell_ref.clone());
-                    let range_ref = if end_ref == cell_ref {
-                        cell_ref.clone()
-                    } else {
-                        format!("{cell_ref}:{end_ref}")
-                    };
-                    resolved.sheet_name = sheet.clone();
-                    resolved.cell_ref = Some(cell_ref.clone());
-                    resolved.range_ref = Some(range_ref);
-                    if let Ok(mut cells) =
-                        spreadsheet_model::read_live_cells(model_id, &[(sheet, cell_ref)])
-                    {
-                        if let Some(cell) = cells.pop() {
-                            resolved.alive = true;
-                            resolved.sheet_name = Some(cell.sheet_name);
-                            resolved.cell_ref = Some(cell.cell_ref);
-                            resolved.display_value = cell
-                                .display_value
-                                .or_else(|| cell.calculated_value_json.as_ref().map(value_display));
-                            resolved.formula = cell.formula;
-                            resolved.number_format = cell.number_format;
-                            resolved.source_id = cell.source_id;
-                            resolved.role = if cell.value_type.as_deref() == Some("e") {
-                                "error"
-                            } else if resolved.formula.is_some() {
-                                "output"
-                            } else {
-                                "input"
-                            }
-                            .to_string();
-                        }
-                    }
-                }
-                "name" => {
-                    if let Ok(Some(range)) =
-                        spreadsheet_model::resolve_named_range(model_id, &parsed.reference)
-                    {
-                        resolved.alive = true;
-                        resolved.role = "output".to_string();
-                        resolved.sheet_name = Some(range.sheet_name);
-                        resolved.range_ref = Some(range.range_ref.clone());
-                        resolved.cell_ref = range
-                            .range_ref
-                            .split(':')
-                            .next()
-                            .and_then(normalize_cell_ref);
-                    }
-                }
-                "assumption" => {
-                    if let Ok(book) = spreadsheet_model::query_model_template(
-                        model_id,
-                        "assumption_book",
-                        &json!({}),
-                        500,
-                    ) {
-                        if let Some(row) = book.rows.into_iter().find(|row| {
-                            row.get(1)
-                                .and_then(Value::as_str)
-                                .is_some_and(|label| label.eq_ignore_ascii_case(&parsed.reference))
-                        }) {
-                            resolved.alive = true;
-                            resolved.role = "input".to_string();
-                            resolved.assumption = row.get(2).cloned();
-                            resolved.display_value = row.get(2).map(value_display);
-                        }
-                    }
-                }
-                "batch" => {
-                    if let Ok(sequence) = parsed.reference.parse::<i64>() {
-                        if let Ok(batches) = spreadsheet_model::list_change_batches(model_id) {
-                            if batches.iter().any(|batch| batch.sequence == sequence) {
-                                resolved.alive = true;
-                                resolved.role = "touched".to_string();
-                                resolved.display_value = Some(format!("Batch {sequence}"));
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-            resolved
-        })
+        .map(|parsed| resolve_answer_anchor(parsed, &workbooks))
         .collect::<Vec<_>>();
-    if let Some(model_id) = model_id.as_deref() {
-        attach_answer_anchor_context(model_id, &mut resolved);
-    }
+    attach_answer_anchor_context(&mut resolved);
     append_plain_value_anchors(answer, &mut resolved);
     let mut seen = HashSet::new();
     resolved.retain(|anchor| {
@@ -1720,20 +1697,183 @@ pub(crate) fn resolve_answer_anchors(
     resolved
 }
 
+fn resolve_answer_anchor(
+    parsed: ParsedAnswerAnchor,
+    workbooks: &[AnswerWorkbook],
+) -> ResolvedAnswerAnchor {
+    let (named, reference) = split_anchor_workbook(&parsed.reference);
+    let fits = workbooks
+        .iter()
+        .filter(|workbook| named.as_deref().is_none_or(|name| workbook.is_named(name)))
+        .collect::<Vec<_>>();
+    if let [workbook] = fits.as_slice() {
+        return resolve_anchor_in_workbook(&parsed, &reference, Some(workbook));
+    }
+    let mut found = fits
+        .into_iter()
+        .map(|workbook| resolve_anchor_in_workbook(&parsed, &reference, Some(workbook)))
+        .filter(|anchor| anchor.alive)
+        .collect::<Vec<_>>();
+    // Agreement is about the content shown. A range, a name or a batch shows
+    // none, so opening the first workbook for one would be a guess.
+    let agree = found.len() == 1
+        || (matches!(parsed.kind.as_str(), "cell" | "val" | "assumption")
+            && found.windows(2).all(|pair| {
+                let shown = |anchor: &ResolvedAnswerAnchor| {
+                    (
+                        anchor.sheet_name.clone(),
+                        anchor.display_value.clone(),
+                        anchor.formula.clone(),
+                    )
+                };
+                shown(&pair[0]) == shown(&pair[1])
+            }));
+    if agree && !found.is_empty() {
+        return found.swap_remove(0);
+    }
+    resolve_anchor_in_workbook(&parsed, &reference, None)
+}
+
+/// Read what an anchor points at in one workbook. With no workbook, or nothing
+/// there, the anchor stays dead.
+fn resolve_anchor_in_workbook(
+    parsed: &ParsedAnswerAnchor,
+    reference: &str,
+    workbook: Option<&AnswerWorkbook>,
+) -> ResolvedAnswerAnchor {
+    let mut resolved = ResolvedAnswerAnchor {
+        kind: parsed.kind.clone(),
+        raw: parsed.raw.clone(),
+        reference: parsed.reference.clone(),
+        model_id: workbook.map(|workbook| workbook.model_id.clone()),
+        source_path: workbook.and_then(|workbook| workbook.source_path.clone()),
+        sheet_name: None,
+        cell_ref: None,
+        range_ref: None,
+        alive: false,
+        role: "ghost".to_string(),
+        display_value: None,
+        formula: None,
+        number_format: None,
+        label: None,
+        unit: None,
+        source_id: None,
+        assumption: None,
+    };
+    let Some(workbook) = workbook else {
+        return resolved;
+    };
+    let model_id = workbook.model_id.as_str();
+    match parsed.kind.as_str() {
+        "cell" | "range" | "val" => {
+            let (sheet, raw_ref) = reference
+                .rsplit_once('!')
+                .map(|(sheet, value)| (Some(sheet.trim_matches('\'').to_string()), value))
+                .unwrap_or((None, reference));
+            let mut endpoints = raw_ref.split(':');
+            let Some(cell_ref) = endpoints.next().and_then(normalize_cell_ref) else {
+                return resolved;
+            };
+            let end_ref = endpoints
+                .next()
+                .and_then(normalize_cell_ref)
+                .unwrap_or_else(|| cell_ref.clone());
+            let range_ref = if end_ref == cell_ref {
+                cell_ref.clone()
+            } else {
+                format!("{cell_ref}:{end_ref}")
+            };
+            resolved.sheet_name = sheet.clone();
+            resolved.cell_ref = Some(cell_ref.clone());
+            resolved.range_ref = Some(range_ref);
+            if let Ok(mut cells) =
+                spreadsheet_model::read_live_cells(model_id, &[(sheet, cell_ref)])
+            {
+                if let Some(cell) = cells.pop() {
+                    resolved.alive = true;
+                    resolved.sheet_name = Some(cell.sheet_name);
+                    resolved.cell_ref = Some(cell.cell_ref);
+                    resolved.display_value = cell
+                        .display_value
+                        .or_else(|| cell.calculated_value_json.as_ref().map(value_display));
+                    resolved.formula = cell.formula;
+                    resolved.number_format = cell.number_format;
+                    resolved.source_id = cell.source_id;
+                    resolved.role = if cell.value_type.as_deref() == Some("e") {
+                        "error"
+                    } else if resolved.formula.is_some() {
+                        "output"
+                    } else {
+                        "input"
+                    }
+                    .to_string();
+                }
+            }
+        }
+        "name" => {
+            if let Ok(Some(range)) = spreadsheet_model::resolve_named_range(model_id, reference) {
+                resolved.alive = true;
+                resolved.role = "output".to_string();
+                resolved.sheet_name = Some(range.sheet_name);
+                resolved.range_ref = Some(range.range_ref.clone());
+                resolved.cell_ref = range
+                    .range_ref
+                    .split(':')
+                    .next()
+                    .and_then(normalize_cell_ref);
+            }
+        }
+        "assumption" => {
+            if let Ok(book) = spreadsheet_model::query_model_template(
+                model_id,
+                "assumption_book",
+                &json!({}),
+                500,
+            ) {
+                if let Some(row) = book.rows.into_iter().find(|row| {
+                    row.get(1)
+                        .and_then(Value::as_str)
+                        .is_some_and(|label| label.eq_ignore_ascii_case(reference))
+                }) {
+                    resolved.alive = true;
+                    resolved.role = "input".to_string();
+                    resolved.assumption = row.get(2).cloned();
+                    resolved.display_value = row.get(2).map(value_display);
+                }
+            }
+        }
+        "batch" => {
+            if let Ok(sequence) = reference.parse::<i64>() {
+                if let Ok(batches) = spreadsheet_model::list_change_batches(model_id) {
+                    if batches.iter().any(|batch| batch.sequence == sequence) {
+                        resolved.alive = true;
+                        resolved.role = "touched".to_string();
+                        resolved.display_value = Some(format!("Batch {sequence}"));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    resolved
+}
+
 /// Attach the business label and unit that explain a live value. This is
 /// presentation metadata, derived from nearby cells rather than guessed
 /// from the answer, and is shared by chip tooltips and the final-narrative
 /// validator below.
-fn attach_answer_anchor_context(model_id: &str, anchors: &mut [ResolvedAnswerAnchor]) {
+fn attach_answer_anchor_context(anchors: &mut [ResolvedAnswerAnchor]) {
     for anchor in anchors.iter_mut().filter(|anchor| {
         anchor.alive
             && matches!(anchor.kind.as_str(), "cell" | "val")
             && anchor.sheet_name.is_some()
             && anchor.cell_ref.is_some()
     }) {
-        let (Some(sheet), Some(cell_ref)) =
-            (anchor.sheet_name.as_deref(), anchor.cell_ref.as_deref())
-        else {
+        let (Some(model_id), Some(sheet), Some(cell_ref)) = (
+            anchor.model_id.as_deref(),
+            anchor.sheet_name.as_deref(),
+            anchor.cell_ref.as_deref(),
+        ) else {
             continue;
         };
         let Some((col, row)) = parse_cell_ref(cell_ref) else {
@@ -1893,15 +2033,16 @@ fn business_metric(value: &str) -> Option<&'static str> {
 }
 
 /// Reasons a workbook answer's prose does not match the live cells it
-/// cites. Only clearly classified business metrics are checked; ambiguous
+/// cites, or that an anchor does not say which workbook it means. Only
+/// clearly classified business metrics are checked; ambiguous
 /// labels fail open rather than forcing brittle prose.
 pub(crate) fn spreadsheet_narrative_issues(
     answer: &str,
-    scoped_model_id: Option<&str>,
+    models: &AnswerModels,
     ledger: &super::evidence::EvidenceRegistry,
 ) -> Vec<String> {
-    let anchors = resolve_answer_anchors(answer, scoped_model_id, ledger);
-    let mut issues = Vec::new();
+    let anchors = resolve_answer_anchors(answer, models, ledger);
+    let mut issues = unplaced_anchor_issues(&anchors, &answer_workbooks(models, ledger));
     for anchor in anchors
         .iter()
         .filter(|anchor| anchor.kind == "val" && anchor.alive)
@@ -1954,6 +2095,28 @@ pub(crate) fn spreadsheet_narrative_issues(
     issues
 }
 
+fn unplaced_anchor_issues(
+    anchors: &[ResolvedAnswerAnchor],
+    workbooks: &[AnswerWorkbook],
+) -> Vec<String> {
+    let names = workbooks
+        .iter()
+        .map(|workbook| format!("[{}]", answer_workbook_name(workbook, workbooks)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    anchors
+        .iter()
+        .filter(|anchor| anchor.model_id.is_none() && !names.is_empty())
+        .map(|anchor| {
+            format!(
+                "{} fits no single workbook this run opened. Put the one it means before the \
+                 sheet, as in [[val:[Budget.xlsx]Sheet1!B4]]: {names}",
+                anchor.raw
+            )
+        })
+        .collect()
+}
+
 /// Turn an evidence-bounded plain workbook value into the protocol marker
 /// before the answer is emitted or persisted. The model prompt is the primary
 /// contract; this is the host-side correctness backstop. Only `val` anchors
@@ -1997,6 +2160,7 @@ pub(crate) fn anchorize_plain_workbook_values(
 
 fn latest_small_query_cell_anchors(
     ledger: &super::evidence::EvidenceRegistry,
+    workbooks: &[AnswerWorkbook],
 ) -> Vec<ParsedAnswerAnchor> {
     ledger
         .records_for_source_types(&["spreadsheet"])
@@ -2014,7 +2178,7 @@ fn latest_small_query_cell_anchors(
                 .filter(|reference| seen.insert(reference.to_ascii_uppercase()))
                 .map(|reference| ParsedAnswerAnchor {
                     kind: "cell".to_string(),
-                    reference: reference.to_string(),
+                    reference: evidence_reference(&record, reference, workbooks),
                     raw: reference.to_string(),
                     start: 0,
                     end: 0,
@@ -2028,6 +2192,7 @@ fn latest_small_query_cell_anchors(
 fn bare_answer_cell_anchors(
     answer: &str,
     ledger: &super::evidence::EvidenceRegistry,
+    workbooks: &[AnswerWorkbook],
 ) -> Vec<ParsedAnswerAnchor> {
     let mut candidates = BTreeMap::<String, String>::new();
     for record in ledger.records_for_source_types(&["spreadsheet"]) {
@@ -2039,14 +2204,15 @@ fn bare_answer_cell_anchors(
                 continue;
             };
             let key = cell_ref.to_ascii_uppercase();
+            let reference = evidence_reference(&record, reference, workbooks);
             match candidates.get(&key) {
-                Some(existing) if !existing.eq_ignore_ascii_case(reference) => {
+                Some(existing) if !existing.eq_ignore_ascii_case(&reference) => {
                     // The answer says only "cell B4" but the evidence contains
                     // multiple B4s. Ambiguity must fail closed.
                     candidates.insert(key, String::new());
                 }
                 None => {
-                    candidates.insert(key, reference.to_string());
+                    candidates.insert(key, reference);
                 }
                 _ => {}
             }
@@ -6724,6 +6890,231 @@ mod tests {
         assert!(!request.auto_color);
     }
 
+    fn answer_models<const N: usize>(ids: [&String; N]) -> AnswerModels {
+        AnswerModels {
+            ids: ids.into_iter().cloned().collect(),
+            ..AnswerModels::default()
+        }
+    }
+
+    /// A live model of `Model!A1:B1`, labeled "Net income", with one value.
+    fn net_income_model(dir: &Path, source: Option<&str>, value: &str) -> String {
+        spreadsheet_model::create_model(
+            &dir.join("duckdb"),
+            SpreadsheetModelCreateInput {
+                project_id: None,
+                session_id: None,
+                title: "Untitled".to_string(),
+                source_path: source.map(str::to_string),
+                format: "xlsx".to_string(),
+                sheets: vec![SpreadsheetModelSheetInput {
+                    name: "Model".to_string(),
+                    rows: vec![vec!["Net income".to_string(), value.to_string()]],
+                    formulas: BTreeMap::new(),
+                    number_formats: BTreeMap::new(),
+                    start_row: Some(1),
+                    start_column: Some(1),
+                }],
+                sources: Vec::new(),
+                imported_metadata: BTreeMap::new(),
+            },
+        )
+        .unwrap()
+        .model_id
+    }
+
+    /// What each anchor's chip shows; `None` is a dead chip.
+    fn shown(answer: &str, models: &AnswerModels) -> Vec<Option<String>> {
+        resolve_answer_anchors(answer, models, &GroundingLedger::default())
+            .into_iter()
+            .map(|anchor| {
+                assert_eq!(anchor.alive, anchor.display_value.is_some(), "{answer}");
+                anchor.display_value
+            })
+            .collect()
+    }
+
+    fn values<const N: usize>(expected: [Option<&str>; N]) -> Vec<Option<String>> {
+        expected
+            .into_iter()
+            .map(|value| value.map(str::to_string))
+            .collect()
+    }
+
+    #[test]
+    fn an_anchor_reads_the_workbook_it_names() {
+        let _ = crate::storage::db::init_with_connection(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let broken = net_income_model(dir.path(), Some("/work/05-broken.xlsx"), "2115.0");
+        let fixed = net_income_model(dir.path(), Some("/work/05-fixed.xlsx"), "1373.6");
+        let models = answer_models([&broken, &fixed]);
+
+        let answer = "Net income is [[val:[05-fixed.xlsx]Model!B1]], not \
+                      [[val:'[05-broken.xlsx]Model'!B1]].";
+        assert_eq!(
+            shown(answer, &models),
+            values([Some("1373.6"), Some("2115.0")])
+        );
+        let anchors = resolve_answer_anchors(answer, &models, &GroundingLedger::default());
+        assert_eq!(anchors[0].model_id.as_deref(), Some(fixed.as_str()));
+        assert_eq!(
+            anchors[0].source_path.as_deref(),
+            Some("/work/05-fixed.xlsx")
+        );
+        assert_eq!(anchors[0].label.as_deref(), Some("Net income"));
+        assert_eq!(anchors[1].model_id.as_deref(), Some(broken.as_str()));
+
+        // The name alone is enough whatever its case; an id works as well, and
+        // a workbook this run never opened does not.
+        for (name, value) in [
+            ("05-FIXED.xlsx", Some("1373.6")),
+            ("/work/05-fixed.xlsx", Some("1373.6")),
+            (fixed.as_str(), Some("1373.6")),
+            ("06-other.xlsx", None),
+            ("fixed.xlsx", None),
+        ] {
+            let answer = format!("Net income is [[val:[{name}]Model!B1]].");
+            assert_eq!(shown(&answer, &models), values([value]), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_anchor_without_a_workbook_is_never_guessed() {
+        let _ = crate::storage::db::init_with_connection(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let broken = net_income_model(dir.path(), Some("/work/05-broken.xlsx"), "2115.0");
+        let fixed = net_income_model(dir.path(), Some("/work/05-fixed.xlsx"), "1373.6");
+        let copy = net_income_model(dir.path(), Some("/work/05-fixed_v2.xlsx"), "1373.6");
+        let unnamed = "Net income is [[val:Model!B1]].";
+
+        // One workbook, as before: no name is needed.
+        assert_eq!(
+            shown(unnamed, &answer_models([&fixed])),
+            values([Some("1373.6")])
+        );
+        // Two that disagree: no number, whichever was opened first.
+        for models in [
+            answer_models([&broken, &fixed]),
+            answer_models([&fixed, &broken]),
+        ] {
+            assert_eq!(shown(unnamed, &models), values([None]));
+            let anchors = resolve_answer_anchors(unnamed, &models, &GroundingLedger::default());
+            assert_eq!(anchors[0].model_id, None);
+            let issues =
+                spreadsheet_narrative_issues(unnamed, &models, &GroundingLedger::default());
+            assert_eq!(issues.len(), 1, "{issues:?}");
+            assert!(issues[0].contains("[05-broken.xlsx]"), "{issues:?}");
+            assert!(issues[0].contains("[05-fixed.xlsx]"), "{issues:?}");
+        }
+        // A file and its saved copy agree, so the number is right either way.
+        let same = answer_models([&fixed, &copy]);
+        assert_eq!(shown(unnamed, &same), values([Some("1373.6")]));
+        assert!(
+            spreadsheet_narrative_issues(unnamed, &same, &GroundingLedger::default()).is_empty()
+        );
+        let range = "See [[range:Model!A1:B1]].";
+        assert!(!resolve_answer_anchors(range, &same, &GroundingLedger::default())[0].alive);
+    }
+
+    #[test]
+    fn workbooks_that_share_a_name_are_told_apart() {
+        let _ = crate::storage::db::init_with_connection(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let last = net_income_model(dir.path(), Some("/work/2025/Budget.xlsx"), "1");
+        let this = net_income_model(dir.path(), Some("C:\\work\\2026\\Budget.xlsx"), "2");
+        let csv = net_income_model(dir.path(), Some("/work/Budget.csv"), "3");
+        let odd = net_income_model(dir.path(), Some("/work/Bob's Q4! [final].xlsx"), "4");
+        let twice = net_income_model(dir.path(), Some("/work/a.xlsx"), "5");
+        let again = net_income_model(dir.path(), Some("/work/a.xlsx"), "6");
+        let mut models = answer_models([&last, &this, &csv, &odd, &twice, &again]);
+        models
+            .saved_as
+            .insert(csv.clone(), "/work/Budget export.xlsx".to_string());
+
+        for (reference, value) in [
+            ("[Budget.xlsx]Model!B1", None),
+            ("[2025/Budget.xlsx]Model!B1", Some("1")),
+            ("[2026\\Budget.xlsx]Model!B1", Some("2")),
+            ("[Budget.csv]Model!B1", Some("3")),
+            ("[Budget export.xlsx]Model!B1", Some("3")),
+            ("[Bob's Q4! [final].xlsx]Model!B1", Some("4")),
+            ("'[Bob''s Q4! [final].xlsx]Model'!B1", Some("4")),
+            ("[a.xlsx]Model!B1", None),
+        ] {
+            let answer = format!("[[val:{reference}]]");
+            assert_eq!(shown(&answer, &models), values([value]), "{reference}");
+        }
+
+        // The names offered to the model always lead back to one workbook.
+        let workbooks = answer_workbooks(&models, &GroundingLedger::default());
+        let names = workbooks
+            .iter()
+            .map(|workbook| answer_workbook_name(workbook, &workbooks))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            [
+                "2025/Budget.xlsx",
+                "2026/Budget.xlsx",
+                "Budget.csv",
+                "Bob's Q4! [final].xlsx",
+                twice.as_str(),
+                again.as_str(),
+            ]
+        );
+        for (name, value) in names.iter().zip(1..) {
+            let answer = format!("[[val:[{name}]Model!B1]]");
+            let value = value.to_string();
+            assert_eq!(
+                shown(&answer, &models),
+                values([Some(value.as_str())]),
+                "{name}"
+            );
+        }
+    }
+
+    /// The fallbacks for an answer with no anchors at all name the workbook
+    /// their evidence came from, not the first one the run read.
+    #[test]
+    fn implicit_anchors_carry_the_workbook_they_were_read_from() {
+        let _ = crate::storage::db::init_with_connection(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let broken = net_income_model(dir.path(), Some("/work/05-broken.xlsx"), "2115.0");
+        let fixed = net_income_model(dir.path(), Some("/work/05-fixed.xlsx"), "1373.6");
+        let mut ledger = GroundingLedger::default();
+        for model_id in [&broken, &fixed] {
+            ledger.register(&[EvidenceRecord::captured(
+                "spreadsheet",
+                "Workbook",
+                format!("glasswork://spreadsheet/{model_id}"),
+                format!("Row 1 | Model!B1 | {model_id}"),
+                None,
+                json!({ "modelId": model_id, "cellAnchors": ["Model!B1"] }),
+            )
+            .unwrap()]);
+        }
+
+        let answer = "Net income is 1373.6.";
+        let anchors = resolve_answer_anchors(answer, &AnswerModels::default(), &ledger);
+        assert_eq!(anchors[0].reference, "[05-fixed.xlsx]Model!B1");
+        assert_eq!(anchors[0].model_id.as_deref(), Some(fixed.as_str()));
+        assert_eq!(
+            anchorize_plain_workbook_values(answer, &anchors),
+            "Net income is [[val:[05-fixed.xlsx]Model!B1]]."
+        );
+        // "Cell B1" fits both, so it is not turned into an anchor.
+        let workbooks = answer_workbooks(&AnswerModels::default(), &ledger);
+        assert!(bare_answer_cell_anchors("Cell B1 is net.", &ledger, &workbooks).is_empty());
+    }
+
     #[test]
     fn bare_answer_cell_anchors_require_named_unambiguous_noncode_cells() {
         let fixture: Value = serde_json::from_str(include_str!(
@@ -6742,7 +7133,7 @@ mod tests {
         .unwrap()]);
         for test in fixture["cases"].as_array().unwrap() {
             let answer = test["answer"].as_str().unwrap();
-            let anchors = bare_answer_cell_anchors(answer, &ledger);
+            let anchors = bare_answer_cell_anchors(answer, &ledger, &[]);
             let references = anchors
                 .iter()
                 .map(|anchor| anchor.reference.as_str())
@@ -6894,9 +7285,10 @@ mod tests {
 
         let mut ledger = GroundingLedger::default();
         ledger.register(&evidence);
+        let models = answer_models([&created.model_id]);
         let anchors = resolve_answer_anchors(
             "Cell **B1** in Summary contains **$42.0m**.",
-            Some(&created.model_id),
+            &models,
             &ledger,
         );
         assert_eq!(anchors.len(), 2);
@@ -6908,8 +7300,7 @@ mod tests {
         assert_eq!(anchors[1].kind, "val");
         assert_eq!(anchors[1].reference, "Summary!B1");
 
-        let map_only =
-            resolve_answer_anchors("Total revenue is $42.0m.", Some(&created.model_id), &ledger);
+        let map_only = resolve_answer_anchors("Total revenue is $42.0m.", &models, &ledger);
         assert_eq!(map_only.len(), 2);
         assert_eq!(map_only[0].kind, "cell");
         assert_eq!(map_only[0].reference, "Summary!B1");
@@ -6960,16 +7351,17 @@ mod tests {
         )
         .unwrap();
         let ledger = GroundingLedger::default();
+        let models = answer_models([&created.model_id]);
 
         let bad = "Gross margin is [[val:Inputs!B1]] per orange.\n\
                    Gross margin is [[val:Inputs!B2]].";
-        let issues = spreadsheet_narrative_issues(bad, Some(&created.model_id), &ledger);
+        let issues = spreadsheet_narrative_issues(bad, &models, &ledger);
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert!(issues[0].contains("Gross profit per orange"));
 
         let good = "Gross profit per orange is [[val:Inputs!B1]] per orange.\n\
                     Gross margin is [[val:Inputs!B2]].";
-        assert!(spreadsheet_narrative_issues(good, Some(&created.model_id), &ledger).is_empty());
+        assert!(spreadsheet_narrative_issues(good, &models, &ledger).is_empty());
         crate::spreadsheet::evict_session(&created.model_id);
     }
 

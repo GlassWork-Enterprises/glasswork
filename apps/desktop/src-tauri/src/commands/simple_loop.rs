@@ -977,7 +977,9 @@ fn anchor_evidence_records(anchors: &[serde_json::Value]) -> Vec<EvidenceRecord>
     anchors
         .iter()
         .filter_map(|anchor| {
-            let model_id = anchor.get("modelId")?.as_str()?;
+            // Null when the reference fits no single workbook. Saving that dead
+            // chip too keeps a reopened chat from resolving it another way.
+            let model_id = anchor.get("modelId").and_then(serde_json::Value::as_str);
             let reference = anchor.get("reference")?.as_str()?;
             let kind = anchor.get("kind")?.as_str()?;
             if !seen.insert((
@@ -1005,7 +1007,10 @@ fn anchor_evidence_records(anchors: &[serde_json::Value]) -> Vec<EvidenceRecord>
             let mut evidence = EvidenceRecord::captured(
                 "spreadsheet",
                 format!("Workbook reference {reference}"),
-                format!("glasswork://spreadsheet/{model_id}"),
+                format!(
+                    "glasswork://spreadsheet/{}",
+                    model_id.unwrap_or("unresolved")
+                ),
                 reference,
                 Some(reference),
                 metadata,
@@ -1703,6 +1708,22 @@ mod tests {
         let records = anchor_evidence_records(&anchors);
         assert_eq!(records.len(), 2);
         assert_ne!(records[0].id, records[1].id);
+    }
+
+    /// A reopened chat resolves an answer again only when nothing was saved
+    /// for it, so a chip that fitted no single workbook is saved as dead.
+    #[test]
+    fn an_anchor_with_no_workbook_is_saved_as_dead() {
+        let records = anchor_evidence_records(&[serde_json::json!({
+            "kind": "val",
+            "reference": "Model!G8",
+            "modelId": null,
+            "alive": false,
+        })]);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].metadata["anchorSurface"], true);
+        assert_eq!(records[0].metadata["alive"], false);
+        assert!(records[0].metadata["modelId"].is_null());
     }
 
     #[derive(Default)]

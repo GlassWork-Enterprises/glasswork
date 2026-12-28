@@ -133,6 +133,38 @@ describe('answer anchors', () => {
     }
   });
 
+  it('reads anchors that name their workbook as the native resolver does', () => {
+    const fixture: {
+      cases: Array<{ answer: string; anchors: Array<{ kind: string; reference: string }> }>;
+    } = JSON.parse(
+      readFileSync(new URL('../../src-tauri/fixtures/spreadsheet/workbook_answer_anchors.json', import.meta.url), 'utf8'),
+    );
+    for (const test of fixture.cases) {
+      const tokens = tokenizeAnchoredAnswer(test.answer, []);
+      expect(
+        tokens
+          .filter((token) => token.kind === 'anchor')
+          .map((token) => ({ kind: token.anchorKind, reference: token.anchorRef })),
+        test.answer,
+      ).toEqual(test.anchors.map(({ kind, reference }) => ({ kind, reference })));
+      expect(tokens.map((token) => token.value).join('')).toBe(test.answer);
+    }
+  });
+
+  it('keeps the same cell of two workbooks apart', () => {
+    const anchors = [
+      { kind: 'val', reference: '[05-fixed.xlsx]Model!G8', liveValueSnapshot: '1,373.6' },
+      { kind: 'val', reference: '[05-broken.xlsx]Model!G8', liveValueSnapshot: '2,115.0' },
+      { kind: 'cell', reference: '[05-fixed.xlsx]Model!G8', liveValueSnapshot: '1,373.6' },
+      { kind: 'cell', reference: '[05-broken.xlsx]Model!G8', liveValueSnapshot: '2,115.0' },
+    ];
+    const tokens = tokenizeAnchoredAnswer('It was 2,115.0 and is 1,373.6. See cell G8.', [], anchors);
+    expect(tokens.filter((token) => token.kind === 'anchor').map((token) => [token.value, token.anchorRef])).toEqual([
+      ['2,115.0', '[05-broken.xlsx]Model!G8'],
+      ['1,373.6', '[05-fixed.xlsx]Model!G8'],
+    ]);
+  });
+
   it('splits anchors while preserving the existing citation tokens', () => {
     const tokens = tokenizeAnchoredAnswer(
       'Revenue [[val:Sheet1!B4]] is supported [1].',

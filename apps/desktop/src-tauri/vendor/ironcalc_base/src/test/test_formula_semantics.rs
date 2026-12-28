@@ -428,3 +428,124 @@ fn ifs_and_switch_can_return_a_range() {
         ],
     );
 }
+
+// Patch 21
+
+const NAMES: &[(&str, &str)] = &[("A1", "Ana"), ("B1", "Ben"), ("C1", "Ana"), ("D1", "Cy")];
+
+#[test]
+fn countif_counts_once_for_each_value_in_a_list() {
+    check(
+        NAMES,
+        &[
+            ("=SUMPRODUCT(COUNTIF(A1:D1,A1:D1))", "6"),
+            ("=SUM(COUNTIF(A1:D1,A1:D1))", "6"),
+            (r#"=SUM(COUNTIF(A1:D1,{"Ana","Cy"}))"#, "3"),
+            (r#"=SUM(COUNTIF(A1:D1,A1:D1&""))"#, "6"),
+            (r#"=SUM(COUNTIF(A1:D1,{"A*","<>Ana"}))"#, "4"),
+            ("=MAX(COUNTIF(A1:D1,A1:D1))", "2"),
+            // How many different names, and how many cells repeat one.
+            ("=SUMPRODUCT(1/COUNTIF(A1:D1,A1:D1))", "3"),
+            ("=SUMPRODUCT(--(COUNTIF(A1:D1,A1:D1)>1))", "2"),
+            // A list of one value is that value.
+            ("=COUNTIF(A1:D1,A1:A1)", "2"),
+            ("=COUNTIF(A1:D1,A1:A1)+1", "3"),
+        ],
+    );
+}
+
+#[test]
+fn countif_with_one_value_is_unchanged() {
+    check(
+        NAMES,
+        &[
+            (r#"=COUNTIF(A1:D1,"Ana")"#, "2"),
+            ("=COUNTIF(A1:D1,A1)", "2"),
+            ("=COUNTIF(A1:D1,INDEX(A1:D1,1,3))+1", "3"),
+            (r#"=COUNTIF(A1:D1,"<>Ana")"#, "2"),
+            (r#"=COUNTIF(A1:D1,"")"#, "0"),
+            ("=COUNTIF(A1:D1,NA())", "0"),
+            (r#"=COUNTIF("Ana","Ana")"#, "#VALUE!"),
+            (r#"=COUNTIF("Ana",{"Ana","Ben"})"#, "#VALUE!"),
+            (r#"=COUNTIF(1/0,{"Ana","Ben"})"#, "#DIV/0!"),
+            ("=COUNTIF(A1:D1)", "#ERROR!"),
+        ],
+    );
+}
+
+#[test]
+fn countif_with_a_list_fills_one_cell_for_each_value() {
+    let mut model = new_empty_model();
+    for (cell, value) in NAMES {
+        model._set(cell, value);
+    }
+    model._set("A2", "Cy");
+    model._set("A3", "Ana");
+    model._set("A5", "=COUNTIF(A1:D1,A1:D1)");
+    model._set("F1", "=COUNTIF(A1:D1,A1:A3)");
+    model._set("A7", r#"=COUNTIF(A1:D1,{"Ana","Ben";"Cy","Di"})"#);
+    // `@` takes the value in the formula's own column.
+    model._set("B10", "=COUNTIF(A1:D1,@A1:D1)");
+    model._set("A12", "=COUNTIF(A1:D1,A1:D1)");
+    model._set("C12", "taken");
+    model.evaluate();
+
+    let row = |model: &crate::model::Model, cells: &[&str]| -> Vec<String> {
+        cells.iter().map(|cell| model._get_text(cell)).collect()
+    };
+    assert_eq!(
+        row(&model, &["A5", "B5", "C5", "D5", "E5"]),
+        ["2", "1", "2", "1", ""]
+    );
+    assert_eq!(row(&model, &["F1", "F2", "F3", "F4"]), ["2", "1", "2", ""]);
+    assert_eq!(row(&model, &["A7", "B7", "A8", "B8"]), ["2", "1", "1", "0"]);
+    assert_eq!(row(&model, &["B10", "C10"]), ["1", ""]);
+    assert_eq!(
+        row(&model, &["A12", "B12", "C12"]),
+        ["#SPILL!", "", "taken"]
+    );
+}
+
+/// Each element is matched as the same criterion on its own would be:
+/// operators, wildcards, numbers, blanks and errors included.
+#[test]
+fn countif_matches_each_list_value_like_a_single_criterion() {
+    let mut model = new_empty_model();
+    let criteria = [">2", "<>3", "3", "a*", "TRUE", "", "=", "#N/A", "~*"];
+    for (row, value) in ["1", "2", "3", "3", "abc", "TRUE", "", "#N/A", "'*"]
+        .iter()
+        .enumerate()
+    {
+        model._set(&format!("A{}", row + 1), value);
+    }
+    for (row, criterion) in criteria.iter().enumerate() {
+        let row = row + 1;
+        model._set(&format!("C{row}"), &format!("'{criterion}"));
+        model._set(&format!("D{row}"), &format!("=COUNTIF(A1:A9,C{row})"));
+    }
+    model._set("E1", "=COUNTIF(A1:A9,C1:C9)");
+    model._set("F1", "=COUNTIF(A:A,C1:C9)");
+    model._set("G1", "=COUNTIF(A:A,C1)");
+    model.evaluate();
+    for row in 1..=criteria.len() {
+        assert_eq!(
+            model._get_text(&format!("E{row}")),
+            model._get_text(&format!("D{row}")),
+            "{}",
+            criteria[row - 1]
+        );
+    }
+    assert_eq!(model._get_text("F1"), model._get_text("G1"));
+    assert_eq!(model._get_text("D1"), "2");
+}
+
+#[test]
+fn a_whole_column_can_be_the_list() {
+    let mut model = new_empty_model();
+    for (row, value) in ["Ana", "Ben", "Ana"].iter().enumerate() {
+        model._set(&format!("A{}", row + 1), value);
+    }
+    model._set("C1", r#"=SUMPRODUCT((A:A<>"")*COUNTIF(A:A,A:A))"#);
+    model.evaluate();
+    assert_eq!(model._get_text("C1"), "5");
+}
