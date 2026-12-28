@@ -14,6 +14,19 @@ function exportNotes(response: ArtifactModeExportResponse): string | undefined {
   return (plain ? message.slice(plain[0].length).trim() : message) || undefined;
 }
 
+/** A save is routine: one short line, and more only when the writer has
+ *  something to say about what the file holds. */
+export function showWorkbookSavedFeedback(response: ArtifactModeExportResponse): void {
+  const name = response.path?.split(/[\\/]/).pop() ?? 'the spreadsheet';
+  if (response.message.startsWith('Rebuilt workbook')) {
+    showWarning(`Saved ${name} with reduced fidelity`, response.message);
+    return;
+  }
+  const notes = exportNotes(response);
+  if (notes) showWarning(`Saved ${name}, with notes`, notes);
+  else showSuccess(`Saved ${name}`);
+}
+
 export const showArtifactExportFeedback = (response: ArtifactModeExportResponse): void => {
     if (response.status === 'cancelled') return; // user dismissed the save dialog — no toast
     const path = response.path;

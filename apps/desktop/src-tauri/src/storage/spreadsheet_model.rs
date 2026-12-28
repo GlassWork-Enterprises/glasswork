@@ -234,6 +234,9 @@ const DUCKDB_SCHEMA: &[&str] = &[
     // bytes, so an on-disk file matching a prior export of this model is a
     // safe self-overwrite while a foreign edit is refused.
     "ALTER TABLE exports ADD COLUMN IF NOT EXISTS content_hash TEXT",
+    // The ledger position the written file holds: edits after it are not in
+    // the file yet.
+    "ALTER TABLE exports ADD COLUMN IF NOT EXISTS ledger_sequence BIGINT",
     // Style-model continuation: per-column widths in engine pixels. Model
     // files created before this table existed pick it up on the next open
     // (CREATE TABLE IF NOT EXISTS is the additive migration).
@@ -1906,14 +1909,16 @@ pub(crate) fn record_model_export(
     format: &str,
     path: &str,
     content_hash: &str,
+    ledger_sequence: Option<i64>,
 ) -> StorageResult<()> {
     let record = get_model_record(model_id)?;
     let conn = open_duckdb(&record.duckdb_path)?;
     let conn = conn.lock();
     conn.execute(
         "INSERT INTO exports (
-            id, model_id, snapshot_id, format, path, manifest_json, content_hash, created_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, '{}', ?6, ?7)",
+            id, model_id, snapshot_id, format, path, manifest_json, content_hash, created_at,
+            ledger_sequence
+         ) VALUES (?1, ?2, ?3, ?4, ?5, '{}', ?6, ?7, ?8)",
         duck_params![
             format!("export_{}", Uuid::new_v4().simple()),
             record.model_id.as_str(),
@@ -1922,9 +1927,51 @@ pub(crate) fn record_model_export(
             path,
             content_hash,
             Utc::now().to_rfc3339(),
+            ledger_sequence,
         ],
     )?;
     Ok(())
+}
+
+/// Whether the model holds edits that the file at `path` does not. The file
+/// is the one the model was opened from or one it wrote; without a path the
+/// question is whether any file holds the edits. Reconcile events are not
+/// edits: they only recalculate what the workbook already says.
+pub fn model_has_unsaved_changes(model_id: &str, path: Option<&str>) -> StorageResult<bool> {
+    let record = get_model_record(model_id)?;
+    let latest_edit = db::with_db(|conn| {
+        Ok(conn
+            .query_row(
+                "SELECT sequence, created_at FROM spreadsheet_model_events
+                 WHERE model_id = ?1 AND event_type = ?2
+                 ORDER BY sequence DESC LIMIT 1",
+                params![record.model_id, OPERATIONS_APPLIED_EVENT_TYPE],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?)
+    })?;
+    let Some((edit_sequence, edited_at)) = latest_edit else {
+        return Ok(false);
+    };
+    let conn = open_duckdb(&record.duckdb_path)?;
+    let conn = conn.read_lock();
+    let mut stmt =
+        conn.prepare("SELECT path, ledger_sequence, created_at FROM exports WHERE model_id = ?1")?;
+    let mut rows = stmt.query(duck_params![record.model_id.as_str()])?;
+    while let Some(row) = rows.next()? {
+        let Some(written) = row.get::<_, Option<String>>(0)? else {
+            continue;
+        };
+        let holds_edits = match row.get::<_, Option<i64>>(1)? {
+            Some(sequence) => sequence >= edit_sequence,
+            // Written before the position was recorded: go by the clock.
+            None => row.get::<_, String>(2)? >= edited_at,
+        };
+        if holds_edits && path.is_none_or(|path| paths_refer_to_same_file(&written, path)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Content hashes of every export this model previously wrote to `path`.

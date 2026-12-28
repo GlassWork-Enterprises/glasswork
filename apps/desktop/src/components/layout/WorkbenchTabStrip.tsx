@@ -27,8 +27,17 @@ import {
   type WorkbenchMode,
   type WorkbenchSession,
 } from '@/lib/workbench';
-import { api } from '@/lib/tauri';
+import { api, tauriListen } from '@/lib/tauri';
 import { showError } from '@/lib/toast';
+import { SPREADSHEET_CELLS_UPDATED_EVENT } from '@/lib/spreadsheetWorkbook';
+import {
+  confirmWorkbookClose,
+  refreshUnsaved,
+  savableModelId,
+  useWorkbookSaveStore,
+} from '@/components/workbench/workbookSave';
+import type { SpreadsheetCellsUpdatedEvent } from '@/lib/ipc/spreadsheet';
+import { WorkbookSaveDialogs } from '@/components/workbench/WorkbookSaveDialogs';
 import {
   computeWorkbenchTabGroups,
   type WorkbenchTabGroup,
@@ -98,6 +107,50 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
       cancelled = true;
     };
   }, [needsHydration, hydrateSessions, pruneTabs]);
+
+  // ── Unsaved marks: the host knows whether a workbook's file holds its
+  // latest edits. Ask when a tab opens or its file changes, and after every
+  // edit, whoever made it. ──
+  const unsaved = useWorkbookSaveStore((state) => state.unsaved);
+  const savedFiles = tabIds
+    .map((id) => (savableModelId(sessions[id]) ? `${id}\n${sessions[id].sourcePath ?? ''}` : ''))
+    .filter(Boolean)
+    .join('\n\n');
+  useEffect(() => {
+    for (const entry of savedFiles ? savedFiles.split('\n\n') : []) {
+      void refreshUnsaved(entry.split('\n')[0]).catch(() => undefined);
+    }
+  }, [savedFiles]);
+  useEffect(() => {
+    let stopped = false;
+    let unlisten: (() => void) | undefined;
+    const waiting = new Set<string>();
+    let timer: number | undefined;
+    void tauriListen<SpreadsheetCellsUpdatedEvent>(SPREADSHEET_CELLS_UPDATED_EVENT, (event) => {
+      waiting.add(event.modelId);
+      // An agent edits in bursts; one read after each burst is enough.
+      timer ??= window.setTimeout(() => {
+        timer = undefined;
+        const edited = new Set(waiting);
+        waiting.clear();
+        const open = useSurfaceSessionStore.getState().workbenchSessions;
+        for (const id of useWorkbenchTabsStore.getState().tabIds) {
+          const modelId = savableModelId(open[id]);
+          if (modelId && edited.has(modelId)) void refreshUnsaved(id).catch(() => undefined);
+        }
+      }, 150);
+    })
+      .then((stop) => {
+        if (stopped) stop();
+        else unlisten = stop;
+      })
+      .catch(() => undefined);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      unlisten?.();
+    };
+  }, []);
 
   const visibleSessionId = activeIds[workbenchProjectKey(activeProjectId, activeMode)] ?? null;
 
@@ -416,10 +469,16 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
     }
   }, []);
 
-  const handleClose = (session: WorkbenchSession) => {
+  const handleClose = async (session: WorkbenchSession) => {
+    if (!(await confirmWorkbookClose(session.id))) return;
     const neighborId = closeTab(session.id);
-    if (session.id !== visibleSessionId) return;
-    const neighbor = neighborId ? sessions[neighborId] : undefined;
+    // The question can stay up while the user looks at another tab.
+    const surface = useSurfaceSessionStore.getState();
+    const visibleNow = surface.activeWorkbenchSessionIds[
+      workbenchProjectKey(activeProjectId, surface.activeWorkbenchMode)
+    ] ?? null;
+    if (session.id !== visibleNow) return;
+    const neighbor = neighborId ? surface.workbenchSessions[neighborId] : undefined;
     if (neighbor) {
       // Stay wherever the user is: retarget Workbench without switching
       // surface — only a click on a tab surfaces Workbench.
@@ -502,11 +561,16 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
     : tabIds.map((id): StripItem => ({ kind: 'tab', id }));
 
   if (tabIds.length === 0) {
-    return <div data-tauri-drag-region className={className} />;
+    return (
+      <div data-tauri-drag-region className={className}>
+        <WorkbookSaveDialogs />
+      </div>
+    );
   }
 
   return (
     <div data-tauri-drag-region className={cn('flex min-w-0 items-stretch', className)}>
+      <WorkbookSaveDialogs />
       <div data-tauri-drag-region className="relative flex min-w-0 flex-initial items-stretch">
         <div
           ref={scrollerRef}
@@ -617,6 +681,15 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
                   )}
                 </button>
               )}
+              {unsaved[id] && (
+                <span
+                  data-testid="workbench-tab-unsaved"
+                  role="img"
+                  aria-label="Unsaved changes"
+                  title="Unsaved changes"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-foreground-secondary"
+                />
+              )}
               <button
                 type="button"
                 aria-label={`Close tab ${session.title}`}
@@ -624,7 +697,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
                 data-tab-close="true"
                 onClick={(event) => {
                   event.stopPropagation();
-                  handleClose(session);
+                  void handleClose(session);
                 }}
                 className={cn(
                   'ml-auto flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-foreground-muted hover:bg-background-hover hover:text-foreground',

@@ -1226,10 +1226,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   // against the Rust `RebuildConsent`) until the export is confirmed.
   artifact_mode_export: ({ request }) => {
     const req = request as
-      | { title?: string; format?: string; confirmRebuild?: boolean }
+      | { kind?: string; title?: string; format?: string; confirmRebuild?: boolean; saveInPlace?: boolean; sourcePath?: string | null }
       | undefined;
     const format = req?.format ?? 'xlsx';
-    const path = `/mock/Downloads/${req?.title ?? 'artifact'}.${format}`;
+    // A Save goes to the document's own workbook file, as the host does it.
+    const inPlace = Boolean(req?.saveInPlace && req.sourcePath?.endsWith('.xlsx'));
+    const path = inPlace ? req!.sourcePath! : `/mock/Downloads/${req?.title ?? 'artifact'}.${format}`;
     const lost = (window as any).__TAURI_MOCK_REBUILD_LOSES__ as string[] | undefined;
     if (lost && !req?.confirmRebuild) {
       return {
@@ -1244,6 +1246,10 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
           reason: 'the in-place patch failed (mock)',
         },
       };
+    }
+    if (req?.kind === 'spreadsheet' && format === 'xlsx') {
+      const saved = ((window as any).__TAURI_MOCK_SAVED_SEQUENCES__ ??= {});
+      saved[path] = (window as any).__TAURI_MOCK_SPREADSHEET_STATE__().sequence;
     }
     // The real writer's plain-success message: the toast shows no notes for it.
     return {
@@ -3465,6 +3471,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
     })();
     const state = (window as unknown as { __TAURI_MOCK_SPREADSHEET_STATE__: () => { sequence: number } }).__TAURI_MOCK_SPREADSHEET_STATE__();
     return { ...result, snapshotId: `mock-snapshot-${state.sequence}`, ledgerSeq: state.sequence };
+  },
+  // Unsaved = edits after the last write of that file (or after opening it).
+  spreadsheet_save_state: ({ request }) => {
+    const { path } = request as { path?: string | null };
+    const saved = (window as any).__TAURI_MOCK_SAVED_SEQUENCES__?.[path ?? ''] ?? 0;
+    return { unsaved: (window as any).__TAURI_MOCK_SPREADSHEET_STATE__().sequence > saved };
   },
   // The checks pill reads a typed command now. It used to send a four-table
   // SQL join from the React component, which put the DuckDB schema in the

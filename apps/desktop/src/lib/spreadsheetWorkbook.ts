@@ -67,6 +67,8 @@ export interface SpreadsheetWorkbook {
   redo(revision?: SpreadsheetRevision | null): Promise<SpreadsheetApplyResponse>;
   query(sql: string): Promise<SpreadsheetSqlRunResult>;
   warm(): Promise<void>;
+  /** Resolves once every edit sent so far has been applied or refused. */
+  settled(): Promise<void>;
   onCellsUpdated(listener: (event: SpreadsheetCellsUpdatedEvent) => void): Promise<() => void>;
 }
 
@@ -206,6 +208,7 @@ export function openSpreadsheetWorkbook(modelId: string, onRevisionConflict?: ()
       return result;
     },
     warm: () => api.spreadsheetSessionWarm(modelId),
+    settled: () => mutationQueue,
     onCellsUpdated: (listener) =>
       tauriListen<SpreadsheetCellsUpdatedEvent>(SPREADSHEET_CELLS_UPDATED_EVENT, (event) => {
         if (event.modelId === modelId) listener(event);

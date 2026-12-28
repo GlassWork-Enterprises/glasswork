@@ -245,6 +245,7 @@ pub fn export_model_artifact(
     }
     let mut calculation_note = String::new();
     let mut rendered_snapshot_id = None;
+    let mut rendered_sequence = None;
     let target = match publication {
         ArtifactPublication::Replace => {
             prepare_export_target(request.model_id, path, request.format)?
@@ -258,62 +259,61 @@ pub fn export_model_artifact(
     };
     let mut typed_refusal = None;
     let mut backup_path = None;
-    let write =
-        |staging: &Path| {
-            context
-                .report(
-                    SpreadsheetOperationPhase::Exporting,
-                    None,
-                    None,
-                    "Writing workbook export",
-                )
+    let write = |staging: &Path| {
+        context
+            .report(
+                SpreadsheetOperationPhase::Exporting,
+                None,
+                None,
+                "Writing workbook export",
+            )
+            .map_err(|error| error.to_string())?;
+        // Publication allocation/progress may wait for other exporters.
+        // Own only the consistent staging read, not those external waits.
+        let owner = crate::storage::spreadsheet_access::owner(request.model_id);
+        let _access = owner.lock();
+        let (snapshot_id, ledger_sequence) =
+            spreadsheet_model::model_ledger_identity(request.model_id)
                 .map_err(|error| error.to_string())?;
-            // Publication allocation/progress may wait for other exporters.
-            // Own only the consistent staging read, not those external waits.
-            let owner = crate::storage::spreadsheet_access::owner(request.model_id);
-            let _access = owner.lock();
-            rendered_snapshot_id = request.snapshot_id.map(str::to_owned).or(
-                spreadsheet_model::model_ledger_identity(request.model_id)
-                    .map_err(|error| error.to_string())?
-                    .0,
-            );
-            calculation_note = calculation_limit_note(request.model_id)?;
-            let rendered = match request.format {
-                "xlsx" => render_model_xlsx(
-                    request.model_id,
-                    request.snapshot_id,
-                    staging,
-                    request.confirm_rebuild,
-                    context,
-                    &target,
-                ),
-                _ => render_model_csv(
-                    request.model_id,
-                    request.sheet_name,
-                    staging,
-                    context,
-                    &target,
-                )
-                .map(|message| (message, Vec::new(), Vec::new()))
-                .map_err(ModelExportError::from),
-            };
-            // Publication speaks String; the typed refusal travels beside it.
-            let rendered = rendered.map_err(|error| {
-                let message = error.to_string();
-                match error {
-                    ModelExportError::Failed(_) => {}
-                    refusal => typed_refusal = Some(refusal),
-                }
-                message
-            })?;
-            context.checkpoint().map_err(|error| error.to_string())?;
-            // Back up only an export that is about to publish: a refused or
-            // failed render leaves nothing behind. A failed backup aborts.
-            if target.replaces_existing {
-                backup_path = Some(backup_before_overwrite(&target.record, path)?);
-            }
-            Ok(rendered)
+        rendered_snapshot_id = request.snapshot_id.map(str::to_owned).or(snapshot_id);
+        rendered_sequence = Some(ledger_sequence);
+        calculation_note = calculation_limit_note(request.model_id)?;
+        let rendered = match request.format {
+            "xlsx" => render_model_xlsx(
+                request.model_id,
+                request.snapshot_id,
+                staging,
+                request.confirm_rebuild,
+                context,
+                &target,
+            ),
+            _ => render_model_csv(
+                request.model_id,
+                request.sheet_name,
+                staging,
+                context,
+                &target,
+            )
+            .map(|message| (message, Vec::new(), Vec::new()))
+            .map_err(ModelExportError::from),
         };
+        // Publication speaks String; the typed refusal travels beside it.
+        let rendered = rendered.map_err(|error| {
+            let message = error.to_string();
+            match error {
+                ModelExportError::Failed(_) => {}
+                refusal => typed_refusal = Some(refusal),
+            }
+            message
+        })?;
+        context.checkpoint().map_err(|error| error.to_string())?;
+        // Back up only an export that is about to publish: a refused or
+        // failed render leaves nothing behind. A failed backup aborts.
+        if target.replaces_existing {
+            backup_path = Some(backup_before_overwrite(&target.record, path)?);
+        }
+        Ok(rendered)
+    };
     let published = publish_artifact_with_validation(path, publication, None, write, validate);
     if let Some(refusal) = typed_refusal {
         return Err(refusal);
@@ -323,6 +323,7 @@ pub fn export_model_artifact(
     record_export_written(
         request.model_id,
         rendered_snapshot_id.as_deref(),
+        rendered_sequence,
         request.format,
         &output,
     );
@@ -656,6 +657,25 @@ fn render_model_xlsx(
             overwrites_original,
             reason: fallback_reason,
         }));
+    }
+    // A CSV or TSV holds nothing but its cells, so a workbook made from one
+    // has nothing to lose and needs no warning about a rebuild.
+    if fallback == WorkbookExportFallback::NoSourcePackage
+        && target
+            .record
+            .source_path
+            .as_deref()
+            .is_some_and(|source| source_extension_is_delimited(Path::new(source)))
+    {
+        return Ok((
+            format!(
+                "Spreadsheet exported with formulas, formatting, comments, and provenance \
+                 metadata.{}{truncation_note}",
+                rebuild_notes.note()
+            ),
+            Vec::new(),
+            Vec::new(),
+        ));
     }
     // Keep this list in lockstep with what write_model_xlsx_rebuilt writes:
     // values, formulas with cached results, defined names, sheet names and order,
@@ -1320,9 +1340,10 @@ fn export_backup_dir(record: &SpreadsheetModelRecord) -> Result<PathBuf, String>
         })
 }
 
-/// Drop the oldest backups beyond `keep`. Newest-first by modified time
-/// (name as tie-break); removal failures only warn, like the database
-/// backup pruner.
+/// Drop backups beyond `keep`: the newest stay, and so does the very first,
+/// which holds the file as it was before GlassWork wrote to it. Saving often
+/// must not push that one out. Newest-first by modified time (name as
+/// tie-break); removal failures only warn, like the database backup pruner.
 fn prune_export_backups(dir: &Path, keep: usize) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -1343,7 +1364,8 @@ fn prune_export_backups(dir: &Path, keep: usize) {
         })
         .collect();
     backups.sort_by(|a, b| (b.0, &b.1).cmp(&(a.0, &a.1)));
-    for (_, _, path) in backups.into_iter().skip(keep) {
+    backups.pop();
+    for (_, _, path) in backups.into_iter().skip(keep.saturating_sub(1)) {
         if let Err(error) = std::fs::remove_file(&path) {
             tracing::warn!("Failed to prune spreadsheet export backup {path:?}: {error}");
         }
@@ -1355,7 +1377,13 @@ fn prune_export_backups(dir: &Path, keep: usize) {
 /// Best-effort — the export itself already succeeded, so a bookkeeping
 /// failure only warns and the conflict check later fails SAFE by refusing
 /// the overwrite it can no longer prove is ours.
-fn record_export_written(model_id: &str, snapshot_id: Option<&str>, format: &str, path: &Path) {
+fn record_export_written(
+    model_id: &str,
+    snapshot_id: Option<&str>,
+    ledger_sequence: Option<i64>,
+    format: &str,
+    path: &Path,
+) {
     let Some(content_hash) = spreadsheet_model::source_file_hash(path) else {
         tracing::warn!(
             "Could not hash spreadsheet export {} for bookkeeping",
@@ -1370,6 +1398,7 @@ fn record_export_written(model_id: &str, snapshot_id: Option<&str>, format: &str
         format,
         &stored_path.to_string_lossy(),
         &content_hash,
+        ledger_sequence,
     ) {
         tracing::warn!("Could not record spreadsheet export of {model_id}: {error}");
     }
@@ -4714,6 +4743,10 @@ mod tests {
             backup_names(dir.path(), &model_id).len(),
             10,
             "rotation prunes the oldest beyond 10"
+        );
+        assert!(
+            backup_names(dir.path(), &model_id).contains(&names[0]),
+            "the first backup, the file before GlassWork wrote to it, stays"
         );
     }
 

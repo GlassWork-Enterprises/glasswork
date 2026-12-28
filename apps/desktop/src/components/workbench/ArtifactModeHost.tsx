@@ -34,6 +34,7 @@ import {
   Loader2,
   Plus,
   Presentation,
+  Save,
   Table2,
   X,
 } from 'lucide-react';
@@ -52,7 +53,7 @@ import type { LocalFileImportControl } from '@/lib/grSourceImport';
 import { api, tauriListen } from '@/lib/tauri';
 import { openInBrowser } from '@/lib/shell';
 import { suppressNativeContextMenu } from '@/lib/nativeContextMenu';
-import { mod, mustSwallowWebviewChord } from '@/lib/keyboard';
+import { isMac, mod, mustSwallowWebviewChord } from '@/lib/keyboard';
 import {
   WORKBENCH_MODES,
   workbenchProjectKey,
@@ -112,6 +113,7 @@ import {
 import { WorkmateChatDock } from './WorkmateChatDock';
 import { RebuildConsentDialog } from './RebuildConsentDialog';
 import { exportWithRebuildConsent, newExportId } from './rebuildConsent';
+import { savableModelId, saveWorkbook, useWorkbookSaveStore } from './workbookSave';
 import { VerificationStrip, type SpreadsheetCheckRow } from './VerificationStrip';
 import { SpreadsheetChangeInspector } from './spreadsheet/SpreadsheetChangeInspector';
 import { openSpreadsheetWorkbook } from '@/lib/spreadsheetWorkbook';
@@ -975,6 +977,33 @@ function ArtifactModeWorkspace({
     setActiveSpreadsheetSheets((current) => ({ ...current, [session.id]: sheetName }));
   };
 
+  const savableId = savableModelId(session);
+  const saving = useWorkbookSaveStore((state) => Boolean(session && state.saving[session.id]));
+  const unsaved = useWorkbookSaveStore((state) => Boolean(session && state.unsaved[session.id]));
+  const saveActiveSpreadsheet = () => {
+    if (!session || exporting) return;
+    // A spreadsheet without a live workbook has only its export.
+    if (savableId) void saveWorkbook(session.id);
+    else void exportActiveArtifact('xlsx');
+  };
+  const saveActiveSpreadsheetRef = useRef(saveActiveSpreadsheet);
+  saveActiveSpreadsheetRef.current = saveActiveSpreadsheet;
+  const spreadsheetOpen = Boolean(session) && mode === 'spreadsheet';
+  // On the window, and before the grid: Cmd/Ctrl+S saves from the grid, the
+  // formula bar and the chat alike, and never reaches the webview.
+  useEffect(() => {
+    if (!spreadsheetOpen) return;
+    const listener = (event: globalThis.KeyboardEvent) => {
+      if (!mod(event) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat || document.querySelector('[role="dialog"][data-state="open"]')) return;
+      saveActiveSpreadsheetRef.current();
+    };
+    window.addEventListener('keydown', listener, true);
+    return () => window.removeEventListener('keydown', listener, true);
+  }, [spreadsheetOpen]);
+
   if (!session) {
     return (
       <WorkbenchHome
@@ -1161,6 +1190,14 @@ function ArtifactModeWorkspace({
               activeSheetName={activeSpreadsheetSheetName}
               documentActions={(
                 <>
+                  <ToolbarButton
+                    icon={saving ? Loader2 : Save}
+                    label={saving ? 'Saving…' : 'Save'}
+                    onClick={saveActiveSpreadsheet}
+                    disabled={saving || exporting}
+                    iconClassName={saving ? 'animate-spin' : undefined}
+                    title={`${unsaved ? 'Save your changes to the file' : 'Save'} (${isMac ? '⌘S' : 'Ctrl+S'})`}
+                  />
                   <ToolbarButton
                     icon={History}
                     label={currentVersion?.label ?? 'Versions'}

@@ -43,6 +43,11 @@ pub struct ArtifactModeExportRequest {
     /// destination the user picked for it.
     #[serde(default)]
     pub confirm_rebuild: bool,
+    /// Save instead of Export: write to `source_path` without asking where,
+    /// when that is a workbook file this model came from or wrote. Any other
+    /// document (a CSV, one never saved) still gets the save dialog.
+    #[serde(default)]
+    pub save_in_place: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -134,6 +139,8 @@ pub(crate) async fn export(
         .unwrap_or_else(|| format!("workbench-export-{}", uuid::Uuid::new_v4().simple()));
     let path = if request.confirm_rebuild {
         take_pending_rebuild_consent(&export_id)?
+    } else if let Some(path) = save_destination(&request) {
+        path
     } else {
         let extension = export_extension(&request);
         let (default_name, preset_dir) =
@@ -503,6 +510,44 @@ fn explorer_compatible_path(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
+/// The file a Save writes without asking, or `None` when the user has to pick
+/// one. The path comes from the webview, so the model itself must know it:
+/// it was opened from this file, or wrote it before.
+fn save_destination(request: &ArtifactModeExportRequest) -> Option<PathBuf> {
+    if !request.save_in_place || request.kind != "spreadsheet" || request.format != "xlsx" {
+        return None;
+    }
+    let model_id = request.model_id.as_deref()?.trim();
+    let path = PathBuf::from(request.source_path.as_deref()?.trim());
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    if extension != export_extension(request) || !path.parent()?.is_dir() {
+        return None;
+    }
+    let record = crate::storage::spreadsheet_model::get_model_record(model_id).ok()?;
+    // A model cut short at import must not replace the complete file.
+    if record.truncated {
+        return None;
+    }
+    crate::storage::spreadsheet_model::model_has_artifact_path(model_id, path.to_str()?)
+        .unwrap_or(false)
+        .then_some(path)
+}
+
+/// A CSV's first Save suggests the CSV's own name as a workbook: there is no
+/// earlier workbook version for a `_v02` to follow.
+fn first_save_name(request: &ArtifactModeExportRequest) -> Option<PathBuf> {
+    if !request.save_in_place {
+        return None;
+    }
+    let source = Path::new(request.source_path.as_deref()?.trim());
+    let extension = source.extension()?.to_str()?.to_ascii_lowercase();
+    if !matches!(extension.as_str(), "csv" | "tsv") {
+        return None;
+    }
+    let suggested = source.with_extension(export_extension(request));
+    (!suggested.exists()).then_some(suggested)
+}
+
 fn export_extension(request: &ArtifactModeExportRequest) -> String {
     crate::spreadsheet::model_export_extension(request.model_id.as_deref(), &request.format)
 }
@@ -515,7 +560,11 @@ fn renamed_export_path(suggested: PathBuf, title: &str, extension: &str) -> Path
     let title_stem = Path::new(title)
         .extension()
         .and_then(|ext| ext.to_str())
-        .filter(|ext| ext.eq_ignore_ascii_case(extension) || ext.eq_ignore_ascii_case("xlsx"))
+        .filter(|ext| {
+            [extension, "xlsx", "csv", "tsv"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
         .map_or(title, |ext| &title[..title.len() - ext.len() - 1])
         .replace(['/', '\\', ':'], "-");
     let title_stem = title_stem.trim();
@@ -551,6 +600,17 @@ pub(crate) fn export_dialog_defaults(
     downloads_dir: Option<PathBuf>,
 ) -> (String, Option<PathBuf>) {
     let extension = export_extension(request);
+    if let Some(suggested) = first_save_name(request) {
+        let suggested = renamed_export_path(suggested, &request.title, &extension);
+        if let Some(name) = suggested.file_name().and_then(|name| name.to_str()) {
+            let directory = suggested
+                .parent()
+                .filter(|parent| parent.is_dir())
+                .map(Path::to_path_buf)
+                .or(downloads_dir);
+            return (name.to_string(), directory);
+        }
+    }
     let record = request
         .model_id
         .as_deref()
@@ -1246,6 +1306,7 @@ mod cancellation_tests {
             columns: Vec::new(),
             rows: Vec::new(),
             confirm_rebuild: false,
+            save_in_place: false,
         }
     }
 
@@ -1332,6 +1393,112 @@ mod cancellation_tests {
             .unwrap();
         assert!(styles.contains("0.0%"));
         assert!(styles.contains("0.000%"));
+    }
+
+    /// Save writes the document's own file once the model knows it, asks for
+    /// a workbook name for a CSV, and never takes a path the webview made up.
+    #[test]
+    fn save_writes_the_documents_own_file_and_tracks_what_is_unsaved() {
+        use crate::spreadsheet::ops::SpreadsheetModelOperation;
+        use crate::storage::spreadsheet_model::{delete_model, model_has_unsaved_changes};
+        let _ = crate::storage::db::init_with_connection(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let import = |path: &Path| {
+            crate::spreadsheet::import_spreadsheet_file_streaming(
+                crate::spreadsheet::SpreadsheetFileImportRequest {
+                    model_root: &dir.path().join("models"),
+                    path,
+                    project_id: None,
+                    session_id: None,
+                    title: "sales".into(),
+                },
+                &crate::spreadsheet::operation::SpreadsheetOperationContext::default(),
+            )
+            .unwrap()
+            .unwrap()
+            .model_id
+        };
+        let edit = |model_id: &str, value: i64| {
+            crate::spreadsheet::apply_operations(
+                model_id,
+                "user",
+                vec![SpreadsheetModelOperation::SetCell {
+                    sheet: "sales".into(),
+                    cell: "B2".into(),
+                    value: Some(serde_json::json!(value)),
+                    formula: None,
+                }],
+            )
+            .unwrap();
+        };
+        let save = |model_id: &str, path: &Path| ArtifactModeExportRequest {
+            title: "sales.csv".into(),
+            source_path: Some(path.to_string_lossy().into_owned()),
+            save_in_place: true,
+            ..request("spreadsheet", "xlsx", Some(model_id))
+        };
+        let unsaved = |model_id: &str, path: &Path| {
+            model_has_unsaved_changes(model_id, Some(&path.to_string_lossy())).unwrap()
+        };
+
+        let csv = dir.path().join("sales.csv");
+        fs::write(&csv, "Item,Amount\nA,1\n").unwrap();
+        let model_id = import(&csv);
+        assert!(!unsaved(&model_id, &csv), "opening a file is not an edit");
+        edit(&model_id, 2);
+        assert!(unsaved(&model_id, &csv));
+        // A CSV cannot hold the workbook: the first Save asks for a name.
+        assert_eq!(save_destination(&save(&model_id, &csv)), None);
+        assert_eq!(
+            export_dialog_defaults(&save(&model_id, &csv), None),
+            ("sales.xlsx".to_string(), Some(dir.path().to_path_buf()))
+        );
+
+        let workbook = dir.path().join("sales.xlsx");
+        assert_eq!(
+            save_destination(&save(&model_id, &workbook)),
+            None,
+            "a file the model never wrote is not its own"
+        );
+        let (_, message) = export_artifact_mode_to_path(&workbook, save(&model_id, &csv)).unwrap();
+        assert_eq!(
+            message,
+            "Spreadsheet exported with formulas, formatting, comments, and provenance metadata.",
+            "nothing is lost, so nothing is warned about"
+        );
+        assert!(!unsaved(&model_id, &workbook));
+        assert!(
+            unsaved(&model_id, &csv),
+            "the CSV itself still has the old value"
+        );
+
+        // From here on Save goes straight to the workbook.
+        edit(&model_id, 3);
+        assert!(unsaved(&model_id, &workbook));
+        let request = save(&model_id, &workbook);
+        assert_eq!(
+            save_destination(&request).as_deref(),
+            Some(workbook.as_path())
+        );
+        export_artifact_mode_to_path(&workbook, request.clone()).unwrap();
+        assert!(!unsaved(&model_id, &workbook));
+        assert_eq!(
+            save_destination(&ArtifactModeExportRequest {
+                save_in_place: false,
+                ..request
+            }),
+            None,
+            "Export always asks where"
+        );
+
+        // What was saved is what the next opening shows.
+        let reopened = import(&workbook);
+        let projection = crate::storage::spreadsheet_model::project_model(&reopened, None).unwrap();
+        assert_eq!(projection.sheets[0].rows[1], ["A", "3"]);
+        delete_model(&reopened).unwrap();
+        delete_model(&model_id).unwrap();
     }
 
     #[test]

@@ -45,6 +45,7 @@ fn request(output: &ThreadOutput) -> ArtifactModeExportRequest {
         columns: Vec::new(),
         rows: Vec::new(),
         confirm_rebuild: false,
+        save_in_place: false,
     }
 }
 

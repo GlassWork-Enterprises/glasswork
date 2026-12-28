@@ -493,6 +493,7 @@ fn export_model(model_id: &str, export_path: &Path) -> (ImportedSpreadsheetModel
             columns: Vec::new(),
             rows: Vec::new(),
             confirm_rebuild: false,
+            save_in_place: false,
         },
     )
     .expect("export spreadsheet model to xlsx");
@@ -2703,6 +2704,7 @@ fn reimported_glasswork_export_stays_on_surgery_path_with_ghost_sheets() {
             columns: Vec::new(),
             rows: Vec::new(),
             confirm_rebuild: false,
+            save_in_place: false,
         },
     )
     .expect("export the first model");
@@ -3054,6 +3056,7 @@ fn exported_formulas_and_errors_carry_no_fills_or_repair_bait() {
             columns: Vec::new(),
             rows: Vec::new(),
             confirm_rebuild: false,
+            save_in_place: false,
         },
     )
     .expect("export spreadsheet model to xlsx");

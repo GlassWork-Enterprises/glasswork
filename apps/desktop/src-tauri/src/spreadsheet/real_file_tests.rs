@@ -76,6 +76,7 @@ fn export(model_id: &str, path: &Path) -> Value {
         columns: Vec::new(),
         rows: Vec::new(),
         confirm_rebuild,
+        save_in_place: false,
     };
     let started = Instant::now();
     let mut receipt = match crate::export_artifact_mode_to_path(path, request(false)) {

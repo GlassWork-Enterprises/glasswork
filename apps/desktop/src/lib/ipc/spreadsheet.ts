@@ -400,6 +400,17 @@ export interface SpreadsheetAddSheetResponse {
   apply: SpreadsheetApplyResponse;
 }
 
+export interface SpreadsheetSaveStateRequest {
+  modelId: string;
+  /** The file the document is saved to, when it has one. */
+  path?: string | null;
+}
+
+export interface SpreadsheetSaveState {
+  /** The workbook holds edits that its file does not. */
+  unsaved: boolean;
+}
+
 export interface SpreadsheetTransferTarget {
   modelId: string;
   sessionId: string;

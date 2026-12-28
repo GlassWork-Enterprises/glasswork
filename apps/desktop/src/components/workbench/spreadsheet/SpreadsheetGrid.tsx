@@ -87,6 +87,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { openSpreadsheetWorkbook, spreadsheetEditError } from '@/lib/spreadsheetWorkbook';
+import { registerPendingEdits } from '../workbookSave';
 import { macSpreadsheetClipboard } from '@/lib/spreadsheetClipboard';
 import {
   CHART_MAX_INFERRED_SERIES,
@@ -1935,7 +1936,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     cell = selectedCell,
     value = cellDraft,
     move: GridDirection | null = null
-  ) => {
+  ): Promise<boolean> => {
     const origin = editOriginRef.current;
     const targetCell = origin?.cell ?? cell;
     const targetSheet = origin?.sheetName ?? modelSheetName;
@@ -1943,7 +1944,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     const committedValue = editModeLiveRef.current !== null
       ? cellDraftLiveRef.current
       : value;
-    void commitSpreadsheetCellEditAsync(targetCell, committedValue, move === null, targetSheet, origin?.revision ?? editRevision());
+    const saved = commitSpreadsheetCellEditAsync(targetCell, committedValue, move === null, targetSheet, origin?.revision ?? editRevision());
     crossSheetPointingRef.current = false;
     setCrossSheetPointing(false);
     setCrossSheetTargetChosen(false);
@@ -1968,9 +1969,10 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
         setHeaderAxis(null);
         setEditMode(null);
       });
-      return;
+      return saved;
     }
     if (move && nextSelection) applySelection(nextSelection);
+    return saved;
   };
 
   /** An editor may disappear only because point mode switched sheets. That
@@ -1985,8 +1987,27 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       return;
     }
     if (crossSheetPointingRef.current) return;
-    commitSpreadsheetCellEdit(cell, value, null);
+    void commitSpreadsheetCellEdit(cell, value, null);
   };
+
+  /** Store a half-typed entry and wait for the edits already sent, so that a
+   *  save holds everything on screen. False when an entry was refused. */
+  const finishEdits = async (): Promise<boolean> => {
+    const typing = editModeLiveRef.current !== null
+      || crossSheetPointingRef.current
+      || editOriginRef.current !== null;
+    const stored = typing
+      ? await commitSpreadsheetCellEdit(selectedCell, cellDraftLiveRef.current)
+      : true;
+    await workbook?.settled();
+    return stored;
+  };
+  const finishEditsRef = useRef(finishEdits);
+  finishEditsRef.current = finishEdits;
+  useEffect(
+    () => (modelId ? registerPendingEdits(modelId, () => finishEditsRef.current()) : undefined),
+    [modelId]
+  );
 
   const toggleCellEditMode = () => {
     setEditMode((mode) => (mode === 'enter' ? 'edit' : mode === 'edit' ? 'enter' : mode));

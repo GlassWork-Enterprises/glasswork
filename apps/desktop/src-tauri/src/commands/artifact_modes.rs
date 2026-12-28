@@ -316,6 +316,43 @@ pub async fn spreadsheet_add_sheet(
     })
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpreadsheetSaveStateRequest {
+    pub model_id: String,
+    /// The file the document is saved to, when it has one.
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpreadsheetSaveState {
+    /// The workbook holds edits that its file does not.
+    pub unsaved: bool,
+}
+
+#[tauri::command]
+#[tracing::instrument(target = "latency", level = "debug", skip_all)]
+pub async fn spreadsheet_save_state(
+    request: SpreadsheetSaveStateRequest,
+) -> Result<SpreadsheetSaveState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::storage::spreadsheet_model::model_has_unsaved_changes(
+            &request.model_id,
+            request
+                .path
+                .as_deref()
+                .map(str::trim)
+                .filter(|path| !path.is_empty()),
+        )
+        .map(|unsaved| SpreadsheetSaveState { unsaved })
+        .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| format!("Spreadsheet save state worker failed: {error}"))?
+}
+
 #[tauri::command]
 #[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub async fn spreadsheet_transfer_targets(
@@ -1093,6 +1130,7 @@ mod tests {
             columns: Vec::new(),
             rows: Vec::new(),
             confirm_rebuild,
+            save_in_place: false,
         };
         let context = crate::spreadsheet::operation::SpreadsheetOperationContext::default();
         match crate::artifact_export::export_artifact_mode_to_path_with_context(
@@ -1166,6 +1204,7 @@ mod tests {
             columns: Vec::new(),
             rows: Vec::new(),
             confirm_rebuild: false,
+            save_in_place: false,
         };
         let downloads = Some(PathBuf::from("/downloads"));
 
@@ -1328,6 +1367,7 @@ mod tests {
                     ],
                 }],
                 confirm_rebuild: false,
+                save_in_place: false,
             },
         )
         .unwrap();
@@ -1518,6 +1558,7 @@ mod tests {
                 columns: Vec::new(),
                 rows: Vec::new(),
                 confirm_rebuild: false,
+                save_in_place: false,
             },
         )
         .unwrap();

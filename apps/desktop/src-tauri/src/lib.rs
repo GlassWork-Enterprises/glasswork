@@ -256,6 +256,7 @@ pub(crate) fn invoke_handler(
         commands::artifact_modes::spreadsheet_add_sheet,
         commands::artifact_modes::spreadsheet_transfer_sheet,
         commands::artifact_modes::spreadsheet_transfer_targets,
+        commands::artifact_modes::spreadsheet_save_state,
         commands::artifact_modes::spreadsheet_undo,
         commands::artifact_modes::spreadsheet_redo,
         commands::artifact_modes::spreadsheet_can_undo,
