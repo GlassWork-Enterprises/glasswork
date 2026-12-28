@@ -1,8 +1,9 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. It makes `run_static_analysis_on_node`
-// public, IFS and SWITCH can return a range, and COUNTIF one count for each
-// value in a list; see ../../../PATCHES.md (patches 10, 20 and 21).
-// Redistributed under the MIT license, retained in ../../../LICENSE-MIT.
+// public, IFS and SWITCH can return a range, and COUNTIF, AVERAGEIF and the
+// *IFS functions one result for each value in a list; see ../../../PATCHES.md
+// (patches 10 and 20 to 22). Redistributed under the MIT license, retained in
+// ../../../LICENSE-MIT.
 use crate::functions::Function;
 
 use super::Node;
@@ -435,10 +436,10 @@ fn static_analysis_switch(args: &[Node]) -> StaticResult {
     scalar_arguments(args.iter().skip(2).step_by(2).chain(default))
 }
 
-/// SUMIF and COUNTIF (GlassWork patch 21) spill according to the shape of their
-/// criteria argument (`args[1]`); the criteria_range and sum_range arguments are
-/// consumed, not broadcast. A scalar criterion yields a scalar; a range/array
-/// criterion yields an array of the same dimensions.
+/// SUMIF, COUNTIF (GlassWork patch 21) and AVERAGEIF (patch 22) spill according
+/// to the shape of their criteria argument (`args[1]`); the criteria_range and
+/// sum_range arguments are consumed, not broadcast. A scalar criterion yields a
+/// scalar; a range/array criterion yields an array of the same dimensions.
 fn sumif_static_result(args: &[Node]) -> StaticResult {
     match args.get(1) {
         Some(criteria) => match run_static_analysis_on_node(criteria) {
@@ -448,6 +449,12 @@ fn sumif_static_result(args: &[Node]) -> StaticResult {
         },
         None => StaticResult::Scalar,
     }
+}
+
+/// GlassWork patch 22: COUNTIFS, SUMIFS and the like spill according to the
+/// shapes of their criteria, which are every second argument after `first`.
+fn criteria_static_result(args: &[Node], first: usize) -> StaticResult {
+    scalar_arguments(args.iter().skip(first).step_by(2))
 }
 
 fn static_analysis_offset(args: &[Node]) -> StaticResult {
@@ -576,21 +583,10 @@ fn args_signature_one_vector(arg_count: usize) -> Vec<Signature> {
     }
 }
 
-fn args_signature_sumif(arg_count: usize) -> Vec<Signature> {
-    if arg_count == 2 {
-        vec![Signature::Vector, Signature::Scalar]
-    } else if arg_count == 3 {
-        vec![Signature::Vector, Signature::Scalar, Signature::Vector]
-    } else {
-        vec![Signature::Error; arg_count]
-    }
-}
-
 /// SUMIF signature with the criteria argument as a `Vector` instead of a
 /// `Scalar`. This stops a range/array criteria from being collapsed by implicit
-/// intersection, so SUMIF can spill one sum per criterion, and COUNTIF one count
-/// (GlassWork patch 21). (AVERAGEIF keeps the classic [`args_signature_sumif`],
-/// intersecting range criteria.)
+/// intersection, so SUMIF can spill one sum per criterion, COUNTIF one count
+/// (GlassWork patch 21) and AVERAGEIF one average (patch 22).
 fn args_signature_sumif_spill(arg_count: usize) -> Vec<Signature> {
     if arg_count == 2 {
         vec![Signature::Vector, Signature::Vector]
@@ -1135,7 +1131,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
         Function::Average => vec![Signature::Vector; arg_count],
         Function::Avedev => vec![Signature::Vector; arg_count],
         Function::Averagea => vec![Signature::Vector; arg_count],
-        Function::Averageif => args_signature_sumif(arg_count),
+        Function::Averageif => args_signature_sumif_spill(arg_count),
         Function::Averageifs => vec![Signature::Vector; arg_count],
         Function::Count => vec![Signature::Vector; arg_count],
         Function::Counta => vec![Signature::Vector; arg_count],
@@ -1692,7 +1688,7 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
         Function::Sqrtpi => StaticResult::Scalar,
         Function::Sum => StaticResult::Scalar,
         Function::Sumif => sumif_static_result(args),
-        Function::Sumifs => not_implemented(args),
+        Function::Sumifs => criteria_static_result(args, 2),
         Function::Tan => scalar_arguments(args),
         Function::Tanh => scalar_arguments(args),
         Function::ErrorType => not_implemented(args),
@@ -1806,15 +1802,15 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
         Function::Average => not_implemented(args),
         Function::Averagea => not_implemented(args),
         Function::Avedev => not_implemented(args),
-        Function::Averageif => not_implemented(args),
-        Function::Averageifs => not_implemented(args),
+        Function::Averageif => sumif_static_result(args),
+        Function::Averageifs => criteria_static_result(args, 2),
         Function::Count => not_implemented(args),
         Function::Counta => not_implemented(args),
         Function::Countblank => not_implemented(args),
         Function::Countif => sumif_static_result(args),
-        Function::Countifs => not_implemented(args),
-        Function::Maxifs => not_implemented(args),
-        Function::Minifs => not_implemented(args),
+        Function::Countifs => criteria_static_result(args, 1),
+        Function::Maxifs => criteria_static_result(args, 2),
+        Function::Minifs => criteria_static_result(args, 2),
         // DATE broadcasts element-wise: an array/range argument yields an array.
         Function::Date => scalar_arguments(args),
         Function::Datedif => not_implemented(args),

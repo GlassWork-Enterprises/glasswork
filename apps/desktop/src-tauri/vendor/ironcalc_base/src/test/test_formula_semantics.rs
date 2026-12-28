@@ -549,3 +549,324 @@ fn a_whole_column_can_be_the_list() {
     model.evaluate();
     assert_eq!(model._get_text("C1"), "5");
 }
+
+// Patch 22
+
+/// Who, region, amount.
+const SALES: &[(&str, &str)] = &[
+    ("A1", "Ana"),
+    ("A2", "Ben"),
+    ("A3", "Ana"),
+    ("A4", "Cy"),
+    ("A5", "Ben"),
+    ("B1", "N"),
+    ("B2", "N"),
+    ("B3", "S"),
+    ("B4", "S"),
+    ("B5", "S"),
+    ("C1", "10"),
+    ("C2", "20"),
+    ("C3", "30"),
+    ("C4", "40"),
+    ("C5", "50"),
+];
+
+fn sales_model() -> crate::model::Model<'static> {
+    let mut model = new_empty_model();
+    for (cell, value) in SALES {
+        model._set(cell, value);
+    }
+    model
+}
+
+/// What the cells from `top_left` show, row by row.
+fn block(
+    model: &crate::model::Model,
+    top_left: (i32, i32),
+    rows: i32,
+    columns: i32,
+) -> Vec<Vec<String>> {
+    (0..rows)
+        .map(|row| {
+            (0..columns)
+                .map(|column| {
+                    model
+                        .get_formatted_cell_value(0, top_left.0 + row, top_left.1 + column)
+                        .unwrap()
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn ifs_functions_give_one_result_for_each_value_in_a_list() {
+    check(
+        SALES,
+        &[
+            (r#"=SUM(COUNTIFS(A1:A5,{"Ana","Cy"}))"#, "3"),
+            ("=SUMPRODUCT(COUNTIFS(A1:A5,A1:A5))", "9"),
+            (r#"=SUM(COUNTIFS(A1:A5,{"Ana","Cy"},B1:B5,"S"))"#, "2"),
+            (r#"=SUM(COUNTIFS(B1:B5,"S",A1:A5,{"Ana","Cy"}))"#, "2"),
+            (r#"=SUM(SUMIFS(C1:C5,A1:A5,{"Ana","Cy"}))"#, "80"),
+            ("=SUMPRODUCT(SUMIFS(C1:C5,A1:A5,A1:A5))", "260"),
+            (r#"=SUM(SUMIFS(C1:C5,A1:A5,{"Ana","Cy"},B1:B5,"S"))"#, "70"),
+            (r#"=SUM(AVERAGEIFS(C1:C5,A1:A5,{"Ana","Cy"}))"#, "60"),
+            ("=SUMPRODUCT(AVERAGEIFS(C1:C5,A1:A5,A1:A5))", "150"),
+            (r#"=SUM(AVERAGEIF(A1:A5,{"Ana","Cy"},C1:C5))"#, "60"),
+            ("=SUMPRODUCT(AVERAGEIF(A1:A5,A1:A5,C1:C5))", "150"),
+            (r#"=SUM(AVERAGEIF(C1:C5,{">20","<20"}))"#, "50"),
+            (r#"=MIN(MINIFS(C1:C5,A1:A5,{"Ben","Cy"}))"#, "20"),
+            ("=SUMPRODUCT(MINIFS(C1:C5,A1:A5,A1:A5))", "100"),
+            (r#"=MAX(MAXIFS(C1:C5,A1:A5,{"Ana","Cy"}))"#, "40"),
+            ("=SUMPRODUCT(MAXIFS(C1:C5,A1:A5,A1:A5))", "200"),
+            // A list of one value is that value.
+            ("=COUNTIFS(A1:A5,A1:A1)+1", "3"),
+            ("=SUMIFS(C1:C5,A1:A5,A1:A1)+1", "41"),
+            (r#"=AVERAGEIF(A1:A5,{"Zed"},C1:C5)"#, "#DIV/0!"),
+        ],
+    );
+}
+
+/// One value with no match gives its own empty result, and one that meets an
+/// error in the numbers gives that error. The other values keep theirs.
+#[test]
+fn each_list_value_has_its_own_empty_result_or_error() {
+    let mut model = sales_model();
+    model._set("C2", "=NA()");
+    let formulas = [
+        r#"=COUNTIFS(A1:A5,{"Ana","Zed","Ben","Cy"})"#,
+        r#"=SUMIFS(C1:C5,A1:A5,{"Ana","Zed","Ben","Cy"})"#,
+        r#"=AVERAGEIFS(C1:C5,A1:A5,{"Ana","Zed","Ben","Cy"})"#,
+        r#"=AVERAGEIF(A1:A5,{"Ana","Zed","Ben","Cy"},C1:C5)"#,
+        r#"=MINIFS(C1:C5,A1:A5,{"Ana","Zed","Ben","Cy"})"#,
+        r#"=MAXIFS(C1:C5,A1:A5,{"Ana","Zed","Ben","Cy"})"#,
+        r#"=SUM(IFERROR(AVERAGEIFS(C1:C5,A1:A5,{"Ana","Zed","Cy"}),0))"#,
+    ];
+    for (index, formula) in formulas.iter().enumerate() {
+        model._set(&format!("H{}", index + 1), formula);
+    }
+    model.evaluate();
+    assert_eq!(
+        block(&model, (1, 8), 7, 5),
+        [
+            ["2", "0", "2", "1", ""],
+            ["40", "0", "#N/A", "40", ""],
+            ["20", "#DIV/0!", "#N/A", "40", ""],
+            ["20", "#DIV/0!", "#N/A", "40", ""],
+            ["10", "0", "#N/A", "40", ""],
+            ["30", "0", "#N/A", "40", ""],
+            ["60", "", "", "", ""],
+        ]
+    );
+}
+
+#[test]
+fn two_lists_the_same_way_round_are_read_in_pairs() {
+    let mut model = sales_model();
+    model._set("H1", r#"=COUNTIFS(A1:A5,{"Ana","Ben"},B1:B5,{"N","S"})"#);
+    model._set(
+        "H2",
+        r#"=SUMIFS(C1:C5,A1:A5,{"Ana","Ben"},B1:B5,{"N","S"})"#,
+    );
+    // Each row's own combination, as when looking for repeated rows.
+    model._set("H4", "=SUMIFS(C1:C5,A1:A5,A1:A5,B1:B5,B1:B5)");
+    model._set("J4", "=SUMPRODUCT(1/COUNTIFS(A1:A5,A1:A5,B1:B5,B1:B5))");
+    model.evaluate();
+    assert_eq!(
+        block(&model, (1, 8), 3, 3),
+        [["1", "1", ""], ["10", "50", ""], ["", "", ""]]
+    );
+    assert_eq!(
+        block(&model, (4, 8), 6, 1),
+        [["10"], ["20"], ["30"], ["40"], ["50"], [""]]
+    );
+    assert_eq!(model._get_text("J4"), "5");
+}
+
+#[test]
+fn a_row_list_and_a_column_list_make_a_grid() {
+    let mut model = sales_model();
+    for (cell, value) in [
+        ("H1", "Ana"),
+        ("I1", "Ben"),
+        ("J1", "Cy"),
+        ("G2", "N"),
+        ("G3", "S"),
+    ] {
+        model._set(cell, value);
+    }
+    model._set("H2", "=SUMIFS(C1:C5,A1:A5,H1:J1,B1:B5,G2:G3)");
+    model._set("H5", "=COUNTIFS(A1:A5,H1:J1,B1:B5,G2:G3)");
+    model._set("H8", "=AVERAGEIFS(C1:C5,A1:A5,H1:J1,B1:B5,G2:G3)");
+    model._set("H11", "=MINIFS(C1:C5,A1:A5,H1:J1,B1:B5,G2:G3)");
+    model._set("H14", "=MAXIFS(C1:C5,B1:B5,G2:G3,A1:A5,H1:J1)");
+    // A block of criteria takes the row once for each of its own rows.
+    model._set(
+        "H17",
+        r#"=COUNTIFS(A1:A5,{"Ana","Ben";"Cy","Di"},B1:B5,{"S","N"})"#,
+    );
+    model.evaluate();
+    let sums = [["10", "20", "0", ""], ["30", "50", "40", ""]];
+    assert_eq!(block(&model, (2, 8), 2, 4), sums);
+    assert_eq!(
+        block(&model, (5, 8), 2, 4),
+        [["1", "1", "0", ""], ["1", "1", "1", ""]]
+    );
+    assert_eq!(
+        block(&model, (8, 8), 2, 4),
+        [["10", "20", "#DIV/0!", ""], ["30", "50", "40", ""]]
+    );
+    assert_eq!(block(&model, (11, 8), 2, 4), sums);
+    assert_eq!(block(&model, (14, 8), 2, 4), sums);
+    assert_eq!(
+        block(&model, (17, 8), 3, 3),
+        [["1", "1", ""], ["1", "0", ""], ["", "", ""]]
+    );
+}
+
+/// Excel's rule for arrays of different sizes: what is missing is `#N/A`.
+#[test]
+fn lists_of_different_lengths_leave_a_gap() {
+    let mut model = sales_model();
+    model._set(
+        "H1",
+        r#"=SUMIFS(C1:C5,A1:A5,{"Ana","Ben","Cy"},B1:B5,{"N","S"})"#,
+    );
+    model.evaluate();
+    assert_eq!(
+        block(&model, (1, 8), 2, 4),
+        [["10", "50", "#N/A", ""], ["", "", "", ""]]
+    );
+}
+
+#[test]
+fn ifs_functions_with_a_list_fill_cells_or_show_spill() {
+    let mut model = sales_model();
+    model._set("H1", "=AVERAGEIF(A1:A5,A1:A5,C1:C5)");
+    model._set("I3", "=AVERAGEIF(A1:A5,@A1:A5,C1:C5)");
+    model._set("K1", "=MAXIFS(C1:C5,A1:A5,A1:A5)");
+    model._set("K3", "taken");
+    model.evaluate();
+    assert_eq!(
+        block(&model, (1, 8), 6, 4),
+        [
+            ["20", "", "", "#SPILL!"],
+            ["35", "", "", ""],
+            ["20", "20", "", "taken"],
+            ["40", "", "", ""],
+            ["35", "", "", ""],
+            ["", "", "", ""],
+        ]
+    );
+}
+
+#[test]
+fn ifs_functions_with_one_value_are_unchanged() {
+    check(
+        SALES,
+        &[
+            (r#"=COUNTIFS(A1:A5,"Ana",B1:B5,"S")"#, "1"),
+            ("=COUNTIFS(A1:A5,A1,B1:B5,B3)", "1"),
+            (r#"=COUNTIFS(A:A,"<>Ana",C:C,">10")"#, "3"),
+            (r#"=COUNTIFS(A1:A5,"")"#, "0"),
+            ("=COUNTIFS(A1:A5,NA())", "0"),
+            (r#"=COUNTIFS("Ana","Ana")"#, "#VALUE!"),
+            (r#"=COUNTIFS(1/0,{"Ana","Ben"})"#, "#DIV/0!"),
+            (r#"=COUNTIFS(A1:A5,"Ana",B1:B5)"#, "#ERROR!"),
+            (r#"=SUMIFS(C:C,A:A,"b*",B:B,"S")"#, "50"),
+            (r#"=SUMIFS(C1:C5,A1:A5,"Zed")"#, "0"),
+            (r#"=SUMIFS(1/0,A1:A5,{"Ana","Ben"})"#, "#DIV/0!"),
+            (r#"=SUMIFS(5,A1:A5,"Ana")"#, "#VALUE!"),
+            ("=AVERAGEIF(A1:A5,A2,C1:C5)", "35"),
+            (r#"=AVERAGEIF(C1:C5,">20")"#, "40"),
+            (r#"=AVERAGEIF(C1:C5,">90")"#, "#DIV/0!"),
+            ("=AVERAGEIF(C1:C5)", "#ERROR!"),
+            (r#"=AVERAGEIFS(C1:C5,A1:A5,"Ben",B1:B5,"N")"#, "20"),
+            (r#"=MINIFS(C1:C5,A1:A5,"Ben")"#, "20"),
+            (r#"=MINIFS(C1:C5,A1:A5,"Zed")"#, "0"),
+            (r#"=MAXIFS(C1:C5,A1:A5,"Ben")"#, "50"),
+            (r#"=MAXIFS(C1:C5,A1:A5,"Zed")"#, "0"),
+        ],
+    );
+}
+
+/// As `countif_matches_each_list_value_like_a_single_criterion`, for all six.
+#[test]
+fn ifs_functions_match_each_list_value_like_a_single_criterion() {
+    let mut model = new_empty_model();
+    let data = [
+        "1", "2", "3", "3", "abc", "TRUE", "", "#N/A", "'*", "7/4/2026", "0",
+    ];
+    for (row, value) in data.iter().enumerate() {
+        model._set(&format!("A{}", row + 1), value);
+        model._set(&format!("B{}", row + 1), &format!("{}", 1 << row));
+    }
+    let criteria = [
+        ">2",
+        "<>3",
+        "3",
+        "a*",
+        "TRUE",
+        "",
+        "=",
+        "#N/A",
+        "~*",
+        ">7/3/2026",
+        "7/4/2026",
+        "<>",
+        "0",
+    ];
+    let last = criteria.len();
+    for (row, criterion) in criteria.iter().enumerate() {
+        model._set(&format!("D{}", row + 1), criterion);
+    }
+    let functions = [
+        "COUNTIFS(A1:A11,#)",
+        "COUNTIFS(A:A,#)",
+        "SUMIFS(B1:B11,A1:A11,#)",
+        "SUMIFS(B:B,A:A,#)",
+        "AVERAGEIF(A1:A11,#,B1:B11)",
+        "AVERAGEIF(A:A,#)",
+        "AVERAGEIFS(B1:B11,A1:A11,#)",
+        "MINIFS(B1:B11,A1:A11,#)",
+        "MAXIFS(B1:B11,A1:A11,#)",
+    ];
+    // Each function has two columns: one formula per row, then the list.
+    for (index, function) in functions.iter().enumerate() {
+        let column = 10 + 2 * index as i32;
+        for row in 1..=last {
+            let formula = format!("={}", function.replace('#', &format!("D{row}")));
+            model
+                .set_user_input(0, row as i32, column, formula)
+                .unwrap();
+        }
+        let list = format!("={}", function.replace('#', &format!("D1:D{last}")));
+        model.set_user_input(0, 1, column + 1, list).unwrap();
+    }
+    model.evaluate();
+    for (index, function) in functions.iter().enumerate() {
+        let column = 10 + 2 * index as i32;
+        assert_eq!(
+            block(&model, (1, column), last as i32, 1),
+            block(&model, (1, column + 1), last as i32, 1),
+            "{function}"
+        );
+    }
+}
+
+#[test]
+fn whole_columns_can_be_the_lists() {
+    let mut model = sales_model();
+    model._set(
+        "E1",
+        r#"=SUMPRODUCT((A:A<>"")*SUMIFS(C:C,A:A,A:A,B:B,B:B))"#,
+    );
+    model._set("E2", r#"=SUMPRODUCT((A:A<>"")*COUNTIFS(A:A,A:A,B:B,"S"))"#);
+    // A whole column with a whole row is too many results to hold.
+    model._set("E3", "=SUMIFS(C:C,A:A,A:A,B:B,9:9)");
+    model.evaluate();
+    assert_eq!(model._get_text("E3"), "#SPILL!");
+    assert_eq!(model._get_text("E1"), "150");
+    assert_eq!(model._get_text("E2"), "5");
+}

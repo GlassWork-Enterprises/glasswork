@@ -2972,6 +2972,72 @@ fn a_saved_array_range_grows_with_its_formula_and_is_otherwise_kept() {
     evict_session(&reopened);
 }
 
+/// SUMIFS over lists fills a block of cells, which the file declares as one
+/// array formula. A criterion that is one named cell stays an ordinary formula.
+#[test]
+fn sumifs_over_lists_is_saved_as_one_array_formula() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("lists.xlsx");
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet().set_name("Data").unwrap();
+    for (row, (name, region, amount)) in [
+        ("Ana", "N", 10.0),
+        ("Ben", "N", 20.0),
+        ("Ana", "S", 30.0),
+        ("Cy", "S", 40.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let row = row as u32;
+        sheet.write_string(row, 0, name).unwrap();
+        sheet.write_string(row, 1, region).unwrap();
+        sheet.write_number(row, 2, amount).unwrap();
+    }
+    workbook.define_name("Who", "=Data!$A$1").unwrap();
+    workbook.save(&source).unwrap();
+
+    let model_id = import(dir.path(), &source);
+    let grid = r#"SUMIFS(C1:C4,A1:A4,{"Ana","Ben","Cy"},B1:B4,{"N";"S"})"#;
+    apply(
+        &model_id,
+        vec![set_cells(
+            "Data",
+            vec![
+                formula("E1", &format!("={grid}")),
+                formula("E4", "=SUMIFS(C1:C4,A1:A4,Who)"),
+            ],
+        )],
+    );
+    let cells = ["E1", "F1", "G1", "E2", "F2", "G2", "E4"];
+    assert_eq!(
+        shown(&model_id, &cells),
+        ["10", "20", "0", "30", "0", "40", "40"]
+    );
+    let saved = dir.path().join("lists-saved.xlsx");
+    export(&model_id, &saved);
+    evict_session(&model_id);
+    let sheet_xml = part(&saved, "xl/worksheets/sheet1.xml");
+    let written = grid.replace('"', "&quot;");
+    assert!(
+        cell_xml(&sheet_xml, "E1").contains(&format!(r#"<f t="array" ref="E1:G2">{written}</f>"#)),
+        "{sheet_xml}"
+    );
+    assert!(
+        cell_xml(&sheet_xml, "E4").contains("<f>SUMIFS(C1:C4,A1:A4,Who)</f>"),
+        "{sheet_xml}"
+    );
+
+    let reopened = import(&dir.path().join("reopen"), &saved);
+    apply(&reopened, vec![set_cells("Data", vec![text("C2", "25")])]);
+    assert_eq!(
+        shown(&reopened, &cells),
+        ["10", "25", "0", "30", "0", "40", "40"],
+        "reopened"
+    );
+    evict_session(&reopened);
+}
+
 /// A function newer than the original file format is saved with the prefix
 /// a file needs, by both writers. Saved as it is read, Excel shows #NAME?.
 #[test]
