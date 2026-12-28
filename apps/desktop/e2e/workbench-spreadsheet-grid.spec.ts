@@ -756,6 +756,8 @@ test.describe('Workbench spreadsheet live grid', () => {
           snapshotId: 'mock-snapshot-0', ledgerSeq: 0,
           sheetIndex: 0, sheetName: 'Sheet1', sheetNames: ['Sheet1'],
           sheetTabColors: [{ sheetName: 'Sheet1', color: null }],
+          sheetFreezePanes: (window as any).__TAURI_MOCK_SPREADSHEET_STATE__().sheets
+            .map((sheet: any) => ({ sheetName: sheet.name, rows: 0, columns: 0, ...sheet.freezePanes })),
           totalRows: 60, totalCols: 12, colWidths: [], rowHeights: [],
           ...range, cells: range.rowStart === 1 && range.colStart === 1
             ? [{ r: 1, c: 1, v: '101', t: 'n' }] : [],
@@ -814,6 +816,8 @@ test.describe('Workbench spreadsheet live grid', () => {
           snapshotId: 'mock-snapshot-0', ledgerSeq: 0,
           sheetIndex: 0, sheetName: 'Sheet1', sheetNames: ['Sheet1'],
           sheetTabColors: [{ sheetName: 'Sheet1', color: null }],
+          sheetFreezePanes: (window as any).__TAURI_MOCK_SPREADSHEET_STATE__().sheets
+            .map((sheet: any) => ({ sheetName: sheet.name, rows: 0, columns: 0, ...sheet.freezePanes })),
           totalRows: 60, totalCols: 12, colWidths: [], rowHeights: [],
           ...range, cells: [],
         };

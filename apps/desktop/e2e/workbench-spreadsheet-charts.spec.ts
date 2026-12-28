@@ -42,6 +42,10 @@ async function applyOperations(page: Page, operations: unknown[]) {
 test.describe('Workbench spreadsheet chart cards', () => {
   test.beforeEach(async ({ page }) => {
     await bypassOnboarding(page);
+    // Matches the imported sheet's frozenColumns below.
+    await page.addInitScript(() => {
+      (window as any).__TAURI_MOCK_FREEZE_PANES__ = { rows: 0, columns: 1 };
+    });
     await installTauriMock(page, {
       defaults: {
         // Inline literals — handlers are serialized via toString() and must

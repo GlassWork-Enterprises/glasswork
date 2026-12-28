@@ -3666,6 +3666,11 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
             cells,
             colWidths: {} as Record<number, number>,
             rowHeights: {} as Record<number, number>,
+            // A spec whose workbook was imported with frozen panes sets this
+            // to the same rows and columns: the host reports them as well.
+            freezePanes: (window as any).__TAURI_MOCK_FREEZE_PANES__ as
+              | { rows: number; columns: number }
+              | undefined,
           },
         ],
         // Chart state (camelCase, the spreadsheet_charts_list shape).
