@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. COUNTIF counts once for each value in a list
+// of criteria. See ../../../PATCHES.md (patch 21). Redistributed under the MIT
+// license, elected from upstream's "MIT OR Apache-2.0" offer.
+
 use crate::constants::{LAST_COLUMN, LAST_ROW};
 use crate::expressions::types::CellReferenceIndex;
 use crate::functions::util::build_criteria;
@@ -28,12 +33,53 @@ fn array_node_to_calc_result(node: &ArrayNode, cell: CellReferenceIndex) -> Calc
 }
 
 impl<'a> Model<'a> {
+    /// COUNTIF(range, criterion). A range or array criterion gives one count for
+    /// each of its elements, in its shape, as SUMIF does (GlassWork patch 21).
     pub(crate) fn fn_countif(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        if args.len() == 2 {
-            let arguments = vec![args[0].clone(), args[1].clone()];
-            self.fn_countifs(&arguments, cell)
-        } else {
-            CalcResult::new_args_number_error(cell)
+        if args.len() != 2 {
+            return CalcResult::new_args_number_error(cell);
+        }
+        let criteria = self.evaluate_node_in_context(&args[1], cell);
+        let range = match self.node_to_range(&args[0], cell) {
+            Ok(range) => [range],
+            Err(error) => return error,
+        };
+        if !matches!(criteria, CalcResult::Range { .. } | CalcResult::Array(_)) {
+            let criterion = [build_criteria(&criteria, self.locale)];
+            return self.count_ifs(&range, &criterion, cell);
+        }
+        let criteria = match self.criteria_grid(criteria, cell) {
+            Ok(grid) => grid,
+            Err(error) => return error,
+        };
+        // A whole-column list is mostly blanks, which all have the same count.
+        let mut blank_count = None;
+        let mut output = Vec::with_capacity(criteria.len());
+        for criteria_row in &criteria {
+            let mut row = Vec::with_capacity(criteria_row.len());
+            for criterion in criteria_row {
+                let is_blank = matches!(criterion, CalcResult::EmptyCell);
+                let count = match blank_count {
+                    Some(count) if is_blank => count,
+                    _ => {
+                        let fn_criteria = [build_criteria(criterion, self.locale)];
+                        match self.count_ifs(&range, &fn_criteria, cell) {
+                            CalcResult::Number(count) => count,
+                            error => return error,
+                        }
+                    }
+                };
+                if is_blank {
+                    blank_count = Some(count);
+                }
+                row.push(ArrayNode::Number(count));
+            }
+            output.push(row);
+        }
+        match output.as_slice() {
+            // A list of one value is that value.
+            [row] if row.len() == 1 => array_node_to_calc_result(&row[0], cell),
+            _ => CalcResult::Array(output),
         }
     }
 
@@ -91,7 +137,17 @@ impl<'a> Model<'a> {
         for criterion in criteria.iter() {
             fn_criteria.push(build_criteria(criterion, self.locale));
         }
+        self.count_ifs(ranges, &fn_criteria, cell)
+    }
 
+    /// Counts the positions where every range meets its criterion. `ranges` and
+    /// `fn_criteria` are parallel and not empty.
+    fn count_ifs(
+        &mut self,
+        ranges: &[Range],
+        fn_criteria: &[Criterion<'_>],
+        cell: CellReferenceIndex,
+    ) -> CalcResult {
         let mut total = 0.0;
         let first_range = &ranges[0];
         let left_row = first_range.left.row;
@@ -148,10 +204,8 @@ impl<'a> Model<'a> {
                     break;
                 }
                 let mut is_true = true;
-                for case_index in 0..case_count {
+                for (range, fn_criterion) in ranges.iter().zip(fn_criteria.iter()) {
                     // We check if value in range n meets criterion n
-                    let range = &ranges[case_index];
-                    let fn_criterion = &fn_criteria[case_index];
                     let value = self.evaluate_cell(CellReferenceIndex {
                         sheet: range.left.sheet,
                         row: range.left.row + row - first_range.left.row,
@@ -352,6 +406,47 @@ impl<'a> Model<'a> {
         }
     }
 
+    /// The elements of a range or array criterion, as a 2-D grid of single values.
+    fn criteria_grid(
+        &mut self,
+        criteria: CalcResult,
+        cell: CellReferenceIndex,
+    ) -> Result<Vec<Vec<CalcResult>>, CalcResult> {
+        match criteria {
+            CalcResult::Range { left, right } => {
+                if left.sheet != right.sheet {
+                    return Err(CalcResult::new_error(
+                        Error::VALUE,
+                        cell,
+                        "Ranges are in different sheets".to_string(),
+                    ));
+                }
+                let mut grid = Vec::new();
+                for row in left.row..=right.row {
+                    let mut values = Vec::new();
+                    for column in left.column..=right.column {
+                        values.push(self.evaluate_cell(CellReferenceIndex {
+                            sheet: left.sheet,
+                            row,
+                            column,
+                        }));
+                    }
+                    grid.push(values);
+                }
+                Ok(grid)
+            }
+            CalcResult::Array(array) => Ok(array
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|node| array_node_to_calc_result(node, cell))
+                        .collect()
+                })
+                .collect()),
+            single => Ok(vec![vec![single]]),
+        }
+    }
+
     /// SUMIF where the `criteria` argument may be a single value, a range or an
     /// array. A scalar criterion yields a single sum; a range or array criterion
     /// spills one sum per criterion element, preserving the criteria's shape.
@@ -362,46 +457,17 @@ impl<'a> Model<'a> {
         sum_range: &Node,
         cell: CellReferenceIndex,
     ) -> CalcResult {
-        // Collect the criteria into a 2-D grid of scalar values. A scalar
-        // criterion takes the ordinary (non-spilling) SUMIFS path.
-        let criteria_grid: Vec<Vec<CalcResult>> = match self
-            .evaluate_node_in_context(criteria, cell)
-        {
-            CalcResult::Range { left, right } => {
-                if left.sheet != right.sheet {
-                    return CalcResult::new_error(
-                        Error::VALUE,
-                        cell,
-                        "Ranges are in different sheets".to_string(),
-                    );
-                }
-                let mut grid = Vec::new();
-                for r in left.row..=right.row {
-                    let mut row = Vec::new();
-                    for c in left.column..=right.column {
-                        row.push(self.evaluate_cell(CellReferenceIndex {
-                            sheet: left.sheet,
-                            row: r,
-                            column: c,
-                        }));
-                    }
-                    grid.push(row);
-                }
-                grid
-            }
-            CalcResult::Array(array) => array
-                .iter()
-                .map(|row| {
-                    row.iter()
-                        .map(|node| array_node_to_calc_result(node, cell))
-                        .collect()
-                })
-                .collect(),
+        let criteria = match self.evaluate_node_in_context(criteria, cell) {
+            list @ (CalcResult::Range { .. } | CalcResult::Array(_)) => list,
             _ => {
                 // Single criterion: delegate to SUMIFS, which returns a scalar.
                 let arguments = vec![sum_range.clone(), criteria_range.clone(), criteria.clone()];
                 return self.fn_sumifs(&arguments, cell);
             }
+        };
+        let criteria_grid = match self.criteria_grid(criteria, cell) {
+            Ok(grid) => grid,
+            Err(error) => return error,
         };
 
         // Range/array criteria: resolve the ranges once, then compute one sum

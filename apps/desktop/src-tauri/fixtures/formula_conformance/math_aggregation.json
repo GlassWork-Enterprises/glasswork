@@ -161,6 +161,24 @@
     "known_fail": false
   },
   {
+    "name": "countif_list_of_criteria",
+    "cells": {
+      "A1": "Ana",
+      "A2": "Ben",
+      "A3": "Ana",
+      "A4": "Cy",
+      "B1": "=SUMPRODUCT(COUNTIF(A1:A4,A1:A4))"
+    },
+    "expect": {
+      "cell": "B1",
+      "value": {
+        "kind": "number",
+        "value": 6.0
+      }
+    },
+    "known_fail": false
+  },
+  {
     "name": "countifs_two_criteria",
     "cells": {
       "A1": "1",

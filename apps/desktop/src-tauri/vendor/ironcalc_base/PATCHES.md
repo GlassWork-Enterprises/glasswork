@@ -234,6 +234,17 @@ patches 7, 13, 14 and later ones by both.
     (`move_formula.rs`, which the host does not use) still loses some
     parentheses, as upstream does.
 
+21. **COUNTIF with a list of criteria** (`src/functions/statistical/if_ifs.rs`,
+    `src/expressions/parser/static_analysis.rs`). Upstream turned a range or
+    array criterion into one that matches nothing, so
+    `SUMPRODUCT(COUNTIF(A1:D1,A1:D1))` and `SUM(COUNTIF(A1:D1,{"a","b"}))` were
+    0, with no error. COUNTIF now gives one count for each value in the list, in
+    the list's shape, and spills when it stands alone in a cell, as upstream's
+    SUMIF does; both read the list through `Model::criteria_grid`. A list of one
+    value gives one number, and a single criterion is counted as before.
+    COUNTIFS, SUMIFS, AVERAGEIF, AVERAGEIFS, MINIFS and MAXIFS still match
+    nothing when given a list and are unpatched.
+
 Prefer upstreaming each patch and removing it from this fork when a
 compatible release contains the behavior.
 
@@ -249,6 +260,7 @@ notice at its top, or when a listed file no longer differs.
 - `src/new_empty.rs` — patch 19.
 - `src/functions/math_and_trigonometry/sumproduct.rs` — patch 19.
 - `src/functions/lookup_and_reference/mod.rs` — patch 19.
+- `src/functions/statistical/if_ifs.rs` — patch 21.
 - `src/functions/util.rs` — patch 8 and its unit regressions.
 - `src/functions/financial/financial_util.rs` — patch 11 and its unit regressions; retains the earlier IRR invalid-root guard.
 - `src/expressions/utils/mod.rs` — patch 3, plus unit assertions.
@@ -283,7 +295,7 @@ notice at its top, or when a listed file no longer differs.
 - `src/test/test_formula_semantics.rs` — added: tests from patch 15 on.
 - `src/test/test_operator_semantics.rs` — added: tests for patches 13 and 14.
 - `src/test/mod.rs` — registers them.
-- `src/expressions/parser/static_analysis.rs` — patches 10 and 20.
+- `src/expressions/parser/static_analysis.rs` — patches 10, 20 and 21.
 - `src/test/test_actions.rs` — tests for patch 7; upstream's
   `test_delete_columns` FIXME now asserts Excel's `SUM(D4:K4)`.
 - `src/test/test_sheets.rs` — test for patch 3.
