@@ -2628,13 +2628,25 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   // apply/undo/redo — matching the backend contract in
   // src-tauri/src/spreadsheet/ (one event per batch; refetch:true with
   // empty sheets when a batch changes more than 2000 cells).
-  spreadsheet_apply_operations: (args) => {
+  // A spec that sets __TAURI_MOCK_SLOW_APPLY_MS__ gets the host's timing and
+  // its revision check: an edit drafted before another one landed is refused.
+  spreadsheet_apply_operations: async (args) => {
     const request = (args as { request: Record<string, unknown> }).request as {
       modelId: string;
       actor: string;
       operations: any[];
+      expectedLedgerSeq: number;
     };
     const state = (window as any).__TAURI_MOCK_SPREADSHEET_STATE__();
+    const slow = (window as any).__TAURI_MOCK_SLOW_APPLY_MS__ as number | undefined;
+    if (slow !== undefined) {
+      await new Promise((resolve) => setTimeout(resolve, slow));
+      if (request.expectedLedgerSeq !== state.sequence) {
+        throw new Error(
+          `SPREADSHEET_REVISION_CONFLICT: expected ${request.expectedLedgerSeq}, current ${state.sequence}`
+        );
+      }
+    }
     state.changeBatches = state.changeBatches ?? [];
     const parseRef = (window as any).__TAURI_MOCK_SPREADSHEET_PARSE_REF__;
     const inverse: any[] = [];

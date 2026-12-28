@@ -86,7 +86,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { openSpreadsheetWorkbook } from '@/lib/spreadsheetWorkbook';
+import { openSpreadsheetWorkbook, spreadsheetEditError } from '@/lib/spreadsheetWorkbook';
 import { macSpreadsheetClipboard } from '@/lib/spreadsheetClipboard';
 import {
   CHART_MAX_INFERRED_SERIES,
@@ -747,6 +747,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     showDependents
   );
   revisionConflictRefreshRef.current = modelGrid.refresh;
+  /** The workbook state an edit that starts now is based on: what the view
+   *  shows or, while it is read again after this user's own edit, that edit. */
+  const editRevision = () => modelGrid.revision ?? workbook?.ownRevision ?? null;
   const modelActive = modelGrid.active;
   // Sheet tabs: the event-driven live list is authoritative once present
   // (agent add/rename/delete-sheet ops); the import snapshot only seeds it.
@@ -1821,7 +1824,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     };
     if (!editOriginRef.current) {
       editOriginRef.current = {
-        revision: modelGrid.revision,
+        revision: editRevision(),
         sheetName: modelSheetName,
         cell: selectedCell,
         initialValue: cellContentFor(selectedCell),
@@ -1888,7 +1891,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     cellDraftLiveRef.current = nextValue;
     setFormula(nextValue);
     setCellDraft(nextValue);
-    editOriginRef.current = { revision: modelGrid.revision, sheetName: modelSheetName, cell, initialValue: nextValue };
+    editOriginRef.current = { revision: editRevision(), sheetName: modelSheetName, cell, initialValue: nextValue };
     crossSheetPointingRef.current = false;
     setCrossSheetPointing(false);
     setCrossSheetTargetChosen(false);
@@ -1937,7 +1940,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     const committedValue = editModeLiveRef.current !== null
       ? cellDraftLiveRef.current
       : value;
-    void commitSpreadsheetCellEditAsync(targetCell, committedValue, move === null, targetSheet, origin?.revision ?? modelGrid.revision);
+    void commitSpreadsheetCellEditAsync(targetCell, committedValue, move === null, targetSheet, origin?.revision ?? editRevision());
     crossSheetPointingRef.current = false;
     setCrossSheetPointing(false);
     setCrossSheetTargetChosen(false);
@@ -1992,11 +1995,10 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     value = cellDraft,
     syncBar = true,
     targetSheet = editOriginRef.current?.sheetName ?? modelSheetName,
-    expectedRevision = editOriginRef.current?.revision ?? modelGrid.revision
-  ) => {
+    expectedRevision = editOriginRef.current?.revision ?? editRevision()
+  ): Promise<boolean> => {
     if (modelActive) {
-      await commitModelCellEdit(cell, value, syncBar, targetSheet, expectedRevision);
-      return;
+      return commitModelCellEdit(cell, value, syncBar, targetSheet, expectedRevision);
     }
     // Unclosed formula drafts auto-close on commit ("=SUM(B3" -> "=SUM(B3)"),
     // as in Excel — an unbalanced formula would evaluate to #ERROR!.
@@ -2018,8 +2020,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       displayValue,
       formulaValue
     );
-    if (!importModel) return;
-    onCellCommit({ cell, sheetName: targetSheet, formula: formulaValue, importModel });
+    if (importModel) onCellCommit({ cell, sheetName: targetSheet, formula: formulaValue, importModel });
+    return true;
   };
 
   /** Apply an op batch to the linked model as the user; errors surface as toasts.
@@ -2028,7 +2030,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
   const applyModelOperations = async (
     operations: SpreadsheetOperation[],
     pendingCells: string[] = [],
-    expectedRevision = modelGrid.revision
+    expectedRevision = editRevision()
   ): Promise<boolean> => {
     if (!modelId) return false;
     updatePendingModelOps(1);
@@ -2060,7 +2062,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       recordToPaint('sheet', { interaction: 'edit', started, stages: { applyMs } });
       return true;
     } catch (error) {
-      showError(error instanceof Error ? error : new Error(String(error)), 'Spreadsheet edit failed');
+      showError(spreadsheetEditError(error), 'Spreadsheet edit failed');
       return false;
     } finally {
       for (const marker of pendingMarkers) {
@@ -2104,7 +2106,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       // Allocate SheetN from the canonical live workbook while applying the
       // insert. A session import snapshot may predate an earlier successful
       // insert and is deliberately not allowed to mint the name.
-      const response = await workbook!.addSheet(activeIndex >= 0 ? activeIndex : undefined, modelGrid.revision);
+      const response = await workbook!.addSheet(activeIndex >= 0 ? activeIndex : undefined, editRevision());
       setPendingSheetSelectionName(response.sheetName);
       modelGrid.applyAuthoritativeSheetState(
         response.apply.sheetNames,
@@ -2224,7 +2226,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       updatePendingModelOps(1);
       try {
         const response = await workbook!.transferSheet({
-          sourceRevision: modelGrid.revision,
+          sourceRevision: editRevision(),
           targetModelId,
           sourceSheetName: sheetName,
           targetIndex: targetIndex < 0 ? null : targetIndex,
@@ -2781,8 +2783,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     value: string,
     syncBar = true,
     targetSheet = modelSheetName,
-    expectedRevision = modelGrid.revision
-  ) => {
+    expectedRevision = editRevision()
+  ): Promise<boolean> => {
     const normalized = normalizeCellRef(cell);
     // Unclosed formula drafts auto-close on commit ("=SUM(B3" -> "=SUM(B3)"),
     // as in Excel — an unbalanced formula would evaluate to #ERROR!.
@@ -2795,7 +2797,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       (formulaValue ?? value) === cellContentFor(normalized)
     ) {
       setEditMode(null);
-      return;
+      return true;
     }
     setClipboard(null); // any edit drops the cut/copy marquee (Excel)
     const edit: SpreadsheetCellEdit = { cell_ref: normalized };
@@ -2857,12 +2859,18 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     ], [], expectedRevision);
     if (!applied) {
       optimisticEdit.rollback();
+      // The user may be typing in another cell by now. Reopening this one
+      // would put those keys here, so leave them and name what was lost.
+      if (editModeLiveRef.current !== null || crossSheetPointingRef.current) {
+        showError(new Error(`"${formulaValue ?? value}" was not saved in ${normalized}. Enter it again.`), 'Entry not saved');
+        return false;
+      }
       // Reopen the editor on the failed cell (selection may have moved on).
       if (committedPos) setSelection(collapseTo(committedPos));
       setFormula(formulaValue ?? value);
       setCellDraft(formulaValue ?? value);
       setEditMode('edit');
-      return;
+      return false;
     }
     optimisticEdit.settle();
     // Arm repeat (Cmd+Y) with the committed content: it replays into the
@@ -2873,11 +2881,12 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       origin: normalized,
     });
     const currentImportModel = session.importModel;
-    if (!currentImportModel) return;
+    if (!currentImportModel) return true;
     const importModel =
       updateImportedSpreadsheetCell(currentImportModel, targetSheet, normalized, value, formulaValue) ??
       currentImportModel;
     onCellCommit({ cell: normalized, sheetName: targetSheet, formula: formulaValue, importModel });
+    return true;
   };
 
   // Copy/cut the selected RANGE: TSV to the system clipboard (best effort)
@@ -3692,7 +3701,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     setPendingHistoryCell(selectedCell);
     updatePendingModelOps(1);
     try {
-      const response = await workbook!.undo(modelGrid.revision);
+      const response = await workbook!.undo(editRevision());
       if (Array.isArray(response.sheetNames)) {
         modelGrid.applyAuthoritativeSheetState(
           response.sheetNames,
@@ -3706,7 +3715,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       // instead of stacking a column of "Nothing to undo".
       if (/nothing to undo/i.test(message))
         showInfo('Nothing to undo', undefined, { id: 'spreadsheet-history-empty' });
-      else showError(new Error(message), 'Undo failed');
+      else showError(spreadsheetEditError(error), 'Undo failed');
     } finally {
       updatePendingModelOps(-1);
       setPendingHistoryCell(null);
@@ -3718,7 +3727,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     setPendingHistoryCell(selectedCell);
     updatePendingModelOps(1);
     try {
-      const response = await workbook!.redo(modelGrid.revision);
+      const response = await workbook!.redo(editRevision());
       if (Array.isArray(response.sheetNames)) {
         modelGrid.applyAuthoritativeSheetState(
           response.sheetNames,
@@ -3730,7 +3739,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       const message = error instanceof Error ? error.message : String(error);
       if (/nothing to redo/i.test(message))
         showInfo('Nothing to redo', undefined, { id: 'spreadsheet-history-empty' });
-      else showError(new Error(message), 'Redo failed');
+      else showError(spreadsheetEditError(error), 'Redo failed');
     } finally {
       updatePendingModelOps(-1);
       setPendingHistoryCell(null);
@@ -3808,7 +3817,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     setPendingHistoryCell(selectedCell);
     updatePendingModelOps(1);
     try {
-      const response = await workbook!.redo(modelGrid.revision);
+      const response = await workbook!.redo(editRevision());
       if (Array.isArray(response.sheetNames)) {
         modelGrid.applyAuthoritativeSheetState(
           response.sheetNames,
@@ -3820,7 +3829,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (!/nothing to redo/i.test(message)) {
-        showError(new Error(message), 'Redo failed');
+        showError(spreadsheetEditError(error), 'Redo failed');
         return;
       }
     } finally {
@@ -4567,7 +4576,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
                 formulaBarCancelRef.current = false;
                 if (!editOriginRef.current) {
                   editOriginRef.current = {
-                    revision: modelGrid.revision,
+                    revision: editRevision(),
                     sheetName: modelSheetName,
                     cell: selectedCell,
                     initialValue: cellContentFor(selectedCell),

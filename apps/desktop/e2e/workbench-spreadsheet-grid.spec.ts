@@ -4525,6 +4525,26 @@ test.describe('Workbench spreadsheet live grid', () => {
     );
   });
 
+  test('entries typed faster than they save each land in their own cell', async ({ page }) => {
+    const main = await openSpreadsheetGrid(page);
+    await page.evaluate(() => {
+      (window as any).__TAURI_MOCK_SLOW_APPLY_MS__ = 120;
+    });
+    await cell(main, 'B2').click();
+    for (const entry of ['Rent', '1200', '1250', '1300']) {
+      await page.keyboard.type(entry);
+      await page.keyboard.press('Tab');
+    }
+    for (const [ref, value] of [['B2', 'Rent'], ['C2', '1200'], ['D2', '1250'], ['E2', '1300']]) {
+      await expect(cell(main, ref)).toHaveText(value);
+    }
+    await expect.poll(async () => (await applyOperationCalls(page)).length).toBe(4);
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__TAURI_MOCK_SPREADSHEET_STATE__().sequence))
+      .toBe(4);
+    await expect(page.getByText('Spreadsheet edit failed')).toHaveCount(0);
+  });
+
   test('export leaves the grid alone: the toast is the only surface', async ({ page }) => {
     const main = await openSpreadsheetGrid(page);
     await mockTauriCommand(page, 'artifact_mode_export', () => ({
