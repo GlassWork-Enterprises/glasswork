@@ -239,6 +239,211 @@
     "known_fail": false
   },
   {
+    "name": "countifs_list_of_criteria",
+    "cells": {
+      "A1": "Ana",
+      "A2": "Ben",
+      "A3": "Ana",
+      "A4": "Cy",
+      "B1": "N",
+      "B2": "N",
+      "B3": "S",
+      "B4": "S",
+      "C1": "10",
+      "C2": "20",
+      "C3": "30",
+      "C4": "40",
+      "E1": "=SUM(COUNTIFS(A1:A4,{\"Ana\",\"Cy\"},B1:B4,\"S\"))"
+    },
+    "expect": {
+      "cell": "E1",
+      "value": {
+        "kind": "number",
+        "value": 2.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "countifs_two_lists_in_pairs",
+    "cells": {
+      "A1": "Ana",
+      "A2": "Ben",
+      "A3": "Ana",
+      "A4": "Cy",
+      "B1": "N",
+      "B2": "N",
+      "B3": "S",
+      "B4": "S",
+      "C1": "10",
+      "C2": "20",
+      "C3": "30",
+      "C4": "40",
+      "E1": "=SUMPRODUCT(COUNTIFS(A1:A4,A1:A4,B1:B4,B1:B4))"
+    },
+    "expect": {
+      "cell": "E1",
+      "value": {
+        "kind": "number",
+        "value": 4.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "sumifs_row_list_with_column_list",
+    "cells": {
+      "A1": "Ana",
+      "A2": "Ben",
+      "A3": "Ana",
+      "A4": "Cy",
+      "B1": "N",
+      "B2": "N",
+      "B3": "S",
+      "B4": "S",
+      "C1": "10",
+      "C2": "20",
+      "C3": "30",
+      "C4": "40",
+      "E1": "=SUMIFS(C1:C4,A1:A4,{\"Ana\",\"Ben\"},B1:B4,{\"N\";\"S\"})"
+    },
+    "expect": {
+      "cell": "E2",
+      "value": {
+        "kind": "number",
+        "value": 30.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "averageif_list_of_criteria",
+    "cells": {
+      "A1": "Ana",
+      "A2": "Ben",
+      "A3": "Ana",
+      "A4": "Cy",
+      "B1": "N",
+      "B2": "N",
+      "B3": "S",
+      "B4": "S",
+      "C1": "10",
+      "C2": "20",
+      "C3": "30",
+      "C4": "40",
+      "E1": "=SUM(AVERAGEIF(A1:A4,{\"Ana\",\"Cy\"},C1:C4))"
+    },
+    "expect": {
+      "cell": "E1",
+      "value": {
+        "kind": "number",
+        "value": 60.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "averageifs_list_value_without_match",
+    "cells": {
+      "A1": "Ana",
+      "A2": "Ben",
+      "A3": "Ana",
+      "A4": "Cy",
+      "B1": "N",
+      "B2": "N",
+      "B3": "S",
+      "B4": "S",
+      "C1": "10",
+      "C2": "20",
+      "C3": "30",
+      "C4": "40",
+      "E1": "=AVERAGEIFS(C1:C4,A1:A4,{\"Ana\",\"Zed\",\"Cy\"})"
+    },
+    "expect": {
+      "cell": "F1",
+      "error": "#DIV/0!"
+    },
+    "known_fail": false
+  },
+  {
+    "name": "averageifs_list_value_beside_one_without_match",
+    "cells": {
+      "A1": "Ana",
+      "A2": "Ben",
+      "A3": "Ana",
+      "A4": "Cy",
+      "B1": "N",
+      "B2": "N",
+      "B3": "S",
+      "B4": "S",
+      "C1": "10",
+      "C2": "20",
+      "C3": "30",
+      "C4": "40",
+      "E1": "=AVERAGEIFS(C1:C4,A1:A4,{\"Ana\",\"Zed\",\"Cy\"})"
+    },
+    "expect": {
+      "cell": "G1",
+      "value": {
+        "kind": "number",
+        "value": 40.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "minifs_list_of_criteria",
+    "cells": {
+      "A1": "Ana",
+      "A2": "Ben",
+      "A3": "Ana",
+      "A4": "Cy",
+      "B1": "N",
+      "B2": "N",
+      "B3": "S",
+      "B4": "S",
+      "C1": "10",
+      "C2": "20",
+      "C3": "30",
+      "C4": "40",
+      "E1": "=SUM(MINIFS(C1:C4,A1:A4,{\"Ana\",\"Zed\",\"Cy\"}))"
+    },
+    "expect": {
+      "cell": "E1",
+      "value": {
+        "kind": "number",
+        "value": 50.0
+      }
+    },
+    "known_fail": false
+  },
+  {
+    "name": "maxifs_list_of_criteria",
+    "cells": {
+      "A1": "Ana",
+      "A2": "Ben",
+      "A3": "Ana",
+      "A4": "Cy",
+      "B1": "N",
+      "B2": "N",
+      "B3": "S",
+      "B4": "S",
+      "C1": "10",
+      "C2": "20",
+      "C3": "30",
+      "C4": "40",
+      "E1": "=SUM(MAXIFS(C1:C4,A1:A4,{\"Ana\",\"Zed\",\"Cy\"}))"
+    },
+    "expect": {
+      "cell": "E1",
+      "value": {
+        "kind": "number",
+        "value": 70.0
+      }
+    },
+    "known_fail": false
+  },
+  {
     "name": "round_half_away_from_zero_positive",
     "cells": {
       "A1": "=ROUND(2.5,0)"

@@ -1,8 +1,10 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
-// upstream IronCalc Base 0.8.3. COUNTIF counts once for each value in a list
-// of criteria. See ../../../PATCHES.md (patch 21). Redistributed under the MIT
-// license, elected from upstream's "MIT OR Apache-2.0" offer.
+// upstream IronCalc Base 0.8.3. These functions give one result for each value
+// in a list of criteria. See ../../../PATCHES.md (patches 21 and 22).
+// Redistributed under the MIT license, elected from upstream's
+// "MIT OR Apache-2.0" offer.
 
+use crate::arithmetic::bcast_idx;
 use crate::constants::{LAST_COLUMN, LAST_ROW};
 use crate::expressions::types::CellReferenceIndex;
 use crate::functions::util::build_criteria;
@@ -15,6 +17,15 @@ use crate::{
 
 /// A compiled criterion predicate, as returned by `build_criteria`.
 type Criterion<'c> = Box<dyn Fn(&CalcResult) -> bool + 'c>;
+
+/// The numbers whose cells meet every criterion, summed up. SUMIFS, AVERAGEIFS,
+/// MINIFS and MAXIFS each read their result from it.
+pub(crate) struct Matches {
+    pub(crate) sum: f64,
+    count: f64,
+    min: f64,
+    max: f64,
+}
 
 /// Converts a single array element into the equivalent scalar `CalcResult`,
 /// used to feed `build_criteria` from an inline-array criteria argument.
@@ -33,54 +44,12 @@ fn array_node_to_calc_result(node: &ArrayNode, cell: CellReferenceIndex) -> Calc
 }
 
 impl<'a> Model<'a> {
-    /// COUNTIF(range, criterion). A range or array criterion gives one count for
-    /// each of its elements, in its shape, as SUMIF does (GlassWork patch 21).
+    /// COUNTIF(range, criterion): COUNTIFS with one pair.
     pub(crate) fn fn_countif(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
         if args.len() != 2 {
             return CalcResult::new_args_number_error(cell);
         }
-        let criteria = self.evaluate_node_in_context(&args[1], cell);
-        let range = match self.node_to_range(&args[0], cell) {
-            Ok(range) => [range],
-            Err(error) => return error,
-        };
-        if !matches!(criteria, CalcResult::Range { .. } | CalcResult::Array(_)) {
-            let criterion = [build_criteria(&criteria, self.locale)];
-            return self.count_ifs(&range, &criterion, cell);
-        }
-        let criteria = match self.criteria_grid(criteria, cell) {
-            Ok(grid) => grid,
-            Err(error) => return error,
-        };
-        // A whole-column list is mostly blanks, which all have the same count.
-        let mut blank_count = None;
-        let mut output = Vec::with_capacity(criteria.len());
-        for criteria_row in &criteria {
-            let mut row = Vec::with_capacity(criteria_row.len());
-            for criterion in criteria_row {
-                let is_blank = matches!(criterion, CalcResult::EmptyCell);
-                let count = match blank_count {
-                    Some(count) if is_blank => count,
-                    _ => {
-                        let fn_criteria = [build_criteria(criterion, self.locale)];
-                        match self.count_ifs(&range, &fn_criteria, cell) {
-                            CalcResult::Number(count) => count,
-                            error => return error,
-                        }
-                    }
-                };
-                if is_blank {
-                    blank_count = Some(count);
-                }
-                row.push(ArrayNode::Number(count));
-            }
-            output.push(row);
-        }
-        match output.as_slice() {
-            // A list of one value is that value.
-            [row] if row.len() == 1 => array_node_to_calc_result(&row[0], cell),
-            _ => CalcResult::Array(output),
-        }
+        self.fn_countifs(args, cell)
     }
 
     /// AVERAGEIF(criteria_range, criteria, [average_range])
@@ -97,47 +66,114 @@ impl<'a> Model<'a> {
         }
     }
 
-    // FIXME: This function shares a lot of code with apply_ifs. Can we merge them?
     pub(crate) fn fn_countifs(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        let args_count = args.len();
-        if args_count < 2 || !args_count.is_multiple_of(2) {
+        if args.len() < 2 || !args.len().is_multiple_of(2) {
             return CalcResult::new_args_number_error(cell);
         }
+        let (ranges, criteria) = match self.ifs_pairs(args, cell) {
+            Ok(pairs) => pairs,
+            Err(error) => return error,
+        };
+        self.for_each_criteria(criteria, cell, |model, fn_criteria| {
+            model.count_ifs(&ranges, fn_criteria, cell)
+        })
+    }
 
-        let case_count = args_count / 2;
-        // NB: this is a beautiful example of the borrow checker
-        // The order of these two definitions cannot be swapped.
+    /// Evaluates the `range, criterion` pairs of COUNTIFS, SUMIFS and the like.
+    fn ifs_pairs(
+        &mut self,
+        args: &[Node],
+        cell: CellReferenceIndex,
+    ) -> Result<(Vec<Range>, Vec<CalcResult>), CalcResult> {
+        let mut ranges = Vec::new();
         let mut criteria = Vec::new();
-        let mut fn_criteria = Vec::new();
-        let ranges = &mut Vec::new();
-        for case_index in 0..case_count {
-            let criterion = self.evaluate_node_in_context(&args[case_index * 2 + 1], cell);
-            criteria.push(criterion);
-            // NB: We cannot do:
-            // fn_criteria.push(build_criteria(&criterion));
-            // because criterion doesn't live long enough
-            let result = self.evaluate_node_in_context(&args[case_index * 2], cell);
-            if result.is_error() {
-                return result;
+        for [range, criterion] in args.as_chunks::<2>().0 {
+            // NB: criterion might be an error. That's ok
+            criteria.push(self.evaluate_node_in_context(criterion, cell));
+            // TODO test ranges are of the same size as sum_range
+            ranges.push(self.node_to_range(range, cell)?);
+        }
+        Ok((ranges, criteria))
+    }
+
+    /// Runs `evaluate` once for each combination of criteria (GlassWork patch 22).
+    ///
+    /// A criterion that is a range or an array is a list, and the results take
+    /// the lists' shape. Lists combine as arrays do in Excel: those of the same
+    /// shape in pairs, a row with a column as a grid, and a place that a shorter
+    /// list does not reach is `#N/A`.
+    fn for_each_criteria<F>(
+        &mut self,
+        criteria: Vec<CalcResult>,
+        cell: CellReferenceIndex,
+        mut evaluate: F,
+    ) -> CalcResult
+    where
+        F: FnMut(&mut Self, &[Criterion<'_>]) -> CalcResult,
+    {
+        let mut lists = Vec::with_capacity(criteria.len());
+        for criterion in criteria {
+            match self.criteria_grid(criterion, cell) {
+                Ok(list) => lists.push(list),
+                Err(error) => return error,
             }
-            if let CalcResult::Range { left, right } = result {
-                if left.sheet != right.sheet {
-                    return CalcResult::new_error(
-                        Error::VALUE,
-                        cell,
-                        "Ranges are in different sheets".to_string(),
-                    );
+        }
+        let columns_of = |list: &Vec<Vec<CalcResult>>| list.first().map_or(0, Vec::len);
+        let rows = lists.iter().map(Vec::len).max().unwrap_or(0);
+        let columns = lists.iter().map(columns_of).max().unwrap_or(0);
+        let longest = lists.iter().map(|list| list.len() * columns_of(list)).max();
+        if rows * columns > longest.unwrap_or(0).max(LAST_ROW as usize) {
+            // A whole column with a whole row would be 17 billion results.
+            return CalcResult::new_error(Error::SPILL, cell, "Too many results".to_string());
+        }
+
+        // Whole-column lists are mostly blanks, which all have the same result.
+        let mut blank_result = None;
+        let mut output = Vec::with_capacity(rows);
+        for row in 0..rows {
+            let mut output_row = Vec::with_capacity(columns);
+            for column in 0..columns {
+                let combination: Option<Vec<&CalcResult>> = lists
+                    .iter()
+                    .map(|list| {
+                        let values = &list[bcast_idx(list.len(), row)?];
+                        values.get(bcast_idx(values.len(), column)?)
+                    })
+                    .collect();
+                let Some(combination) = combination else {
+                    output_row.push(ArrayNode::Error(Error::NA));
+                    continue;
+                };
+                let is_blank = combination.iter().zip(&lists).all(|(criterion, list)| {
+                    matches!(criterion, CalcResult::EmptyCell)
+                        || (list.len() == 1 && columns_of(list) == 1)
+                });
+                if let (true, Some(result)) = (is_blank, &blank_result) {
+                    output_row.push(ArrayNode::clone(result));
+                    continue;
                 }
-                // TODO test ranges are of the same size as sum_range
-                ranges.push(Range { left, right });
-            } else {
-                return CalcResult::new_error(Error::VALUE, cell, "Expected a range".to_string());
+                let fn_criteria: Vec<Criterion<'_>> = combination
+                    .into_iter()
+                    .map(|criterion| build_criteria(criterion, self.locale))
+                    .collect();
+                let result = evaluate(self, &fn_criteria);
+                if rows == 1 && columns == 1 {
+                    // Single criteria, or lists of one value.
+                    return result;
+                }
+                let result = match result {
+                    CalcResult::Number(value) => ArrayNode::Number(value),
+                    CalcResult::Error { error, .. } => ArrayNode::Error(error),
+                    _ => ArrayNode::Error(Error::ERROR),
+                };
+                if is_blank {
+                    blank_result = Some(result.clone());
+                }
+                output_row.push(result);
             }
+            output.push(output_row);
         }
-        for criterion in criteria.iter() {
-            fn_criteria.push(build_criteria(criterion, self.locale));
-        }
-        self.count_ifs(ranges, &fn_criteria, cell)
+        CalcResult::Array(output)
     }
 
     /// Counts the positions where every range meets its criterion. `ranges` and
@@ -224,80 +260,46 @@ impl<'a> Model<'a> {
         CalcResult::Number(total)
     }
 
-    pub(crate) fn apply_ifs<F>(
+    /// SUMIFS and the functions like it: `result` turns the numbers that meet the
+    /// criteria into the value to show, once for each combination of criteria.
+    pub(crate) fn apply_ifs(
         &mut self,
         args: &[Node],
         cell: CellReferenceIndex,
-        apply: F,
-    ) -> Result<(), CalcResult>
-    where
-        F: FnMut(f64),
-    {
-        let args_count = args.len();
-        if args_count < 3 || args_count.is_multiple_of(2) {
-            return Err(CalcResult::new_args_number_error(cell));
+        result: fn(&Matches) -> Result<f64, Error>,
+    ) -> CalcResult {
+        if args.len() < 3 || args.len().is_multiple_of(2) {
+            return CalcResult::new_args_number_error(cell);
         }
-        let arg_0 = self.evaluate_node_in_context(&args[0], cell);
-        if arg_0.is_error() {
-            return Err(arg_0);
-        }
-        let sum_range = if let CalcResult::Range { left, right } = arg_0 {
-            if left.sheet != right.sheet {
-                return Err(CalcResult::new_error(
-                    Error::VALUE,
-                    cell,
-                    "Ranges are in different sheets".to_string(),
-                ));
-            }
-            Range { left, right }
-        } else {
-            return Err(CalcResult::new_error(
-                Error::VALUE,
-                cell,
-                "Expected a range".to_string(),
-            ));
+        let sum_range = match self.node_to_range(&args[0], cell) {
+            Ok(range) => range,
+            Err(error) => return error,
         };
-
-        let case_count = (args_count - 1) / 2;
-        // NB: this is a beautiful example of the borrow checker
-        // The order of these two definitions cannot be swapped.
-        let mut criteria = Vec::new();
-        let mut fn_criteria = Vec::new();
-        let ranges = &mut Vec::new();
-        for case_index in 1..=case_count {
-            let criterion = self.evaluate_node_in_context(&args[case_index * 2], cell);
-            // NB: criterion might be an error. That's ok
-            criteria.push(criterion);
-            // NB: We cannot do:
-            // fn_criteria.push(build_criteria(&criterion));
-            // because criterion doesn't live long enough
-            let result = self.evaluate_node_in_context(&args[case_index * 2 - 1], cell);
-            if result.is_error() {
-                return Err(result);
+        let (ranges, criteria) = match self.ifs_pairs(&args[1..], cell) {
+            Ok(pairs) => pairs,
+            Err(error) => return error,
+        };
+        self.for_each_criteria(criteria, cell, |model, fn_criteria| {
+            let mut matches = Matches {
+                sum: 0.0,
+                count: 0.0,
+                min: f64::INFINITY,
+                max: f64::NEG_INFINITY,
+            };
+            let add = |value: f64| {
+                matches.sum += value;
+                matches.count += 1.0;
+                matches.min = value.min(matches.min);
+                matches.max = value.max(matches.max);
+            };
+            if let Err(error) = model.run_ifs(&sum_range, &ranges, fn_criteria, cell, add) {
+                return error;
             }
-            if let CalcResult::Range { left, right } = result {
-                if left.sheet != right.sheet {
-                    return Err(CalcResult::new_error(
-                        Error::VALUE,
-                        cell,
-                        "Ranges are in different sheets".to_string(),
-                    ));
-                }
-                // TODO test ranges are of the same size as sum_range
-                ranges.push(Range { left, right });
-            } else {
-                return Err(CalcResult::new_error(
-                    Error::VALUE,
-                    cell,
-                    "Expected a range".to_string(),
-                ));
+            match result(&matches) {
+                Ok(value) => CalcResult::Number(value),
+                Err(error) => CalcResult::new_error(error, cell, "division by 0".to_string()),
             }
-        }
-        for criterion in criteria.iter() {
-            fn_criteria.push(build_criteria(criterion, self.locale));
-        }
-
-        self.run_ifs(&sum_range, ranges.as_slice(), &fn_criteria, cell, apply)
+        })
     }
 
     /// Walks `sum_range` and applies `apply` to every numeric cell whose parallel
@@ -506,49 +508,31 @@ impl<'a> Model<'a> {
     }
 
     pub(crate) fn fn_averageifs(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        let mut total = 0.0;
-        let mut count = 0.0;
-
-        let average = |value: f64| {
-            total += value;
-            count += 1.0;
-        };
-        if let Err(e) = self.apply_ifs(args, cell, average) {
-            return e;
-        }
-
-        if count == 0.0 {
-            return CalcResult::Error {
-                error: Error::DIV,
-                origin: cell,
-                message: "division by 0".to_string(),
-            };
-        }
-        CalcResult::Number(total / count)
+        self.apply_ifs(args, cell, |matches| {
+            if matches.count == 0.0 {
+                return Err(Error::DIV);
+            }
+            Ok(matches.sum / matches.count)
+        })
     }
 
     pub(crate) fn fn_minifs(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        let mut min = f64::INFINITY;
-        let apply_min = |value: f64| min = value.min(min);
-        if let Err(e) = self.apply_ifs(args, cell, apply_min) {
-            return e;
-        }
-
-        if min.is_infinite() {
-            min = 0.0;
-        }
-        CalcResult::Number(min)
+        self.apply_ifs(args, cell, |matches| {
+            Ok(if matches.min.is_infinite() {
+                0.0
+            } else {
+                matches.min
+            })
+        })
     }
 
     pub(crate) fn fn_maxifs(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        let mut max = -f64::INFINITY;
-        let apply_max = |value: f64| max = value.max(max);
-        if let Err(e) = self.apply_ifs(args, cell, apply_max) {
-            return e;
-        }
-        if max.is_infinite() {
-            max = 0.0;
-        }
-        CalcResult::Number(max)
+        self.apply_ifs(args, cell, |matches| {
+            Ok(if matches.max.is_infinite() {
+                0.0
+            } else {
+                matches.max
+            })
+        })
     }
 }

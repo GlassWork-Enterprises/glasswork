@@ -1,8 +1,9 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. POWER shares its rules with the `^` operator,
-// MAX and MIN convert values given directly, and ROUND, ROUNDUP and ROUNDDOWN
-// round at 15 digits. See ../../../PATCHES.md (patches 14 to 16 and 18). Redistributed under the MIT license,
-// elected from upstream's "MIT OR Apache-2.0" offer.
+// MAX and MIN convert values given directly, ROUND, ROUNDUP and ROUNDDOWN
+// round at 15 digits, and SUMIFS takes lists of criteria. See
+// ../../../PATCHES.md (patches 14 to 16, 18 and 22). Redistributed under the
+// MIT license, elected from upstream's "MIT OR Apache-2.0" offer.
 
 use crate::arithmetic::power;
 use crate::cast::NumberOrArray;
@@ -641,12 +642,7 @@ impl<'a> Model<'a> {
 
     /// SUMIFS(sum_range, criteria_range1, criteria1, [criteria_range2, criteria2], ...)
     pub(crate) fn fn_sumifs(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        let mut total = 0.0;
-        let sum = |value| total += value;
-        if let Err(e) = self.apply_ifs(args, cell, sum) {
-            return e;
-        }
-        CalcResult::Number(total)
+        self.apply_ifs(args, cell, |matches| Ok(matches.sum))
     }
 
     pub(crate) fn fn_round(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
