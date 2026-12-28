@@ -917,13 +917,26 @@ fn add_streaming_import_warning_receipt(
             Ok(warnings) => warnings,
             Err(_) => return add_import_warning_read_failure(value),
         };
+        let unclear_dates = warnings.iter().any(|warning| {
+            matches!(
+                warning,
+                crate::sheet_core::ops::SpreadsheetImportWarning::UnclearTextDates { .. }
+            )
+        });
         value["message"] = json!(format!(
             "Imported through the bounded streaming path with {} feature or calculation \
              limitation(s) — see importWarnings. Unsupported charts remain in the retained \
              source package but are not editable in the model. What-if data-table results \
              retain source caches and are not recalculated; they may be stale after input \
-             edits. Disclose the listed limitations before relying on the results.",
-            warnings.len()
+             edits. Disclose the listed limitations before relying on the results.{}",
+            warnings.len(),
+            if unclear_dates {
+                " The columns under unclearTextDates are still text, so date formulas skip \
+                 them. Ask the user whether the day or the month comes first before \
+                 converting them; do not guess."
+            } else {
+                ""
+            }
         ));
     }
 }

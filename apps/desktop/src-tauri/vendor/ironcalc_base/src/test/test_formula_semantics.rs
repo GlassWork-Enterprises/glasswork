@@ -870,3 +870,36 @@ fn whole_columns_can_be_the_lists() {
     assert_eq!(model._get_text("E1"), "150");
     assert_eq!(model._get_text("E2"), "5");
 }
+
+/// Patch 23.
+#[test]
+fn datevalue_reads_dates_with_a_month_name() {
+    for (text, expected) in [
+        ("11 July 2026", "46214"),
+        ("Nov 23, 2026", "46349"),
+        ("23 AUGUST 2026", "46257"),
+        ("8-OCT-2026", "46303"),
+        ("Nov 23, 2026 10:30 AM", "46349"),
+        ("2026-11-23T10:30:00", "46349"),
+        ("Nov 23, 2026 budget", "#VALUE!"),
+        ("Nov 31, 2026", "#VALUE!"),
+    ] {
+        let mut model = new_empty_model();
+        model._set("A1", &format!("=DATEVALUE(\"{text}\")"));
+        model.evaluate();
+        assert_eq!(model._get_text("A1"), expected, "{text}");
+    }
+}
+
+/// Patch 23.
+#[test]
+fn a_typed_date_with_a_month_name_is_a_date() {
+    let mut model = new_empty_model();
+    model._set("A1", "Dec 8, 2026");
+    model._set("B1", "=A1+1");
+    model._set("C1", "=MONTH(A1)");
+    model.evaluate();
+    assert_eq!(model._get_text("A1"), "Dec 8, 2026");
+    assert_eq!(model._get_text("B1"), "Dec 9, 2026");
+    assert_eq!(model._get_text("C1"), "12");
+}

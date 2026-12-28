@@ -257,6 +257,14 @@ patches 7, 13, 14 and later ones by both.
     column with a whole row cannot exhaust memory. COUNTIF now runs through
     COUNTIFS, with the same results; SUMIF keeps upstream's own code.
 
+23. **Dates written with the month's name** (`src/formatter/format.rs`,
+    `src/functions/date_and_time.rs`). `DATEVALUE("11 July 2026")` and
+    `DATEVALUE("Nov 23, 2026")` were `#VALUE!`: the text was cut at its first
+    space, and at any capital T, so `8-OCT-2026` failed too. Both forms are now
+    read, with or without a time after them, and the same text typed in a cell
+    becomes a date, as in Excel. Only English month names, whole or cut to
+    three letters, and only four-digit years: `May 5 10` stays text.
+
 Prefer upstreaming each patch and removing it from this fork when a
 compatible release contains the behavior.
 
@@ -267,7 +275,8 @@ compatible release contains the behavior.
 without being listed here, when a modified Rust source lacks the GlassWork
 notice at its top, or when a listed file no longer differs.
 
-- `src/formatter/format.rs` — patch 9 and its unit regressions.
+- `src/formatter/format.rs` — patches 9 and 23 and their unit regressions.
+- `src/functions/date_and_time.rs` — patch 23.
 - `src/model.rs` — patches 1, 2, 14, 19 and 20.
 - `src/new_empty.rs` — patch 19.
 - `src/functions/math_and_trigonometry/sumproduct.rs` — patch 19.

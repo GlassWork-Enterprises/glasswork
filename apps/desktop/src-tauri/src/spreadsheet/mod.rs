@@ -41,6 +41,7 @@ mod reliability_tests;
 pub(crate) mod render;
 mod script;
 mod session;
+mod text_dates;
 mod xlsx_chart;
 mod xlsx_import;
 pub(crate) mod xlsx_manifest;
