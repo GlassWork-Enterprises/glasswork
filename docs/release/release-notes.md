@@ -41,6 +41,13 @@ release.
   program such as a preview server. The thread shows its output and offers
   a Stop action. When GlassWork opens after an unexpected exit, it names
   recovered programs still running and lets you choose whether to stop them.
+- **Work goes on when you close the window (macOS 14.6 and later).** While an
+  agent run or a program is going, closing the window hides it, after asking
+  the first time. The Dock icon shows how many runs wait for your approval,
+  a dot while work goes on and a tick when it is done; click it to open the
+  window. An approval waits until you are back, and is never given for you.
+  Cmd+Q now asks before it stops work. The Mac does not go to sleep on its
+  own while a run works. Turn it off in Settings > General.
 - **Terminal output and history.** The updated terminal renderer and
   bounded flow control keep output responsive without dropping bytes when
   the renderer falls behind.
