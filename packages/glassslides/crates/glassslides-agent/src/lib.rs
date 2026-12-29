@@ -1346,7 +1346,7 @@ pub fn tool_catalog() -> Value {
         {
             "name": "inspect_pptx",
             "description": format!(
-                "Read one page of records at an exact revision, at most {MAX_INSPECT_LIMIT} a page and fewer when the result byte budget ends it; follow next_cursor until complete. Kinds: deck; slides; shapes (one slide's objects with anchors, plain text, geometry, a table's size and a chart's data; no text formatting); table (one table's cells by the row and column set_table_cell_text takes); find (case-insensitive, at most {} hits); layouts; notes; unmappable (objects kept byte-identical but neither previewed nor edited); render (GlassSlides' own preview: each text object's measured fit and the faces measured with, and a PNG from {} to {} pixels wide when png_width is given). The preview is not PowerPoint's. A record too large for one page comes back as a stub with its place, omitted true and the reason.",
+                "Read an exact revision, at most {MAX_INSPECT_LIMIT} a page within the byte budget. Follow next_cursor. Kinds: deck, slides, shapes (one slide's anchors, plain text, geometry, table size and chart data), table (cell indices for set_table_cell_text), find (case-insensitive, at most {} hits), layouts, notes, unmappable (preserved bytes, no preview or edits), render (GlassSlides text fit and fonts, plus PNG from {} to {} pixels wide with png_width). Oversized records return position, omitted true and reason.",
                 limits.max_search_hits, limits.min_render_width, limits.max_render_width
             ),
             "inputSchema": schema_for!(InspectPptxRequest),
@@ -1365,7 +1365,7 @@ pub fn tool_catalog() -> Value {
         },
         {
             "name": "verify_pptx_edits",
-            "description": "Replay the last transaction on its pinned pre-edit snapshot and require the same bytes, reusing successful verification only for the identical base, transaction and output. Optional before save, which performs this check. Reports rendered_verified false: nothing opens the deck in PowerPoint; inspect_pptx's render kind shows GlassSlides' own preview.",
+            "description": "Replay from the pinned base and require identical bytes. Reuse verification only for identical base, transaction and output. Optional before save, which verifies. rendered_verified is false. inspect_pptx previews use GlassSlides, not PowerPoint.",
             "inputSchema": schema_for!(VerifyPptxEditsRequest),
         },
         {

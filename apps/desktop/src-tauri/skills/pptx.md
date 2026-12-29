@@ -53,11 +53,9 @@ and publishes nothing; a stale revision or a no-op edit applies nothing.
   objects. `insert_image_from_asset {part, rect, source_ref, alt_text}`
   adds a project PNG or JPEG by path; never send `insert_image` bytes.
 - `set_z_order {anchor, position: front|back|forward|backward}`.
-  `insert_table_row {anchor, row}` and `insert_table_column {anchor, column}`
-  insert below or to the right of a zero-based position in an unmerged
-  table. The new and old cells share the original height or width.
-  `set_table_cell_text {anchor, row, column, text}` takes zero-based
-  `table` cells; merged cells refuse.
+- Unmerged tables, zero-based: `set_table_cell_text {anchor, row, column, text}`.
+  `insert_table_row {anchor, row}` splits height to add a row below.
+  `insert_table_column {anchor, column}` splits width to add a column right.
 - `insert_chart {part, rect, chart: {kind: bar|column|line|pie, title,
   categories, series: [{name, values}], number_format}}` draws shapes from
   a table the deck keeps; `update_chart_data {anchor, chart}` redraws it.
