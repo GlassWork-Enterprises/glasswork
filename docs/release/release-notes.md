@@ -7,6 +7,11 @@ release.
 
 ## v0.0.2-beta.1 — unreleased
 
+- **Use your ChatGPT plan.** Settings > Models > Continue with ChatGPT signs
+  in with your own Plus or Pro plan, with no API key. Its models appear in the
+  model picker, and requests go to OpenAI and count against your plan's
+  limits. At the limit the run stops and says so; GlassWork never switches to
+  an API key.
 - A damaged `.xls`, `.xlsb` or `.ods` file is less likely to crash the app.
   Old `.xls` workbooks with shared formulas now import. Editable imports of
   `.xls` or `.xlsb` workbooks with unsupported array or unresolved shared

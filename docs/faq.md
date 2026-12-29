@@ -6,7 +6,7 @@ GlassWork is a desktop AI command center for running model-provider-agnostic wor
 
 ## Is GlassWork free?
 
-Yes. The desktop app is open source and needs no account. Run local Ollama models on your machine for free, or connect your own provider keys and pay the provider for what you use.
+Yes. The desktop app is open source and needs no account. Run local Ollama models on your machine for free, connect your own provider keys and pay the provider for what you use, or sign in with your own ChatGPT plan.
 
 ## How does model access work?
 
