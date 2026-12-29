@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { useModelSetupPrompt } from '@/lib/modelReadiness';
+import { isChatGptSetupMessage, useModelSetupPrompt } from '@/lib/modelReadiness';
 import { useNavigationStore } from '@/stores/navigationStore';
 
 export function ModelSetupDialog() {
@@ -43,7 +43,7 @@ export function ModelSetupDialog() {
             openingSettings.current = true;
             close();
             useNavigationStore.getState().setShowSettings(true, 'models');
-          }}>Add an API key</Button>
+          }}>{isChatGptSetupMessage(message) ? 'Open model settings' : 'Add an API key'}</Button>
         </div>
       </DialogContent>
     </Dialog>

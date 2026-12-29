@@ -13,6 +13,7 @@ import { confirmAction } from '@/lib/confirmAction';
 import { api, apiKeyProviders, loadProviderInfo, PROVIDER_INFO, type ProviderInfo } from '@/lib/tauri';
 import { showSuccess, showError } from '@/lib/toast';
 import { AccountSettings } from './AccountSettings';
+import { ChatGptPlanSettings } from './ChatGptPlanSettings';
 import { ConnectorsSettings } from './ConnectorsSettings';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
 
@@ -343,9 +344,11 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
               <StorageSettings />
             </TabsContent>
 
-            {/* Models: API keys for LLM providers */}
+            {/* Models: the ChatGPT plan, then API keys for LLM providers */}
             <TabsContent value="models" className="mt-0">
               <div className="space-y-6">
+                <ChatGptPlanSettings />
+                <Separator />
                 <SectionHeader
                   title="Provider API keys"
                   description="Connected provider keys are stored in the OS keychain where available, with an encrypted device fallback. Provider calls are made directly from the desktop app."

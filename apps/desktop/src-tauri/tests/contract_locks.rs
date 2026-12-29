@@ -5398,6 +5398,77 @@ fn glasspdf_docs_name_exactly_the_run_records_kept_beside_them() {
     assert!(kept.len() >= 9, "only {} records kept", kept.len());
 }
 
+/// CHATGPT PLAN LOCK: the window picks the plan's picker group, setup message
+/// and limit buttons by the provider id and the stop code, and reads the
+/// sign-in's status by field name. A drifted id would show the plan as an API
+/// key provider; a drifted code would end a run at the limit with no way on.
+#[test]
+fn the_chatgpt_plan_agrees_across_the_boundary() {
+    let host = read("src/chatgpt/mod.rs");
+    let window = read("../src/lib/chatgptPlan.ts");
+    let id = host
+        .split_once("pub(crate) const PROVIDER_ID: &str = \"")
+        .and_then(|(_, rest)| rest.split('"').next())
+        .expect("chatgpt/mod.rs declares PROVIDER_ID");
+    assert!(
+        window.contains(&format!("export const CHATGPT_PROVIDER_ID = '{id}';")),
+        "chatgptPlan.ts must name the host's provider id {id:?}"
+    );
+    let code = glasswork_lib::agent::simple_loop::RunLimit::ChatGptPlan.code();
+    assert!(
+        window.contains(&format!("export const CHATGPT_LIMIT_CODE = '{code}';")),
+        "chatgptPlan.ts must name the host's stop code {code:?}"
+    );
+    assert!(
+        read("../src/lib/runStopReason.ts").contains(&format!("\n  {code}: '")),
+        "runStopReason.ts must label {code:?} as a pause, not a failure"
+    );
+
+    let session = read("src/chatgpt/session.rs");
+    let wire = read("src/chatgpt/wire.rs");
+    let ts = read("../src/lib/ipc/chatgpt.ts");
+    for (source, name, interface) in [
+        (&session, "Status", "ChatGptStatus"),
+        (&session, "SignedOut", "ChatGptSignedOut"),
+        (&session, "ModelList", "ChatGptModelList"),
+        (&wire, "PlanModel", "ChatGptModel"),
+    ] {
+        let (attributes, _) = source
+            .split_once(&format!("struct {name} {{"))
+            .unwrap_or_else(|| panic!("{name} must exist"));
+        assert!(
+            attributes
+                .trim_end_matches("pub(crate) ")
+                .ends_with("#[serde(rename_all = \"camelCase\")]\n"),
+            "{name} must cross as camelCase"
+        );
+        let rust: BTreeSet<String> = private_struct_fields(source, name)
+            .iter()
+            .map(|field| camel_case(field.trim_start_matches("pub(crate) ")))
+            .collect();
+        let window: BTreeSet<String> = ts_interface_fields(&ts, interface).into_iter().collect();
+        assert!(!rust.is_empty());
+        assert_eq!(rust, window, "{name} and {interface} differ");
+    }
+
+    let (_, states) = session
+        .split_once("pub(crate) enum SignInState {\n")
+        .expect("session.rs declares SignInState");
+    let rust: BTreeSet<String> = states
+        .split('}')
+        .next()
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.trim().strip_suffix(','))
+        .map(snake_case)
+        .collect();
+    let window: BTreeSet<String> = ts_union_members(&ts, "state")
+        .expect("ChatGptStatus.state is a union")
+        .into_iter()
+        .collect();
+    assert_eq!(rust, window, "SignInState and ChatGptStatus.state differ");
+}
+
 /// FIRST-RUN KEY LOCK: the e2e mock's `bypassOnboarding` writes the
 /// localStorage key the app's first-run gate reads (`src/lib/firstRun.ts`);
 /// drift would open every spec whose mock stores no provider key on the
