@@ -565,7 +565,7 @@ pub struct SpreadsheetScriptRunResponse {
 }
 
 /// Run a Workmate code-panel Python script against the model's active sheet
-/// (domain logic in `spreadsheet::script`): dump -> PythonTool ->
+/// (domain logic in `glass_sheet::script`): dump -> PythonTool ->
 /// sentinel -> ONE `SetCells` batch as actor "script". Emits the same
 /// `cells_updated` event as every other apply, so the grid repaints live
 /// and undo works for free.
@@ -575,7 +575,7 @@ pub async fn spreadsheet_script_run(
     app: AppHandle,
     request: SpreadsheetScriptRunRequest,
 ) -> Result<SpreadsheetScriptRunResponse, String> {
-    let outcome = crate::spreadsheet::run_script(
+    let outcome = crate::glass_sheet::run_script(
         &request.model_id,
         request.sheet_name.as_deref(),
         &request.code,

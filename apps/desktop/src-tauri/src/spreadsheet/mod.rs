@@ -39,7 +39,6 @@ pub(crate) mod performance;
 #[cfg(test)]
 mod reliability_tests;
 pub(crate) mod render;
-mod script;
 mod session;
 mod text_dates;
 mod xlsx_chart;
@@ -71,7 +70,6 @@ pub use export::{
 pub use file_import::capture_legacy_formula_caches;
 pub(crate) use file_import::{import_spreadsheet_file_streaming, SpreadsheetFileImportRequest};
 pub(crate) use package_budget::{open_calamine_bytes, open_calamine_workbook};
-pub use script::{run_script, ScriptRunOutcome};
 pub use session::{evict_session, warm_session};
 pub(crate) use xlsx_import::{
     plan_xlsx_stream, read_xlsx_import_metadata_with_progress, read_xlsx_number_format_maps,

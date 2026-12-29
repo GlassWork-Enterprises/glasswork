@@ -25,7 +25,7 @@ import re
 import sys
 
 # Must match SCRIPT_SENTINEL_PREFIX and CONTEXT_FILENAME in
-# src-tauri/src/spreadsheet/script.rs.
+# src-tauri/src/glass_sheet/script.rs.
 _SENTINEL = "__GLASSWORK_SHEET_EDITS__:"
 _CONTEXT_FILENAME = "glasswork_sheet_context.json"
 
