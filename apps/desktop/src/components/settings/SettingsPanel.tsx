@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
+import { Switch } from '@/components/ui/switch';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { adoptSavedKeyAsDefault } from '@/lib/firstRun';
 import { confirmAction } from '@/lib/confirmAction';
@@ -104,6 +105,47 @@ function StorageSettings() {
         </Button>
       </div>
     </div>
+  );
+}
+
+/** The switch that lets work go on with the window closed. Shown only where
+ *  that works: macOS 14.6 and later. */
+function WindowSettings({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const [supported, setSupported] = useState(false);
+  useEffect(() => {
+    api
+      .keepWorkingSupported()
+      .then(setSupported)
+      .catch(() => setSupported(false));
+  }, []);
+  if (!supported) return null;
+  return (
+    <>
+      <div className="space-y-3" data-testid="window-settings">
+        <SectionHeader title="Window" />
+        <div className="flex items-center justify-between gap-4 rounded-md border border-border px-3 py-2 text-sm">
+          <div>
+            <div>Keep working when I close the window</div>
+            <div className="text-xs text-muted-foreground">
+              While an agent or a program runs, closing hides the window. Click the Dock icon to
+              open it again.
+            </div>
+          </div>
+          <Switch
+            aria-label="Keep working when I close the window"
+            checked={checked}
+            onCheckedChange={onChange}
+          />
+        </div>
+      </div>
+      <Separator className="my-6" />
+    </>
   );
 }
 
@@ -340,6 +382,12 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
                   <Separator className="my-6" />
                 </>
               )}
+              <WindowSettings
+                checked={localSettings.keepWorkingWhenClosed ?? true}
+                onChange={(keepWorkingWhenClosed) =>
+                  setLocalSettings({ ...localSettings, keepWorkingWhenClosed })
+                }
+              />
               <StorageSettings />
             </TabsContent>
 

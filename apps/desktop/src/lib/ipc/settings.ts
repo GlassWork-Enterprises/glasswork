@@ -71,6 +71,8 @@ export interface AppSettings {
   cloudApiBase?: string;
   /** Extension enablement overrides. Manifest defaults apply when a key is absent. */
   extensions?: ExtensionToggles;
+  /** Closing the window hides it while work goes on (macOS 14.6+). Absent means on. */
+  keepWorkingWhenClosed?: boolean;
 }
 
 export type ExtensionToggles = Record<string, boolean | undefined> & {

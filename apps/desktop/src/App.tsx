@@ -23,6 +23,7 @@ import { needsFirstRun } from './lib/firstRun';
 import { runSmokeIpcChainIfRequested } from './lib/smokeIpc';
 import { showLastSessionCrashNotice } from './lib/crashReports';
 import { showLeftOverProgramsNotice } from './lib/leftOverPrograms';
+import { initWaitingThreadListener } from './lib/waitingThread';
 
 function AppContent() {
   const { initialized, initialize } = useNavigationStore();
@@ -70,6 +71,7 @@ function AppContent() {
 
   useEffect(() => initGeneralChatRunListeners(), []);
   useEffect(() => initWorkbenchRunListeners(), []);
+  useEffect(() => initWaitingThreadListener(), []);
   useWorkroomAgentLifecycle();
 
   // Packaged-smoke real-IPC round-trip; a no-op unless CI launched the
