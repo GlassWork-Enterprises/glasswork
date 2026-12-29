@@ -284,7 +284,9 @@ export function DocxReaderWorkspace({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, []);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<string | { title: string; detail: string }>('');
+  const noticeTitle = typeof notice === 'string' ? notice : notice.title;
+  const noticeDetail = typeof notice === 'string' ? '' : notice.detail;
   const [cellMenu, setCellMenu] = useState<{ x: number; y: number; ordinal: number } | null>(null);
   const [saveStatus, setSaveStatus] = useState<DocxLiveEditStatus>('idle');
   const [typingFailure, setTypingFailure] = useState<string | null>(null);
@@ -1133,7 +1135,10 @@ export function DocxReaderWorkspace({
       setRerendering(true);
       pendingLatency.current = { interaction: 'edit', started, stages: { applyMs } };
       rerenderFrom(result.outputPath, 0, changedOnlyMainDocument(receipt));
-      setNotice(`${summary} · saved and verified`);
+      setNotice({
+        title: `Saved ${basename(result.outputPath)}`,
+        detail: `${summary} as ${result.transaction.author ?? 'unknown author'} · verification passed`,
+      });
       showReceiptWarnings(receipt);
       if (!receipt.preservation.untouchedPartsByteIdentical) {
         showWarning(
@@ -2612,7 +2617,11 @@ export function DocxReaderWorkspace({
             Hidden, it still says what it is, and never '' (React removes
             an emptied text node). An undo or redo ends the typing group
             anyway, so its status is mounted only while it runs. */}
-        <span role="status" title={notice} className="max-w-xs truncate text-status-green">{unsavedTyping ? '' : notice}</span>
+        <span role="status" title={noticeDetail || noticeTitle}
+          className={cn('max-w-xs truncate text-status-green', unsavedTyping && 'hidden')}>
+          <span>{noticeTitle}</span>
+          <span className="ml-2 empty:hidden">{noticeDetail}</span>
+        </span>
         <span className={cn('flex shrink-0 items-center gap-1', (historyBusy || !canType || saveStatus === 'idle') && 'hidden')} data-testid="glass-docx-save-status" role="status">
           <Check className={cn('h-3 w-3 text-status-green', saveStatus !== 'saved' && 'hidden')} />
           <Loader2 className={cn('h-3 w-3', saveStatus === 'saved' && 'hidden', saveStatus === 'saving' && 'animate-spin')} />

@@ -1375,7 +1375,8 @@ function ArtifactModeWorkspace({
 
           <div
             className={cn(
-              'min-w-0 overflow-auto pt-5',
+              'min-w-0 overflow-auto',
+              (side || codePanelOpen) && 'pt-5',
               (side || dockHeight) && 'h-full',
               side ? 'pb-20' :
               // One padding, picked outright — two competing pr- utilities
@@ -1383,8 +1384,8 @@ function ArtifactModeWorkspace({
               codePanelOpen
                 // The code panel's width plus the orb's corner beside it.
                 ? 'pr-[calc(clamp(20rem,38vw,36rem)+5.5rem)]'
-                // Just the orb's corner.
-                : 'pr-[4.75rem]'
+                // Keep the view switch above the orb, beside the composer.
+                : 'pr-32'
             )}
           >
             <WorkmateChatDock fill={side || !!dockHeight}
