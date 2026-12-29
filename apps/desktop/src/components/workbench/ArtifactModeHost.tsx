@@ -1376,14 +1376,14 @@ function ArtifactModeWorkspace({
           <div
             className={cn(
               'min-w-0 overflow-auto',
-              (side || codePanelOpen) && 'pt-5',
+              side && 'pt-5',
               (side || dockHeight) && 'h-full',
               side ? 'pb-20' :
               // One padding, picked outright — two competing pr- utilities
               // let twMerge decide, and the orb-only reserve won.
               codePanelOpen
-                // The code panel's width plus the orb's corner beside it.
-                ? 'pr-[calc(clamp(20rem,38vw,36rem)+5.5rem)]'
+                // Leave the same column for the switch and orb with Code open.
+                ? 'pr-[calc(clamp(20rem,38vw,36rem)+8.25rem)]'
                 // Keep the view switch above the orb, beside the composer.
                 : 'pr-32'
             )}
@@ -1463,7 +1463,7 @@ function ArtifactModeWorkspace({
                 ? 'fixed inset-x-4 bottom-4 top-16 z-[90]'
                 // Docked, the panel stops short of the orb's corner instead
                 // of sliding under it.
-                : 'absolute bottom-3 right-[5.25rem] z-20 h-[28vh] w-[clamp(20rem,38vw,36rem)]'}
+                : 'absolute bottom-3 right-32 z-20 h-[28vh] w-[clamp(20rem,38vw,36rem)]'}
             />
           )}
         </div>
