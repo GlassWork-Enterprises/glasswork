@@ -2558,7 +2558,7 @@ mod tests {
             ),
             (
                 super::super::providers::glasswork_pro_config(),
-                "kimi/kimi-k2.7-code-highspeed",
+                "kimi-k2.7-code",
                 true,
             ),
             (

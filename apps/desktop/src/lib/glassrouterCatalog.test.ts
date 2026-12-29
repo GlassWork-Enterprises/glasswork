@@ -129,9 +129,9 @@ describe('GlassRouter catalog repository', () => {
     expect(catalogContextWindow(BAKED_FALLBACK, 'openai', 'future-model')).toBeUndefined();
   });
 
-  // The snapshot is GlassRouter's `npm run catalog:export` output, which
-  // still carries a `free_tier` block. A sync that brings it back fails
-  // here; so does a hand edit that skips the revision.
+  // The snapshot is GlassRouter's `npm run catalog:export` output, copied by
+  // its sync-glasswork-catalog job. A sync that brings a `free_tier` block
+  // back fails here; so does a hand edit that skips the revision.
   it('bundles no free_tier block, under the revision GlassRouter computes', () => {
     const raw = readFileSync(new URL('../catalog/model-catalog.v1.json', import.meta.url), 'utf8');
     const { revision, ...document } = JSON.parse(raw) as Record<string, unknown>;

@@ -1,7 +1,8 @@
 //! OpenAI Responses surface (`/v1/responses`) for models that refuse function
-//! tools on Chat Completions — today the GPT-5.6 family, which reasons by
-//! default and 400s when tools ride `/v1/chat/completions` ("use /v1/responses
-//! or set reasoning_effort to 'none'", verified live 2026-08-20).
+//! tools on Chat Completions; the catalog's `api_surface` names them. GPT-5.6
+//! was the first: it reasons by default and 400s when tools ride
+//! `/v1/chat/completions` ("use /v1/responses or set reasoning_effort to
+//! 'none'", verified live 2026-08-20).
 //!
 //! Stateless: every request replays the run history as typed input items with
 //! `store: false`. Reasoning survives between tool turns as encrypted
@@ -19,6 +20,7 @@ use super::traits::{
     ToolDefinition, Usage,
 };
 use super::{provider_error_code, requires_account_action};
+use crate::model_catalog::{ApiSurface, ReasoningEffort};
 use reqwest::header::RETRY_AFTER;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -61,21 +63,27 @@ impl std::error::Error for ResponsesTimeoutError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ResponsesPolicy {
-    reasoning_effort: &'static str,
+    /// `None` for a model that takes no reasoning options.
+    reasoning_effort: Option<ReasoningEffort>,
     max_output_tokens: u32,
 }
 
 fn responses_policy(model: &str) -> ResponsesPolicy {
-    let reasoning_effort = if model.starts_with("gpt-5.6-sol") {
-        "high"
-    } else if model.starts_with("gpt-5.6-luna") {
-        "low"
-    } else {
-        "medium"
-    };
-    ResponsesPolicy {
-        reasoning_effort,
-        max_output_tokens: RESPONSES_MAX_OUTPUT_TOKENS,
+    match crate::model_catalog::model_facts("openai", model) {
+        Some(facts) => ResponsesPolicy {
+            reasoning_effort: facts.reasoning_effort,
+            max_output_tokens: facts
+                .max_output_tokens
+                .map_or(RESPONSES_MAX_OUTPUT_TOKENS, |limit| {
+                    limit.min(RESPONSES_MAX_OUTPUT_TOKENS)
+                }),
+        },
+        // Only the eval runner sends an unlisted id here: the dated snapshot
+        // of a reasoning model.
+        None => ResponsesPolicy {
+            reasoning_effort: Some(ReasoningEffort::Medium),
+            max_output_tokens: RESPONSES_MAX_OUTPUT_TOKENS,
+        },
     }
 }
 
@@ -84,17 +92,13 @@ fn responses_policy(model: &str) -> ResponsesPolicy {
 /// surface, so Pro-routed and BYOK histories stay interchangeable.
 const REASONING_DETAIL_TYPE: &str = "openai_responses_reasoning";
 
-/// Which OpenAI model families must be served over `/v1/responses` for tool
-/// calling. Provider identity is checked separately by the dispatcher, so
-/// Azure, custom, and other OpenAI-compatible providers stay on their configured
+/// Whether the catalog serves this OpenAI model over `/v1/responses`.
+/// Provider identity is checked separately by the dispatcher, so Azure,
+/// custom, and other OpenAI-compatible providers stay on their configured
 /// Chat Completions surface.
 pub fn model_uses_responses_surface(model: &str) -> bool {
-    const RESPONSES_MODEL_PREFIXES: &[&str] = &["gpt-5.6", "gpt-6"];
-
-    let model = model.to_ascii_lowercase();
-    RESPONSES_MODEL_PREFIXES
-        .iter()
-        .any(|prefix| model.starts_with(prefix))
+    crate::model_catalog::model_facts("openai", model)
+        .is_some_and(|facts| facts.api_surface == Some(ApiSurface::OpenaiResponses))
 }
 
 impl OpenAiCompatibleAdapter {
@@ -533,24 +537,19 @@ fn build_responses_body(
     tools: Option<&[ToolDefinition]>,
     stream: bool,
 ) -> Value {
+    let policy = responses_policy(model);
     let mut body = json!({
         "model": model,
         "input": build_input_items(messages, model),
         "stream": stream,
-        "max_output_tokens": responses_policy(model).max_output_tokens,
+        "max_output_tokens": policy.max_output_tokens,
         // Stateless: encrypted reasoning content is only served for unstored
         // responses, and the run ledger is this app's source of truth anyway.
         "store": false,
-        "include": ["reasoning.encrypted_content"],
-        "reasoning": {
-            "effort": responses_policy(model).reasoning_effort,
-            "summary": "auto",
-        },
     });
-    if model.starts_with("gpt-4o") {
-        body.as_object_mut().unwrap().remove("reasoning");
-        body.as_object_mut().unwrap().remove("include");
-        body["max_output_tokens"] = json!(16_384);
+    if let Some(effort) = policy.reasoning_effort {
+        body["include"] = json!(["reasoning.encrypted_content"]);
+        body["reasoning"] = json!({ "effort": effort.as_str(), "summary": "auto" });
     }
     if let Some(tools) = build_tools(tools) {
         body["tools"] = Value::Array(tools);
@@ -1328,13 +1327,14 @@ mod tests {
     use crate::llm::traits::Message;
 
     #[test]
-    fn only_explicit_tool_compatible_families_use_the_responses_surface() {
+    fn the_catalog_decides_which_models_use_the_responses_surface() {
         assert!(model_uses_responses_surface("gpt-5.6-terra"));
         assert!(model_uses_responses_surface("gpt-5.6-sol"));
         assert!(model_uses_responses_surface("gpt-5.6-luna"));
         assert!(model_uses_responses_surface("gpt-6-astra"));
         assert!(model_uses_responses_surface("gpt-6-sol"));
-        assert!(model_uses_responses_surface("GPT-6-ASTRA-2026-10-01"));
+        assert!(model_uses_responses_surface("gpt-6.2-astra"));
+        assert!(!model_uses_responses_surface("gpt-6-unlisted"));
         assert!(!model_uses_responses_surface("gpt-5.5"));
         assert!(!model_uses_responses_surface("gpt-5.4-mini"));
         assert!(!model_uses_responses_surface("o4-mini"));
@@ -1540,10 +1540,16 @@ mod tests {
 
     #[test]
     fn responses_profiles_bound_reasoning_explicitly() {
-        assert_eq!(responses_policy("gpt-5.6-sol").reasoning_effort, "high");
-        assert_eq!(responses_policy("gpt-5.6-terra").reasoning_effort, "medium");
-        assert_eq!(responses_policy("gpt-5.6-luna").reasoning_effort, "low");
+        for (model, effort) in [
+            ("gpt-5.6-sol", Some(ReasoningEffort::High)),
+            ("gpt-5.6-terra", Some(ReasoningEffort::Medium)),
+            ("gpt-5.6-luna", Some(ReasoningEffort::Low)),
+            ("gpt-4o", None),
+        ] {
+            assert_eq!(responses_policy(model).reasoning_effort, effort, "{model}");
+        }
         assert_eq!(responses_policy("gpt-5.6-terra").max_output_tokens, 32_768);
+        assert_eq!(responses_policy("gpt-4o").max_output_tokens, 16_384);
     }
 
     #[test]

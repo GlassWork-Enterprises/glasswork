@@ -399,7 +399,10 @@ mod tests {
                 _: Vec<Message>,
                 _: Option<&[ToolDefinition]>,
             ) -> Result<ChatResponse, Box<dyn std::error::Error + Send + Sync>> {
-                assert_eq!(target.model, "gpt-5.4-mini");
+                assert_eq!(
+                    Some(target.model),
+                    crate::model_catalog::summarizer_model("openai")
+                );
                 self.0.fetch_add(1, Ordering::Relaxed);
                 Err(Box::new(crate::spending::SpendingDenied(
                     "test allowance".into(),

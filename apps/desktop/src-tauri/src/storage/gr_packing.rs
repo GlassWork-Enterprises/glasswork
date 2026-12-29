@@ -23,48 +23,19 @@ pub struct GrModelCapabilities {
     pub locality: &'static str,
 }
 
+/// The window comes from the catalog. A model it does not list gets a small
+/// one: overshooting is the direction that breaks a run, because the provider
+/// rejects the oversized request mid-answer.
 pub fn capabilities_for(provider_type: &str, model: &str) -> GrModelCapabilities {
-    let model = model.to_ascii_lowercase();
     let provider_type = provider_type.to_ascii_lowercase();
-    let context_window_tokens =
-        if crate::llm::is_managed_provider(&provider_type) && model.starts_with("glassrouter/") {
-            200_000
-        // Narrower windows inside a family whose broad rule below would
-        // otherwise claim more. Overshooting is the one direction that breaks
-        // a run: the provider rejects the oversized request mid-answer.
-        } else if model.contains("qwen3.8-flash") || model.contains("mistral-large-4") {
-            262_144
-        } else if model.contains("gemini")
-            || model.contains("1m")
-            || model.contains("gpt-5.6")
-            || model.contains("glm-5")
-            || model.contains("qwen3.7")
-            || model.contains("qwen3.8")
-            || model.contains("deepseek-v4")
-            || model.contains("deepseek-flash")
-            || model.contains("gpt-6-astra")
-            || model.contains("minimax-m3")
-            || model.contains("muse-spark")
-            || model.contains("kimi-k3")
-            || model.contains("nemotron-3-super")
-            || model.contains("nemotron-3-ultra")
-            || model.contains("nemotron-3.5")
-            || model.contains("claude-opus-5")
-            || model.contains("claude-sonnet-5")
-            || model.contains("claude-fable-5")
-        {
-            1_000_000
-        } else if model.contains("grok-4.5") || model.contains("grok-4.6") {
-            500_000
-        } else if model.contains("claude") || model.contains("sonnet") || model.contains("opus") {
-            200_000
-        } else if model.contains("gpt-5") || model.contains("gpt-4.1") || model.contains("glm-5") {
-            128_000
-        } else if provider_type == "ollama" {
+    let context_window_tokens = crate::model_catalog::model_facts(&provider_type, model).map_or(
+        if provider_type == "ollama" {
             16_000
         } else {
             32_000
-        };
+        },
+        |facts| facts.context_window_tokens as usize,
+    );
     GrModelCapabilities {
         context_window_tokens,
         answer_token_budget: if context_window_tokens >= LONG_CONTEXT_TOKENS {
@@ -335,9 +306,9 @@ mod tests {
     }
 
     #[test]
-    fn capabilities_map_provider_and_model_families() {
-        let gemini = capabilities_for("google", "gemini-2.5-pro-1m");
-        assert_eq!(gemini.context_window_tokens, 1_000_000);
+    fn capabilities_come_from_the_catalog() {
+        let gemini = capabilities_for("google", "gemini-3.8-flash");
+        assert!(gemini.context_window_tokens >= 1_000_000);
         assert_eq!(gemini.answer_token_budget, 2_400);
         assert_eq!(gemini.locality, "cloud");
 
@@ -347,14 +318,14 @@ mod tests {
         assert!(!local.json_reliable);
         assert_eq!(local.locality, "local");
 
-        // A family rule must not swallow a narrower sibling.
+        // The same model is narrower on some hosts, and a name promises nothing.
         assert_eq!(
-            capabilities_for("qwen", "qwen3.8-max").context_window_tokens,
-            1_000_000
+            capabilities_for("groq", "qwen/qwen3.8-27b").context_window_tokens,
+            131_072
         );
         assert_eq!(
-            capabilities_for("qwen", "qwen3.8-flash").context_window_tokens,
-            262_144
+            capabilities_for("google", "gemini-unlisted-1m").context_window_tokens,
+            32_000
         );
     }
 
