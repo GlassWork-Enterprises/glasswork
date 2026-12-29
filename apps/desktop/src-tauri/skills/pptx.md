@@ -53,6 +53,9 @@ and publishes nothing; a stale revision or a no-op edit applies nothing.
   objects. `insert_image_from_asset {part, rect, source_ref, alt_text}`
   adds a project PNG or JPEG by path; never send `insert_image` bytes.
 - `set_z_order {anchor, position: front|back|forward|backward}`.
+  `insert_table_row {anchor, row}` and `insert_table_column {anchor, column}`
+  insert below or to the right of a zero-based position in an unmerged
+  table. The new and old cells share the original height or width.
   `set_table_cell_text {anchor, row, column, text}` takes zero-based
   `table` cells; merged cells refuse.
 - `insert_chart {part, rect, chart: {kind: bar|column|line|pie, title,

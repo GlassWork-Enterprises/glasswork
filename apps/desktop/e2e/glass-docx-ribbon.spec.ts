@@ -2112,3 +2112,13 @@ test('DOCX PDF notes fit their authored page without browser list margins adding
   }
   await print.close();
 });
+
+test('right-click insertion uses the clicked Word table cell', async ({ page }) => {
+  await bridge.close();
+  bridge = await startDocxCoreBridge('native-word/table-roundtrip.docx');
+  const reader = await openReader(page);
+  await reader.getByTestId('glass-docx-render-root').locator('td p').filter({ hasText: /^Revenue$/ }).first().click({ button: 'right' });
+  await page.getByRole('button', { name: 'Insert row below' }).click();
+  await settled(page, 1);
+  expect(savedTable().rows[2].cells.map((cell) => cell.text)).toEqual(['', '', '']);
+});

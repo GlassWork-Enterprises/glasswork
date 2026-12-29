@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { modelDisplayName } from './modelCatalog';
 
 describe('modelDisplayName', () => {
+  it('labels Amazon models on the OpenRouter BYOK route', () => {
+    expect(modelDisplayName('openrouter', 'amazon/nova-2-lite-v1')).toBe('Amazon Nova 2 Lite');
+    expect(modelDisplayName('openrouter', 'amazon/nova-pro-v1')).toBe('Amazon Nova Pro');
+  });
+
   it('labels provider catalog models', () => {
     expect(modelDisplayName('openai', 'gpt-5.5')).toBe('OpenAI GPT-5.5');
   });

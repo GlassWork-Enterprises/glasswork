@@ -388,7 +388,7 @@ impl Canvas<'_> {
             let label = opaque.label("Object");
             let face = fonts::face(fonts::SUBSTITUTE_FAMILY, false, false);
             self.faces.insert(face.index());
-            svg.push_str(&format!("<rect width=\"{}\" height=\"{}\" fill=\"#f3f4f6\" stroke=\"#9ca3af\" stroke-dasharray=\"4 3\"/><text x=\"6\" y=\"16\" font-family=\"{}\" font-size=\"10\" fill=\"#475569\">{} ({}, retained)</text>", rect.width, rect.height, face.family, xml::escape(&shape.name), xml::escape(label)));
+            svg.push_str(&format!("<rect width=\"{}\" height=\"{}\" fill=\"#f3f4f6\" stroke=\"#9ca3af\" stroke-dasharray=\"4 3\"/><svg width=\"{}\" height=\"{}\" overflow=\"hidden\"><text x=\"6\" y=\"16\" font-family=\"{}\" font-size=\"10\" fill=\"#475569\">{} ({}, retained)</text></svg>", rect.width, rect.height, rect.width, rect.height, face.family, xml::escape(&shape.name), xml::escape(label)));
         } else if let Some(path) = &shape.path {
             svg.push_str(&path.svg(rect.width, rect.height, shape.fill.as_deref()));
         } else if let Some(fill) = &shape.fill {

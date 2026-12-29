@@ -419,6 +419,8 @@ export const docxCoreHandlers = {
   // means to stand in for one mocks it itself.
   glass_docx_search: () => { throw new Error('not bridged: glass_docx_search'); },
   glass_docx_resolve_anchor: () => { throw new Error('not bridged: glass_docx_resolve_anchor'); },
+  glass_docx_save_as: () => { throw new Error('not bridged: glass_docx_save_as'); },
+  glass_docx_word_snapshot: () => { throw new Error('not bridged: glass_docx_word_snapshot'); },
   glass_docx_open_external: () => { throw new Error('not bridged: glass_docx_open_external'); },
   glass_docx_export_pdf: () => { throw new Error('not bridged: glass_docx_export_pdf'); },
 };

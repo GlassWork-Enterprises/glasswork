@@ -47,6 +47,7 @@ import {
 } from 'react';
 import { Button } from '@/components/ui/button';
 import { useEarlierVersionRecovery, type FindEarlierVersion } from '@/hooks/useEarlierVersionRecovery';
+import { PdfTableInsertMenu } from './TableInsertMenu';
 import { DocumentTableCaptureMenu } from './DocumentTableCaptureMenu';
 import { DocumentConversionControl } from './DocumentConversionControl';
 import { documentConversionService, pdfConversionBlocker } from '@/lib/services/documentConversionService';
@@ -358,6 +359,7 @@ export function PdfReaderWorkspace({
   // After a successful edit the new version is the document: re-opening it
   // mints a new pdf_id. Keyed on the prop path so a real path change drops
   // the override in the same render instead of opening a stale path.
+  const [tablePoint, setTablePoint] = useState<{ x: number; y: number; page: number; path: string } | null>(null);
   const activePath = pathOverride && pathOverride.forPath === path ? pathOverride.path : path;
   // Once the prop moves (the host adopted the saved version, or switched the
   // session to another one), the override is spent: dropping it keeps a
@@ -1901,7 +1903,13 @@ export function PdfReaderWorkspace({
             </div>
           </aside>
         )}
-        <main ref={attachViewport} tabIndex={0} aria-label="Document pages" className="min-w-0 flex-1 overflow-auto bg-[#171d2a]" data-testid="document-page-viewport">
+        {tablePoint?.path === activePath && <PdfTableInsertMenu point={tablePoint} path={activePath} projectId={projectId} close={() => setTablePoint(null)} />}
+        <main onContextMenu={(event) => {
+          const element = (event.target as Element).closest<HTMLElement>('[data-testid="document-page"]');
+          if (!element || !window.getSelection()?.isCollapsed || !descriptor?.permissions?.extract) return;
+          event.preventDefault();
+          setTablePoint({ x: event.clientX, y: event.clientY, page: Number(element.dataset.pageNumber), path: activePath });
+        }} ref={attachViewport} tabIndex={0} aria-label="Document pages" className="min-w-0 flex-1 overflow-auto bg-[#171d2a]" data-testid="document-page-viewport">
           {viewMode === 'continuous' ? (
             <div className="relative mx-auto" style={{ height: pageVirtualizer.getTotalSize() }}>
               {visiblePages.map((item) => {

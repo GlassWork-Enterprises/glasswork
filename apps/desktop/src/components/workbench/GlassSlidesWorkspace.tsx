@@ -18,7 +18,8 @@ import {
 import { MissingFileRecovery } from './MissingFileRecovery';
 import { SlidesCheckList } from './SlidesCheckList';
 import { SlidesCommentList } from './SlidesCommentList';
-import { SlideImages } from './slideImages';
+import { TableInsertMenu } from './TableInsertMenu';
+import { SlideImages, SLIDE_IMAGES_KEPT } from './slideImages';
 import {
   capitalized, chartSummary, checkLabel, checkScope, editBlocker, newCheckId, emptyTableRows, historyStepBlocker, newChartRect, newObjectRect, newTableRect, notesLockReason, slideSelectionLabel, slideTextFormat, stagedFor, stagedLabel, stagedTextFormat,
   stageSlidesEdit, stageTextFormat, tableCellBoxes, textFormatSummary, zOrderRefusal, Z_ORDER_SUMMARIES, type SlidesCheckTarget, type SlidesTextFormatValues, type StagedSlidesEdit,
@@ -78,8 +79,37 @@ function fontSizeSupported(shape: SlideShape | undefined): shape is SlideShape {
   return Boolean(shape && shape.kind === 'text' && shape.paragraphs.some((paragraph) => paragraph.runs.length));
 }
 
-export function GlassSlidesWorkspace({ path, onDocumentSaved, onHistoryStep, onFindEarlierVersion, allSelected = false, onSelectOne, citationAnchor }: {
+// Thumbnails own only a small raster while visible. They must never evict
+// the stage's decoded SVG or its preloaded neighbor.
+function SlideThumbnail({ path, descriptor, index, images }: { images: SlideImages<SlideImage> | null; path: string; descriptor: SlidesDescriptor; index: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current!;
+    if (!images) return;
+    const shared = descriptor.slides.length <= SLIDE_IMAGES_KEPT;
+    let generation = 0;
+    const observer = new IntersectionObserver(([entry]) => {
+      const ticket = ++generation;
+      canvas.width = 0;
+      if (!entry.isIntersecting) return;
+      void (shared ? images.get(index) : loadSlideImage(path, descriptor, index)).then((image) => {
+        try {
+          if (ticket !== generation) return;
+          canvas.width = 256;
+          canvas.height = Math.round(256 * descriptor.height / descriptor.width);
+          canvas.getContext('2d')?.drawImage(image.decoded, 0, 0, canvas.width, canvas.height);
+        } finally { if (!shared) releaseSlideImage(image); }
+      }).catch(() => { /* The title remains available if rendering fails. */ });
+    });
+    observer.observe(canvas);
+    return () => { generation++; observer.disconnect(); };
+  }, [descriptor, index, images, path]);
+  return <canvas ref={ref} aria-hidden className="mb-1 block w-full bg-white" style={{ aspectRatio: descriptor.width / descriptor.height }} />;
+}
+
+export function GlassSlidesWorkspace({ path, viewState, onDocumentSaved, onHistoryStep, onFindEarlierVersion, allSelected = false, onSelectOne, citationAnchor }: {
   path: string;
+  viewState?: { page?: number };
   citationAnchor?: SlidesAnchor | null;
   allSelected?: boolean;
   onSelectOne?: () => void;
@@ -89,10 +119,17 @@ export function GlassSlidesWorkspace({ path, onDocumentSaved, onHistoryStep, onF
   onFindEarlierVersion: FindEarlierVersion;
 }) {
   const [descriptor, setDescriptor] = useState<SlidesDescriptor | null>(null);
-  const [slideIndex, setSlideIndex] = useState(0);
+  const [slideIndex, setSlideIndex] = useState((viewState?.page ?? 1) - 1);
+  const rail = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!descriptor) return;
+    if (viewState) viewState.page = slideIndex + 1;
+    rail.current?.children[slideIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [descriptor, slideIndex, viewState]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // The table cell picked on the slide or from a search hit, for the table
   // object it names; selecting another object leaves it behind.
+  const [tableMenu, setTableMenu] = useState<{ x: number; y: number } | null>(null);
   const [pickedCell, setPickedCell] = useState<(SlidesTableCellRef & { anchor: SlidesAnchorRef }) | null>(null);
   const [query, setQuery] = useState('');
   const [text, setText] = useState('');
@@ -544,6 +581,38 @@ export function GlassSlidesWorkspace({ path, onDocumentSaved, onHistoryStep, onF
     if (index < 0) return;
     setSlideIndex(index); setSelectedId(shapeId); setPickedCell(null);
   };
+  useEffect(() => {
+    if (!descriptor || busy) return;
+    const navigate = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+      const target = event.target;
+      if (target !== document.body && (!(target instanceof Element) || !target.closest('[data-testid="glass-slides-reader"]')
+        || target.closest('input, textarea, select, [contenteditable], [role="slider"], [role="menu"], [role="tablist"], [role="dialog"]'))) return;
+      const delta = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 0;
+      if (!delta || document.querySelector('[role="dialog"]')) return;
+      event.preventDefault();
+      const next = Math.max(0, Math.min(slideIndex + delta, descriptor.slides.length - 1));
+      onSelectOne?.();
+      setSlideIndex(next);
+      setSelectedId(null);
+      setPickedCell(null);
+      rail.current?.children[next]?.querySelector('button')?.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', navigate);
+    return () => window.removeEventListener('keydown', navigate);
+  }, [busy, descriptor, onSelectOne, slideIndex]);
+  const openTableMenu = (event: React.MouseEvent, shape: SlideShape) => {
+    if (!descriptor || !shape.table) return;
+    const bounds = event.currentTarget.parentElement!.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) * descriptor.width / bounds.width;
+    const y = (event.clientY - bounds.top) * descriptor.height / bounds.height;
+    const target = tableCellBoxes(shape).find(({ rect }) => x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height);
+    if (!target) return;
+    event.preventDefault();
+    setSelectedId(shape.anchor.shape_id);
+    setPickedCell({ row: target.row, column: target.column, anchor: shape.anchor });
+    setTableMenu({ x: event.clientX, y: event.clientY });
+  };
   const stageChartData = (chart: SlidesChartSpec) => {
     if (chartDataBlocker || !selected?.chart) return;
     stage({ op: 'update_chart_data', anchor: selected.anchor, chart });
@@ -659,6 +728,8 @@ export function GlassSlidesWorkspace({ path, onDocumentSaved, onHistoryStep, onF
         {inheritedFrom && <p>This object gets its own position and stops following {inheritedFrom}.</p>}
         {op.op === 'set_font_size' && <p>{op.font_size} pt · All text runs. Other formatting, links and fields are preserved.</p>}
         {op.op === 'set_text_format' && <p>{textFormatSummary(op)} · All text runs and paragraphs. Other formatting, links and fields are preserved.</p>}
+        {op.op === 'insert_table_row' && <p>Insert below row {op.row + 1}, sharing its height.</p>}
+        {op.op === 'insert_table_column' && <p>Insert after column {op.column + 1}, sharing its width.</p>}
         {op.op === 'set_table_cell_text' && <p>Row {op.row + 1}, column {op.column + 1} · The cell keeps its first paragraph and run style.</p>}
         {(op.op === 'set_text' || op.op === 'set_table_cell_text') && <p className="max-h-40 overflow-auto whitespace-pre-wrap">{op.text}</p>}
         {op.op === 'set_z_order' && <p>{Z_ORDER_SUMMARIES[op.position]}</p>}
@@ -793,9 +864,9 @@ export function GlassSlidesWorkspace({ path, onDocumentSaved, onHistoryStep, onF
       {descriptor && <details className="border-b border-border px-3 py-2 text-xs text-muted-foreground"><summary>Preview fidelity and preserved objects</summary><p className="pt-2">{descriptor.warnings.join(' ')}</p>{render?.warnings.map((warning, index) => <p key={index} className="pt-1">{warning}</p>)}</details>}
       {query.trim() && <div className="max-h-36 overflow-auto border-b border-border p-2 text-xs">{matches.length ? matches.map((hit) => <button key={`${hit.slide_index}:${hit.anchor.shape_id}:${hit.source}:${hit.cell?.row}:${hit.cell?.column}`} disabled={busy} className="block w-full rounded p-1 text-left hover:bg-background-hover" onClick={() => { setSlideIndex(hit.slide_index); setSelectedId(hit.anchor.shape_id); setPickedCell(hit.cell ? { ...hit.cell, anchor: hit.anchor } : null); }}>Slide {hit.slide_index + 1} · {hit.cell && `Row ${hit.cell.row + 1}, column ${hit.cell.column + 1} · `}{hit.text.slice(0, 120)}{!hit.editable && <span className="text-muted-foreground"> · read-only</span>}</button>) : 'No matching slide text.'}</div>}
       <div className="flex min-h-0 flex-1 gap-3 p-3">
-        <div className="w-36 shrink-0 space-y-1 overflow-auto" aria-label="Slides">
+        <div className="w-36 shrink-0 space-y-1 overflow-auto" aria-label="Slides" ref={rail}>
           {descriptor?.slides.map((slide, index) => <div key={slide.part} className="relative">
-            <button disabled={busy} data-testid="workbench-slide-thumbnail" aria-selected={allSelected || slideIndex === index} className={cn('block w-full rounded border border-border px-2 py-3 text-left text-xs hover:bg-background-hover', slide.comments.length > 0 && 'pr-8', slideIndex === index && 'border-primary ring-1 ring-primary/30')} onClick={() => { onSelectOne?.(); setSlideIndex(index); setSelectedId(null); }}>{index + 1}. {slide.title.slice(0, 80)}</button>
+            <button disabled={busy} data-testid="workbench-slide-thumbnail" aria-selected={allSelected || slideIndex === index} className={cn('block w-full rounded border border-border px-2 py-3 text-left text-xs hover:bg-background-hover', slide.comments.length > 0 && 'pr-8', slideIndex === index && 'border-primary ring-1 ring-primary/30')} onClick={() => { onSelectOne?.(); setSlideIndex(index); setSelectedId(null); }}><SlideThumbnail images={slideImage ? images : null} path={path} descriptor={descriptor} index={index} />{index + 1}. {slide.title.slice(0, 80)}</button>
             {/* Beside the thumbnail, not in it, so its label stays the slide's. */}
             {slide.comments.length > 0 && <span className="pointer-events-none absolute right-1.5 top-1.5 inline-flex items-center gap-0.5 text-[10px] text-muted-foreground" aria-label={slide.comments.length === 1 ? '1 comment' : `${slide.comments.length} comments`}><MessageSquare className="h-3 w-3" />{slide.comments.length}</span>}
           </div>)}
@@ -803,10 +874,18 @@ export function GlassSlidesWorkspace({ path, onDocumentSaved, onHistoryStep, onF
         <div className="min-w-0 flex-1">
           <div className="relative w-full overflow-auto rounded border border-border bg-white" style={{ aspectRatio: descriptor ? `${descriptor.width} / ${descriptor.height}` : '16 / 9' }} data-testid="glass-slides-stage">
             {imageUrl ? <img src={imageUrl} alt={`Slide ${slideIndex + 1}: ${slide?.title ?? ''}`} className="block h-full w-full" draggable={false} /> : <div className="flex h-full items-center justify-center text-slate-600"><Loader2 className="h-5 w-5 animate-spin" /></div>}
-            {descriptor && render && slide?.shapes.map((shape) => shape.rect && <button key={shape.anchor.shape_id} disabled={busy} aria-label={`Select ${shape.name}`} title={shape.name} data-testid="glass-slides-shape" onClick={() => setSelectedId(shape.anchor.shape_id)} className={cn('absolute border border-transparent hover:border-blue-500', selectedId === shape.anchor.shape_id && 'border-blue-500 ring-2 ring-blue-500/30')} style={{ left: `${shape.rect.x / descriptor.width * 100}%`, top: `${shape.rect.y / descriptor.height * 100}%`, width: `${shape.rect.width / descriptor.width * 100}%`, height: `${shape.rect.height / descriptor.height * 100}%`, transform: `rotate(${shape.rect.rotation}deg)` }} />)}
+            {descriptor && render && slide?.shapes.map((shape) => shape.rect && <button key={shape.anchor.shape_id} disabled={busy} aria-label={`Select ${shape.name}`} title={shape.name} data-testid="glass-slides-shape" onContextMenu={(event) => openTableMenu(event, shape)} onClick={() => setSelectedId(shape.anchor.shape_id)} className={cn('absolute border border-transparent hover:border-blue-500', selectedId === shape.anchor.shape_id && 'border-blue-500 ring-2 ring-blue-500/30')} style={{ left: `${shape.rect.x / descriptor.width * 100}%`, top: `${shape.rect.y / descriptor.height * 100}%`, width: `${shape.rect.width / descriptor.width * 100}%`, height: `${shape.rect.height / descriptor.height * 100}%`, transform: `rotate(${shape.rect.rotation}deg)` }} />)}
             {/* The selected table's cells, over it, so a click picks the cell to edit. */}
-            {descriptor && render && selected && tableCellBoxes(selected).map(({ row, column, rect }) => <button key={`${row}:${column}`} disabled={busy} aria-label={`Select row ${row + 1}, column ${column + 1} of ${selected.name}`} data-testid="glass-slides-table-cell" onClick={() => setPickedCell({ row, column, anchor: selected.anchor })} className={cn('absolute border border-transparent hover:border-blue-500', selectedCell?.row === row && selectedCell.column === column && 'border-blue-500 ring-2 ring-blue-500/30')} style={{ left: `${rect.x / descriptor.width * 100}%`, top: `${rect.y / descriptor.height * 100}%`, width: `${rect.width / descriptor.width * 100}%`, height: `${rect.height / descriptor.height * 100}%` }} />)}
+            {descriptor && render && selected && tableCellBoxes(selected).map(({ row, column, rect }) => <button key={`${row}:${column}`} disabled={busy} aria-label={`Select row ${row + 1}, column ${column + 1} of ${selected.name}`} data-testid="glass-slides-table-cell" onContextMenu={(event) => openTableMenu(event, selected)} onClick={() => setPickedCell({ row, column, anchor: selected.anchor })} className={cn('absolute border border-transparent hover:border-blue-500', selectedCell?.row === row && selectedCell.column === column && 'border-blue-500 ring-2 ring-blue-500/30')} style={{ left: `${rect.x / descriptor.width * 100}%`, top: `${rect.y / descriptor.height * 100}%`, width: `${rect.width / descriptor.width * 100}%`, height: `${rect.height / descriptor.height * 100}%` }} />)}
           </div>
+          {tableMenu && selectedCell && selected?.table && <TableInsertMenu point={tableMenu} close={() => setTableMenu(null)}>
+            {selected.table.rows.some((row) => row.cells.some((item) => item.merged || item.row_span > 1 || item.grid_span > 1))
+              ? <p className="p-2">Unmerge this table in PowerPoint before inserting rows or columns.</p>
+              : <>
+                <button disabled={busy || status !== 'unchanged'} onClick={() => { stage({ op: 'insert_table_row', anchor: selected.anchor, row: selectedCell.row }); setTableMenu(null); }}>Insert row below</button>
+                <button disabled={busy || status !== 'unchanged'} onClick={() => { stage({ op: 'insert_table_column', anchor: selected.anchor, column: selectedCell.column }); setTableMenu(null); }}>Insert column right</button>
+              </>}
+          </TableInsertMenu>}
           {fitNotice && <p className="mt-2 text-xs text-status-yellow" data-testid="glass-slides-fit-notice">{fitNotice}</p>}
           {lastReceipt?.path === path && <p className="mt-2 text-xs text-status-green" data-testid="glass-slides-verification">Saved and reopened. {lastReceipt.receipt.preservation.parts_copied} untouched parts preserved.{lastReceipt.receipt.retained_unreferenced_parts?.length ? ` ${lastReceipt.receipt.retained_unreferenced_parts.length} parts the deleted slide used stay in the file, unreferenced.` : ''}{remapSummary ? ` ${remapSummary}` : ''} Undo reverts the last applied batch; earlier files are in Versions.</p>}
           {notesOpen && slide && <details className="mt-3 text-xs" open={Boolean(slide.notes) || notesLocked}><summary className="text-muted-foreground">Speaker notes</summary><textarea aria-label="Speaker notes" disabled={busy || notesLocked} value={notes} onChange={(event) => { if (notesDraftKey) draft.write(notesDraftKey, `Unstaged speaker notes for ${slide.part}:\n${event.target.value}`); setNotes(event.target.value); }} className="mt-2 min-h-20 w-full rounded border border-border bg-background-secondary p-2" />{notesLock && <p className="mt-1 text-muted-foreground">{notesLock}</p>}</details>}

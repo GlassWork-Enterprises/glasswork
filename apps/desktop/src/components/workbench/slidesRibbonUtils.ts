@@ -68,6 +68,7 @@ export interface StagedSlidesEdit { id: number; op: SlidesOperation }
 function stagedTarget(op: SlidesOperation): string | null {
   if (op.op === 'add_assertion') return `${op.op}:${op.assertion.id}`;
   if (op.op === 'remove_assertion') return `${op.op}:${op.id}`;
+  if (op.op === 'insert_table_row' || op.op === 'insert_table_column') return null;
   if (op.op === 'set_table_cell_text') return `${op.op}:${op.anchor.part}:${op.anchor.shape_id}:${op.row}:${op.column}`;
   if ('anchor' in op) return `${op.op}:${op.anchor.part}:${op.anchor.shape_id}`;
   if (op.op === 'insert_slide' || op.op === 'duplicate_slide' || op.op === 'replace_notes_text'

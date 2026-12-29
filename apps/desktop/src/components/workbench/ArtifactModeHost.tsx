@@ -172,6 +172,9 @@ function patchTone(color: string): string {
   return 'border-border bg-background-tertiary text-muted-foreground';
 }
 
+// Workroom unmounts the whole surface. Keep view positions for this window.
+const documentViews = new Map<string, DocxViewState>();
+
 export interface ArtifactModeHostProps {
   projectId?: string | null;
   enabledModes?: readonly WorkbenchMode[];
@@ -368,13 +371,19 @@ function ArtifactModeWorkspace({
 
   const activeSessionId = activeSessionIds[workbenchProjectKey(activeProjectId, mode)];
   const session = activeSessionId ? sessions[activeSessionId] : undefined;
-  const documentViews = useRef(new Map<string, DocxViewState>());
+  const [side, setSide] = useState(false);
+  const [dockWidth, setDockWidth] = useState(420);
+  const [dockHeight, setDockHeight] = useState<number>();
+
   const documentViewState = useMemo(() => {
     if (!activeSessionId) return undefined;
-    let view = documentViews.current.get(activeSessionId);
+    let view = documentViews.get(activeSessionId);
     if (!view) {
       view = {};
-      documentViews.current.set(activeSessionId, view);
+      documentViews.set(activeSessionId, view);
+      for (const id of documentViews.keys()) {
+        if (!useSurfaceSessionStore.getState().workbenchSessions[id]) documentViews.delete(id);
+      }
     }
     return view;
   }, [activeSessionId]);
@@ -630,7 +639,7 @@ function ArtifactModeWorkspace({
 
   // Resolves false when the user dismisses the native save dialog.
   const createBlankDocument = async (
-    kind: 'spreadsheet' | 'slides',
+    kind: 'spreadsheet' | 'slides' | 'docx' | 'pdf',
     title: string
   ): Promise<boolean> => {
     const created = await api.artifactModeCreate({
@@ -639,8 +648,9 @@ function ArtifactModeWorkspace({
       title,
     });
     if (!created) return false;
-    onKindChange(kind);
-    await createSession(created.path, created, kind);
+    const surface = kind === 'docx' || kind === 'pdf' ? 'word' : kind;
+    onKindChange(surface);
+    await createSession(created.path, created, surface);
     return true;
   };
   const createBlankSpreadsheet = () => createBlankDocument('spreadsheet', 'Untitled spreadsheet');
@@ -1011,6 +1021,7 @@ function ArtifactModeWorkspace({
         onImportFiles={importArtifactPaths}
         onCreateBlankSpreadsheet={createBlankSpreadsheet}
         onCreateBlankPresentation={createBlankPresentation}
+        onCreateBlankWord={(format) => createBlankDocument(format, format === 'pdf' ? 'Untitled PDF' : 'Untitled document')}
         onOpenSession={(item) => {
           // The same rebinding path the mount effect uses: upsert activates
           // the session, the kind switch keys the right workspace.
@@ -1172,13 +1183,14 @@ function ArtifactModeWorkspace({
           </div>
         </div>
         )}
+        <div className={cn('flex min-h-0 min-w-0 flex-1', !side && 'flex-col')}>
         {/* Artifact region: flex-1 + min-h-0 so it always yields exactly the
             space the bounded chat dock below needs and scrolls internally —
             the dock and the grid are laid out as siblings and can never
             overlap. */}
         <div
           className={cn(
-            'relative min-h-0 flex-1',
+            'relative min-h-0 min-w-0 flex-1',
             inspectorOpen ? 'overflow-hidden' : 'overflow-auto'
           )}
           data-testid="workbench-artifact-region"
@@ -1308,8 +1320,6 @@ function ArtifactModeWorkspace({
               documentViewState={documentViewState}
               documentActions={(
                 <>
-                  <ToolbarButton icon={Home} label="Workbench home" onClick={returnToWorkbenchHome} />
-                  <ToolbarButton icon={Plus} label="Open another Workbench tab" onClick={openNewWorkbenchTab} />
                   <ToolbarButton icon={History} label="Versions" active={inspectorOpen === 'versions'} onClick={() => setInspectorOpen('versions')} />
                   <ToolbarButton icon={FileSearch} label="Source" disabled={!session.provenance.length} onClick={() => setSourceOpen(true)} />
                   <ToolbarButton icon={FolderOpen} label="Show file location" disabled={!currentDocumentPath} onClick={revealCurrentDocument} />
@@ -1329,7 +1339,7 @@ function ArtifactModeWorkspace({
             />
           )}
           {mode === 'slides' && session.sourcePath && /^(pptx|pptm|potx)$/.test(session.importModel?.format ?? '') ? (
-            <GlassSlidesWorkspace key={session.id} citationAnchor={artifactCitationTarget?.sessionId === session.id && artifactCitationTarget.anchor.kind === 'slides' ? artifactCitationTarget.anchor : null} path={session.sourcePath} onDocumentSaved={promoteAppliedSlides} onHistoryStep={recordSlidesHistoryStep} onFindEarlierVersion={findEarlierDocumentVersion} allSelected={allSlidesSelected} onSelectOne={() => setAllSlidesSelected(false)} />
+            <GlassSlidesWorkspace key={session.id} viewState={documentViewState} citationAnchor={artifactCitationTarget?.sessionId === session.id && artifactCitationTarget.anchor.kind === 'slides' ? artifactCitationTarget.anchor : null} path={session.sourcePath} onDocumentSaved={promoteAppliedSlides} onHistoryStep={recordSlidesHistoryStep} onFindEarlierVersion={findEarlierDocumentVersion} allSelected={allSlidesSelected} onSelectOne={() => setAllSlidesSelected(false)} />
           ) : mode === 'slides' ? (
             <SlidesWorkspace session={session} onOpenSource={() => setSourceOpen(true)} />
           ) : null}
@@ -1345,13 +1355,29 @@ function ArtifactModeWorkspace({
           )}
         </div>
         <div
-          className={cn('relative shrink-0', chatDockCollapsed && 'hidden')}
-          data-testid="workbench-bottom-workspace"
+          className={cn('relative shrink-0', side ? 'max-w-[65%] border-l' : 'max-h-[70%] border-t', 'border-border', chatDockCollapsed && 'hidden')}
+          style={side ? { width: dockWidth } : { height: dockHeight }}
+          data-testid={side ? 'workbench-side-workspace' : 'workbench-bottom-workspace'}
         >
+          <div role="separator" aria-label="Resize Workmate" aria-orientation={side ? 'vertical' : 'horizontal'}
+            className={cn('absolute z-30 touch-none hover:bg-primary/40', side ? 'inset-y-0 -left-1 w-2 cursor-col-resize' : 'inset-x-0 -top-1 h-2 cursor-row-resize')}
+            onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+            onPointerMove={(event) => {
+              if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+              const bounds = event.currentTarget.parentElement!.parentElement!.getBoundingClientRect();
+              if (side) setDockWidth(Math.min(bounds.width * 0.65, Math.max(340, bounds.right - event.clientX)));
+              else setDockHeight(Math.min(bounds.height * 0.7, Math.max(180, bounds.bottom - event.clientY)));
+            }} />
+          <button type="button" className="absolute right-3 top-1 z-20 rounded px-2 text-xs text-foreground-secondary hover:bg-background-hover"
+            onClick={() => setSide(!side)}>
+            {side ? 'Bottom Panel View' : 'Side Panel View'}
+          </button>
 
           <div
             className={cn(
-              'min-w-0 transition-[padding] duration-200',
+              'min-w-0 overflow-auto pt-5',
+              (side || dockHeight) && 'h-full',
+              side ? 'pb-20' :
               // One padding, picked outright — two competing pr- utilities
               // let twMerge decide, and the orb-only reserve won.
               codePanelOpen
@@ -1361,7 +1387,7 @@ function ArtifactModeWorkspace({
                 : 'pr-[4.75rem]'
             )}
           >
-            <WorkmateChatDock
+            <WorkmateChatDock fill={side || !!dockHeight}
               session={session}
               focusRequest={chatDockFocusRequest}
               anchorLiveValue={(anchor) => {
@@ -1426,16 +1452,20 @@ function ArtifactModeWorkspace({
                 setCodePanelOpen(open);
                 if (!open) setCodePanelExpanded(false);
               }}
-              expanded={codePanelExpanded}
-              onExpandedChange={setCodePanelExpanded}
+              expanded={codePanelExpanded || side}
+              onExpandedChange={(expanded) => {
+                if (!expanded) setSide(false);
+                setCodePanelExpanded(expanded);
+              }}
               getAnchor={() => spreadsheetGridRef.current?.getActiveCell() ?? null}
-              className={codePanelExpanded
+              className={codePanelExpanded || side
                 ? 'fixed inset-x-4 bottom-4 top-16 z-[90]'
                 // Docked, the panel stops short of the orb's corner instead
                 // of sliding under it.
                 : 'absolute bottom-3 right-[5.25rem] z-20 h-[28vh] w-[clamp(20rem,38vw,36rem)]'}
             />
           )}
+        </div>
         </div>
       </div>
       {/* One toggle, one place: the orb holds the bottom-right corner at the
@@ -1489,6 +1519,7 @@ function ArtifactModeWorkspace({
         onImportFiles={importArtifactPaths}
         onCreateBlankSpreadsheet={createBlankSpreadsheet}
         onCreateBlankPresentation={createBlankPresentation}
+        onCreateBlankWord={(format) => createBlankDocument(format, format === 'pdf' ? 'Untitled PDF' : 'Untitled document')}
       />
       <RebuildConsentDialog
         consent={rebuildConsent?.consent ?? null}

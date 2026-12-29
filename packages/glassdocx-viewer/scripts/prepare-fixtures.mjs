@@ -64,6 +64,13 @@ try {
   saveEdited(resolve(fixtures, 'review.docx'), review.revision, [
     { op: 'set_header_footer', kind: 'header', text: '', page_number: false, alignment: null },
   ], 'blank-header.docx');
+  const flowing = await JSZip.loadAsync(readFileSync(resolve(fixtures, 'report.docx')));
+  const body = Array.from({ length: 120 }, (_, i) => `<w:p><w:r><w:t>Paragraph ${i}</w:t></w:r></w:p>`).join('');
+  const documentXml = await flowing.file('word/document.xml').async('string');
+  flowing.file('word/document.xml', documentXml.replace(/<w:body>[\s\S]*<w:sectPr/, `<w:body>${body}<w:sectPr`));
+  const flowingPath = resolve(generated, 'flowing.docx');
+  writeFileSync(flowingPath, await flowing.generateAsync({ type: 'nodebuffer' }));
+  inspect(flowingPath, 'flowing.docx');
   // sections.docx with Different Odd & Even Pages turned off: its even-page
   // header part stays, and even pages show the default one.
   const sections = JSON.parse(readFileSync(resolve(output, 'sections.docx.json'), 'utf8'));

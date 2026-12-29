@@ -1,3 +1,5 @@
+import { TableInsertMenu } from './TableInsertMenu';
+import { saveDocxCopy } from '@/lib/services/glassDocxService';
 import { DocumentConversionRecoveryNotice } from './DocumentConversionRecoveryNotice';
 import { useDocumentRecovery } from '@/hooks/useDocumentRecovery';
 import { DocumentRecoveryNotice } from '@/components/common/DocumentRecoveryNotice';
@@ -12,6 +14,7 @@ import {
   Columns2,
   ExternalLink,
   FileSearch,
+  Save,
   Info,
   Loader2,
   Maximize2,
@@ -217,6 +220,7 @@ function missingFilePath(message: string): string | null {
 
 /** Transient view state owned by the Workbench session, independent of file versions. */
 export interface DocxViewState {
+  wordOpen?: { path: string; hash: string };
   scrollTop?: number;
   scrollLeft?: number;
   page?: number;
@@ -269,6 +273,19 @@ export function DocxReaderWorkspace({
   const [activeHost, setActiveHost] = useState<0 | 1>(0);
   const [viewer, setViewer] = useState<GlassDocxViewerSession | null>(null);
   const [trackChanges, setTrackChanges] = useState(false);
+  const saveAction = useRef<(action: 'save' | 'saveAs') => void>(() => undefined);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 's' || event.defaultPrevented) return;
+      if (!viewportRef.current?.getClientRects().length || document.querySelector('[role="dialog"]')) return;
+      event.preventDefault();
+      if (!event.repeat) saveAction.current(event.shiftKey ? 'saveAs' : 'save');
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  const [notice, setNotice] = useState('');
+  const [cellMenu, setCellMenu] = useState<{ x: number; y: number; ordinal: number } | null>(null);
   const [saveStatus, setSaveStatus] = useState<DocxLiveEditStatus>('idle');
   const [typingFailure, setTypingFailure] = useState<string | null>(null);
   const { copy: recoveryCopy, durable: recoveryDurable, retain: retainRecovery, discard: discardRecovery, checkpoint: checkpointRecovery, saved: savedRecovery } = useDocumentRecovery(descriptor?.path ?? path);
@@ -372,6 +389,7 @@ export function DocxReaderWorkspace({
   // Assigned where the undo is defined; the live session asks through it.
   const stepHistoryRef = useRef<(direction: DocxHistoryDirection, before: number | null) => void>(() => undefined);
   const liveEdit = useRef<DocxLiveEditSession | null>(null);
+  const wordRevision = useRef(viewState?.wordOpen);
   // A path this reader already holds because its own edit forked it: the
   // host's switch to it must not reload the pages out from under the caret.
   const adoptedPath = useRef<string | null>(null);
@@ -410,6 +428,8 @@ export function DocxReaderWorkspace({
     setDescriptor(null);
     setRendered(null);
     setViewer(null);
+    setNotice('');
+    setCellMenu(null);
     setPages([]);
     setSaveStatus('idle');
     setTypingFailure(null);
@@ -758,7 +778,7 @@ export function DocxReaderWorkspace({
         if (activate) {
           if (!result.savedInPlace) {
             adoptedPath.current = result.outputPath;
-            showSuccess(`Editing ${basename(result.outputPath)}`, 'Your changes save here automatically. The document you opened is unchanged.', held());
+            setNotice('Autosaving a copy · original unchanged');
           }
           descriptorRef.current = saved;
           setDescriptor(saved);
@@ -1113,10 +1133,7 @@ export function DocxReaderWorkspace({
       setRerendering(true);
       pendingLatency.current = { interaction: 'edit', started, stages: { applyMs } };
       rerenderFrom(result.outputPath, 0, changedOnlyMainDocument(receipt));
-      showSuccess(
-        `Saved ${basename(result.outputPath)}`,
-        `${summary} as ${result.transaction.author ?? 'unknown author'} · verification passed`
-      );
+      setNotice(`${summary} · saved and verified`);
       showReceiptWarnings(receipt);
       if (!receipt.preservation.untouchedPartsByteIdentical) {
         showWarning(
@@ -1319,6 +1336,38 @@ export function DocxReaderWorkspace({
         : applying
           ? 'Applying the previous edit'
           : null;
+  const save = async (action: 'save' | 'saveAs' | 'word') => {
+    if (externalStatus !== 'unchanged' || applying || historyBusy || rerendering || exportingPdf || typingFailure) {
+      showWarning(typingFailure ? 'Resolve the typing error before continuing' : editBlocker ?? 'Wait for the document to finish loading');
+      return;
+    }
+    const live = liveEdit.current;
+    try {
+      if (live && !(await live.flush())) throw new Error('Resolve the typing error before continuing.');
+      const current = live?.current() ?? descriptorRef.current;
+      if (!current || live !== liveEdit.current) return;
+      if (action === 'saveAs') {
+        const copy = await saveDocxCopy(current, action);
+        if (copy) setNotice(`Saved copy to ${copy} · editing ${basename(current.path)}`);
+      } else if (action === 'word') {
+        // Word focuses an existing window for a path it already has open.
+        const previous = wordRevision.current;
+        const snapshot = previous?.path === current.path && previous.hash !== current.revision.contentHash
+          ? await saveDocxCopy(current, action) : null;
+        if (snapshot) setNotice(`Opening a Word copy · ${basename(snapshot)}`);
+        else {
+          wordRevision.current = { path: current.path, hash: current.revision.contentHash };
+          if (viewState) viewState.wordOpen = wordRevision.current;
+        }
+        await openExternal(snapshot ?? current.path, 'preferred');
+      } else {
+        const status = await glassDocxService.fileStatus(current);
+        if (status.status !== 'unchanged') throw new Error('The document changed on disk. Reload before saving.');
+        setNotice(`Saved ${basename(current.path)} · ${new Date().toLocaleTimeString()}`);
+      }
+    } catch (error) { showError(error, 'Could not save the document'); }
+  };
+  saveAction.current = save;
   const historyControls = <DocxHistoryControls blocker={editBlocker ?? (canType ? null : 'Laying out the saved document')}
     onStep={(direction) => liveEdit.current?.historyStep(direction)} />;
   const commentBlocker = editBlocker ?? (
@@ -1618,7 +1667,7 @@ export function DocxReaderWorkspace({
         <div className="ml-auto flex shrink-0 items-center gap-1">
             <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-xs"
               title="Open in Microsoft Word, or your default app if Word is not installed"
-              onClick={() => void openExternal(path, 'preferred')}>
+              onClick={() => void save('word')}>
               <ExternalLink className="h-3.5 w-3.5" /> Open in Microsoft Word
             </Button>
         </div>
@@ -1994,13 +2043,13 @@ export function DocxReaderWorkspace({
   const tableEditBlocker = editBlocker ?? (tableCaret?.paragraph.partKind !== 'main_document' ? 'Edit tables in the document body'
     : tableCaret.paragraph.parentParagraphId ? 'Tables in a text box are not edited here' : null);
   const tableLayoutUntracked = untrackedBlocker(trackChanges, 'tableLayout', 'make');
-  const editTable = async (action: DocxTableAction, summary: string) => {
-    if (!tableCaret || tableEditBlocker) return;
+  const editTable = async (action: DocxTableAction, summary: string, ordinal = tableCaret?.paragraph.ordinal) => {
+    if (ordinal == null || editBlocker || (ordinal === tableCaret?.paragraph.ordinal && tableEditBlocker)) return;
     // Save typing first: the caret's cell is named by the identity it has
     // once that typing is saved.
     if (liveEdit.current && !(await liveEdit.current.flush())) return;
     const current = liveEdit.current?.current() ?? descriptor;
-    const paragraph = current.paragraphs.find((candidate) => candidate.ordinal === tableCaret.paragraph.ordinal);
+    const paragraph = current.paragraphs.find((candidate) => candidate.ordinal === ordinal);
     if (paragraph) await applyTransaction(editTableTransaction({ revision: current.revision, anchor: paragraph.anchor, action, trackChanges }), summary);
   };
   const tableControls = tableCaret && <DocxTableControls caret={tableCaret.caret} blocker={tableEditBlocker}
@@ -2320,7 +2369,10 @@ export function DocxReaderWorkspace({
           // Word's contextual tab, while a header or footer is being edited.
           ...(headerFooter ? [{ id: 'headerFooter' as const, label: 'Header & Footer' }] : [])]}
         panels={{
-          file: <><WorkbenchRibbonGroup label="Document">{documentActions}</WorkbenchRibbonGroup>
+          file: <><WorkbenchRibbonGroup label="Document">
+            <WorkbenchRibbonButton icon={<Save className="h-4 w-4" />} label="Save" onClick={() => void save('save')} />
+            <WorkbenchRibbonButton icon={<Save className="h-4 w-4" />} label="Save As" onClick={() => void save('saveAs')} />
+            {documentActions}</WorkbenchRibbonGroup>
             <WorkbenchRibbonGroup label="Export"><DocumentConversionControl key={descriptor.path} target="pdf" ribbon projectId={projectId}
               blocker={externalStatus !== 'unchanged' ? 'Reload the document before exporting' : exportingPdf ? 'Exporting PDF' : applying || historyBusy || rerendering ? 'Wait for the current edit to finish' : null}
               convert={async () => {
@@ -2476,7 +2528,26 @@ export function DocxReaderWorkspace({
         {!sidebarOpen && <div className="shrink-0 border-r border-border bg-background-secondary/45 p-1">
           <ReaderIconButton label="Show pages" onClick={() => setSidebarOpen(true)}><PanelLeftOpen className="h-4 w-4" /></ReaderIconButton>
         </div>}
-        <main ref={viewportRef} className={cn('relative min-w-0 flex-1 overflow-auto bg-[#171d2a]', markup === 'none' && 'glass-docx-no-markup')} data-testid="document-page-viewport"
+        {cellMenu && <TableInsertMenu point={cellMenu} close={() => setCellMenu(null)}>
+            {(['above', 'below', 'left', 'right'] as const).map((position) => {
+              const row = position === 'above' || position === 'below';
+              const label = row ? `Insert row ${position}` : `Insert column ${position}`;
+              return <button key={position} disabled={!!editBlocker || (!row && !!tableLayoutUntracked)}
+                className="block w-full rounded p-2 text-left hover:bg-background-hover disabled:opacity-50"
+                onClick={() => {
+                  setCellMenu(null);
+                  void editTable(row ? { kind: 'insert_rows', count: 1, position } : { kind: 'insert_column', position }, label, cellMenu.ordinal);
+                }}>{label}</button>;
+            })}
+        </TableInsertMenu>}
+        <main onContextMenu={(e) => {
+          const cell = (e.target as Element).closest('td,th');
+          const node = cell?.querySelector<HTMLElement>('p[data-docx-ordinal]');
+          const paragraph = node && paragraphAt(Number(node.dataset.docxOrdinal));
+          if (!paragraph?.inTable || paragraph.partKind !== 'main_document' || paragraph.parentParagraphId) return;
+          e.preventDefault();
+          setCellMenu({ x: e.clientX, y: e.clientY, ordinal: paragraph.ordinal });
+        }} ref={viewportRef} className={cn('relative min-w-0 flex-1 overflow-auto bg-[#171d2a]', markup === 'none' && 'glass-docx-no-markup')} data-testid="document-page-viewport"
           onDoubleClick={onPageDoubleClick}
           onScroll={(event) => {
             if (viewState && viewRestored.current) {
@@ -2529,7 +2600,7 @@ export function DocxReaderWorkspace({
         <div className="flex shrink-0 items-center">{pageControls}</div>
         <span className="mx-1 h-4 w-px bg-border" />
         <Info className="h-3.5 w-3.5 shrink-0" />
-        <span className="min-w-0 truncate" title={descriptor.readerCompatibility.fidelityWarnings.join(' · ')}>Saved page breaks · Word may reflow with different fonts</span>
+        <span className="min-w-0 truncate" title={descriptor.readerCompatibility.fidelityWarnings.join(' · ')}>Estimated page breaks · Word may reflow with different fonts</span>
         {historyBusy && (
           <span className="flex shrink-0 items-center gap-1" data-testid="glass-docx-history-status" role="status">
             <Loader2 className="h-3 w-3 animate-spin" />{historyBusy === 'undo' ? 'Undoing…' : 'Redoing…'}
@@ -2541,6 +2612,7 @@ export function DocxReaderWorkspace({
             Hidden, it still says what it is, and never '' (React removes
             an emptied text node). An undo or redo ends the typing group
             anyway, so its status is mounted only while it runs. */}
+        <span role="status" title={notice} className="max-w-xs truncate text-status-green">{unsavedTyping ? '' : notice}</span>
         <span className={cn('flex shrink-0 items-center gap-1', (historyBusy || !canType || saveStatus === 'idle') && 'hidden')} data-testid="glass-docx-save-status" role="status">
           <Check className={cn('h-3 w-3 text-status-green', saveStatus !== 'saved' && 'hidden')} />
           <Loader2 className={cn('h-3 w-3', saveStatus === 'saved' && 'hidden', saveStatus === 'saving' && 'animate-spin')} />

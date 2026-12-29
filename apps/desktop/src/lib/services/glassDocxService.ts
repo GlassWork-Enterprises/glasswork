@@ -832,6 +832,11 @@ function fromWireImage(image: WireDocxOpenResponse['images'][number]): DocxImage
   };
 }
 
+export function saveDocxCopy(descriptor: GlassDocxOpenResponse, target: 'word' | 'saveAs') {
+  const request = { path: descriptor.path, expected_revision: toWireRevision(descriptor.revision) };
+  return target === 'word' ? api.glassDocxWordSnapshot(request) : api.glassDocxSaveAs(request);
+}
+
 export const glassDocxService: GlassDocxService = {
   async open(path) {
     return normalizeOpen(await api.glassDocxOpen({ path }));

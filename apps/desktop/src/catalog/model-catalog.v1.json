@@ -5463,6 +5463,101 @@
           "supports_embeddings": false
         }
       ]
+    },
+    {
+      "id": "amazon-nova-2-lite-v1",
+      "display_name": "Amazon Nova 2 Lite",
+      "owned_by": "amazon",
+      "family": "nova",
+      "context_window_tokens": 1000000,
+      "supports_tools": true,
+      "supports_vision": true,
+      "bindings": [
+        {
+          "channel": "byok",
+          "provider_id": "openrouter",
+          "model_id": "amazon/nova-2-lite-v1",
+          "context_window_tokens": 1000000,
+          "supports_tools": true,
+          "supports_vision": true
+        }
+      ]
+    },
+    {
+      "id": "amazon-nova-pro-v1",
+      "display_name": "Amazon Nova Pro",
+      "owned_by": "amazon",
+      "family": "nova",
+      "context_window_tokens": 300000,
+      "supports_tools": true,
+      "supports_vision": true,
+      "bindings": [
+        {
+          "channel": "byok",
+          "provider_id": "openrouter",
+          "model_id": "amazon/nova-pro-v1",
+          "context_window_tokens": 300000,
+          "supports_tools": true,
+          "supports_vision": true
+        }
+      ]
+    },
+    {
+      "id": "amazon-nova-lite-v1",
+      "display_name": "Amazon Nova Lite",
+      "owned_by": "amazon",
+      "family": "nova",
+      "context_window_tokens": 300000,
+      "supports_tools": true,
+      "supports_vision": true,
+      "bindings": [
+        {
+          "channel": "byok",
+          "provider_id": "openrouter",
+          "model_id": "amazon/nova-lite-v1",
+          "context_window_tokens": 300000,
+          "supports_tools": true,
+          "supports_vision": true
+        }
+      ]
+    },
+    {
+      "id": "amazon-nova-micro-v1",
+      "display_name": "Amazon Nova Micro",
+      "owned_by": "amazon",
+      "family": "nova",
+      "context_window_tokens": 128000,
+      "supports_tools": true,
+      "supports_vision": false,
+      "bindings": [
+        {
+          "channel": "byok",
+          "provider_id": "openrouter",
+          "model_id": "amazon/nova-micro-v1",
+          "context_window_tokens": 128000,
+          "supports_tools": true,
+          "supports_vision": false
+        }
+      ]
+    },
+    {
+      "id": "amazon-ergo-1.0",
+      "display_name": "Amazon Ergo 1.0",
+      "owned_by": "amazon",
+      "family": "ergo",
+      "context_window_tokens": 1048576,
+      "supports_tools": true,
+      "supports_vision": false,
+      "bindings": [
+        {
+          "channel": "byok",
+          "provider_id": "openrouter",
+          "model_id": "amazon/ergo-1.0",
+          "context_window_tokens": 1048576,
+          "supports_tools": true,
+          "supports_vision": false
+        }
+      ]
     }
   ],
   "local_models": {
@@ -5557,5 +5652,5 @@
       }
     ]
   },
-  "revision": "sha256:6fa8b657fbf0ffd2f13fd6a5ac6b188ab3561dddc9eece33b46a70316e4b7371"
+  "revision": "sha256:d2a5ea584699fd0f185d41e12addb5036f0fbbff508227cb36e9fafdb45d0923"
 }
