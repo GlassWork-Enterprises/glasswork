@@ -8,6 +8,7 @@
 
 mod admission_audit;
 pub mod approval;
+pub(crate) mod approval_waits;
 mod approved_input;
 #[cfg(test)]
 mod artifact_verify_formula_tests;

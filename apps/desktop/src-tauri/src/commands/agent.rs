@@ -1,3 +1,4 @@
+use crate::agent::approval_waits::ApprovalWaits;
 use crate::agent::run_queue::{AgentRunQueue, QueueDrainMode};
 use crate::agent::{AgentApprovalDecision, AgentConfig};
 use crate::managed_programs::ProgramManager;
@@ -89,6 +90,8 @@ pub struct AgentState {
     /// The live run's message queue per session id: enqueue and withdraw
     /// reach the newest run registered under that id.
     runtime_queues: Mutex<HashMap<String, Arc<RunMessageQueue>>>,
+    /// The approval cards nobody has answered, over every run.
+    pub(crate) approval_waits: Arc<ApprovalWaits>,
 }
 
 impl AgentState {
@@ -97,6 +100,7 @@ impl AgentState {
             approval_txs: Mutex::new(HashMap::new()),
             cancel_flags: Mutex::new(HashMap::new()),
             runtime_queues: Mutex::new(HashMap::new()),
+            approval_waits: Arc::default(),
         }
     }
 
@@ -144,6 +148,13 @@ impl AgentState {
     /// one, and the next launch sweeps it to `failed/app_quit`.
     pub fn active_run_count(&self) -> usize {
         self.cancel_flags.lock().len()
+    }
+
+    /// Of those, the ones that wait for the user's approval. With
+    /// `active_run_count`, all that the Dock badge and the questions before
+    /// closing and quitting know about runs (`keep_working.rs`).
+    pub fn waiting_run_count(&self) -> usize {
+        self.approval_waits.waiting_runs()
     }
 
     /// Interrupt the live run's model turn so its waiting steer messages
