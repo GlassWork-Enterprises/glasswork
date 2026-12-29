@@ -115,6 +115,14 @@ fn samples() -> Vec<Op> {
             color: Some("#123456".into()),
             alignment: Some(SlidesTextAlignment::Center),
         },
+        Op::InsertTableRow {
+            anchor: anchor(),
+            row: 1,
+        },
+        Op::InsertTableColumn {
+            anchor: anchor(),
+            column: 1,
+        },
         Op::SetTableCellText {
             anchor: anchor(),
             row: 1,
@@ -164,6 +172,8 @@ fn samples() -> Vec<Op> {
             | Op::InsertImage { .. }
             | Op::SetZOrder { .. }
             | Op::SetTextFormat { .. }
+            | Op::InsertTableRow { .. }
+            | Op::InsertTableColumn { .. }
             | Op::SetTableCellText { .. }
             | Op::InsertTable { .. }
             | Op::InsertChart { .. }
