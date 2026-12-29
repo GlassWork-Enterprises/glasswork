@@ -662,7 +662,7 @@ fn finish_streamed_import(
         let _ = crate::storage::spreadsheet_model::delete_model(&created.model_id);
         return Err(map_stream_import_error(error));
     }
-    if let Err(error) = crate::spreadsheet::warm_session_and_emit(app, &created.model_id) {
+    if let Err(error) = crate::glass_sheet::warm_session_and_emit(app, &created.model_id) {
         tracing::warn!(
             target: "spreadsheet",
             "streaming import warm-up failed for {}: {error}",
@@ -1018,7 +1018,7 @@ fn bind_existing_spreadsheet_model(
             }
         }
     }
-    if let Err(error) = crate::spreadsheet::warm_session_and_emit(app, model_id) {
+    if let Err(error) = crate::glass_sheet::warm_session_and_emit(app, model_id) {
         tracing::warn!(
             target: "spreadsheet",
             "existing-model Workbench handoff warm-up failed for {model_id}: {error}"
@@ -1174,7 +1174,7 @@ fn materialize_spreadsheet_model(
             return Err(error);
         }
     }
-    if let Err(error) = crate::spreadsheet::warm_session_and_emit(app, &created.model_id) {
+    if let Err(error) = crate::glass_sheet::warm_session_and_emit(app, &created.model_id) {
         tracing::warn!(
             target: "spreadsheet",
             "import warm-up failed for {}: {error}",

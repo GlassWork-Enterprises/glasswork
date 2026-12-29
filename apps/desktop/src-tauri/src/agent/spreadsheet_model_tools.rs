@@ -1007,10 +1007,10 @@ fn add_xls_conversion_receipt(
 
 /// Warm the engine session so formulas evaluate now and the run's first
 /// query returns computed values — the same mechanism Workbench's import
-/// path uses (`spreadsheet::warm_session_and_emit`). Best-effort: a
+/// path uses (`glass_sheet::warm_session_and_emit`). Best-effort: a
 /// warm failure must not fail the import.
 fn warm_imported_model(app: &AppHandle, model_id: &str) {
-    if let Err(error) = crate::spreadsheet::warm_session_and_emit(app, model_id) {
+    if let Err(error) = crate::glass_sheet::warm_session_and_emit(app, model_id) {
         tracing::warn!(
             target: "spreadsheet",
             "agent import warm-up failed for {model_id}: {error}"
@@ -4504,9 +4504,9 @@ impl Tool for SpreadsheetModelApplyTool {
         // A stashed hydration reconcile (if this apply hydrated the session)
         // must precede the batch events. Every committed batch is emitted,
         // including the one before a failed autofit: the grid must show it.
-        crate::spreadsheet::emit_pending_reconcile(&app, &event_model_id);
+        crate::glass_sheet::emit_pending_reconcile(&app, &event_model_id);
         for outcome in applied.outcomes() {
-            crate::spreadsheet::emit_cells_updated(&app, outcome);
+            crate::glass_sheet::emit_cells_updated(&app, outcome);
         }
         match applied.result_value(&event_model_id) {
             Ok(value) => ToolResult::ok(value),
@@ -4849,7 +4849,7 @@ impl Tool for SpreadsheetModelRestoreTool {
                 // Open grids and chart views hold pre-restore state; the
                 // refetch event tells them to drop caches and refetch from
                 // the restored projection.
-                crate::spreadsheet::emit_model_restored(&self.app, &outcome);
+                crate::glass_sheet::emit_model_restored(&self.app, &outcome);
                 ToolResult::ok(&result)
             }
             Err(error) => ToolResult::error(format!("Spreadsheet model restore failed: {error}")),
@@ -10724,7 +10724,7 @@ mod tests {
             "pre-warm display is the file's cache"
         );
 
-        // The domain body of `spreadsheet::warm_session_and_emit`, which
+        // The domain body of `glass_sheet::warm_session_and_emit`, which
         // the import tool calls after create_model.
         crate::spreadsheet::warm_session(&created.model_id).unwrap();
 
