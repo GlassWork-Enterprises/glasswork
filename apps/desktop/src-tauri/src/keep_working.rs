@@ -8,6 +8,7 @@
 //! on Windows, Linux and older macOS or with the switch in Settings off, every
 //! answer in it is what GlassWork did before there was one.
 
+use crate::agent::live_runs::RunCounts;
 use crate::commands::agent::AgentState;
 use crate::managed_programs::ProgramManager;
 use crate::pty::PtyManager;
@@ -65,9 +66,10 @@ impl Work {
         let agent = app.try_state::<Arc<AgentState>>();
         let programs = app.try_state::<Arc<ProgramManager>>();
         let terminals = app.try_state::<PtyManager>();
+        let runs = agent.map_or_else(RunCounts::default, |agent| agent.live_runs.counts());
         Self {
-            runs: agent.as_ref().map_or(0, |agent| agent.active_run_count()),
-            waiting: agent.as_ref().map_or(0, |agent| agent.waiting_run_count()),
+            runs: runs.live,
+            waiting: runs.waiting,
             programs: programs.map_or(0, |programs| programs.running_count()),
             terminals: terminals.map_or(0, |terminals| terminals.running_program_count()),
         }
@@ -191,11 +193,11 @@ impl KeepWorking {
     }
 
     fn window_hidden(&self) -> bool {
-        self.agent.approval_waits.window_hidden()
+        self.agent.live_runs.window_hidden()
     }
 
     fn set_window_hidden(&self, hidden: bool) {
-        self.agent.approval_waits.set_window_hidden(hidden);
+        self.agent.live_runs.set_window_hidden(hidden);
         self.changed.notify_one();
     }
 
@@ -355,7 +357,7 @@ pub fn bring_back(app: &AppHandle) {
     or_warn("show the window", window.show());
     or_warn("focus the window", window.set_focus());
     keep.set_window_hidden(false);
-    if let Some(session_id) = keep.agent.approval_waits.first_waiting() {
+    if let Some(session_id) = keep.agent.live_runs.first_waiting() {
         let waiting = WaitingSession { session_id };
         or_warn(
             "open the waiting thread",
@@ -502,7 +504,7 @@ async fn watch(app: AppHandle, keep: Arc<KeepWorking>) {
             Work::default()
         };
         let hidden = keep.window_hidden();
-        let next = Shown::of(hidden, work, keep.agent.approval_waits.cards_asked());
+        let next = Shown::of(hidden, work, keep.agent.live_runs.cards_asked());
         if next.badge != shown.badge {
             platform::set_dock_badge(&window, next.badge.clone());
         }

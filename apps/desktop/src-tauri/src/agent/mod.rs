@@ -8,7 +8,6 @@
 
 mod admission_audit;
 pub mod approval;
-pub(crate) mod approval_waits;
 mod approved_input;
 #[cfg(test)]
 mod artifact_verify_formula_tests;
@@ -48,6 +47,7 @@ pub mod gr_book_tools;
 pub mod grounding;
 pub mod history_repair;
 pub mod hooks;
+pub(crate) mod live_runs;
 pub mod model_registry;
 mod numeric_cell_claim;
 #[cfg(test)]

@@ -1,4 +1,4 @@
-use crate::agent::approval_waits::ApprovalWaits;
+use crate::agent::live_runs::{LiveRuns, LiveRunsSnapshot};
 use crate::agent::run_queue::{AgentRunQueue, QueueDrainMode};
 use crate::agent::{AgentApprovalDecision, AgentConfig};
 use crate::managed_programs::ProgramManager;
@@ -8,7 +8,6 @@ use parking_lot::Mutex;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tokio::sync::mpsc;
 
 #[derive(Default)]
 struct RuntimeAgentQueue {
@@ -83,24 +82,23 @@ impl AgentRunQueue for RunMessageQueue {
 }
 
 pub struct AgentState {
-    pub approval_txs: Mutex<HashMap<String, mpsc::Sender<AgentApprovalDecision>>>,
     /// Per-session run-cancel flags. `agent_stop` sets a flag; SimpleLoop
     /// checks it at the top of each iteration and exits the run.
     pub cancel_flags: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// The live run's message queue per session id: enqueue and withdraw
     /// reach the newest run registered under that id.
     runtime_queues: Mutex<HashMap<String, Arc<RunMessageQueue>>>,
-    /// The approval cards nobody has answered, over every run.
-    pub(crate) approval_waits: Arc<ApprovalWaits>,
+    /// Every live run and the approval it waits for: what the page draws
+    /// after a reload, and the one answer to "is GlassWork working?".
+    pub(crate) live_runs: Arc<LiveRuns>,
 }
 
 impl AgentState {
     pub fn new() -> Self {
         Self {
-            approval_txs: Mutex::new(HashMap::new()),
             cancel_flags: Mutex::new(HashMap::new()),
             runtime_queues: Mutex::new(HashMap::new()),
-            approval_waits: Arc::default(),
+            live_runs: Arc::default(),
         }
     }
 
@@ -142,19 +140,6 @@ impl AgentState {
         };
         queue.messages.lock().messages(mode).push_back(prompt);
         Ok(())
-    }
-
-    /// Sessions with a run still registered: quitting now would end each
-    /// one, and the next launch sweeps it to `failed/app_quit`.
-    pub fn active_run_count(&self) -> usize {
-        self.cancel_flags.lock().len()
-    }
-
-    /// Of those, the ones that wait for the user's approval. With
-    /// `active_run_count`, all that the Dock badge and the questions before
-    /// closing and quitting know about runs (`keep_working.rs`).
-    pub fn waiting_run_count(&self) -> usize {
-        self.approval_waits.waiting_runs()
     }
 
     /// Interrupt the live run's model turn so its waiting steer messages
@@ -229,24 +214,25 @@ pub async fn agent_approve(
     edited_input: Option<String>,
     agent_state: tauri::State<'_, Arc<AgentState>>,
 ) -> Result<(), String> {
-    let tx = {
-        let txs = agent_state.approval_txs.lock();
-        txs.get(&session_id).cloned()
-    };
-    if let Some(tx) = tx {
-        tx.send(AgentApprovalDecision {
+    agent_state.live_runs.answer(
+        &session_id,
+        AgentApprovalDecision {
             request_id,
             approved,
             // Preserve absent versus supplied input. Only the approval gate parses
             // JSON; blank supplied input must never approve the original call.
             edited_input,
-        })
-        .await
-        .map_err(|e| format!("Failed to send approval: {}", e))?;
-        Ok(())
-    } else {
-        Err(format!("No active agent for session: {}", session_id))
-    }
+        },
+    )
+}
+
+/// Every live run and its waiting approval. The page calls this when it
+/// loads, and again when `agent:live_runs_changed` names a newer number.
+#[tauri::command]
+pub async fn agent_live_runs(
+    agent_state: tauri::State<'_, Arc<AgentState>>,
+) -> Result<LiveRunsSnapshot, String> {
+    Ok(agent_state.live_runs.snapshot())
 }
 
 #[tauri::command]
@@ -309,9 +295,9 @@ pub(crate) async fn stop_run(
     crate::desktop_eval::stop_requested(session_id, stopped_run.is_some());
     if let Some(flag) = &stopped_run {
         flag.store(true, Ordering::Release);
+        // Wakes the run when it waits for approval.
+        agent_state.live_runs.stop(flag);
     }
-    // Dropping the sender wakes a run waiting for approval.
-    agent_state.approval_txs.lock().remove(session_id);
     // A stopped run takes no more messages; the composer has already handed
     // its undelivered chips back to the draft.
     agent_state.runtime_queues.lock().remove(session_id);
