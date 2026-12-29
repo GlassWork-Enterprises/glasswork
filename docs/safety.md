@@ -85,6 +85,7 @@ A program the Code agent starts stays up after the run ends, so you can look at 
 On macOS 14.6 and later, closing the window while GlassWork works hides it, and the work goes on. Work is a live agent run, a program the Code agent left running, or a terminal with a program in the foreground. GlassWork asks the first time. With no work going on, closing the window quits, as it does on an older macOS, on Windows and on Linux.
 
 - **Nothing is approved for you.** A step that needs approval waits. Its five minutes do not run while the window is hidden, and start again in full when you open it. If you do not answer then, the step is refused.
+- **A card survives its window.** If the window reloads, the run goes on and the same approval card comes back. The first answer to a card counts, a second changes nothing, and a reload never answers one.
 - **The Dock icon shows what goes on**: the number of runs waiting for your approval, a dot while work goes on, or a tick when all of it has ended. Click the icon to open the window, on the thread that waits if there is one.
 - **Cmd+Q asks before it stops work**, and so does the restart that finishes an update. GlassWork cannot hold Quit in the Dock menu, logging out, or shutting down or restarting the Mac: those stop the work without asking, and the next launch marks its runs as failed.
 - **The Mac stays awake while a run works**, with the window open or closed, but not while every run waits for you. Closing the lid still puts it to sleep, and the work stops until it wakes.

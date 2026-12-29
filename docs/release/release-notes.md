@@ -48,6 +48,9 @@ release.
   window. An approval waits until you are back, and is never given for you.
   Cmd+Q now asks before it stops work. The Mac does not go to sleep on its
   own while a run works. Turn it off in Settings > General.
+- **A reload no longer loses a run.** When the window reloads, or opens late,
+  the runs that are going show again with their activity so far, and so does
+  an approval that waits. You can answer it, and the first answer counts.
 - **Terminal output and history.** The updated terminal renderer and
   bounded flow control keep output responsive without dropping bytes when
   the renderer falls behind.
