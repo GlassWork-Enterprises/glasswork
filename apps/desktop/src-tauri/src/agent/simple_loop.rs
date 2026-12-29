@@ -844,6 +844,8 @@ pub enum RunLimit {
     Turns,
     Tools,
     OutputTokens,
+    /// The person's ChatGPT plan, or their own limit for GlassWork on it.
+    ChatGptPlan,
 }
 
 impl RunLimit {
@@ -852,6 +854,7 @@ impl RunLimit {
             Self::Turns => "max_iterations",
             Self::Tools => "max_tool_calls",
             Self::OutputTokens => "max_output_tokens",
+            Self::ChatGptPlan => "chatgpt_plan_limit",
         }
     }
     fn handoff(self, content: &str) -> String {
@@ -859,6 +862,7 @@ impl RunLimit {
             Self::Turns => "turn",
             Self::Tools => "tool-call",
             Self::OutputTokens => "output-token",
+            Self::ChatGptPlan => "ChatGPT plan",
         };
         let mut message = format!("Run incomplete: the {name} limit was reached. Any partial work below is a handoff, not verified completion. Send a follow-up in this thread to continue.");
         if !content.trim().is_empty() {
@@ -4678,6 +4682,13 @@ impl SimpleLoop {
                         message: error_text,
                     });
                 }
+                if error.is::<crate::chatgpt::LimitReached>() {
+                    let outcome = RunOutcome::Limited {
+                        limit: RunLimit::ChatGptPlan,
+                        message: error_text,
+                    };
+                    return Err(self.retain_stream_draft(outcome, &visible_answer));
+                }
                 // A Responses timeout is already an explicit, bounded
                 // terminal outcome. Retrying the same request without
                 // streaming would hide progress again and double the wait.
@@ -4786,6 +4797,12 @@ impl SimpleLoop {
                     .is_some()
                 {
                     return RunOutcome::BudgetAdmissionDenied {
+                        message: error_text,
+                    };
+                }
+                if e.is::<crate::chatgpt::LimitReached>() {
+                    return RunOutcome::Limited {
+                        limit: RunLimit::ChatGptPlan,
                         message: error_text,
                     };
                 }

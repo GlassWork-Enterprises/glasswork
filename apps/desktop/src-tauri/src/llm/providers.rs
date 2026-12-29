@@ -20,6 +20,19 @@ pub fn openai_config() -> ProviderConfig {
     provider_config("openai", "OpenAI", "https://api.openai.com/v1")
 }
 
+/// The person's ChatGPT plan. Not in [`all_openai_compatible_configs`]: it
+/// signs in instead of taking a key, and only
+/// `openai_responses::chatgpt_plan` may send its requests.
+pub(crate) fn chatgpt_config() -> ProviderConfig {
+    let mut config = provider_config(
+        crate::chatgpt::PROVIDER_ID,
+        crate::chatgpt::PROVIDER_NAME,
+        crate::chatgpt::wire::API_BASE,
+    );
+    config.requires_api_key = false;
+    config
+}
+
 pub fn google_config() -> ProviderConfig {
     provider_config(
         "google",
@@ -135,7 +148,8 @@ fn is_kimi_model(model: &str) -> bool {
 
 /// Binding-specific vision capability, or `None` for unknown/custom models.
 pub fn known_supports_vision(provider_type: &str, model: &str) -> Option<bool> {
-    crate::model_catalog::model_facts(provider_type, model).map(|facts| facts.supports_vision)
+    crate::model_catalog::model_facts(crate::chatgpt::catalog_provider(provider_type), model)
+        .map(|facts| facts.supports_vision)
 }
 
 /// All OpenAI-compatible providers (Anthropic and Ollama use custom adapters).

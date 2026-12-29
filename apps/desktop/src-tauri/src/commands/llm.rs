@@ -53,6 +53,15 @@ fn provider_catalog() -> Vec<ProviderCatalogEntry> {
         source: "custom_adapter".to_string(),
     });
 
+    // Its models come from the person's plan, so it has no default here.
+    entries.push(ProviderCatalogEntry {
+        id: crate::chatgpt::PROVIDER_ID.to_string(),
+        name: crate::chatgpt::PROVIDER_NAME.to_string(),
+        requires_api_key: false,
+        default_model: String::new(),
+        source: "chatgpt_sign_in".to_string(),
+    });
+
     entries.sort_by(|left, right| left.id.cmp(&right.id));
     entries.dedup_by(|left, right| left.id == right.id);
     entries
