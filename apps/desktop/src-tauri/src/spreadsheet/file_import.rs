@@ -261,6 +261,20 @@ fn import_delimited(
         .filter(|value| !value.trim().is_empty())
         .unwrap_or("Sheet1")
         .to_string();
+    let date_columns = scan_date_columns(request.path, is_tsv, context)?;
+    let mut imported_metadata = BTreeMap::new();
+    if !date_columns.unclear.is_empty() {
+        let warning = super::ops::SpreadsheetImportWarning::UnclearTextDates {
+            sheet: sheet_name.clone(),
+            columns: date_columns
+                .unclear
+                .iter()
+                .map(|column| crate::sheet_core::a1::column_label_one_based(column + 1))
+                .collect(),
+        };
+        spreadsheet_model::store_import_warnings(&mut imported_metadata, &[warning])
+            .map_err(|error| format!("Could not retain import warnings: {error}"))?;
+    }
     let input = SpreadsheetModelStreamInput {
         project_id: request.project_id,
         session_id: request.session_id,
@@ -273,17 +287,29 @@ fn import_delimited(
             start_column: 1,
         }],
         sources: Vec::new(),
-        imported_metadata: BTreeMap::new(),
+        imported_metadata,
     };
     spreadsheet_model::create_model_streaming(request.model_root, input, context, |sink| {
-        let mut reader = csv::ReaderBuilder::new()
-            .has_headers(false)
-            .flexible(true)
-            .delimiter(if is_tsv { b'\t' } else { b',' })
-            .from_path(request.path)?;
+        let mut reader = delimited_reader(request.path, is_tsv)?;
         for (row_index, record) in reader.records().enumerate() {
             let record = record?;
             for (column_index, value) in record.iter().enumerate() {
+                if let Some(date) = date_columns.cell(column_index, value) {
+                    // The file's own text stays the displayed text, so
+                    // saving as CSV writes back what was read.
+                    sink(SpreadsheetModelStreamCell {
+                        sheet_index: 0,
+                        row: row_index + 1,
+                        column: column_index + 1,
+                        display_value: Some(value.to_string()),
+                        value_json: Some(date_value(date.serial)),
+                        value_type: Some("n".to_string()),
+                        formula: None,
+                        number_format: Some(date.number_format),
+                        style: None,
+                    })?;
+                    continue;
+                }
                 let number_format = decimal_number_format(value);
                 if value.is_empty() && number_format.is_none() {
                     continue;
@@ -309,6 +335,49 @@ fn import_delimited(
         Ok(())
     })
     .map_err(|error| error.to_string())
+}
+
+/// A whole day is stored as `46364`, not `46364.0`, as XLSX files hold it.
+fn date_value(serial: f64) -> Value {
+    if serial.fract() == 0.0 {
+        Value::from(serial as i64)
+    } else {
+        Value::from(serial)
+    }
+}
+
+fn delimited_reader(path: &Path, is_tsv: bool) -> csv::Result<csv::Reader<std::fs::File>> {
+    csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .delimiter(if is_tsv { b'\t' } else { b',' })
+        .from_path(path)
+}
+
+/// Whether a column holds dates depends on all of its cells, so the file is
+/// read once for that before any cell is stored.
+fn scan_date_columns(
+    path: &Path,
+    is_tsv: bool,
+    context: &SpreadsheetOperationContext,
+) -> Result<super::text_dates::DateColumns, String> {
+    let mut scan = super::text_dates::DateColumnScan::default();
+    let mut reader = delimited_reader(path, is_tsv).map_err(|error| error.to_string())?;
+    let mut record = csv::StringRecord::new();
+    let mut row = 0_usize;
+    while reader
+        .read_record(&mut record)
+        .map_err(|error| error.to_string())?
+    {
+        if row.is_multiple_of(4_096) {
+            context.checkpoint().map_err(|error| error.to_string())?;
+        }
+        for (column, value) in record.iter().enumerate() {
+            scan.add(column, value);
+        }
+        row += 1;
+    }
+    Ok(scan.finish())
 }
 
 fn decimal_number_format(value: &str) -> Option<String> {
@@ -856,6 +925,94 @@ mod tests {
             compatibility.sheets[0].number_formats
         );
         spreadsheet_model::delete_model(&streamed.model_id).unwrap();
+    }
+
+    fn import_text(directory: &Path, name: &str, text: &str) -> String {
+        let source = directory.join(name);
+        std::fs::write(&source, text).unwrap();
+        import_spreadsheet_file_streaming(
+            SpreadsheetFileImportRequest {
+                model_root: directory,
+                path: &source,
+                project_id: None,
+                session_id: None,
+                title: name.to_string(),
+            },
+            &SpreadsheetOperationContext::default(),
+        )
+        .unwrap()
+        .expect("text files use the bounded importer")
+        .model_id
+    }
+
+    /// A monthly total over a CSV's dates was 0, because every date came in
+    /// as text.
+    #[test]
+    fn csv_dates_total_by_month_and_keep_their_text() {
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let directory = tempdir().unwrap();
+        let model_id = import_text(
+            directory.path(),
+            "sales.csv",
+            "Date,Shipped,Amount,Code\n\
+             2026-11-30,\"Dec 2, 2026\",100,10-20-30\n\
+             2026-12-01,\"Dec 3, 2026\",20,10-20-31\n\
+             2026-12-31,\"Jan 4, 2027\",3,10-20-32\n",
+        );
+        let session = crate::spreadsheet::session::session_for(&model_id).unwrap();
+        for (column, expected) in [("A", 23.0), ("B", 120.0)] {
+            let total = session
+                .lock()
+                .engine
+                .evaluate_scratch(
+                    0,
+                    &format!(
+                        "=SUMIFS(C2:C4,{column}2:{column}4,\">=\"&DATE(2026,12,1),\
+                         {column}2:{column}4,\"<\"&DATE(2027,1,1))"
+                    ),
+                )
+                .unwrap();
+            assert_eq!(total, crate::calc::CellScalar::Number(expected), "{column}");
+        }
+        let projection = spreadsheet_model::project_model(&model_id, None).unwrap();
+        let sheet = &projection.sheets[0];
+        assert_eq!(
+            sheet.rows[1],
+            ["2026-11-30", "Dec 2, 2026", "100", "10-20-30"]
+        );
+        assert_eq!(sheet.number_formats["A2"], "yyyy-mm-dd");
+        assert_eq!(sheet.number_formats["B2"], "mmm d, yyyy");
+        assert!(!sheet.number_formats.contains_key("A1"));
+        assert!(!sheet.number_formats.contains_key("D2"));
+        assert!(spreadsheet_model::model_import_warnings(&model_id)
+            .unwrap()
+            .is_empty());
+        spreadsheet_model::delete_model(&model_id).unwrap();
+    }
+
+    #[test]
+    fn unclear_csv_dates_stay_text_and_are_named() {
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let directory = tempdir().unwrap();
+        let model_id = import_text(
+            directory.path(),
+            "unclear.tsv",
+            "Item\tPaid\nA\t03/04/2026\nB\t05/06/2026\n",
+        );
+        let projection = spreadsheet_model::project_model(&model_id, None).unwrap();
+        let sheet = &projection.sheets[0];
+        assert_eq!(sheet.rows[1][1], "03/04/2026");
+        assert!(sheet.number_formats.is_empty());
+        assert_eq!(
+            spreadsheet_model::model_import_warnings(&model_id).unwrap(),
+            [
+                crate::sheet_core::ops::SpreadsheetImportWarning::UnclearTextDates {
+                    sheet: "unclear".into(),
+                    columns: vec!["B".into()],
+                }
+            ]
+        );
+        spreadsheet_model::delete_model(&model_id).unwrap();
     }
 
     /// Hidden-sheet visibility is import fidelity, not decoration: the

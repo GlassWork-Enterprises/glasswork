@@ -234,6 +234,9 @@ const DUCKDB_SCHEMA: &[&str] = &[
     // bytes, so an on-disk file matching a prior export of this model is a
     // safe self-overwrite while a foreign edit is refused.
     "ALTER TABLE exports ADD COLUMN IF NOT EXISTS content_hash TEXT",
+    // The ledger position the written file holds: edits after it are not in
+    // the file yet.
+    "ALTER TABLE exports ADD COLUMN IF NOT EXISTS ledger_sequence BIGINT",
     // Style-model continuation: per-column widths in engine pixels. Model
     // files created before this table existed pick it up on the next open
     // (CREATE TABLE IF NOT EXISTS is the additive migration).
@@ -1906,14 +1909,16 @@ pub(crate) fn record_model_export(
     format: &str,
     path: &str,
     content_hash: &str,
+    ledger_sequence: Option<i64>,
 ) -> StorageResult<()> {
     let record = get_model_record(model_id)?;
     let conn = open_duckdb(&record.duckdb_path)?;
     let conn = conn.lock();
     conn.execute(
         "INSERT INTO exports (
-            id, model_id, snapshot_id, format, path, manifest_json, content_hash, created_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, '{}', ?6, ?7)",
+            id, model_id, snapshot_id, format, path, manifest_json, content_hash, created_at,
+            ledger_sequence
+         ) VALUES (?1, ?2, ?3, ?4, ?5, '{}', ?6, ?7, ?8)",
         duck_params![
             format!("export_{}", Uuid::new_v4().simple()),
             record.model_id.as_str(),
@@ -1922,9 +1927,51 @@ pub(crate) fn record_model_export(
             path,
             content_hash,
             Utc::now().to_rfc3339(),
+            ledger_sequence,
         ],
     )?;
     Ok(())
+}
+
+/// Whether the model holds edits that the file at `path` does not. The file
+/// is the one the model was opened from or one it wrote; without a path the
+/// question is whether any file holds the edits. Reconcile events are not
+/// edits: they only recalculate what the workbook already says.
+pub fn model_has_unsaved_changes(model_id: &str, path: Option<&str>) -> StorageResult<bool> {
+    let record = get_model_record(model_id)?;
+    let latest_edit = db::with_db(|conn| {
+        Ok(conn
+            .query_row(
+                "SELECT sequence, created_at FROM spreadsheet_model_events
+                 WHERE model_id = ?1 AND event_type = ?2
+                 ORDER BY sequence DESC LIMIT 1",
+                params![record.model_id, OPERATIONS_APPLIED_EVENT_TYPE],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?)
+    })?;
+    let Some((edit_sequence, edited_at)) = latest_edit else {
+        return Ok(false);
+    };
+    let conn = open_duckdb(&record.duckdb_path)?;
+    let conn = conn.read_lock();
+    let mut stmt =
+        conn.prepare("SELECT path, ledger_sequence, created_at FROM exports WHERE model_id = ?1")?;
+    let mut rows = stmt.query(duck_params![record.model_id.as_str()])?;
+    while let Some(row) = rows.next()? {
+        let Some(written) = row.get::<_, Option<String>>(0)? else {
+            continue;
+        };
+        let holds_edits = match row.get::<_, Option<i64>>(1)? {
+            Some(sequence) => sequence >= edit_sequence,
+            // Written before the position was recorded: go by the clock.
+            None => row.get::<_, String>(2)? >= edited_at,
+        };
+        if holds_edits && path.is_none_or(|path| paths_refer_to_same_file(&written, path)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Content hashes of every export this model previously wrote to `path`.
@@ -4745,6 +4792,23 @@ fn apply_duckdb_operation(
             )?;
             Ok(vec![resolved_name])
         }
+        SpreadsheetModelOperation::SetFreezePanes {
+            sheet_name,
+            rows,
+            columns,
+        } => {
+            let Some((sheet_id, resolved_name)) =
+                resolve_shifted_sheet(conn, model_id, names_before, sheet_name)?
+            else {
+                return Ok(Vec::new());
+            };
+            conn.execute(
+                "UPDATE sheets SET frozen_rows = ?1, frozen_columns = ?2
+                 WHERE model_id = ?3 AND id = ?4",
+                duck_params![*rows as i64, *columns as i64, model_id, sheet_id],
+            )?;
+            Ok(vec![resolved_name])
+        }
         SpreadsheetModelOperation::AddComment {
             sheet,
             cell,
@@ -6587,7 +6651,7 @@ fn set_projection_sequence(
 
 /// Copy the projection-only parts of a worksheet. The calculation engine
 /// supplies contents, formulas, dimensions, and freeze state in `post`;
-/// styles, provenance, comments, charts, and tab color live in DuckDB side
+/// styles, provenance, comments, charts, tab color, and frozen panes live in DuckDB side
 /// tables and must follow explicitly.
 fn copy_sheet_projection_metadata(
     conn: &DuckConnection,
@@ -6609,7 +6673,9 @@ fn copy_sheet_projection_metadata(
     };
     conn.execute(
         "UPDATE sheets
-         SET tab_color = (SELECT tab_color FROM sheets WHERE model_id = ?1 AND id = ?2)
+         SET tab_color = (SELECT tab_color FROM sheets WHERE model_id = ?1 AND id = ?2),
+             frozen_rows = (SELECT frozen_rows FROM sheets WHERE model_id = ?1 AND id = ?2),
+             frozen_columns = (SELECT frozen_columns FROM sheets WHERE model_id = ?1 AND id = ?2)
          WHERE model_id = ?1 AND id = ?3",
         duck_params![model_id, source_id.as_str(), target_id.as_str()],
     )?;
@@ -6692,6 +6758,36 @@ pub(crate) fn sheet_tab_colors_in_order(
         colors.push((row.get(0)?, row.get(1)?));
     }
     Ok(colors)
+}
+
+/// How many rows and columns one sheet keeps in view while it scrolls;
+/// zero for both when it has no frozen panes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpreadsheetSheetFreezePanes {
+    pub sheet_name: String,
+    pub rows: u32,
+    pub columns: u32,
+}
+
+pub(crate) fn sheet_freeze_panes_in_order(
+    conn: &DuckConnection,
+    model_id: &str,
+) -> StorageResult<Vec<SpreadsheetSheetFreezePanes>> {
+    let mut stmt = conn.prepare(
+        "SELECT name, COALESCE(frozen_rows, 0), COALESCE(frozen_columns, 0)
+         FROM sheets WHERE model_id = ?1 ORDER BY sheet_index",
+    )?;
+    let mut rows = stmt.query(duck_params![model_id])?;
+    let mut panes = Vec::new();
+    while let Some(row) = rows.next()? {
+        panes.push(SpreadsheetSheetFreezePanes {
+            sheet_name: row.get(0)?,
+            rows: row.get::<_, i64>(1)?.max(0) as u32,
+            columns: row.get::<_, i64>(2)?.max(0) as u32,
+        });
+    }
+    Ok(panes)
 }
 
 /// (id, name) of every sheet, unordered.

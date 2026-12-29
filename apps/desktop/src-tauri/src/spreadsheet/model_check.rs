@@ -1,10 +1,13 @@
 //! Model Check (§12 slice 4): the workbook-wide structural audit.
 //!
-//! Six rules over one pass of the projection: cached error values,
+//! Seven rules over one pass of the projection: cached error values,
 //! circular references, hardcoded constants inside formula bands,
-//! inconsistent formulas across a contiguous band (R1C1-normalized), and
-//! plug constants embedded in formula text, plus lightweight semantic
-//! number-format warnings. Findings are written as
+//! inconsistent formulas across a contiguous band (R1C1-normalized), plug
+//! constants embedded in formula text, lightweight semantic number-format
+//! warnings, and formulas that refer to an empty cell. A mistake that is
+//! copied along a row, or one format used all over a sheet, is one finding
+//! that lists its cells, so that it cannot bury the others. Findings are
+//! written as
 //! `check_*` diagnostics rows through a reconcile-class ledger event
 //! (`apply_post_state_in_tx`) — no operations, no inverse, never in undo —
 //! so a snapshot restore cannot resurrect stale audit rows and replay
@@ -40,6 +43,14 @@ pub const MODEL_CHECK_RULES: &[&str] = &[
     "inconsistent_formula_in_band",
     "plug_constant_in_formula",
     "semantic_number_format",
+    "reference_to_empty_cell",
+];
+
+/// Rules that read what the engine projected, not the sheet's cells.
+const PROJECTION_RULES: [&str; 3] = [
+    "error_value",
+    "circular_reference",
+    "reference_to_empty_cell",
 ];
 
 /// diagnostic_kind per rule — namespaced `check_*` so audit rows can never
@@ -53,6 +64,7 @@ fn kind_for_rule(rule: &str) -> &'static str {
         "inconsistent_formula_in_band" => "check_inconsistent_formula",
         "plug_constant_in_formula" => "check_plug",
         "semantic_number_format" => "check_semantic_number_format",
+        "reference_to_empty_cell" => "check_empty_reference",
         other => unreachable!("unknown model-check rule {other}"),
     }
 }
@@ -83,7 +95,7 @@ const CURSOR_END: &str = "end";
 pub struct ModelCheckOptions {
     /// Restrict the audit to one sheet by name.
     pub sheet: Option<String>,
-    /// Restrict to a subset of `MODEL_CHECK_RULES`; `None` runs all six.
+    /// Restrict to a subset of `MODEL_CHECK_RULES`; `None` runs them all.
     pub rules: Option<Vec<String>>,
     /// Opaque continuation cursor from a previous page.
     pub cursor: Option<String>,
@@ -236,7 +248,7 @@ pub fn run_model_check_with_context(
         .map(|(_, sequence)| sequence)
         .unwrap_or(0);
     let cursor_key = parse_cursor(options.cursor.as_deref(), ledger_seq)?;
-    // `error_value` and `circular_reference` read the diagnostics projection,
+    // `PROJECTION_RULES` read the diagnostics and dependencies projections,
     // which only the engine populates. A model too large for eager
     // calculation opens lazily, so those rows do not exist yet — and
     // reporting "no errors found, complete" for a workbook full of #REF!
@@ -251,13 +263,19 @@ pub fn run_model_check_with_context(
     let mut truncated_rules: HashSet<&'static str> = HashSet::new();
     let mut findings: Vec<ModelCheckFinding> = Vec::new();
 
-    // The two projection-read rules are near-free and run regardless of the
+    // The projection-read rules are near-free and run regardless of the
     // per-sheet scan budget.
     if projection_unpopulated {
-        for rule in ["error_value", "circular_reference"] {
+        for rule in PROJECTION_RULES {
             if selected_rules.contains(&rule) {
                 truncated_rules.insert(rule);
             }
+        }
+    }
+    if !projection_unpopulated && selected_rules.contains(&"reference_to_empty_cell") {
+        empty_reference_findings(&conn, &record.model_id, &sheets, &mut findings)?;
+        if !dependencies_cover_every_formula(&conn, &record.model_id)? {
+            truncated_rules.insert("reference_to_empty_cell");
         }
     }
     if !projection_unpopulated
@@ -326,9 +344,9 @@ pub fn run_model_check_with_context(
             semantic_number_format_findings(sheet, &cells, &mut findings);
         }
     }
-    // error/circular units are scanned whenever selected (no cell budget).
+    // Projection units are scanned whenever selected (no cell budget).
     for sheet in &sheets {
-        for rule in ["error_value", "circular_reference"] {
+        for rule in PROJECTION_RULES {
             if selected_rules.contains(&rule) && !truncated_rules.contains(rule) {
                 scanned_units.insert((kind_to_static(rule), sheet.id.clone()));
             }
@@ -613,12 +631,15 @@ enum ExpectedNumberSemantic {
 
 /// Warn on obvious label/format mismatches without pretending to infer a
 /// workbook's full business schema. Nearby row and column labels provide
-/// context; ambiguous or unlabeled cells are deliberately left alone.
+/// context; ambiguous or unlabeled cells are deliberately left alone. A sheet
+/// that shows amounts as plain numbers does so in every row, so each kind of
+/// mismatch is one finding for the sheet.
 fn semantic_number_format_findings(
     sheet: &SheetScope,
     cells: &SheetCells,
     findings: &mut Vec<ModelCheckFinding>,
 ) {
+    let mut mismatches: Vec<(ExpectedNumberSemantic, Vec<FormatMismatch>)> = Vec::new();
     for cell in &cells.semantic_cells {
         let context = semantic_context(cells, cell);
         let Some(expected) = expected_context_semantic(&context) else {
@@ -637,6 +658,22 @@ fn semantic_number_format_findings(
         if !mismatch {
             continue;
         }
+        let entry = FormatMismatch {
+            cell,
+            actual,
+            context,
+        };
+        match mismatches.iter_mut().find(|(kind, _)| *kind == expected) {
+            Some((_, group)) => group.push(entry),
+            None => mismatches.push((expected, vec![entry])),
+        }
+    }
+    for (expected, group) in mismatches {
+        let FormatMismatch {
+            cell,
+            actual,
+            context,
+        } = &group[0];
         let (expected_label, suggested) = match expected {
             ExpectedNumberSemantic::Percentage => (
                 "percentage",
@@ -651,6 +688,13 @@ fn semantic_number_format_findings(
                 "Apply a plain numeric/count format, or relabel the cell if it is not a quantity.",
             ),
         };
+        let ranges = cell_ranges(group.iter().map(|entry| (entry.cell.row, entry.cell.col)));
+        let mut formats: Vec<&str> = Vec::new();
+        for entry in &group {
+            if !formats.contains(&entry.actual) {
+                formats.push(entry.actual);
+            }
+        }
         push_finding(
             findings,
             sheet,
@@ -659,18 +703,87 @@ fn semantic_number_format_findings(
             cell.row,
             cell.col,
             &cell.cell_ref,
-            format!(
-                "{} is labeled like a {expected_label} but uses number format {:?}",
-                cell.cell_ref, actual
-            ),
+            if group.len() == 1 {
+                format!(
+                    "{} is labeled like a {expected_label} but uses number format {:?}",
+                    cell.cell_ref, actual
+                )
+            } else {
+                format!(
+                    "{} cells are labeled like a {expected_label} but use another number \
+                     format, such as {:?}: {}",
+                    group.len(),
+                    actual,
+                    listed_ranges(&ranges)
+                )
+            },
             suggested,
             Some(json!({
                 "labelContext": context.iter().flatten().cloned().collect::<Vec<_>>().join(" | "),
                 "numberFormat": actual,
+                "numberFormats": formats,
                 "expectedSemantic": expected_label,
+                "cells": ranges,
+                "cellCount": group.len(),
             })),
         );
     }
+}
+
+struct FormatMismatch<'a> {
+    cell: &'a SemanticCell,
+    actual: &'a str,
+    context: [Option<String>; 3],
+}
+
+/// Joins cells, given in reading order, into as few ranges as a reader needs:
+/// runs along a row, then equal runs in rows that follow each other.
+fn cell_ranges(cells: impl IntoIterator<Item = (i32, i32)>) -> Vec<String> {
+    // (first row, first column, last row, last column)
+    let mut runs: Vec<(i32, i32, i32, i32)> = Vec::new();
+    for (row, col) in cells {
+        match runs.last_mut() {
+            Some(run) if run.0 == row && run.3 + 1 == col => run.3 = col,
+            _ => runs.push((row, col, row, col)),
+        }
+    }
+    let mut blocks: Vec<(i32, i32, i32, i32)> = Vec::new();
+    // The newest block for each pair of columns: the one a next row can join.
+    let mut open: HashMap<(i32, i32), usize> = HashMap::new();
+    for run in runs {
+        let columns = (run.1, run.3);
+        match open.get(&columns) {
+            Some(&index) if blocks[index].2 + 1 == run.0 => blocks[index].2 = run.0,
+            _ => {
+                open.insert(columns, blocks.len());
+                blocks.push(run);
+            }
+        }
+    }
+    let name = |row: i32, col: i32| format!("{}{row}", column_label_one_based(col as usize));
+    blocks
+        .into_iter()
+        .map(|(row, col, last_row, last_col)| {
+            if (row, col) == (last_row, last_col) {
+                name(row, col)
+            } else {
+                format!("{}:{}", name(row, col), name(last_row, last_col))
+            }
+        })
+        .collect()
+}
+
+/// The ranges for a message; the finding's evidence holds the full list.
+fn listed_ranges(ranges: &[String]) -> String {
+    const SHOWN: usize = 6;
+    if ranges.len() <= SHOWN {
+        return ranges.join(", ");
+    }
+    format!(
+        "{} and {} more",
+        ranges[..SHOWN].join(", "),
+        ranges.len() - SHOWN
+    )
 }
 
 fn semantic_context(cells: &SheetCells, cell: &SemanticCell) -> [Option<String>; 3] {
@@ -911,27 +1024,7 @@ fn error_and_circular_findings(
     }
 
     if want_circular {
-        // The walk can only see cells the derived projection covers. A
-        // model imported but never opened, or one above the eager-calculation
-        // ceiling, has no rows — and a clean result there is a lie, not a
-        // pass. After a full projection every formula cell owns at least one
-        // row (kind 'none' when it references nothing), so a shortfall is an
-        // exact test for incomplete coverage.
-        let mut coverage = conn.prepare(
-            "SELECT
-               (SELECT COUNT(*) FROM cells
-                 WHERE model_id = ?1 AND formula IS NOT NULL AND TRIM(formula) <> ''),
-               (SELECT COUNT(*) FROM (
-                  SELECT DISTINCT sheet_id, cell_ref FROM dependencies
-                   WHERE model_id = ?1 AND dependency_kind <> 'assertion'))",
-        )?;
-        let mut coverage_rows = coverage.query(duck_params![model_id])?;
-        let mut projection_incomplete = false;
-        if let Some(row) = coverage_rows.next()? {
-            let formula_cells: i64 = row.get(0)?;
-            let projected_cells: i64 = row.get(1)?;
-            projection_incomplete = projected_cells < formula_cells;
-        }
+        let projection_incomplete = !dependencies_cover_every_formula(conn, model_id)?;
 
         // Depth-capped walk over single-cell edges finds loops the engine
         // has not yet surfaced (e.g. cached imported displays).
@@ -994,6 +1087,219 @@ fn error_and_circular_findings(
         }
     }
     Ok(())
+}
+
+/// A rule over the dependency graph can only see cells the derived projection
+/// covers. A model imported but never opened, or one above the
+/// eager-calculation ceiling, has no rows — and a clean result there is a
+/// lie, not a pass. After a full projection every formula cell owns at least
+/// one row (kind 'none' when it references nothing), so a shortfall is an
+/// exact test for incomplete coverage.
+fn dependencies_cover_every_formula(conn: &DuckConnection, model_id: &str) -> DomainResult<bool> {
+    let (formula_cells, projected_cells): (i64, i64) = conn.query_row(
+        "SELECT
+           (SELECT COUNT(*) FROM cells
+             WHERE model_id = ?1 AND formula IS NOT NULL AND TRIM(formula) <> ''),
+           (SELECT COUNT(*) FROM (
+              SELECT DISTINCT sheet_id, cell_ref FROM dependencies
+               WHERE model_id = ?1 AND dependency_kind <> 'assertion'))",
+        duck_params![model_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(projected_cells >= formula_cells)
+}
+
+/// One reference from a formula to a cell that holds nothing.
+struct EmptyReference {
+    sheet_id: String,
+    row: i32,
+    col: i32,
+    cell_ref: String,
+    formula: String,
+    target_sheet_id: String,
+    target_sheet: String,
+    target_ref: String,
+    target_row: i32,
+    target_col: i32,
+    right_formula: Option<String>,
+    below_formula: Option<String>,
+}
+
+/// Rule 7: a formula that names one empty cell, which Excel counts as 0. The
+/// usual causes are an input that was never filled in and a reference that
+/// points a row or a column too far. Ranges are left alone: a SUM over blank
+/// rows is ordinary. So is a formula that tests for blanks itself.
+fn empty_reference_findings(
+    conn: &DuckConnection,
+    model_id: &str,
+    sheets: &[SheetScope],
+    findings: &mut Vec<ModelCheckFinding>,
+) -> DomainResult<()> {
+    let mut stmt = conn.prepare(
+        "SELECT d.sheet_id, c.row_index, c.column_index, c.cell_ref, c.formula,
+                d.depends_on_sheet_id, s.name, d.depends_on_cell_ref,
+                d.depends_on_first_row, d.depends_on_first_col, r.formula, b.formula
+         FROM dependencies d
+         JOIN cells c ON c.model_id = d.model_id AND c.sheet_id = d.sheet_id
+          AND c.cell_ref = d.cell_ref
+         JOIN sheets s ON s.model_id = d.model_id AND s.id = d.depends_on_sheet_id
+         LEFT JOIN cells t ON t.model_id = d.model_id AND t.sheet_id = d.depends_on_sheet_id
+          AND t.cell_ref = d.depends_on_cell_ref
+         LEFT JOIN cells r ON r.model_id = c.model_id AND r.sheet_id = c.sheet_id
+          AND r.row_index = c.row_index AND r.column_index = c.column_index + 1
+         LEFT JOIN cells b ON b.model_id = c.model_id AND b.sheet_id = c.sheet_id
+          AND b.row_index = c.row_index + 1 AND b.column_index = c.column_index
+         WHERE d.model_id = ?1 AND d.dependency_kind = 'cell'
+           AND COALESCE(t.display_value, '') = ''
+           AND COALESCE(TRIM(t.formula), '') = ''
+           AND COALESCE(CAST(t.value_json AS VARCHAR), 'null') IN ('null', '\"\"')
+         ORDER BY c.sheet_id, c.row_index, c.column_index,
+                  d.depends_on_first_row, d.depends_on_first_col",
+    )?;
+    let mut rows = stmt.query(duck_params![model_id])?;
+    let mut references = Vec::new();
+    while let Some(row) = rows.next()? {
+        references.push(EmptyReference {
+            sheet_id: row.get(0)?,
+            row: row.get::<_, i64>(1)? as i32,
+            col: row.get::<_, i64>(2)? as i32,
+            cell_ref: row.get(3)?,
+            formula: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+            target_sheet_id: row.get(5)?,
+            target_sheet: row.get(6)?,
+            target_ref: row.get(7)?,
+            target_row: row.get::<_, i64>(8)? as i32,
+            target_col: row.get::<_, i64>(9)? as i32,
+            right_formula: row.get(10)?,
+            below_formula: row.get(11)?,
+        });
+    }
+
+    let by_id: HashMap<&str, &SheetScope> = sheets
+        .iter()
+        .map(|sheet| (sheet.id.as_str(), sheet))
+        .collect();
+    let empty: HashSet<(&str, i32, i32, i32, i32)> = references
+        .iter()
+        .map(|item| {
+            (
+                item.sheet_id.as_str(),
+                item.row,
+                item.col,
+                item.target_row,
+                item.target_col,
+            )
+        })
+        .collect();
+    // Copies of one formula share a finding: a template with blank inputs
+    // says one thing, not one thing per row.
+    let mut groups: Vec<Vec<&EmptyReference>> = Vec::new();
+    let mut group_of: HashMap<(&str, String), usize> = HashMap::new();
+    for item in &references {
+        let Some(sheet) = by_id.get(item.sheet_id.as_str()) else {
+            continue;
+        };
+        if tests_for_blanks(&item.formula) {
+            continue;
+        }
+        let shape =
+            |formula: &str, row, col| normalized_formula_shape(formula, &sheet.name, row, col);
+        let own_shape = shape(&item.formula, item.row, item.col);
+        // `=C4-B4` in the first period looks back at a column that has no
+        // period yet, while the copies beside it all have one.
+        let first_of_its_copies = |next: &Option<String>, down: i32, right: i32| {
+            next.as_deref().is_some_and(|formula| {
+                shape(formula, item.row + down, item.col + right) == own_shape
+            }) && ![(down, right), (0, 0)].iter().any(|(down_by, right_by)| {
+                // The copy uses an empty cell too: its own neighbor, or this
+                // very one when the reference is absolute.
+                empty.contains(&(
+                    item.sheet_id.as_str(),
+                    item.row + down,
+                    item.col + right,
+                    item.target_row + down_by,
+                    item.target_col + right_by,
+                ))
+            })
+        };
+        let looks_back = item.target_sheet_id == item.sheet_id
+            && ((item.target_col < item.col && first_of_its_copies(&item.right_formula, 0, 1))
+                || (item.target_row < item.row && first_of_its_copies(&item.below_formula, 1, 0)));
+        if looks_back {
+            continue;
+        }
+        let index = *group_of
+            .entry((item.sheet_id.as_str(), own_shape))
+            .or_insert_with(|| {
+                groups.push(Vec::new());
+                groups.len() - 1
+            });
+        groups[index].push(item);
+    }
+
+    for group in groups {
+        let first = group[0];
+        let sheet = by_id[first.sheet_id.as_str()];
+        let target = |item: &EmptyReference| {
+            if item.target_sheet_id == item.sheet_id {
+                item.target_ref.clone()
+            } else {
+                format!("{}!{}", item.target_sheet, item.target_ref)
+            }
+        };
+        let mut positions: Vec<(i32, i32)> =
+            group.iter().map(|item| (item.row, item.col)).collect();
+        positions.sort_unstable();
+        positions.dedup();
+        let mut targets: Vec<String> = Vec::new();
+        for item in &group {
+            let name = target(item);
+            if !targets.contains(&name) {
+                targets.push(name);
+            }
+        }
+        let ranges = cell_ranges(positions.iter().copied());
+        push_finding(
+            findings,
+            sheet,
+            "reference_to_empty_cell",
+            "warning",
+            first.row,
+            first.col,
+            &first.cell_ref,
+            if positions.len() == 1 {
+                format!(
+                    "{} uses {}, which {} empty and counts as 0 ({})",
+                    first.cell_ref,
+                    listed_ranges(&targets),
+                    if targets.len() == 1 { "is" } else { "are" },
+                    first.formula
+                )
+            } else {
+                format!(
+                    "{} copies of one formula use empty cells, which count as 0: {} \
+                     ({} uses {})",
+                    positions.len(),
+                    listed_ranges(&ranges),
+                    first.cell_ref,
+                    target(first)
+                )
+            },
+            "Fill in the empty cell, or point the formula at the cell it was meant to use. If a blank is expected there, say so beside it.",
+            Some(json!({
+                "formula": first.formula,
+                "emptyCells": targets,
+                "cells": ranges,
+                "cellCount": positions.len(),
+            })),
+        );
+    }
+    Ok(())
+}
+
+/// `=IF(A2="","",B2*C2)` and its like expect the blank.
+fn tests_for_blanks(formula: &str) -> bool {
+    formula.contains("\"\"") || formula.to_ascii_uppercase().contains("ISBLANK(")
 }
 
 /// Nodes that sit on a dependency cycle, found by a depth-capped DFS.
@@ -1143,7 +1449,14 @@ fn inconsistent_band_findings(
                 if band.len() < BAND_MINIMUM_MEMBERS {
                     continue;
                 }
-                flag_band_minority(sheet, &by_position, band, &mut flagged, findings);
+                flag_band_minority(
+                    sheet,
+                    &by_position,
+                    band,
+                    horizontal,
+                    &mut flagged,
+                    findings,
+                );
             }
         }
     }
@@ -1153,6 +1466,7 @@ fn flag_band_minority(
     sheet: &SheetScope,
     by_position: &HashMap<(i32, i32), (&str, &str)>,
     band: &[(i32, (i32, i32))],
+    horizontal: bool,
     flagged: &mut HashSet<(i32, i32)>,
     findings: &mut Vec<ModelCheckFinding>,
 ) {
@@ -1182,10 +1496,13 @@ fn flag_band_minority(
     let band_start = by_position[&band[0].1].0;
     let band_end = by_position[&band[band.len() - 1].1].0;
     for ((_, position), shape) in band.iter().zip(&shapes) {
-        if shape == &majority_shape || !flagged.insert(*position) {
+        if shape == &majority_shape {
             continue;
         }
         let (cell_ref, formula) = by_position[position];
+        if is_total_along(formula, *position, horizontal) || !flagged.insert(*position) {
+            continue;
+        }
         push_finding(
             findings,
             sheet,
@@ -1211,13 +1528,95 @@ fn flag_band_minority(
     }
 }
 
-/// Rule 5: bare numeric literals embedded in formula text (=B12*1.15).
+/// A total at the end of a column of formulas, or a subtotal inside it, is
+/// meant to differ from its neighbours: `=SUM(D2:D9)` in D10, or `=D5+D9`.
+/// Only a plain total counts, and only over the line it stands in, so a SUM
+/// that misses a row is still compared with the SUMs beside it.
+fn is_total_along(formula: &str, (row, col): (i32, i32), horizontal: bool) -> bool {
+    let compact: String = formula
+        .trim_start_matches('=')
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '$')
+        .collect::<String>()
+        .to_ascii_uppercase();
+    let in_line = |reference: &str| {
+        parse_cell_ref(reference).is_some_and(|(ref_col, ref_row)| {
+            let (ref_row, ref_col) = (ref_row as i32, ref_col as i32);
+            if horizontal {
+                ref_row == row && ref_col != col
+            } else {
+                ref_col == col && ref_row != row
+            }
+        })
+    };
+    if let Some((function, arguments)) = compact
+        .strip_suffix(')')
+        .and_then(|call| call.split_once('('))
+    {
+        let mut arguments = arguments.split(',');
+        match function {
+            "SUM" | "AVERAGE" | "MIN" | "MAX" | "COUNT" => {}
+            // The first argument says which total: 9 or 109 is a sum.
+            "SUBTOTAL" => {
+                if !arguments
+                    .next()
+                    .is_some_and(|code| code.bytes().all(|b| b.is_ascii_digit()))
+                {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        let mut ranges = 0;
+        return arguments.all(|argument| match argument.split_once(':') {
+            Some((from, to)) => {
+                ranges += 1;
+                from != to && in_line(from) && in_line(to)
+            }
+            None => in_line(argument),
+        }) && (ranges > 0 || compact.contains(','));
+    }
+    let terms: Vec<&str> = compact.split('+').collect();
+    terms.len() > 1 && terms.into_iter().all(in_line)
+}
+
+/// Rule 5: bare numeric literals embedded in formula text (=B12*1.15). A
+/// constant copied along a row is one finding for the formula and its copies.
 fn plug_findings(sheet: &SheetScope, cells: &SheetCells, findings: &mut Vec<ModelCheckFinding>) {
-    for (row, col, cell_ref, formula) in &cells.formulas {
+    let mut groups: Vec<PlugGroup> = Vec::new();
+    let mut group_of: HashMap<String, usize> = HashMap::new();
+    for (index, (row, col, _, formula)) in cells.formulas.iter().enumerate() {
         let literals = plug_literals(formula);
         if literals.is_empty() {
             continue;
         }
+        let group = *group_of
+            .entry(normalized_formula_shape(formula, &sheet.name, *row, *col))
+            .or_insert_with(|| {
+                groups.push(PlugGroup {
+                    literals,
+                    members: Vec::new(),
+                });
+                groups.len() - 1
+            });
+        groups[group].members.push(index);
+    }
+    for PlugGroup { literals, members } in groups {
+        let (row, col, cell_ref, formula) = &cells.formulas[members[0]];
+        let ranges = cell_ranges(
+            members
+                .iter()
+                .map(|index| (cells.formulas[*index].0, cells.formulas[*index].1)),
+        );
+        let copies = if members.len() == 1 {
+            String::new()
+        } else {
+            format!(
+                "; {} cells share this formula: {}",
+                members.len(),
+                listed_ranges(&ranges)
+            )
+        };
         let listed = literals.join(", ");
         push_finding(
             findings,
@@ -1227,17 +1626,28 @@ fn plug_findings(sheet: &SheetScope, cells: &SheetCells, findings: &mut Vec<Mode
             *row,
             *col,
             cell_ref,
-            format!("{cell_ref} embeds the constant{} {listed} in its formula ({formula})",
+            format!("{cell_ref} embeds the constant{} {listed} in its formula ({formula}){copies}",
                 if literals.len() == 1 { "" } else { "s" }),
             "Move the constant to a labeled assumption cell and reference it; register it with add_assumption so the assumption book lists it.",
-            Some(json!({ "literals": literals, "formula": formula })),
+            Some(json!({
+                "literals": literals,
+                "formula": formula,
+                "cells": ranges,
+                "cellCount": members.len(),
+            })),
         );
     }
 }
 
+struct PlugGroup {
+    literals: Vec<String>,
+    /// Positions in `SheetCells::formulas`, in reading order.
+    members: Vec<usize>,
+}
+
 /// Numeric literals in a formula that look like plugs: skips string
 /// literals, quoted sheet names, cell references (B12, $B$12), exponents
-/// (^2), and the conventional constants 0, 1, 12, 60 and 100.
+/// (^2), and the conventional constants 0, 1, 12, 60, 100, 360, 365 and 1000.
 ///
 /// A plug is a number doing ARITHMETIC on a computed value (`=B12*1.15`).
 /// A number in an argument position is structure, not a plug — `ROUND(B2,2)`,
@@ -1246,7 +1656,7 @@ fn plug_findings(sheet: &SheetScope, cells: &SheetCells, findings: &mut Vec<Mode
 /// rule mostly false positives. So a literal counts only when an arithmetic
 /// operator immediately precedes it — never after `,` or `(`.
 fn plug_literals(formula: &str) -> Vec<String> {
-    const ALLOWED: [f64; 5] = [0.0, 1.0, 12.0, 60.0, 100.0];
+    const ALLOWED: [f64; 8] = [0.0, 1.0, 12.0, 60.0, 100.0, 360.0, 365.0, 1000.0];
     // Operators after which a number is operating on something rather than
     // naming an argument. `^` is excluded: an exponent is structural and is
     // already handled by `exponent_context`.
@@ -1558,6 +1968,14 @@ mod tests {
             vec![set_cells(
                 "Model",
                 &[
+                    ("B2", Some(json!(2)), None),
+                    ("C2", Some(json!(3)), None),
+                    ("E2", Some(json!(5)), None),
+                    ("F2", Some(json!(6)), None),
+                    ("B8", Some(json!(1)), None),
+                    ("B9", Some(json!(1)), None),
+                    ("D8", Some(json!(1)), None),
+                    ("D9", Some(json!(1)), None),
                     ("B1", None, Some("=1/0")),
                     ("A5", None, Some("=A5")),
                     ("B10", None, Some("=B9+B8")),
@@ -2000,17 +2418,15 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(report.finding_count, 60);
-        let anchors = report
-            .findings
-            .iter()
-            .map(|finding| finding.anchor.as_str())
-            .collect::<Vec<_>>();
-        assert!(anchors.contains(&"Data!A2"));
-        assert!(
-            anchors.contains(&"Data!A61"),
+        assert_eq!(report.finding_count, 1, "one format, one finding");
+        assert_eq!(report.findings[0].anchor, "Data!A2");
+        let evidence = report.findings[0].evidence.as_ref().unwrap();
+        assert_eq!(
+            evidence["cells"],
+            json!(["A2:A61"]),
             "row 61 must get the same verdict as row 2"
         );
+        assert_eq!(evidence["cellCount"], 60);
         crate::spreadsheet::evict_session(&model_id);
     }
 
@@ -2111,9 +2527,244 @@ mod tests {
                 .iter()
                 .map(|finding| finding.anchor.as_str())
                 .collect::<Vec<_>>(),
-            ["Inputs!B6", "Inputs!B10", "Scenarios!B4"]
+            ["Inputs!B6", "Scenarios!B4"]
+        );
+        let evidence = report.findings[0].evidence.as_ref().unwrap();
+        assert_eq!(evidence["cells"], json!(["B6", "B10"]));
+        assert_eq!(evidence["numberFormats"], json!(["$#,##0", "General"]));
+        crate::spreadsheet::evict_session(&model_id);
+    }
+
+    const YEARS: [&str; 6] = ["B", "C", "D", "E", "F", "G"];
+
+    /// A five-year forecast that takes its rates from another sheet and shows
+    /// its amounts as plain numbers, as most hand-built models do. `changes`
+    /// replaces single cells of the forecast.
+    fn forecast(dir: &std::path::Path, changes: &[(&str, Option<Value>, Option<&str>)]) -> String {
+        let sheet = |name: &str, rows: Vec<Vec<&str>>| SpreadsheetModelSheetInput {
+            name: name.to_string(),
+            rows: rows
+                .into_iter()
+                .map(|row| row.into_iter().map(ToString::to_string).collect())
+                .collect(),
+            formulas: BTreeMap::new(),
+            // The rates are shown as percentages.
+            number_formats: if name == "Inputs" {
+                (2..=5)
+                    .map(|row| (format!("B{row}"), "0%".to_string()))
+                    .collect()
+            } else {
+                BTreeMap::new()
+            },
+            start_row: Some(1),
+            start_column: Some(1),
+        };
+        let model_id = create_model(
+            dir,
+            SpreadsheetModelCreateInput {
+                project_id: None,
+                session_id: None,
+                title: "Forecast".to_string(),
+                source_path: None,
+                format: "xlsx".to_string(),
+                sheets: vec![
+                    sheet(
+                        "Forecast",
+                        vec![
+                            vec!["Year", "Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Total"],
+                            vec!["Revenue", "1000"],
+                            vec!["Cost of sales"],
+                            vec!["Gross profit"],
+                            vec!["Selling expense"],
+                            vec!["Operating profit"],
+                            vec!["Tax expense"],
+                            vec!["Net income"],
+                            vec!["Closing cash"],
+                        ],
+                    ),
+                    sheet(
+                        "Inputs",
+                        vec![
+                            vec!["Input", "Value"],
+                            vec!["Growth", "0.05"],
+                            vec!["Share of sales", "0.4"],
+                            vec!["Selling share", "0.2"],
+                            vec!["Tax share", "0.25"],
+                        ],
+                    ),
+                ],
+                sources: Vec::new(),
+                imported_metadata: BTreeMap::new(),
+            },
+        )
+        .unwrap()
+        .model_id;
+        let mut formulas: Vec<(String, String)> = Vec::new();
+        for (index, column) in YEARS.iter().enumerate() {
+            if index > 0 {
+                let previous = YEARS[index - 1];
+                formulas.push((
+                    format!("{column}2"),
+                    format!("={previous}2*(1+Inputs!$B$2)"),
+                ));
+            }
+            formulas.push((format!("{column}3"), format!("={column}2*Inputs!$B$3")));
+            formulas.push((format!("{column}4"), format!("={column}2-{column}3")));
+            formulas.push((format!("{column}5"), format!("={column}2*Inputs!$B$4")));
+            formulas.push((format!("{column}6"), format!("={column}4-{column}5")));
+            formulas.push((format!("{column}7"), format!("={column}6*Inputs!$B$5")));
+            formulas.push((format!("{column}8"), format!("={column}6-{column}7")));
+            formulas.push((format!("{column}9"), format!("=SUM($B8:{column}8)")));
+        }
+        for row in 2..=8 {
+            formulas.push((format!("H{row}"), format!("=SUM(B{row}:G{row})")));
+        }
+        let edits: Vec<(&str, Option<Value>, Option<&str>)> = formulas
+            .iter()
+            .map(|(cell, formula)| (cell.as_str(), None, Some(formula.as_str())))
+            .collect();
+        apply_operations(&model_id, "user", vec![set_cells("Forecast", &edits)]).unwrap();
+        if !changes.is_empty() {
+            apply_operations(&model_id, "user", vec![set_cells("Forecast", changes)]).unwrap();
+        }
+        model_id
+    }
+
+    fn rules_and_cells(report: &ModelCheckReport) -> Vec<(&str, &str)> {
+        report
+            .findings
+            .iter()
+            .map(|finding| (finding.rule_id.as_str(), finding.cell_ref.as_str()))
+            .collect()
+    }
+
+    /// The check used to miss the two mistakes in formulas that use another
+    /// sheet, and to bury the others under one format warning for each cell.
+    #[test]
+    fn planted_mistakes_are_found_and_not_buried() {
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let dir = tempdir().unwrap();
+        let model_id = forecast(
+            dir.path(),
+            &[
+                ("D2", Some(json!(1100)), None),
+                ("E3", None, Some("=E2*Inputs!$B$4")),
+                ("G4", None, Some("=G2+G3")),
+                ("C6", None, Some("=C4")),
+                ("F7", None, Some("=F6*Inputs!$B$6")),
+                ("F9", None, Some("=SUM($B8:F8)+25")),
+            ],
+        );
+        let report = run_model_check(&model_id, ModelCheckOptions::default()).unwrap();
+        assert!(report.complete, "{report:?}");
+        assert_eq!(
+            rules_and_cells(&report),
+            [
+                // Amounts shown as plain numbers: one line for the sheet.
+                ("semantic_number_format", "B2"),
+                ("hardcoded_constant_in_formula_band", "D2"),
+                ("inconsistent_formula_in_band", "E3"),
+                ("inconsistent_formula_in_band", "G4"),
+                ("inconsistent_formula_in_band", "C6"),
+                ("inconsistent_formula_in_band", "F7"),
+                ("reference_to_empty_cell", "F7"),
+                ("inconsistent_formula_in_band", "F9"),
+                ("plug_constant_in_formula", "F9"),
+            ]
+        );
+        assert!(
+            report.findings[6].message.contains("Inputs!B6"),
+            "{}",
+            report.findings[6].message
         );
         crate::spreadsheet::evict_session(&model_id);
+    }
+
+    #[test]
+    fn a_correct_forecast_gets_one_line_about_its_formats() {
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let dir = tempdir().unwrap();
+        let model_id = forecast(dir.path(), &[]);
+        let report = run_model_check(&model_id, ModelCheckOptions::default()).unwrap();
+        assert!(report.complete, "{report:?}");
+        assert_eq!(rules_and_cells(&report), [("semantic_number_format", "B2")]);
+        crate::spreadsheet::evict_session(&model_id);
+    }
+
+    #[test]
+    fn totals_are_not_reported_but_a_short_total_is() {
+        for (formula, position, horizontal, total) in [
+            ("=SUM(D2:D9)", (10, 4), false, true),
+            ("=SUBTOTAL(9,D2:D9)", (10, 4), false, true),
+            ("=D5+D9", (10, 4), false, true),
+            ("=SUM(B3:G3)", (3, 8), true, true),
+            // The SUM of a column, met while comparing along its row.
+            ("=SUM(D2:D8)", (10, 4), true, false),
+            ("=SUM(D2:D9)*2", (10, 4), false, false),
+            ("=D9*D8", (10, 4), false, false),
+            ("=D9", (10, 4), false, false),
+            ("=SUM(D9)", (10, 4), false, false),
+            ("=B10*C10", (10, 4), false, false),
+        ] {
+            assert_eq!(
+                is_total_along(formula, position, horizontal),
+                total,
+                "{formula} at {position:?}, horizontal: {horizontal}"
+            );
+        }
+    }
+
+    #[test]
+    fn empty_references_skip_first_periods_and_blank_tests() {
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let dir = tempdir().unwrap();
+        let model_id = forecast(
+            dir.path(),
+            &[
+                // Growth in the balance: the first period has none before it.
+                ("C12", Some(json!(1)), None),
+                ("D12", Some(json!(2)), None),
+                ("E12", Some(json!(3)), None),
+                ("C13", None, Some("=C12-B12")),
+                ("D13", None, Some("=D12-C12")),
+                ("E13", None, Some("=E12-D12")),
+                ("C15", None, Some("=IF(J15=\"\",0,J15)")),
+                // One formula copied down over inputs nobody filled in.
+                ("C16", None, Some("=J16*2")),
+                ("C17", None, Some("=J17*2")),
+                // Every copy uses one fixed cell, and it is empty.
+                ("C19", None, Some("=C12*$A$19")),
+                ("D19", None, Some("=D12*$A$19")),
+            ],
+        );
+        let report = run_model_check(
+            &model_id,
+            ModelCheckOptions {
+                rules: Some(vec!["reference_to_empty_cell".to_string()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            rules_and_cells(&report),
+            [
+                ("reference_to_empty_cell", "C16"),
+                ("reference_to_empty_cell", "C19"),
+            ]
+        );
+        let evidence = report.findings[0].evidence.as_ref().unwrap();
+        assert_eq!(evidence["cells"], json!(["C16:C17"]));
+        assert_eq!(evidence["emptyCells"], json!(["J16", "J17"]));
+        crate::spreadsheet::evict_session(&model_id);
+    }
+
+    #[test]
+    fn ranges_join_runs_and_equal_rows() {
+        assert_eq!(
+            cell_ranges([(2, 2), (2, 3), (3, 2), (3, 3), (4, 2), (6, 2), (6, 4)]),
+            ["B2:C3", "B4", "B6", "D6"]
+        );
+        assert_eq!(cell_ranges([(2, 1), (3, 1), (4, 1)]), ["A2:A4"]);
     }
 
     #[test]
@@ -2159,6 +2810,10 @@ mod tests {
             "60 converts minutes to hours"
         );
         assert!(plug_literals("=G2/(E2/60)").is_empty());
+        assert!(
+            plug_literals("=B5/B2*365").is_empty(),
+            "365 turns a ratio into days"
+        );
         assert_eq!(plug_literals("=B2*1.15"), vec!["1.15"]);
         assert_eq!(plug_literals("=SUM(B2:B9)*0.35"), vec!["0.35"]);
         assert_eq!(plug_literals("=B2*1E6"), vec!["1E6"]);
@@ -2243,7 +2898,7 @@ mod tests {
             !report.complete,
             "an audit that could not read the projection must not claim completeness"
         );
-        for rule in ["error_value", "circular_reference"] {
+        for rule in PROJECTION_RULES {
             assert!(
                 report.truncated_rule_ids.iter().any(|id| id == rule),
                 "{rule} must be reported truncated on a lazy session, got {:?}",

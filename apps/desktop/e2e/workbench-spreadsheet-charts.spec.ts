@@ -122,7 +122,8 @@ test.describe('Workbench spreadsheet chart cards', () => {
       (window as any).__TAURI_MOCK_SPREADSHEET__ = {
         sequence: 0,
         sheets: [
-          { name: 'Sheet1', cells, colWidths: {}, rowHeights: {} },
+          // Frozen as the imported sheet above says.
+          { name: 'Sheet1', cells, colWidths: {}, rowHeights: {}, freezePanes: { rows: 0, columns: 1 } },
           { name: 'Sheet2', cells: { '1:1': { v: 'other sheet' } }, colWidths: {}, rowHeights: {} },
         ],
         charts: [],

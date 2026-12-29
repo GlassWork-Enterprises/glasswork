@@ -310,8 +310,8 @@ pub fn global_function_class(formula: &str) -> Option<GlobalFunctionClass> {
 
 /// Context-normalized formula shape for band-consistency comparison:
 /// copied members (`=B2*C2` at D2 and `=B3*C3` at D3) yield the same key,
-/// while a deviating member (`=$B$2*C3`) yields a different one. This is
-/// the same normalization the analyzer's parse cache uses; exposing it as a
+/// while a deviating member (`=$B$2*C3`) yields a different one. References
+/// to other sheets compare the same way, sheet name included. Returning a
 /// string keeps IronCalc types private to `calc`.
 pub fn normalized_formula_shape(formula: &str, sheet_name: &str, row: i32, col: i32) -> String {
     let context = CellReferenceRC {
@@ -319,7 +319,7 @@ pub fn normalized_formula_shape(formula: &str, sheet_name: &str, row: i32, col: 
         row,
         column: col,
     };
-    formula_shape_key(formula, &context)
+    comparable_shape(formula, &context)
 }
 
 /// Cache key for formulas copied across rows/columns. Unqualified A1
@@ -333,6 +333,13 @@ fn formula_shape_key(formula: &str, context: &CellReferenceRC) -> String {
             context.sheet, context.row, context.column, formula
         );
     }
+    comparable_shape(formula, context)
+}
+
+/// Replaces every A1 reference with its offset from the formula's own cell.
+/// Text and sheet names stay as written, so `=Q1!B4` is not read as a
+/// reference to cell Q1.
+fn comparable_shape(formula: &str, context: &CellReferenceRC) -> String {
     let bytes = formula.as_bytes();
     let mut output = String::with_capacity(formula.len() + context.sheet.len() + 1);
     output.push_str(&context.sheet);
@@ -349,6 +356,16 @@ fn formula_shape_key(formula: &str, context: &CellReferenceRC) -> String {
             }
             in_string = !in_string;
             index += 1;
+            continue;
+        }
+        if !in_string && bytes[index] == b'\'' {
+            // A doubled quote inside the name closes and reopens it here,
+            // which copies the same text.
+            let end = formula[index + 1..]
+                .find('\'')
+                .map_or(formula.len(), |offset| index + offset + 2);
+            output.push_str(&formula[index..end]);
+            index = end;
             continue;
         }
         if !in_string {
@@ -400,10 +417,9 @@ fn normalized_a1_shape(
     if index == row_start {
         return None;
     }
-    if bytes
-        .get(index)
-        .is_some_and(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'('))
-    {
+    if bytes.get(index).is_some_and(|byte| {
+        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'(' | b'!')
+    }) {
         return None;
     }
     let column =
@@ -704,5 +720,32 @@ mod tests {
             formula_shape_key("=Data!B4", &first),
             formula_shape_key("=Data!B4", &next)
         );
+        // The parse cache keeps the exact key: its nodes hold a sheet index.
+        assert_ne!(
+            formula_shape_key("=Data!B4", &first),
+            formula_shape_key("=Data!B5", &next)
+        );
+    }
+
+    #[test]
+    fn formulas_that_use_another_sheet_have_a_comparable_shape() {
+        let shape = |formula: &str, row, col| normalized_formula_shape(formula, "P&L", row, col);
+        for (first, copied) in [
+            ("=C3*Inputs!$B$2", "=D3*Inputs!$B$2"),
+            ("=C3*(1+Inputs!C2)", "=D3*(1+Inputs!D2)"),
+            ("=SUM('FY 26'!C2:C9)", "=SUM('FY 26'!D2:D9)"),
+            ("='It''s A1'!C2", "='It''s A1'!D2"),
+            ("=Q1!C2", "=Q1!D2"),
+        ] {
+            assert_eq!(shape(first, 4, 3), shape(copied, 4, 4), "{first}");
+        }
+        for (first, different) in [
+            ("=C3*Inputs!$B$2", "=D3*Inputs!$B$3"),
+            ("=Inputs!C2", "=Inputs!C2"),
+            ("=Inputs!C2", "=Other!D2"),
+            ("=Q1!C2", "=Q2!D2"),
+        ] {
+            assert_ne!(shape(first, 4, 3), shape(different, 4, 4), "{first}");
+        }
     }
 }

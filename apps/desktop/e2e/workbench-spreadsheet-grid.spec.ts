@@ -498,6 +498,15 @@ test.describe('Workbench spreadsheet live grid', () => {
     await main.getByTestId('spreadsheet-freeze-panes').click();
     await expect(main.getByTestId('spreadsheet-freeze-row-boundary').first()).toBeVisible();
     await expect(main.getByTestId('spreadsheet-freeze-column-boundary').first()).toBeVisible();
+    // An edit of the workbook, not of the view: it is saved and undoable.
+    await expect
+      .poll(async () => (await applyOperationCalls(page)).at(-1)?.operations?.[0])
+      .toEqual({ type: 'set_freeze_panes', sheet_name: 'Sheet1', rows: 3, columns: 3 });
+    await cell(main, 'D4').click();
+    await page.keyboard.press('Control+z');
+    await expect(main.getByTestId('spreadsheet-freeze-row-boundary')).toHaveCount(0);
+    await main.getByTestId('spreadsheet-freeze-panes').click();
+    await expect(main.getByTestId('spreadsheet-freeze-row-boundary').first()).toBeVisible();
     await main.getByTestId('spreadsheet-unfreeze-panes').click();
     await expect(main.getByTestId('spreadsheet-freeze-row-boundary')).toHaveCount(0);
 
@@ -747,6 +756,8 @@ test.describe('Workbench spreadsheet live grid', () => {
           snapshotId: 'mock-snapshot-0', ledgerSeq: 0,
           sheetIndex: 0, sheetName: 'Sheet1', sheetNames: ['Sheet1'],
           sheetTabColors: [{ sheetName: 'Sheet1', color: null }],
+          sheetFreezePanes: (window as any).__TAURI_MOCK_SPREADSHEET_STATE__().sheets
+            .map((sheet: any) => ({ sheetName: sheet.name, rows: 0, columns: 0, ...sheet.freezePanes })),
           totalRows: 60, totalCols: 12, colWidths: [], rowHeights: [],
           ...range, cells: range.rowStart === 1 && range.colStart === 1
             ? [{ r: 1, c: 1, v: '101', t: 'n' }] : [],
@@ -805,6 +816,8 @@ test.describe('Workbench spreadsheet live grid', () => {
           snapshotId: 'mock-snapshot-0', ledgerSeq: 0,
           sheetIndex: 0, sheetName: 'Sheet1', sheetNames: ['Sheet1'],
           sheetTabColors: [{ sheetName: 'Sheet1', color: null }],
+          sheetFreezePanes: (window as any).__TAURI_MOCK_SPREADSHEET_STATE__().sheets
+            .map((sheet: any) => ({ sheetName: sheet.name, rows: 0, columns: 0, ...sheet.freezePanes })),
           totalRows: 60, totalCols: 12, colWidths: [], rowHeights: [],
           ...range, cells: [],
         };
@@ -4523,6 +4536,26 @@ test.describe('Workbench spreadsheet live grid', () => {
     expect(message).toBe(
       'Border directive with edges "outline" needs a "style": "thin", "medium", "thick", or "double".'
     );
+  });
+
+  test('entries typed faster than they save each land in their own cell', async ({ page }) => {
+    const main = await openSpreadsheetGrid(page);
+    await page.evaluate(() => {
+      (window as any).__TAURI_MOCK_SLOW_APPLY_MS__ = 120;
+    });
+    await cell(main, 'B2').click();
+    for (const entry of ['Rent', '1200', '1250', '1300']) {
+      await page.keyboard.type(entry);
+      await page.keyboard.press('Tab');
+    }
+    for (const [ref, value] of [['B2', 'Rent'], ['C2', '1200'], ['D2', '1250'], ['E2', '1300']]) {
+      await expect(cell(main, ref)).toHaveText(value);
+    }
+    await expect.poll(async () => (await applyOperationCalls(page)).length).toBe(4);
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__TAURI_MOCK_SPREADSHEET_STATE__().sequence))
+      .toBe(4);
+    await expect(page.getByText('Spreadsheet edit failed')).toHaveCount(0);
   });
 
   test('export leaves the grid alone: the toast is the only surface', async ({ page }) => {

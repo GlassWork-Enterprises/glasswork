@@ -1,3 +1,8 @@
+// This file has been modified by GlassWork Enterprises Inc. relative to
+// upstream IronCalc Base 0.8.3. DATEVALUE reads dates written with the
+// month's name. See ../../PATCHES.md (patch 23). Redistributed under the MIT
+// license, elected from upstream's "MIT OR Apache-2.0" offer.
+
 use crate::tz::Tz;
 use chrono::DateTime;
 use chrono::Datelike;
@@ -187,6 +192,7 @@ use crate::expressions::types::CellReferenceIndex;
 use crate::formatter::dates::date_to_serial_number;
 use crate::formatter::dates::permissive_date_to_serial_number;
 use crate::formatter::dates::DATE_OUT_OF_RANGE_MESSAGE;
+use crate::formatter::format::parse_written_date;
 use crate::number_format::to_precision;
 use crate::{
     calc_result::CalcResult,
@@ -507,7 +513,19 @@ fn parse_year_simple(year_str: &str) -> Result<i32, String> {
 pub(crate) fn parse_datevalue_text(value: &str) -> Result<i32, String> {
     // Trim whitespace and discard any time component (e.g., "2024-02-29 06:00" -> "2024-02-29")
     let mut date_str = value.trim();
-    if let Some(idx) = date_str.find('T') {
+    if let Some((serial, _, rest)) = parse_written_date(date_str) {
+        let rest = rest.trim();
+        return if rest.is_empty() || parse_time_string(rest).is_some() {
+            Ok(serial)
+        } else {
+            Err("Not a valid date".to_string())
+        };
+    }
+    // The T that starts a time follows a digit; the one in "8-OCT-2026" does not.
+    let time_mark = date_str
+        .match_indices('T')
+        .find(|(idx, _)| date_str[..*idx].ends_with(|c: char| c.is_ascii_digit()));
+    if let Some((idx, _)) = time_mark {
         date_str = &date_str[..idx];
     }
     if let Some(idx) = date_str.find(' ') {

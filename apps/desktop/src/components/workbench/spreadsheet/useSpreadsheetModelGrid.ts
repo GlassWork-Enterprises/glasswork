@@ -1,4 +1,4 @@
-import type { SpreadsheetCellStyle, SpreadsheetCellsUpdatedEvent, SpreadsheetGridCellSource } from '@/lib/ipc/spreadsheet';
+import type { SpreadsheetCellStyle, SpreadsheetCellsUpdatedEvent, SpreadsheetGridCellSource, SpreadsheetSheetFreezePanes } from '@/lib/ipc/spreadsheet';
 /** Virtualized spreadsheet model synchronization owned by Workbench. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -122,6 +122,12 @@ export function failedBlocksInWindows(
   return [...matches.values()];
 }
 
+export type SheetFreezePanes = Pick<SpreadsheetSheetFreezePanes, 'rows' | 'columns'>;
+
+function freezePanesBySheet(panes: SpreadsheetSheetFreezePanes[]): Map<string, SheetFreezePanes> {
+  return new Map(panes.map(({ sheetName, rows, columns }) => [sheetName, { rows, columns }]));
+}
+
 export interface SpreadsheetModelGrid {
   /** Revision of the coherent cached view; null while it needs a fresh read. */
   revision: { snapshotId: string; ledgerSeq: number } | null;
@@ -140,6 +146,8 @@ export interface SpreadsheetModelGrid {
   sheetNames: string[] | null;
   /** Current sheet-tab colors from the authoritative model event. */
   sheetTabColors: ReadonlyMap<string, string | null> | null;
+  /** Current frozen panes by sheet name, null before the first fetch. */
+  sheetFreezePanes: ReadonlyMap<string, SheetFreezePanes> | null;
   /** Occupied extents of the active sheet (1-based, grow-only within a session). */
   totalRows: number;
   totalCols: number;
@@ -213,7 +221,8 @@ export interface SpreadsheetModelGrid {
   applyAuthoritativeSheetState: (
     sheetNames: string[],
     sheetTabColors: Array<{ sheetName: string; color: string | null }>,
-    sequence: number
+    sequence: number,
+    sheetFreezePanes?: SpreadsheetSheetFreezePanes[]
   ) => void;
 }
 
@@ -257,6 +266,7 @@ export function useSpreadsheetModelGrid(
   /** Canonical sheet order from the last event (caches are keyed by ordinal). */
   const sheetNamesRef = useRef<string[] | null>(null);
   const sheetTabColorsRef = useRef<Map<string, string | null> | null>(null);
+  const sheetFreezePanesRef = useRef<Map<string, SheetFreezePanes> | null>(null);
   /** In-flight block fetches keyed `sheet:blockRow:blockCol`, awaitable by loadRect. */
   const inflightRef = useRef<Map<string, Promise<void>>>(new Map());
   /** Highest applied cells_updated ledger sequence (see `admitEventSequence`). */
@@ -277,6 +287,7 @@ export function useSpreadsheetModelGrid(
     cachesRef.current = new Map();
     sheetNamesRef.current = null;
     sheetTabColorsRef.current = null;
+    sheetFreezePanesRef.current = null;
     epochRef.current += 1;
     inflightRef.current.clear();
     sequenceGateRef.current = { highest: 0 };
@@ -378,6 +389,7 @@ export function useSpreadsheetModelGrid(
             && !sameSheetTabColors(sheetTabColorsRef.current, nextTabColors));
         sheetNamesRef.current = range.sheetNames;
         sheetTabColorsRef.current = nextTabColors;
+        sheetFreezePanesRef.current = freezePanesBySheet(range.sheetFreezePanes);
         cache.totalRows = Math.max(cache.totalRows, range.totalRows);
         cache.totalCols = Math.max(cache.totalCols, range.totalCols);
         cache.loadedBlocks.add(key);
@@ -524,6 +536,9 @@ export function useSpreadsheetModelGrid(
         bump,
         sheetTabColorsRef
       );
+      if (payload.sequence > before && payload.sheetFreezePanes) {
+        sheetFreezePanesRef.current = freezePanesBySheet(payload.sheetFreezePanes);
+      }
       if (epochRef.current !== epoch) {
         // Restore can serve an older ledger sequence. The invalidation epoch
         // discards prior in-flight reads; the next actual read establishes
@@ -657,9 +672,10 @@ export function useSpreadsheetModelGrid(
     (
       nextNames: string[],
       nextColors: Array<{ sheetName: string; color: string | null }>,
-      sequence: number
+      sequence: number,
+      nextFreezePanes?: SpreadsheetSheetFreezePanes[]
     ) => {
-      applySheetState(
+      const admitted = applySheetState(
         nextNames,
         nextColors,
         sequence,
@@ -670,6 +686,10 @@ export function useSpreadsheetModelGrid(
         invalidateAll,
         bump
       );
+      if (admitted && nextFreezePanes) {
+        sheetFreezePanesRef.current = freezePanesBySheet(nextFreezePanes);
+        bump();
+      }
     },
     [bump, invalidateAll]
   );
@@ -717,6 +737,7 @@ export function useSpreadsheetModelGrid(
     sheetName: cache?.sheetName ?? null,
     sheetNames: sheetNamesRef.current,
     sheetTabColors: sheetTabColorsRef.current,
+    sheetFreezePanes: sheetFreezePanesRef.current,
     totalRows: cache?.totalRows ?? 0,
     totalCols: cache?.totalCols ?? 0,
     sheetIndex,

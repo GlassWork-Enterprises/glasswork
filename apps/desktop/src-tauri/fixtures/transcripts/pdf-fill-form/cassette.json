@@ -215,13 +215,14 @@
                 "type": "integer"
               },
               "rules": {
-                "description": "check only: subset of structural audit rules; omit to run all six. include:[outliers] belongs to summary and is not an audit filter.",
+                "description": "check only: subset of structural audit rules; omit to run them all. include:[outliers] belongs to summary and is not an audit filter.",
                 "items": {
                   "enum": [
                     "hardcoded_constant_in_formula_band",
                     "inconsistent_formula_in_band",
                     "plug_constant_in_formula",
                     "semantic_number_format",
+                    "reference_to_empty_cell",
                     "error_value",
                     "circular_reference"
                   ],

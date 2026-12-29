@@ -86,7 +86,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { openSpreadsheetWorkbook } from '@/lib/spreadsheetWorkbook';
+import { openSpreadsheetWorkbook, spreadsheetEditError } from '@/lib/spreadsheetWorkbook';
+import { registerPendingEdits } from '../workbookSave';
 import { macSpreadsheetClipboard } from '@/lib/spreadsheetClipboard';
 import {
   CHART_MAX_INFERRED_SERIES,
@@ -186,6 +187,7 @@ import {
   useSpreadsheetModelGrid,
   type ModelGridCell,
   type GridWindowRect,
+  type SheetFreezePanes,
   type SpreadsheetModelGrid,
 } from './useSpreadsheetModelGrid';
 import { useSpreadsheetCharts } from './useSpreadsheetCharts';
@@ -577,7 +579,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     minRow: number;
     maxRow: number;
   } | null>(null);
-  const [paneOverrides, setPaneOverrides] = useState<Record<string, { rows: number; columns: number }>>({});
+  /** Frozen panes shown before the workbook confirms them, by sheet. Without
+   *  a linked model there is nothing to confirm, and they stay a view. */
+  const [paneOverrides, setPaneOverrides] = useState<Record<string, SheetFreezePanes>>({});
   const [zoomPercent, setZoomPercent] = useState(100);
   const [pendingModelOps, setPendingModelOps] = useState(0);
   const [pendingHistoryCell, setPendingHistoryCell] = useState<string | null>(null);
@@ -747,6 +751,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     showDependents
   );
   revisionConflictRefreshRef.current = modelGrid.refresh;
+  /** The workbook state an edit that starts now is based on: what the view
+   *  shows or, while it is read again after this user's own edit, that edit. */
+  const editRevision = () => modelGrid.revision ?? workbook?.ownRevision ?? null;
   const modelActive = modelGrid.active;
   // Sheet tabs: the event-driven live list is authoritative once present
   // (agent add/rename/delete-sheet ops); the import snapshot only seeds it.
@@ -869,9 +876,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
   const ordinarySelectionVisible = !crossSheetTargetActive;
   const activeImportSheet = importSheetTabs.find((sheet) => sheet.name === modelSheetName)
     ?? importSheetTabs[importSheetIndex >= 0 ? importSheetIndex : 0];
-  const paneOverride = paneOverrides[modelSheetName];
-  const frozenRows = paneOverride?.rows ?? activeImportSheet?.frozenRows ?? 0;
-  const frozenColumns = paneOverride?.columns ?? activeImportSheet?.frozenColumns ?? 0;
+  const frozenPanes = paneOverrides[modelSheetName] ?? modelGrid.sheetFreezePanes?.get(modelSheetName);
+  const frozenRows = frozenPanes?.rows ?? activeImportSheet?.frozenRows ?? 0;
+  const frozenColumns = frozenPanes?.columns ?? activeImportSheet?.frozenColumns ?? 0;
   // Floating chart cards (Track E): model-level list from the charts hook;
   // only the active sheet's charts render, inside the grid scroll content.
   const modelCharts = useSpreadsheetCharts(modelId);
@@ -1821,7 +1828,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     };
     if (!editOriginRef.current) {
       editOriginRef.current = {
-        revision: modelGrid.revision,
+        revision: editRevision(),
         sheetName: modelSheetName,
         cell: selectedCell,
         initialValue: cellContentFor(selectedCell),
@@ -1888,7 +1895,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     cellDraftLiveRef.current = nextValue;
     setFormula(nextValue);
     setCellDraft(nextValue);
-    editOriginRef.current = { revision: modelGrid.revision, sheetName: modelSheetName, cell, initialValue: nextValue };
+    editOriginRef.current = { revision: editRevision(), sheetName: modelSheetName, cell, initialValue: nextValue };
     crossSheetPointingRef.current = false;
     setCrossSheetPointing(false);
     setCrossSheetTargetChosen(false);
@@ -1929,7 +1936,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     cell = selectedCell,
     value = cellDraft,
     move: GridDirection | null = null
-  ) => {
+  ): Promise<boolean> => {
     const origin = editOriginRef.current;
     const targetCell = origin?.cell ?? cell;
     const targetSheet = origin?.sheetName ?? modelSheetName;
@@ -1937,7 +1944,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     const committedValue = editModeLiveRef.current !== null
       ? cellDraftLiveRef.current
       : value;
-    void commitSpreadsheetCellEditAsync(targetCell, committedValue, move === null, targetSheet, origin?.revision ?? modelGrid.revision);
+    const saved = commitSpreadsheetCellEditAsync(targetCell, committedValue, move === null, targetSheet, origin?.revision ?? editRevision());
     crossSheetPointingRef.current = false;
     setCrossSheetPointing(false);
     setCrossSheetTargetChosen(false);
@@ -1962,9 +1969,10 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
         setHeaderAxis(null);
         setEditMode(null);
       });
-      return;
+      return saved;
     }
     if (move && nextSelection) applySelection(nextSelection);
+    return saved;
   };
 
   /** An editor may disappear only because point mode switched sheets. That
@@ -1979,8 +1987,27 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       return;
     }
     if (crossSheetPointingRef.current) return;
-    commitSpreadsheetCellEdit(cell, value, null);
+    void commitSpreadsheetCellEdit(cell, value, null);
   };
+
+  /** Store a half-typed entry and wait for the edits already sent, so that a
+   *  save holds everything on screen. False when an entry was refused. */
+  const finishEdits = async (): Promise<boolean> => {
+    const typing = editModeLiveRef.current !== null
+      || crossSheetPointingRef.current
+      || editOriginRef.current !== null;
+    const stored = typing
+      ? await commitSpreadsheetCellEdit(selectedCell, cellDraftLiveRef.current)
+      : true;
+    await workbook?.settled();
+    return stored;
+  };
+  const finishEditsRef = useRef(finishEdits);
+  finishEditsRef.current = finishEdits;
+  useEffect(
+    () => (modelId ? registerPendingEdits(modelId, () => finishEditsRef.current()) : undefined),
+    [modelId]
+  );
 
   const toggleCellEditMode = () => {
     setEditMode((mode) => (mode === 'enter' ? 'edit' : mode === 'edit' ? 'enter' : mode));
@@ -1992,11 +2019,10 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     value = cellDraft,
     syncBar = true,
     targetSheet = editOriginRef.current?.sheetName ?? modelSheetName,
-    expectedRevision = editOriginRef.current?.revision ?? modelGrid.revision
-  ) => {
+    expectedRevision = editOriginRef.current?.revision ?? editRevision()
+  ): Promise<boolean> => {
     if (modelActive) {
-      await commitModelCellEdit(cell, value, syncBar, targetSheet, expectedRevision);
-      return;
+      return commitModelCellEdit(cell, value, syncBar, targetSheet, expectedRevision);
     }
     // Unclosed formula drafts auto-close on commit ("=SUM(B3" -> "=SUM(B3)"),
     // as in Excel — an unbalanced formula would evaluate to #ERROR!.
@@ -2018,8 +2044,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       displayValue,
       formulaValue
     );
-    if (!importModel) return;
-    onCellCommit({ cell, sheetName: targetSheet, formula: formulaValue, importModel });
+    if (importModel) onCellCommit({ cell, sheetName: targetSheet, formula: formulaValue, importModel });
+    return true;
   };
 
   /** Apply an op batch to the linked model as the user; errors surface as toasts.
@@ -2028,7 +2054,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
   const applyModelOperations = async (
     operations: SpreadsheetOperation[],
     pendingCells: string[] = [],
-    expectedRevision = modelGrid.revision
+    expectedRevision = editRevision()
   ): Promise<boolean> => {
     if (!modelId) return false;
     updatePendingModelOps(1);
@@ -2053,14 +2079,15 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
         modelGrid.applyAuthoritativeSheetState(
           response.sheetNames,
           response.sheetTabColors ?? [],
-          response.sequence
+          response.sequence,
+          response.sheetFreezePanes
         );
       }
       applied = true;
       recordToPaint('sheet', { interaction: 'edit', started, stages: { applyMs } });
       return true;
     } catch (error) {
-      showError(error instanceof Error ? error : new Error(String(error)), 'Spreadsheet edit failed');
+      showError(spreadsheetEditError(error), 'Spreadsheet edit failed');
       return false;
     } finally {
       for (const marker of pendingMarkers) {
@@ -2069,6 +2096,25 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       }
       updatePendingModelOps(-1);
     }
+  };
+
+  /** Freeze the sheet's first rows and columns, or unfreeze it (0, 0), as an
+   *  edit of the workbook, so the setting is saved, undoable and in the file. */
+  const freezePanes = async (rows: number, columns: number) => {
+    if (rows === frozenRows && columns === frozenColumns) return;
+    const sheetName = modelSheetName;
+    const shown = { rows, columns };
+    setPaneOverrides((current) => ({ ...current, [sheetName]: shown }));
+    if (!modelActive) return;
+    await applyModelOperations([
+      { type: 'set_freeze_panes', sheet_name: sheetName, rows, columns },
+    ]);
+    setPaneOverrides((current) => {
+      if (current[sheetName] !== shown) return current;
+      const next = { ...current };
+      delete next[sheetName];
+      return next;
+    });
   };
 
   /** Arm the repeat register with the action that just applied (see the
@@ -2104,7 +2150,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       // Allocate SheetN from the canonical live workbook while applying the
       // insert. A session import snapshot may predate an earlier successful
       // insert and is deliberately not allowed to mint the name.
-      const response = await workbook!.addSheet(activeIndex >= 0 ? activeIndex : undefined, modelGrid.revision);
+      const response = await workbook!.addSheet(activeIndex >= 0 ? activeIndex : undefined, editRevision());
       setPendingSheetSelectionName(response.sheetName);
       modelGrid.applyAuthoritativeSheetState(
         response.apply.sheetNames,
@@ -2224,7 +2270,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       updatePendingModelOps(1);
       try {
         const response = await workbook!.transferSheet({
-          sourceRevision: modelGrid.revision,
+          sourceRevision: editRevision(),
           targetModelId,
           sourceSheetName: sheetName,
           targetIndex: targetIndex < 0 ? null : targetIndex,
@@ -2781,8 +2827,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     value: string,
     syncBar = true,
     targetSheet = modelSheetName,
-    expectedRevision = modelGrid.revision
-  ) => {
+    expectedRevision = editRevision()
+  ): Promise<boolean> => {
     const normalized = normalizeCellRef(cell);
     // Unclosed formula drafts auto-close on commit ("=SUM(B3" -> "=SUM(B3)"),
     // as in Excel — an unbalanced formula would evaluate to #ERROR!.
@@ -2795,7 +2841,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       (formulaValue ?? value) === cellContentFor(normalized)
     ) {
       setEditMode(null);
-      return;
+      return true;
     }
     setClipboard(null); // any edit drops the cut/copy marquee (Excel)
     const edit: SpreadsheetCellEdit = { cell_ref: normalized };
@@ -2857,12 +2903,18 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     ], [], expectedRevision);
     if (!applied) {
       optimisticEdit.rollback();
+      // The user may be typing in another cell by now. Reopening this one
+      // would put those keys here, so leave them and name what was lost.
+      if (editModeLiveRef.current !== null || crossSheetPointingRef.current) {
+        showError(new Error(`"${formulaValue ?? value}" was not saved in ${normalized}. Enter it again.`), 'Entry not saved');
+        return false;
+      }
       // Reopen the editor on the failed cell (selection may have moved on).
       if (committedPos) setSelection(collapseTo(committedPos));
       setFormula(formulaValue ?? value);
       setCellDraft(formulaValue ?? value);
       setEditMode('edit');
-      return;
+      return false;
     }
     optimisticEdit.settle();
     // Arm repeat (Cmd+Y) with the committed content: it replays into the
@@ -2873,11 +2925,12 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       origin: normalized,
     });
     const currentImportModel = session.importModel;
-    if (!currentImportModel) return;
+    if (!currentImportModel) return true;
     const importModel =
       updateImportedSpreadsheetCell(currentImportModel, targetSheet, normalized, value, formulaValue) ??
       currentImportModel;
     onCellCommit({ cell: normalized, sheetName: targetSheet, formula: formulaValue, importModel });
+    return true;
   };
 
   // Copy/cut the selected RANGE: TSV to the system clipboard (best effort)
@@ -3692,12 +3745,13 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     setPendingHistoryCell(selectedCell);
     updatePendingModelOps(1);
     try {
-      const response = await workbook!.undo(modelGrid.revision);
+      const response = await workbook!.undo(editRevision());
       if (Array.isArray(response.sheetNames)) {
         modelGrid.applyAuthoritativeSheetState(
           response.sheetNames,
           response.sheetTabColors ?? [],
-          response.sequence
+          response.sequence,
+          response.sheetFreezePanes
         );
       }
     } catch (error) {
@@ -3706,7 +3760,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       // instead of stacking a column of "Nothing to undo".
       if (/nothing to undo/i.test(message))
         showInfo('Nothing to undo', undefined, { id: 'spreadsheet-history-empty' });
-      else showError(new Error(message), 'Undo failed');
+      else showError(spreadsheetEditError(error), 'Undo failed');
     } finally {
       updatePendingModelOps(-1);
       setPendingHistoryCell(null);
@@ -3718,19 +3772,20 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     setPendingHistoryCell(selectedCell);
     updatePendingModelOps(1);
     try {
-      const response = await workbook!.redo(modelGrid.revision);
+      const response = await workbook!.redo(editRevision());
       if (Array.isArray(response.sheetNames)) {
         modelGrid.applyAuthoritativeSheetState(
           response.sheetNames,
           response.sheetTabColors ?? [],
-          response.sequence
+          response.sequence,
+          response.sheetFreezePanes
         );
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (/nothing to redo/i.test(message))
         showInfo('Nothing to redo', undefined, { id: 'spreadsheet-history-empty' });
-      else showError(new Error(message), 'Redo failed');
+      else showError(spreadsheetEditError(error), 'Redo failed');
     } finally {
       updatePendingModelOps(-1);
       setPendingHistoryCell(null);
@@ -3808,19 +3863,20 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     setPendingHistoryCell(selectedCell);
     updatePendingModelOps(1);
     try {
-      const response = await workbook!.redo(modelGrid.revision);
+      const response = await workbook!.redo(editRevision());
       if (Array.isArray(response.sheetNames)) {
         modelGrid.applyAuthoritativeSheetState(
           response.sheetNames,
           response.sheetTabColors ?? [],
-          response.sequence
+          response.sequence,
+          response.sheetFreezePanes
         );
       }
       return;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (!/nothing to redo/i.test(message)) {
-        showError(new Error(message), 'Redo failed');
+        showError(spreadsheetEditError(error), 'Redo failed');
         return;
       }
     } finally {
@@ -4426,38 +4482,29 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
                 label="Freeze Panes"
                 testId="spreadsheet-freeze-panes"
                 title="Freeze rows above and columns left of the active cell"
-                onClick={() => setPaneOverrides((current) => ({
-                  ...current,
-                  [modelSheetName]: {
-                    rows: Math.max(0, selection.anchor.row - 1),
-                    columns: Math.max(0, selection.anchor.col),
-                  },
-                }))}
+                onClick={() => void freezePanes(
+                  Math.max(0, selection.anchor.row - 1),
+                  Math.max(0, selection.anchor.col)
+                )}
               />
               <SpreadsheetRibbonButton
                 icon={<Eye className="h-4 w-4" />}
                 label="Freeze Top Row"
                 testId="spreadsheet-freeze-top-row"
-                onClick={() => setPaneOverrides((current) => ({
-                  ...current,
-                  [modelSheetName]: { rows: 1, columns: frozenColumns },
-                }))}
+                onClick={() => void freezePanes(1, frozenColumns)}
               />
               <SpreadsheetRibbonButton
                 icon={<Eye className="h-4 w-4 rotate-90" />}
                 label="Freeze First Column"
                 testId="spreadsheet-freeze-first-column"
-                onClick={() => setPaneOverrides((current) => ({
-                  ...current,
-                  [modelSheetName]: { rows: frozenRows, columns: 1 },
-                }))}
+                onClick={() => void freezePanes(frozenRows, 1)}
               />
               <SpreadsheetRibbonButton
                 icon={<X className="h-4 w-4" />}
                 label="Unfreeze"
                 testId="spreadsheet-unfreeze-panes"
                 disabled={frozenRows === 0 && frozenColumns === 0}
-                onClick={() => setPaneOverrides((current) => ({ ...current, [modelSheetName]: { rows: 0, columns: 0 } }))}
+                onClick={() => void freezePanes(0, 0)}
               />
             </SpreadsheetRibbonGroup>
           ),
@@ -4567,7 +4614,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
                 formulaBarCancelRef.current = false;
                 if (!editOriginRef.current) {
                   editOriginRef.current = {
-                    revision: modelGrid.revision,
+                    revision: editRevision(),
                     sheetName: modelSheetName,
                     cell: selectedCell,
                     initialValue: cellContentFor(selectedCell),

@@ -19,10 +19,37 @@ export const SPREADSHEET_CELLS_UPDATED_EVENT = 'spreadsheet_model:cells_updated'
 
 type Bound<T extends { modelId: string }> = Omit<T, 'modelId'>;
 
+/** Operations that leave every cell at its address. An edit drafted before one
+ *  still means the same cell after it; after any other (inserted rows, a
+ *  renamed sheet, an undo) it may not. */
+const KEEPS_CELL_ADDRESSES: ReadonlySet<SpreadsheetOperation['type']> = new Set([
+  'set_cell', 'set_cells', 'set_cell_styles', 'fill_down', 'set_column_width', 'set_row_height',
+  'set_sheet_tab_color', 'set_freeze_panes', 'add_chart', 'update_chart', 'delete_chart',
+  'add_comment', 'attach_source', 'remove_source',
+]);
+
+/** Own commits remembered for {@link openSpreadsheetWorkbook}'s catch-up. */
+const MAX_REMEMBERED_COMMITS = 256;
+
+const REVISION_CONFLICT = 'SPREADSHEET_REVISION_CONFLICT';
+
+/** An edit's failure in words for the person who typed it. The engine writes
+ *  a conflict for the agent, with revision ids and retry advice. */
+export function spreadsheetEditError(error: unknown): Error {
+  if (String(error).includes(REVISION_CONFLICT)) {
+    return new Error('The workbook changed before this edit was saved, so it was not applied. Check the cell and enter it again.');
+  }
+  return error instanceof Error ? error : new Error(String(error));
+}
+
 export interface SpreadsheetWorkbook {
   readonly id: string;
   /** Snapshot of the last read/own committed state. Capture it when an edit draft starts. */
   readonly revision: SpreadsheetRevision | null;
+  /** The state after this workbook's own latest edit, for a draft that starts
+   *  while the view is still being read again because of that edit. Null when
+   *  the edit moved cells: the view on screen no longer matches it. */
+  readonly ownRevision: SpreadsheetRevision | null;
   fetchRange(request: Bound<SpreadsheetGridFetchRangeRequest>): Promise<SpreadsheetGridRange>;
   dataEdge(request: Bound<SpreadsheetGridDataEdgeRequest>): Promise<SpreadsheetGridEdgeTarget>;
   apply(operations: SpreadsheetOperation[], actor?: string, revision?: SpreadsheetRevision | null): Promise<SpreadsheetApplyResponse>;
@@ -40,6 +67,8 @@ export interface SpreadsheetWorkbook {
   redo(revision?: SpreadsheetRevision | null): Promise<SpreadsheetApplyResponse>;
   query(sql: string): Promise<SpreadsheetSqlRunResult>;
   warm(): Promise<void>;
+  /** Resolves once every edit sent so far has been applied or refused. */
+  settled(): Promise<void>;
   onCellsUpdated(listener: (event: SpreadsheetCellsUpdatedEvent) => void): Promise<() => void>;
 }
 
@@ -62,15 +91,46 @@ export function openSpreadsheetWorkbook(modelId: string, onRevisionConflict?: ()
     if (!value) throw new Error('Read the current workbook before editing; its snapshotId and ledgerSeq are required.');
     return value;
   };
-  const committed = <T extends SpreadsheetApplyResponse>(response: T): T => {
+  // A fast typist drafts the next cell before the last one is saved, so its
+  // revision is already behind when its turn comes. The host applies an edit
+  // only to exactly the revision it names, so `from -> next` was this
+  // workbook's own edit and nobody else's: a queued edit may follow it.
+  const ownCommits = new Map<string, { next: SpreadsheetRevision; keepsAddresses: boolean }>();
+  let ownRevision: SpreadsheetRevision | null = null;
+  const revisionKey = (value: SpreadsheetRevision): string => `${value.snapshotId}:${value.ledgerSeq}`;
+  const caughtUp = (base: SpreadsheetRevision, acrossMovedCells = false): SpreadsheetRevision => {
+    let current = base;
+    for (let step = ownCommits.get(revisionKey(current)); step; step = ownCommits.get(revisionKey(current))) {
+      if (!step.keepsAddresses && !acrossMovedCells) break;
+      current = step.next;
+    }
+    return current;
+  };
+  const committed = <T extends SpreadsheetApplyResponse>(
+    response: T,
+    from: SpreadsheetRevision,
+    keepsAddresses: boolean
+  ): T => {
     revision = readRevision({ snapshotId: response.snapshotId, ledgerSeq: response.sequence });
+    ownRevision = keepsAddresses ? revision : null;
+    if (revision && revisionKey(revision) !== revisionKey(from)) {
+      ownCommits.set(revisionKey(from), { next: revision, keepsAddresses });
+      if (ownCommits.size > MAX_REMEMBERED_COMMITS) {
+        ownCommits.delete(ownCommits.keys().next().value!);
+      }
+    }
     return response;
   };
   let mutationQueue: Promise<void> = Promise.resolve();
   const mutate = <T>(operation: () => Promise<T>): Promise<T> => {
     const result = mutationQueue.then(operation, operation).catch((error: unknown) => {
       // Refresh visible context for a reviewed retry; never replay the edit.
-      if (String(error).includes('SPREADSHEET_REVISION_CONFLICT')) onRevisionConflict?.();
+      if (String(error).includes(REVISION_CONFLICT)) {
+        // Someone else moved the workbook on: nothing here follows from it.
+        ownCommits.clear();
+        ownRevision = null;
+        onRevisionConflict?.();
+      }
       throw error;
     });
     mutationQueue = result.then(
@@ -83,6 +143,7 @@ export function openSpreadsheetWorkbook(modelId: string, onRevisionConflict?: ()
   return {
     id: modelId,
     get revision() { return revision; },
+    get ownRevision() { return ownRevision; },
     fetchRange: async (request) => {
       const range = await api.spreadsheetGridFetchRange({ modelId, ...request });
       revision = readRevision(range);
@@ -90,14 +151,20 @@ export function openSpreadsheetWorkbook(modelId: string, onRevisionConflict?: ()
     },
     dataEdge: (request) => api.spreadsheetGridDataEdge({ modelId, ...request }),
     apply: (operations, actor = 'user', base = revision) => {
-      const baseRevision = expected(base);
-      return mutate(() => api.spreadsheetApplyOperations({ modelId, actor, operations, expectedSnapshotId: baseRevision.snapshotId, expectedLedgerSeq: baseRevision.ledgerSeq }).then(committed));
+      const drafted = expected(base);
+      const keepsAddresses = operations.every((operation) => KEEPS_CELL_ADDRESSES.has(operation.type));
+      return mutate(() => {
+        const from = caughtUp(drafted);
+        return api.spreadsheetApplyOperations({ modelId, actor, operations, expectedSnapshotId: from.snapshotId, expectedLedgerSeq: from.ledgerSeq })
+          .then((response) => committed(response, from, keepsAddresses));
+      });
     },
     addSheet: (index, baseRevision = revision) => {
-      const base = expected(baseRevision);
+      const drafted = expected(baseRevision);
       return mutate(async () => {
-        const response = await api.spreadsheetAddSheet(modelId, index, base.snapshotId, base.ledgerSeq);
-        committed(response.apply);
+        const from = caughtUp(drafted);
+        const response = await api.spreadsheetAddSheet(modelId, index, from.snapshotId, from.ledgerSeq);
+        committed(response.apply, from, false);
         return response;
       });
     },
@@ -119,18 +186,21 @@ export function openSpreadsheetWorkbook(modelId: string, onRevisionConflict?: ()
           sourceModelId: modelId, targetModelId, sourceSheetName,
           targetIndex, moveSource, actor, expectedSourceSnapshotId: sourceRevision.snapshotId, expectedTargetSnapshotId: targetRevision.snapshotId, expectedSourceLedgerSeq: sourceRevision.ledgerSeq, expectedTargetLedgerSeq: targetRevision.ledgerSeq,
         });
-        if (result.source) committed(result.source);
+        if (result.source) committed(result.source, sourceRevision, false);
         return result;
       });
     },
     transferTargets: () => api.spreadsheetTransferTargets(modelId),
     undo: (base) => mutate(() => {
-      const context = expected(base === undefined ? revision : base);
-      return api.spreadsheetUndo(modelId, context.snapshotId, context.ledgerSeq).then(committed);
+      // Undo names no cell, so it may follow an edit that moved them.
+      const from = caughtUp(expected(base === undefined ? revision : base), true);
+      return api.spreadsheetUndo(modelId, from.snapshotId, from.ledgerSeq)
+        .then((response) => committed(response, from, false));
     }),
     redo: (base) => mutate(() => {
-      const context = expected(base === undefined ? revision : base);
-      return api.spreadsheetRedo(modelId, context.snapshotId, context.ledgerSeq).then(committed);
+      const from = caughtUp(expected(base === undefined ? revision : base), true);
+      return api.spreadsheetRedo(modelId, from.snapshotId, from.ledgerSeq)
+        .then((response) => committed(response, from, false));
     }),
     query: async (sql) => {
       const result = await api.spreadsheetSqlRun({ modelId, sql });
@@ -138,6 +208,7 @@ export function openSpreadsheetWorkbook(modelId: string, onRevisionConflict?: ()
       return result;
     },
     warm: () => api.spreadsheetSessionWarm(modelId),
+    settled: () => mutationQueue,
     onCellsUpdated: (listener) =>
       tauriListen<SpreadsheetCellsUpdatedEvent>(SPREADSHEET_CELLS_UPDATED_EVENT, (event) => {
         if (event.modelId === modelId) listener(event);

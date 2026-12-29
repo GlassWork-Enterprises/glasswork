@@ -917,13 +917,26 @@ fn add_streaming_import_warning_receipt(
             Ok(warnings) => warnings,
             Err(_) => return add_import_warning_read_failure(value),
         };
+        let unclear_dates = warnings.iter().any(|warning| {
+            matches!(
+                warning,
+                crate::sheet_core::ops::SpreadsheetImportWarning::UnclearTextDates { .. }
+            )
+        });
         value["message"] = json!(format!(
             "Imported through the bounded streaming path with {} feature or calculation \
              limitation(s) — see importWarnings. Unsupported charts remain in the retained \
              source package but are not editable in the model. What-if data-table results \
              retain source caches and are not recalculated; they may be stale after input \
-             edits. Disclose the listed limitations before relying on the results.",
-            warnings.len()
+             edits. Disclose the listed limitations before relying on the results.{}",
+            warnings.len(),
+            if unclear_dates {
+                " The columns under unclearTextDates are still text, so date formulas skip \
+                 them. Ask the user whether the day or the month comes first before \
+                 converting them; do not guess."
+            } else {
+                ""
+            }
         ));
     }
 }
@@ -3078,9 +3091,12 @@ impl Tool for SpreadsheetModelCheckTool {
         "Audit a spreadsheet model's structural hygiene: cached error values, \
          circular references, hardcoded constants inside formula bands, \
          formulas inconsistent with their band's pattern (R1C1-normalized), \
-         plug constants embedded in formula text (=B12*1.15), and obvious \
-         semantic number-format mismatches (for example a margin without a \
-         percentage format or revenue without a currency format). The audit \
+         plug constants embedded in formula text (=B12*1.15), formulas that \
+         use an empty cell, and obvious semantic number-format mismatches \
+         (for example a margin without a percentage format or revenue without \
+         a currency format). A mistake repeated by copies of one formula, or \
+         one format used across a sheet, is a single finding whose evidence \
+         lists every cell: fix them all, not only the anchor. The audit \
          is total or loud: it returns every finding, or complete=false with \
          a cursor to page and truncatedRuleIds for rules whose scan budget \
          was exceeded — page with the cursor until complete is true or the \
@@ -3111,11 +3127,12 @@ impl Tool for SpreadsheetModelCheckTool {
                             "inconsistent_formula_in_band",
                             "plug_constant_in_formula",
                             "semantic_number_format",
+                            "reference_to_empty_cell",
                             "error_value",
                             "circular_reference"
                         ]
                     },
-                    "description": "Subset of rules to run; omit to run all six."
+                    "description": "Subset of rules to run; omit to run them all."
                 },
                 "cursor": {
                     "type": "string",
@@ -3347,6 +3364,10 @@ const APPLY_OPERATION_TYPES: &[(&str, &str)] = &[
     (
         "set_sheet_tab_color",
         r##"{"type":"set_sheet_tab_color","name":"Summary","color":"#7ee787"}"##,
+    ),
+    (
+        "set_freeze_panes",
+        r#"{"type":"set_freeze_panes","sheet_name":"Sheet1","rows":1,"columns":0}"#,
     ),
     ("undo", r#"{"type":"undo"}"#),
     ("redo", r#"{"type":"redo"}"#),
@@ -6116,6 +6137,7 @@ pub(crate) mod receipt_fixtures {
                     color: Some("#1F4E79".to_string()),
                 })
                 .collect(),
+            sheet_freeze_panes: Vec::new(),
             sheets,
             column_widths: Vec::new(),
             row_heights: Vec::new(),
@@ -8943,6 +8965,7 @@ mod tests {
             "actor",
             "refetch",
             "sheetTabColors",
+            "sheetFreezePanes",
             "columnWidths",
             "rowHeights",
         ] {

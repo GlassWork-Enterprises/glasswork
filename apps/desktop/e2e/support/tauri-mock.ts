@@ -1226,10 +1226,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   // against the Rust `RebuildConsent`) until the export is confirmed.
   artifact_mode_export: ({ request }) => {
     const req = request as
-      | { title?: string; format?: string; confirmRebuild?: boolean }
+      | { kind?: string; title?: string; format?: string; confirmRebuild?: boolean; saveInPlace?: boolean; sourcePath?: string | null }
       | undefined;
     const format = req?.format ?? 'xlsx';
-    const path = `/mock/Downloads/${req?.title ?? 'artifact'}.${format}`;
+    // A Save goes to the document's own workbook file, as the host does it.
+    const inPlace = Boolean(req?.saveInPlace && req.sourcePath?.endsWith('.xlsx'));
+    const path = inPlace ? req!.sourcePath! : `/mock/Downloads/${req?.title ?? 'artifact'}.${format}`;
     const lost = (window as any).__TAURI_MOCK_REBUILD_LOSES__ as string[] | undefined;
     if (lost && !req?.confirmRebuild) {
       return {
@@ -1244,6 +1246,10 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
           reason: 'the in-place patch failed (mock)',
         },
       };
+    }
+    if (req?.kind === 'spreadsheet' && format === 'xlsx') {
+      const saved = ((window as any).__TAURI_MOCK_SAVED_SEQUENCES__ ??= {});
+      saved[path] = (window as any).__TAURI_MOCK_SPREADSHEET_STATE__().sequence;
     }
     // The real writer's plain-success message: the toast shows no notes for it.
     return {
@@ -2542,6 +2548,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
           color: candidate.tabColor ?? null,
         })
       ),
+      sheetFreezePanes: state.sheets.map((candidate: any) => ({
+        sheetName: candidate.name,
+        rows: 0,
+        columns: 0,
+        ...candidate.freezePanes,
+      })),
     };
   },
 
@@ -2628,13 +2640,25 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   // apply/undo/redo — matching the backend contract in
   // src-tauri/src/spreadsheet/ (one event per batch; refetch:true with
   // empty sheets when a batch changes more than 2000 cells).
-  spreadsheet_apply_operations: (args) => {
+  // A spec that sets __TAURI_MOCK_SLOW_APPLY_MS__ gets the host's timing and
+  // its revision check: an edit drafted before another one landed is refused.
+  spreadsheet_apply_operations: async (args) => {
     const request = (args as { request: Record<string, unknown> }).request as {
       modelId: string;
       actor: string;
       operations: any[];
+      expectedLedgerSeq: number;
     };
     const state = (window as any).__TAURI_MOCK_SPREADSHEET_STATE__();
+    const slow = (window as any).__TAURI_MOCK_SLOW_APPLY_MS__ as number | undefined;
+    if (slow !== undefined) {
+      await new Promise((resolve) => setTimeout(resolve, slow));
+      if (request.expectedLedgerSeq !== state.sequence) {
+        throw new Error(
+          `SPREADSHEET_REVISION_CONFLICT: expected ${request.expectedLedgerSeq}, current ${state.sequence}`
+        );
+      }
+    }
     state.changeBatches = state.changeBatches ?? [];
     const parseRef = (window as any).__TAURI_MOCK_SPREADSHEET_PARSE_REF__;
     const inverse: any[] = [];
@@ -3011,6 +3035,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
         sheetsChanged = true;
         sheet.tabColor = op.color ?? null;
       }
+      if (op.type === 'set_freeze_panes') {
+        const sheet = state.sheets.find((entry: any) => entry.name === op.sheet_name);
+        if (!sheet) throw new Error(`Sheet '${op.sheet_name}' does not exist.`);
+        sheetsChanged = true;
+        sheet.freezePanes = { rows: op.rows, columns: op.columns };
+      }
     };
     // Chart ops mutate the mock chart list; a touched batch snapshots the
     // list before/after (whole-list restore on undo/redo — inverse ops are
@@ -3114,7 +3144,8 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
         op.type === 'delete_sheet' ||
         op.type === 'move_sheet' ||
         op.type === 'copy_sheet' ||
-        op.type === 'set_sheet_tab_color'
+        op.type === 'set_sheet_tab_color' ||
+        op.type === 'set_freeze_panes'
       ) {
         applySheetOp(op);
       } else if (op.type === 'add_chart' || op.type === 'update_chart' || op.type === 'delete_chart') {
@@ -3167,6 +3198,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       sheetTabColors: state.sheets.map((sheet: any) => ({
         sheetName: sheet.name,
         color: sheet.tabColor ?? null,
+      })),
+      sheetFreezePanes: state.sheets.map((sheet: any) => ({
+        sheetName: sheet.name,
+        rows: 0,
+        columns: 0,
+        ...sheet.freezePanes,
       })),
     };
   },
@@ -3245,6 +3282,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
         sheetName: sheet.name,
         color: sheet.tabColor ?? null,
       })),
+      sheetFreezePanes: state.sheets.map((sheet: any) => ({
+        sheetName: sheet.name,
+        rows: 0,
+        columns: 0,
+        ...sheet.freezePanes,
+      })),
     };
   },
   spreadsheet_redo: (args) => {
@@ -3308,6 +3351,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       sheetTabColors: state.sheets.map((sheet: any) => ({
         sheetName: sheet.name,
         color: sheet.tabColor ?? null,
+      })),
+      sheetFreezePanes: state.sheets.map((sheet: any) => ({
+        sheetName: sheet.name,
+        rows: 0,
+        columns: 0,
+        ...sheet.freezePanes,
       })),
     };
   },
@@ -3422,6 +3471,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
     })();
     const state = (window as unknown as { __TAURI_MOCK_SPREADSHEET_STATE__: () => { sequence: number } }).__TAURI_MOCK_SPREADSHEET_STATE__();
     return { ...result, snapshotId: `mock-snapshot-${state.sequence}`, ledgerSeq: state.sequence };
+  },
+  // Unsaved = edits after the last write of that file (or after opening it).
+  spreadsheet_save_state: ({ request }) => {
+    const { path } = request as { path?: string | null };
+    const saved = (window as any).__TAURI_MOCK_SAVED_SEQUENCES__?.[path ?? ''] ?? 0;
+    return { unsaved: (window as any).__TAURI_MOCK_SPREADSHEET_STATE__().sequence > saved };
   },
   // The checks pill reads a typed command now. It used to send a four-table
   // SQL join from the React component, which put the DuckDB schema in the
@@ -3611,6 +3666,11 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
             cells,
             colWidths: {} as Record<number, number>,
             rowHeights: {} as Record<number, number>,
+            // A spec whose workbook was imported with frozen panes sets this
+            // to the same rows and columns: the host reports them as well.
+            freezePanes: (window as any).__TAURI_MOCK_FREEZE_PANES__ as
+              | { rows: number; columns: number }
+              | undefined,
           },
         ],
         // Chart state (camelCase, the spreadsheet_charts_list shape).
@@ -3690,6 +3750,14 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
         sheetName: sheet.name,
         color: sheet.tabColor ?? null,
       }));
+      const sheetFreezePanes = (
+        (window as any).__TAURI_MOCK_SPREADSHEET_STATE__?.()?.sheets ?? []
+      ).map((sheet: any) => ({
+        sheetName: sheet.name,
+        rows: 0,
+        columns: 0,
+        ...sheet.freezePanes,
+      }));
       setTimeout(() => {
         (window as any).__TAURI_MOCK_EMIT__?.('spreadsheet_model:cells_updated', {
           modelId,
@@ -3699,6 +3767,7 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
           sheets,
           sheetNames,
           sheetTabColors,
+          sheetFreezePanes,
           columnWidths: changedWidths,
           rowHeights: changedHeights,
           ...(charts ? { charts } : {}),

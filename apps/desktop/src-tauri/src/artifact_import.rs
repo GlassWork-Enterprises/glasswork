@@ -687,8 +687,14 @@ fn finish_streamed_import(
         title,
         format,
         summary: format!(
-            "Imported workbook model into a queryable spreadsheet database with {} sheet(s) and {} populated cell(s).",
-            created.sheet_count, created.cell_count
+            "Imported workbook model into a queryable spreadsheet database with {} sheet(s) and {} populated cell(s).{}",
+            created.sheet_count,
+            created.cell_count,
+            crate::storage::spreadsheet_model::model_import_warnings(&created.model_id)
+                .ok()
+                .and_then(|warnings| unclear_dates_notice(&warnings))
+                .map(|notice| format!(" {notice}"))
+                .unwrap_or_default()
         ),
         converted_from: None,
         text_preview: String::new(),
@@ -696,6 +702,28 @@ fn finish_streamed_import(
         document: None,
         slides: None,
     })
+}
+
+/// Tells the reader which date columns stayed text, and what settles them.
+fn unclear_dates_notice(
+    warnings: &[crate::sheet_core::ops::SpreadsheetImportWarning],
+) -> Option<String> {
+    let columns = warnings.iter().find_map(|warning| match warning {
+        crate::sheet_core::ops::SpreadsheetImportWarning::UnclearTextDates { columns, .. } => {
+            Some(columns)
+        }
+        _ => None,
+    })?;
+    let (last, rest) = columns.split_last()?;
+    let subject = if rest.is_empty() {
+        format!("column {last}")
+    } else {
+        format!("columns {} and {last}", rest.join(", "))
+    };
+    Some(format!(
+        "The dates in {subject} are still text, because 03/04/2026 can mean March 4 or April 3. \
+         Ask GlassWork to convert them, and say whether the day or the month comes first."
+    ))
 }
 
 /// The blank documents Workbench can create, each in its one file type.
@@ -2331,6 +2359,21 @@ pub(crate) fn format_from_path(path: &str) -> String {
 mod tests {
     use super::*;
     use crate::glass_slides::SlidesDocument;
+
+    #[test]
+    fn unclear_date_columns_are_named_in_the_import_message() {
+        use crate::sheet_core::ops::SpreadsheetImportWarning;
+        let notice = |columns: &[&str]| {
+            unclear_dates_notice(&[SpreadsheetImportWarning::UnclearTextDates {
+                sheet: "Sales".into(),
+                columns: columns.iter().map(ToString::to_string).collect(),
+            }])
+            .unwrap()
+        };
+        assert!(notice(&["B"]).starts_with("The dates in column B are still text"));
+        assert!(notice(&["A", "B", "D"]).contains("columns A, B and D are still text"));
+        assert_eq!(unclear_dates_notice(&[]), None);
+    }
 
     #[test]
     fn xlsb_compatibility_import_refuses_loss_and_preserves_ordinary_formulas() {

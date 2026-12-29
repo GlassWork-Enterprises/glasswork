@@ -399,6 +399,7 @@ pub(crate) fn batch_shift_map(
             | SpreadsheetModelOperation::SetRowHeight { .. }
             | SpreadsheetModelOperation::MoveSheet { .. }
             | SpreadsheetModelOperation::SetSheetTabColor { .. }
+            | SpreadsheetModelOperation::SetFreezePanes { .. }
             | SpreadsheetModelOperation::SetCellStyles { .. }
             | SpreadsheetModelOperation::AddComment { .. }
             | SpreadsheetModelOperation::AddAssumption { .. }

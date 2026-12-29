@@ -333,6 +333,10 @@ pub enum SpreadsheetImportWarning {
     /// reason; a model cut short by a row limit is marked truncated
     /// separately.
     CompatibilityImport { reason: CompatibilityImportReason },
+    /// Columns of a CSV or TSV file that look like dates but can be read in
+    /// two ways (`03/04/2026`, or a two-digit year). They stay text, so a
+    /// date formula over them finds no dates. `columns` holds column letters.
+    UnclearTextDates { sheet: String, columns: Vec<String> },
     /// The import produced more warnings than the ledger event retains
     /// (`IMPORT_WARNINGS_MAX`). Names how many were dropped so a capped
     /// list can never be mistaken for a complete one.
@@ -947,6 +951,15 @@ pub enum SpreadsheetModelOperation {
         #[serde(default)]
         color: Option<String>,
     },
+    /// Keep the first `rows` rows and `columns` columns in view while the
+    /// sheet scrolls. Zero for both unfreezes. Projection and export state
+    /// ONLY, like styles. New variant: ledgers written before it existed
+    /// never contain it, so replay is unaffected.
+    SetFreezePanes {
+        sheet_name: String,
+        rows: u32,
+        columns: u32,
+    },
     /// Set per-cell display styles (font color, bold, fill). Projection and
     /// export state ONLY — styles never touch the calculation engine. Each
     /// entry sets ONLY the fields present; a present-but-null field clears
@@ -1154,6 +1167,7 @@ impl SpreadsheetModelOperation {
             self,
             Self::SetCellStyles { .. }
                 | Self::SetSheetTabColor { .. }
+                | Self::SetFreezePanes { .. }
                 | Self::AddComment { .. }
                 | Self::AddAssumption { .. }
                 | Self::AttachSource { .. }

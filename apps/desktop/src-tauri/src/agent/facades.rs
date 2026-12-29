@@ -765,7 +765,7 @@ pub fn inspect_parameters_schema(mask: InspectMask) -> Value {
             "summary only: sections cells, charts, outliers; defaults to all. Use type:summary with include:[outliers] for a bounded problems-only view. check uses rules, not include."
         );
         request_properties.get_mut("rules").unwrap()["description"] = json!(
-            "check only: subset of structural audit rules; omit to run all six. include:[outliers] belongs to summary and is not an audit filter."
+            "check only: subset of structural audit rules; omit to run them all. include:[outliers] belongs to summary and is not an audit filter."
         );
         request_properties.get_mut("range").unwrap()["description"] = json!(
             "A1 range such as 'A1:H40' or 'Model!A1:H40'; a bare cell ('B4') reads one cell. Omitted: summary reads the occupied extents clamped to maxCells; render draws at most 50 rows x 15 columns. Without scale, a render region past about 15 default-width columns and 57 default-height rows is refused; draw it in bands. An explicit scale clamps the region to 200 rows x 40 columns and reports the rest; its image can exceed the 1568px cap."

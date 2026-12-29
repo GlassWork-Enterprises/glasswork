@@ -229,6 +229,7 @@ fn spreadsheet_export_request(
         columns,
         rows,
         confirm_rebuild: false,
+        save_in_place: false,
     }
 }
 

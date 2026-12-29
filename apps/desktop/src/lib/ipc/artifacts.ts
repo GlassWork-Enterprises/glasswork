@@ -31,6 +31,11 @@ export interface ArtifactModeExportRequest {
    * with the same exportId: the destination is the one the refusal named.
    */
   confirmRebuild?: boolean;
+  /**
+   * Save: write to `sourcePath` without asking where, when the model came
+   * from that workbook file or wrote it. Otherwise the host asks.
+   */
+  saveInPlace?: boolean;
 }
 
 export interface ArtifactModeExportCancelRequest {

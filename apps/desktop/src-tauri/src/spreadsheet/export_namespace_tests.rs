@@ -1157,6 +1157,40 @@ fn a_tab_color_is_set_replaced_and_cleared_in_the_sheets_namespace() {
     }
 }
 
+/// Freeze Panes set in the app reaches the saved file, and unfreezing takes
+/// it out again.
+#[test]
+fn frozen_panes_are_saved_and_cleared_in_the_sheets_namespace() {
+    let freeze = |rows, columns| SpreadsheetModelOperation::SetFreezePanes {
+        sheet_name: "Model".into(),
+        rows,
+        columns,
+    };
+    assert_same_document_under_every_spelling(vec![freeze(1, 2)]);
+    for spelling in SPELLINGS {
+        let exported = edit_and_export(spelling, vec![freeze(1, 2)]);
+        exported.assert_retained();
+        foreign_survives(&exported, SHEET);
+        assert_unedited_formatting(&exported);
+        let sheet = exported.part(SHEET);
+        assert_eq!(count(&sheet, SHEET, spelling, "pane"), 1, "{spelling:?}");
+        let pane = element(&sheet, &spelling.name(SHEET, "pane"), "").to_string();
+        for (name, value) in [("xSplit", "2"), ("ySplit", "1"), ("state", "frozen")] {
+            assert_eq!(attribute(&pane, name).as_deref(), Some(value), "{pane}");
+        }
+        if let Some(seen) = exported.openpyxl("", "print(wb['Model'].freeze_panes)") {
+            assert_eq!(seen, "C2", "{spelling:?}");
+        }
+        let cleared = edit_and_export(spelling, vec![freeze(1, 2), freeze(0, 0)]);
+        cleared.assert_retained();
+        assert_eq!(
+            count(&cleared.part(SHEET), SHEET, spelling, "pane"),
+            0,
+            "{spelling:?}"
+        );
+    }
+}
+
 /// A sheet added ahead of the others shifts every index into the sheet
 /// order: the scoped name and the saved active tab follow `Bare`.
 #[test]

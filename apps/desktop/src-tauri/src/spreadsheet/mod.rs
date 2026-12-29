@@ -41,6 +41,7 @@ mod reliability_tests;
 pub(crate) mod render;
 mod script;
 mod session;
+mod text_dates;
 mod xlsx_chart;
 mod xlsx_import;
 pub(crate) mod xlsx_manifest;
@@ -104,6 +105,7 @@ pub fn cells_updated_payload(outcome: &SpreadsheetApplyOutcome) -> serde_json::V
         "sheets": outcome.sheets,
         "sheetNames": outcome.sheet_names,
         "sheetTabColors": outcome.sheet_tab_colors,
+        "sheetFreezePanes": outcome.sheet_freeze_panes,
         "columnWidths": outcome.column_widths,
         "rowHeights": outcome.row_heights,
     });

@@ -149,6 +149,8 @@ import type {
   SpreadsheetSqlRunResult,
   SpreadsheetTransferSheetRequest,
   SpreadsheetTransferSheetResponse,
+  SpreadsheetSaveState,
+  SpreadsheetSaveStateRequest,
   SpreadsheetTransferTarget,
   SpreadsheetUndoStateResponse,
 } from '@/lib/ipc/spreadsheet';
@@ -367,6 +369,9 @@ export const api = {
     tauriInvoke<SpreadsheetTransferTarget[]>('spreadsheet_transfer_targets', {
       request: { modelId },
     }),
+
+  spreadsheetSaveState: (request: SpreadsheetSaveStateRequest) =>
+    tauriInvoke<SpreadsheetSaveState>('spreadsheet_save_state', { request }),
 
   spreadsheetUndo: (modelId: string, expectedSnapshotId: string, expectedLedgerSeq: number) =>
     tauriInvoke<SpreadsheetApplyResponse>('spreadsheet_undo', { request: { modelId, expectedSnapshotId, expectedLedgerSeq } }),

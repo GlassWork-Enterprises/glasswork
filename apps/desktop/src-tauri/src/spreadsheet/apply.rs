@@ -29,7 +29,8 @@ use crate::calc::{
     IronCalcEngine,
 };
 use crate::spreadsheet::a1::{
-    column_label_one_based, excel_cell_ref, parse_a1_range, parse_cell_ref,
+    column_label_one_based, excel_cell_ref, parse_a1_range, parse_cell_ref, EXCEL_MAX_COLUMN,
+    EXCEL_MAX_ROW,
 };
 use crate::spreadsheet::operation::{SpreadsheetOperationContext, SpreadsheetOperationPhase};
 use crate::spreadsheet::ops::{
@@ -44,15 +45,17 @@ use crate::storage::spreadsheet_model::{
     change_batch_payload, chart_row, charts_for_model, comments_for_sheet,
     derived_projection_counts, get_model_record, latest_batch_sequence_after,
     latest_event_sequence, list_change_batches, materialization_for_operation, open_duckdb,
-    projected_cell_id, sheet_names_in_order, sheet_tab_colors_in_order, stage_cell_keys,
-    ProjectionWriteStages, SpreadsheetBatchEventPayload, SpreadsheetBatchPostState,
+    projected_cell_id, sheet_freeze_panes_in_order, sheet_names_in_order,
+    sheet_tab_colors_in_order, stage_cell_keys, ProjectionWriteStages,
+    SpreadsheetBatchEventPayload, SpreadsheetBatchPostState,
     SpreadsheetModelOperationMaterialization, SpreadsheetModelRecord, SpreadsheetPostCell,
     SpreadsheetPostCellRef, SpreadsheetPostColumnWidth, SpreadsheetPostDefinedName,
     SpreadsheetPostDefinedNames, SpreadsheetPostDependency, SpreadsheetPostDiagnostic,
     SpreadsheetPostRowHeight, SpreadsheetPostSheet, SpreadsheetPostSpillCell,
-    SpreadsheetReconcileEventPayload, CHART_DEFAULT_HEIGHT_PX, CHART_DEFAULT_WIDTH_PX,
+    SpreadsheetReconcileEventPayload, SpreadsheetSheetFreezePanes, CHART_DEFAULT_HEIGHT_PX,
+    CHART_DEFAULT_WIDTH_PX,
 };
-use duckdb::{params as duck_params, Connection as DuckConnection};
+use duckdb::{params as duck_params, Connection as DuckConnection, OptionalExt as DuckOptionalExt};
 use uuid::Uuid;
 
 use super::assertions::{self, load_rects_as_constants, SpreadsheetAssertionResult};
@@ -195,6 +198,9 @@ pub struct SpreadsheetApplyOutcome {
     /// Full post-batch tab-color state. The list is tiny and structural UI
     /// needs it immediately after apply/undo/restart.
     pub sheet_tab_colors: Vec<SpreadsheetSheetTabColor>,
+    /// Full post-batch frozen panes, one entry per sheet, same contract as
+    /// `sheet_tab_colors`.
+    pub sheet_freeze_panes: Vec<SpreadsheetSheetFreezePanes>,
     /// Column-width delta of the batch; empty for most batches.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub column_widths: Vec<SpreadsheetUpdatedColumnWidth>,
@@ -530,6 +536,11 @@ pub fn transfer_sheet(
                 color: Some(color),
             });
         }
+        restore.extend(freeze_panes_pre_image(
+            &conn,
+            source_model_id,
+            &source_name,
+        )?);
         (source_name, session.sheets.len(), restore)
     };
     if move_source && source_sheet_count <= 1 {
@@ -867,6 +878,7 @@ pub fn projection_refetch_outcome(
         sheets: Vec::new(),
         sheet_names,
         sheet_tab_colors: tab_color_states(&conn, &record.model_id)?,
+        sheet_freeze_panes: sheet_freeze_panes_in_order(&conn, &record.model_id)?,
         column_widths: Vec::new(),
         row_heights: Vec::new(),
         charts: Some(charts),
@@ -1616,6 +1628,7 @@ fn try_apply_cold_formula_batch(
                 .map(|sheet| sheet.name.clone())
                 .collect(),
             sheet_tab_colors: tab_color_states(&conn, &record.model_id)?,
+            sheet_freeze_panes: sheet_freeze_panes_in_order(&conn, &record.model_id)?,
             column_widths: Vec::new(),
             row_heights: Vec::new(),
             charts: None,
@@ -2012,6 +2025,7 @@ fn try_apply_projection_only_batch(
                 .map(|sheet| sheet.name.clone())
                 .collect(),
             sheet_tab_colors: tab_color_states(&conn, &record.model_id)?,
+            sheet_freeze_panes: sheet_freeze_panes_in_order(&conn, &record.model_id)?,
             column_widths: Vec::new(),
             row_heights: Vec::new(),
             charts: None,
@@ -2946,6 +2960,7 @@ fn calculation_plan_for_batch(
             SpreadsheetModelOperation::SetColumnWidth { .. }
             | SpreadsheetModelOperation::SetRowHeight { .. }
             | SpreadsheetModelOperation::SetSheetTabColor { .. }
+            | SpreadsheetModelOperation::SetFreezePanes { .. }
             | SpreadsheetModelOperation::SetCellStyles { .. }
             | SpreadsheetModelOperation::AddComment { .. }
             | SpreadsheetModelOperation::AddAssumption { .. }
@@ -3110,6 +3125,7 @@ fn diff_cell_batch_post_state(
             | SpreadsheetModelOperation::MoveSheet { .. }
             | SpreadsheetModelOperation::CopySheet { .. }
             | SpreadsheetModelOperation::SetSheetTabColor { .. }
+            | SpreadsheetModelOperation::SetFreezePanes { .. }
             | SpreadsheetModelOperation::SetCellStyles { .. }
             | SpreadsheetModelOperation::AddComment { .. }
             | SpreadsheetModelOperation::AddAssumption { .. }
@@ -3863,6 +3879,7 @@ fn apply_batch(
             .map(|sheet| sheet.name.clone())
             .collect(),
         sheet_tab_colors: tab_color_states(&conn, &record.model_id)?,
+        sheet_freeze_panes: sheet_freeze_panes_in_order(&conn, &record.model_id)?,
         column_widths: outcome_column_widths,
         row_heights: outcome_row_heights,
         charts,
@@ -3952,6 +3969,23 @@ fn tab_color_states(
         .into_iter()
         .map(|(sheet_name, color)| SpreadsheetSheetTabColor { sheet_name, color })
         .collect())
+}
+
+/// The operation that freezes a sheet's panes again when the sheet is added
+/// back or transferred; nothing when it has none.
+fn freeze_panes_pre_image(
+    conn: &DuckConnection,
+    model_id: &str,
+    sheet_name: &str,
+) -> DomainResult<Option<SpreadsheetModelOperation>> {
+    Ok(sheet_freeze_panes_in_order(conn, model_id)?
+        .into_iter()
+        .find(|panes| panes.sheet_name == sheet_name && (panes.rows > 0 || panes.columns > 0))
+        .map(|panes| SpreadsheetModelOperation::SetFreezePanes {
+            sheet_name: panes.sheet_name,
+            rows: panes.rows,
+            columns: panes.columns,
+        }))
 }
 
 /// Position in the canonical sheet order, resolved by name (or DuckDB id
@@ -4687,6 +4721,7 @@ fn build_inverse(
             inverse.extend(band_restore(session, &sheet_name, |_, _| true)?);
             inverse.extend(width_pre_images(session, &sheet_name, |_| true)?);
             inverse.extend(height_pre_images(session, &sheet_name, |_| true)?);
+            inverse.extend(freeze_panes_pre_image(conn, model_id, &sheet_name)?);
             inverse.extend(formula_pre_images(session, Some(&sheet_name))?);
             inverse.extend(comment_pre_images(
                 session,
@@ -4718,9 +4753,10 @@ fn build_inverse(
         // success. Adding a variant must fail to compile until someone
         // decides what undoing it means.
         // Annotation operations (charts, comments, assumptions, assertions, cell
-        // styles, source attachment, tab colour). Their inverses come from
+        // styles, source attachment, tab colour, frozen panes). Their inverses come from
         // `annotation_inverse`, which owns the projection tables they touch.
         SpreadsheetModelOperation::SetSheetTabColor { .. }
+        | SpreadsheetModelOperation::SetFreezePanes { .. }
         | SpreadsheetModelOperation::SetCellStyles { .. }
         | SpreadsheetModelOperation::AddComment { .. }
         | SpreadsheetModelOperation::AddAssumption { .. }
@@ -5078,6 +5114,7 @@ fn retarget_restored_sheet(operation: &mut SpreadsheetModelOperation, source: &s
         }
         SpreadsheetModelOperation::SetColumnWidth { sheet_name, .. }
         | SpreadsheetModelOperation::SetRowHeight { sheet_name, .. }
+        | SpreadsheetModelOperation::SetFreezePanes { sheet_name, .. }
         | SpreadsheetModelOperation::SetCellStyles { sheet_name, .. } => {
             *sheet_name = target.to_string();
         }
@@ -5230,6 +5267,37 @@ fn annotation_inverse(
             Ok(vec![SpreadsheetModelOperation::SetSheetTabColor {
                 name: session.sheets[position].name.clone(),
                 color: previous,
+            }])
+        }
+        SpreadsheetModelOperation::SetFreezePanes {
+            sheet_name,
+            rows,
+            columns,
+        } => {
+            let position = canonical_position(session, sheet_name)?;
+            // At least one row and column must stay free to scroll.
+            if *rows as usize >= EXCEL_MAX_ROW || *columns as usize >= EXCEL_MAX_COLUMN {
+                return Err(format!(
+                    "Cannot freeze {rows} rows and {columns} columns: a sheet has \
+                     {EXCEL_MAX_ROW} rows and {EXCEL_MAX_COLUMN} columns."
+                )
+                .into());
+            }
+            // A sheet added earlier in this batch, as when undo brings back a
+            // deleted one, is not projected yet and had no panes before.
+            let (rows, columns) = conn
+                .query_row(
+                    "SELECT CAST(frozen_rows AS UINTEGER), CAST(frozen_columns AS UINTEGER)
+                     FROM sheets WHERE model_id = ?1 AND id = ?2",
+                    duck_params![model_id, session.sheets[position].id.as_str()],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?
+                .unwrap_or((0, 0));
+            Ok(vec![SpreadsheetModelOperation::SetFreezePanes {
+                sheet_name: session.sheets[position].name.clone(),
+                rows,
+                columns,
             }])
         }
         SpreadsheetModelOperation::AttachSource { sheet, cell, .. } => {
@@ -6651,6 +6719,7 @@ pub(super) fn reconcile_after_hydration(
             .map(|sheet| sheet.name.clone())
             .collect(),
         sheet_tab_colors: tab_color_states(conn, &record.model_id)?,
+        sheet_freeze_panes: sheet_freeze_panes_in_order(conn, &record.model_id)?,
         column_widths,
         row_heights,
         // Hydration reconcile is derived engine state; charts are not
@@ -8743,6 +8812,76 @@ mod tests {
             .row_count,
             0
         );
+        evict_session(&model_id);
+    }
+
+    #[test]
+    fn freeze_panes_are_stored_copied_undone_and_replayed() {
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let dir = tempdir().unwrap();
+        let model_id = model_with(
+            dir.path(),
+            vec![
+                simple_sheet("A", &["7"], &[]),
+                simple_sheet("B", &["9"], &[]),
+            ],
+        );
+        let freeze = |rows, columns| SpreadsheetModelOperation::SetFreezePanes {
+            sheet_name: "A".to_string(),
+            rows,
+            columns,
+        };
+        let panes = |outcome: &SpreadsheetApplyOutcome, sheet: &str| {
+            outcome
+                .sheet_freeze_panes
+                .iter()
+                .find(|panes| panes.sheet_name == sheet)
+                .map(|panes| (panes.rows, panes.columns))
+        };
+        let stored = || {
+            let sheet = project_model(&model_id, None).unwrap().sheets.remove(0);
+            (sheet.frozen_rows, sheet.frozen_columns)
+        };
+
+        let frozen = apply_operations(&model_id, "user", vec![freeze(2, 1)]).unwrap();
+        assert_eq!(panes(&frozen, "A"), Some((2, 1)));
+        assert_eq!(panes(&frozen, "B"), Some((0, 0)));
+        assert_eq!(stored(), (2, 1));
+
+        let copied = apply_operations(
+            &model_id,
+            "user",
+            vec![SpreadsheetModelOperation::CopySheet {
+                source: "A".to_string(),
+                name: "A (2)".to_string(),
+                index: 2,
+            }],
+        )
+        .unwrap();
+        assert_eq!(panes(&copied, "A (2)"), Some((2, 1)));
+        undo(&model_id).unwrap();
+
+        // A deleted sheet comes back with its panes.
+        apply_operations(
+            &model_id,
+            "user",
+            vec![SpreadsheetModelOperation::DeleteSheet {
+                name: "A".to_string(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(panes(&undo(&model_id).unwrap(), "A"), Some((2, 1)));
+
+        apply_operations(&model_id, "user", vec![freeze(0, 0)]).unwrap();
+        assert_eq!(stored(), (0, 0));
+        assert_eq!(panes(&undo(&model_id).unwrap(), "A"), Some((2, 1)));
+
+        // Freezing every row leaves nothing to scroll.
+        assert!(apply_operations(&model_id, "user", vec![freeze(1_048_576, 0)]).is_err());
+        assert_eq!(stored(), (2, 1));
+
+        crate::storage::spreadsheet_model::restore_model_from_events(&model_id, None).unwrap();
+        assert_eq!(stored(), (2, 1));
         evict_session(&model_id);
     }
 

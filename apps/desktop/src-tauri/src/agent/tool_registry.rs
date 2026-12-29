@@ -1032,9 +1032,9 @@ mod tests {
     const WORKBENCH_DOCX_TOOL_CHARS: usize = 62_000;
     const WORKBENCH_PPTX_TOOL_CHARS: usize = 36_000;
     const WORKBENCH_PDF_TOOL_CHARS: usize = 37_000;
-    const WORKBENCH_SPREADSHEET_TOOL_CHARS: usize = 20_000;
+    const WORKBENCH_SPREADSHEET_TOOL_CHARS: usize = 21_000;
     const WORKBENCH_CORE_TOOL_CHARS: usize = 20_000;
-    const WORKBENCH_TOOL_CHARS: usize = 173_000;
+    const WORKBENCH_TOOL_CHARS: usize = 174_000;
 
     /// The definition of every tool the Workbench ceiling grants, as a run
     /// sends it: built without an app handle, in ceiling order. One arm per

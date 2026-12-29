@@ -12,7 +12,8 @@ use serde_json::Value;
 
 use super::spreadsheet_model::{
     cell_style_extents, cell_styles_for_range, column_widths_for_sheet, get_model_record,
-    open_duckdb, row_heights_for_sheet, sheet_names_in_order, sheet_tab_colors_in_order,
+    open_duckdb, row_heights_for_sheet, sheet_freeze_panes_in_order, sheet_names_in_order,
+    sheet_tab_colors_in_order, SpreadsheetSheetFreezePanes,
 };
 use crate::sheet_core::ops::SpreadsheetCellStyleState;
 
@@ -208,6 +209,7 @@ pub struct SpreadsheetGridRange {
     /// historical snapshot and must never drive sheet insertion/naming.
     pub sheet_names: Vec<String>,
     pub sheet_tab_colors: Vec<SpreadsheetGridSheetTabColor>,
+    pub sheet_freeze_panes: Vec<SpreadsheetSheetFreezePanes>,
     /// Extents of occupied cells in the whole sheet (1-based, inclusive).
     pub total_rows: u32,
     pub total_cols: u32,
@@ -470,6 +472,7 @@ pub fn fetch_range(
         .into_iter()
         .map(|(sheet_name, color)| SpreadsheetGridSheetTabColor { sheet_name, color })
         .collect();
+    let sheet_freeze_panes = sheet_freeze_panes_in_order(&conn, &record.model_id)?;
 
     let (total_rows, total_cols) = conn.query_row(
         "SELECT COALESCE(MAX(row_index), 0), COALESCE(MAX(column_index), 0)
@@ -620,6 +623,7 @@ pub fn fetch_range(
         sheet_name,
         sheet_names,
         sheet_tab_colors,
+        sheet_freeze_panes,
         total_rows: total_rows.max(0) as u32,
         total_cols: total_cols.max(0) as u32,
         row_start,

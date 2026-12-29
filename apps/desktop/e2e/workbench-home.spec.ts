@@ -445,6 +445,9 @@ test.describe('Workbench home', () => {
   });
 
   test('keeps imported frozen rows and columns pinned while scrolling', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as any).__TAURI_MOCK_FREEZE_PANES__ = { rows: 1, columns: 1 };
+    });
     await installTauriMock(page, {
       defaults: {
         ...PROJECT_DEFAULTS,

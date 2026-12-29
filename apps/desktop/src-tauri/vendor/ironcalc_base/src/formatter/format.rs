@@ -1,7 +1,8 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
-// upstream IronCalc Base 0.8.3: preserve signs on nonzero displayed values;
-// see ../../PATCHES.md (patch 9). Redistributed under the MIT license,
-// elected from upstream's "MIT OR Apache-2.0" offer.
+// upstream IronCalc Base 0.8.3: preserve signs on nonzero displayed values,
+// and read dates written with the month's name; see ../../PATCHES.md
+// (patches 9 and 23). Redistributed under the MIT license, elected from
+// upstream's "MIT OR Apache-2.0" offer.
 
 use chrono::Datelike;
 
@@ -744,6 +745,75 @@ fn parse_year(year_str: &str) -> Result<(i32, String), String> {
     }
 }
 
+/// Reads a date written in words: `11 July 2026`, `Nov 23, 2026`. Gives the
+/// serial number, the matching format, and whatever follows the year. The
+/// year needs four digits, so `May 5 10` stays text.
+pub(crate) fn parse_written_date(value: &str) -> Option<(i32, String, &str)> {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    // Splits off the next word, and says whether a comma ended it.
+    fn word(text: &str) -> Option<(&str, bool, &str)> {
+        let text = text.trim_start_matches(' ');
+        let end = text.find([' ', ',']).unwrap_or(text.len());
+        if end == 0 {
+            return None;
+        }
+        let rest = &text[end..];
+        match rest.strip_prefix(',') {
+            Some(rest) => Some((&text[..end], true, rest)),
+            None => Some((&text[..end], false, rest)),
+        }
+    }
+    fn month_of(name: &str) -> Option<(u32, &'static str)> {
+        let name = name.to_ascii_lowercase();
+        let index = MONTHS
+            .iter()
+            .position(|month| name == *month || Some(name.as_str()) == month.get(..3))?;
+        let format = if name.len() == 3 { "mmm" } else { "mmmm" };
+        Some((index as u32 + 1, format))
+    }
+
+    let (first, comma_after_first, rest) = word(value)?;
+    let (second, comma, rest) = word(rest)?;
+    let (year, comma_after_year, rest) = word(rest)?;
+    if comma_after_first || comma_after_year || year.len() != 4 {
+        return None;
+    }
+    let comma = if comma { "," } else { "" };
+    let (day, day_format, month, format) = if let Some((month, month_format)) = month_of(first) {
+        let (day, day_format) = parse_day(second).ok()?;
+        let format = format!("{month_format} {{d}}{comma} yyyy");
+        (day, day_format, month, format)
+    } else {
+        let (month, month_format) = month_of(second)?;
+        let (day, day_format) = parse_day(first).ok()?;
+        let format = format!("{{d}} {month_format}{comma} yyyy");
+        (day, day_format, month, format)
+    };
+    // "11 July" shows no padding; only a leading zero asks for it.
+    let day_format = if day < 10 { day_format.as_str() } else { "d" };
+    if !year.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    // Excel has no dates before 1900 and keeps "July 4, 1776" as text.
+    let serial = date_to_serial_number(day, month, year.parse().ok()?)
+        .ok()
+        .filter(|serial| *serial > 0)?;
+    Some((serial, format.replace("{d}", day_format), rest))
+}
+
 // Check if it is a date. Other spreadsheet engines support a wide variety of dates formats
 // Here we support a small subset of them.
 //
@@ -764,6 +834,11 @@ fn parse_year(year_str: &str) -> Result<(i32, String), String> {
 // NOTE 2: In some engines "2/3" is implemented ad "2/March of the present year"
 // NOTE 3: I did not implement the "short date"
 pub(crate) fn parse_date(value: &str, locale: &Locale) -> Result<(i32, String), String> {
+    if let Some((serial_number, format, rest)) = parse_written_date(value) {
+        if rest.trim().is_empty() {
+            return Ok((serial_number, format));
+        }
+    }
     let separator = if value.contains('/') {
         '/'
     } else if value.contains('-') {
@@ -1021,6 +1096,41 @@ fn parse_number(
                 decimal_digits,
             },
         )),
+    }
+}
+
+#[cfg(test)]
+mod glasswork_written_date_tests {
+    use super::*;
+    use crate::locale::get_default_locale;
+
+    #[test]
+    fn dates_with_a_month_name_are_dates() {
+        for (text, serial, format) in [
+            ("Dec 8, 2026", 46364, "mmm d, yyyy"),
+            ("december 08, 2026", 46364, "mmmm dd, yyyy"),
+            ("8 DEC 2026", 46364, "d mmm yyyy"),
+            ("11 July 2026", 46214, "d mmmm yyyy"),
+            ("Nov 23 2026", 46349, "mmm d yyyy"),
+        ] {
+            assert_eq!(
+                parse_date(text, get_default_locale()),
+                Ok((serial, format.to_string())),
+                "{text}"
+            );
+        }
+        for text in [
+            "Dec 32, 2026",
+            "Feb 30, 2026",
+            "May 5 10",
+            "May 5",
+            "Section 8, 2026",
+            "Dec 8, 2026 budget",
+            "Dec, 8 2026",
+            "July 4, 1776",
+        ] {
+            assert!(parse_date(text, get_default_locale()).is_err(), "{text}");
+        }
     }
 }
 
