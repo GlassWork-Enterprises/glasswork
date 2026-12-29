@@ -246,13 +246,13 @@ describe('live runs after a reload', () => {
     expect(status).toMatchObject({ status: 'running', content: 'Waiting for your approval' });
     const labels = () =>
       turns('session:a').at(-1)?.runLog?.events.map((event) => event.label) ?? [];
-    expect(labels()).toEqual(['Read three filings', 'Waiting for approval: shell']);
+    expect(labels()).toEqual(['Searched the web', 'Waiting for approval: shell']);
 
     // What the run does next joins what it did before the reload.
     await useAgentStore.getState().approveAction('a', true);
     expect(mocks.api.agentApprove.mock.calls).toEqual([['a', 'request-1', true, null]]);
     emit('agent:progress', { sessionId: 'a', phase: 'work', content: 'Building', iteration: 2 });
-    expect(labels()).toContain('Read three filings');
+    expect(labels()).toContain('Searched the web');
     expect(labels()).toContain('Building');
   });
 
