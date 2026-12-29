@@ -705,10 +705,7 @@ impl Session {
 
     /// The plan's models from OpenAI, or the last good list and the reason.
     pub(crate) async fn models(self: &Arc<Self>) -> ModelList {
-        let error = match self.fetch_models().await {
-            Ok(()) => None,
-            Err(error) => Some(error),
-        };
+        let error = self.fetch_models().await.err();
         ModelList {
             models: self.state.lock().await.account.models.clone(),
             error,
