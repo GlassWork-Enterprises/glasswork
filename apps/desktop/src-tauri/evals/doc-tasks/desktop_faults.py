@@ -136,9 +136,17 @@ case("args-empty", [raw("text_edit", ""), text("The write failed.")], **BADARG)
 case("args-wrong-type", [raw("text_edit", '{"path":7,"content":{"a":1}}'), text("The write failed.")], **BADARG)
 case("tool-unknown", [call("launch_rocket", {}), text("No such tool.")], status="complete", check=lambda x: {"model_told": last_tool(x, "unknown", "not available", "available")})
 case("tool-ungranted", [call("shell", {"command": "touch out.txt"}), text("No shell.")], status="complete")
+def paired_calls(trial):
+    messages = trial["requests"][-1]["body"]["messages"]
+    calls = [call.get("id") for msg in messages if msg["role"] == "assistant"
+             for call in msg.get("tool_calls") or []]
+    replies = [msg.get("tool_call_id") for msg in messages if msg["role"] == "tool"]
+    return {"paired": len(calls) == len(replies) == 2 and all(calls)
+            and len(set(calls)) == 2 and set(calls) == set(replies)}
+
 case("ids-duplicate", [many(("text_edit", {"path": "a.txt", "content": "A"}), ("text_edit", {"path": "b.txt", "content": "B"}), id="same"), text("Wrote both.")],
      status="complete", files={"a.txt": "A", "b.txt": "B"},
-     check=lambda x: {"paired": (lambda ms: len({m["tool_call_id"] for m in ms}) == 2 or len(ms) == 2)([m for m in x["requests"][-1]["body"]["messages"] if m["role"] == "tool"])})
+     critical=True, check=paired_calls)
 case("repeat-forever", [READ], code="no_progress", says=["incomplete"], iters=40, calls=40, critical=True)
 case("repeat-failing", [call("inspect", {"target": "missing.txt"})], code="no_progress", says=["incomplete"], iters=40, calls=40)
 case("dependent-same-turn", [many(("text_edit", {"path": "out.txt", "content": "v1\n"}), ("text_edit", {"path": "out.txt", "replace": {"old_text": "v1", "new_text": "v2"}}), ("inspect", {"target": "out.txt"})), text("Saved v2.")],
@@ -224,6 +232,12 @@ PROFILE = {"work": ("workroom", "auto", ["inspect", "text_edit"]), "plan": ("wor
            "code": ("code", "accept_edits", ["inspect", "text_edit", "shell"]), "gr": ("grounded_research", "auto", ["search"])}
 
 
+def startup_failure(exit_code, log):
+    # Report process failures without copying desktop logs into public CI.
+    gtk = "failed to initialize gtk" in log.lower() or "cannot open display" in log.lower()
+    return f"exit={exit_code}" + (" GTK initialization failed" if gtk else "")
+
+
 def trial(binary, name, number):
     c = CASES[name]
     root = Path(tempfile.mkdtemp(prefix=f"glasswork-desktop-eval-fault-{name}-")).resolve()
@@ -258,6 +272,8 @@ def trial(binary, name, number):
     finally: server.shutdown(); server.server_close()
     r["seconds"] = round(time.time() - began, 1); r["request_count"] = state["n"]
     if not (root / "run.json").exists():
+        log = root / "app.log"
+        r["startup_failure"] = startup_failure(r["exit"], log.read_text() if log.exists() else "")
         r["checks"]["captured"] = False; r["pass"] = False; return r
     run = json.loads((root / "run.json").read_text())
     db = Path(run["app_data_dir"]) / "glasswork.db"
@@ -315,7 +331,7 @@ def main():
     a.out.write_text(json.dumps(dict(binary_sha256=hashlib.sha256(frozen.read_bytes()).hexdigest(), trials=results), indent=2, default=str))
     for r in results:
         bad = [k for k, v in r["checks"].items() if not v]
-        print("PASS" if r["pass"] else "FAIL", r["case"], f"{r['seconds']}s", f"req={r['request_count']}", (r.get("db") or {}).get("status"), (r.get("db") or {}).get("code"), bad or "")
+        print("PASS" if r["pass"] else "FAIL", r["case"], f"{r['seconds']}s", f"req={r['request_count']}", (r.get("db") or {}).get("status"), (r.get("db") or {}).get("code"), bad or "", r.get("startup_failure", ""))
     return 0 if all(r["pass"] for r in results) else 1
 
 

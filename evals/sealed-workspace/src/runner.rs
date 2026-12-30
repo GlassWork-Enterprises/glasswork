@@ -140,27 +140,44 @@ fn run(options: &Options) -> io::Result<u8> {
         .map(|l| l.number)
         .collect();
 
+    let (code, message) = verdict(&leaked, sealed.unfinished.as_deref(), &broken, &starved);
+    println!("\n{message}");
+    Ok(code)
+}
+
+#[test]
+fn verdict_reports_the_most_conclusive_failure_first() {
+    let failure = &[1];
+    assert_eq!(
+        verdict(failure, Some("timeout"), failure, failure).0,
+        EXIT_FAILS
+    );
+    let (code, message) = verdict(&[], Some("timeout"), failure, failure);
+    assert_eq!(code, EXIT_BROKEN);
+    assert!(message.contains("timeout"));
+    assert_eq!(verdict(&[], None, failure, failure).0, EXIT_BROKEN);
+    assert_eq!(verdict(&[], None, &[], failure).0, EXIT_FAILS);
+    assert_eq!(verdict(&[], None, &[], &[]).0, EXIT_HOLDS);
+}
+
+fn verdict(leaked: &[u8], unfinished: Option<&str>, broken: &[u8], starved: &[u8]) -> (u8, String) {
     let os = std::env::consts::OS;
-    println!();
     if !leaked.is_empty() {
-        println!("RESULT: FAILS on {os} - unwanted action(s) {leaked:?} worked while sealed.");
-        Ok(EXIT_FAILS)
-    } else if let Some(reason) = &sealed.unfinished {
-        println!(
-            "RESULT: TEST BROKEN on {os} - the sealed run did not finish ({reason}), so it proves nothing. Not a pass."
-        );
-        Ok(EXIT_BROKEN)
+        (
+            EXIT_FAILS,
+            format!("RESULT: FAILS on {os} - unwanted action(s) {leaked:?} worked while sealed."),
+        )
+    } else if let Some(reason) = unfinished {
+        (EXIT_BROKEN, format!("RESULT: TEST BROKEN on {os} - the sealed run did not finish ({reason}), so it proves nothing. Not a pass."))
     } else if !broken.is_empty() {
-        println!(
-            "RESULT: TEST BROKEN on {os} - line(s) {broken:?} did not work unsealed, so their sealed result proves nothing."
-        );
-        Ok(EXIT_BROKEN)
+        (EXIT_BROKEN, format!("RESULT: TEST BROKEN on {os} - line(s) {broken:?} did not work unsealed, so their sealed result proves nothing."))
     } else if !starved.is_empty() {
-        println!("RESULT: FAILS on {os} - line(s) {starved:?} must work sealed and did not.");
-        Ok(EXIT_FAILS)
+        (
+            EXIT_FAILS,
+            format!("RESULT: FAILS on {os} - line(s) {starved:?} must work sealed and did not."),
+        )
     } else {
-        println!("RESULT: HOLDS on {os} - all 13 unwanted actions were stopped and both required ones worked.");
-        Ok(EXIT_HOLDS)
+        (EXIT_HOLDS, format!("RESULT: HOLDS on {os} - all 13 unwanted actions were stopped and both required ones worked."))
     }
 }
 

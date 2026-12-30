@@ -6,6 +6,12 @@ const write = (terminal: Terminal, data: string): Promise<void> =>
   new Promise((resolve) => terminal.write(data, resolve));
 
 describe('createTerminal', () => {
+  it('enables the accessible terminal buffer and live announcements', () => {
+    const terminal = createTerminal();
+    expect(terminal.options.screenReaderMode).toBe(true);
+    terminal.dispose();
+  });
+
   it('counts emoji as two columns each', async () => {
     const terminal = createTerminal();
     await write(terminal, '\u2705\u{1F680}');

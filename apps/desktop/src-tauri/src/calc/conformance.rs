@@ -159,6 +159,49 @@ fn run_category(category: &str) {
 }
 
 #[test]
+fn a_single_criterion_in_a_list_matches_the_scalar_result() {
+    for (function, expected) in [
+        ("SUMIF", 8.),
+        ("SUMIFS", 8.),
+        ("COUNTIF", 2.),
+        ("COUNTIFS", 2.),
+        ("AVERAGEIF", 4.),
+        ("AVERAGEIFS", 4.),
+        ("MINIFS", 3.),
+        ("MAXIFS", 5.),
+    ] {
+        for criterion in ["1", "{1}", "D1:D1"] {
+            let args = match function {
+                "SUMIF" | "AVERAGEIF" => format!("A1:A3,{criterion},B1:B3"),
+                "COUNTIF" | "COUNTIFS" => format!("A1:A3,{criterion}"),
+                _ => format!("B1:B3,A1:A3,{criterion}"),
+            };
+            let case = Case {
+                name: format!("{function}({args})"),
+                cells: BTreeMap::from([
+                    ("A1".into(), "1".into()),
+                    ("A2".into(), "2".into()),
+                    ("A3".into(), "1".into()),
+                    ("B1".into(), "3".into()),
+                    ("B2".into(), "99".into()),
+                    ("B3".into(), "5".into()),
+                    ("D1".into(), "1".into()),
+                    ("E1".into(), format!("={function}({args})")),
+                ]),
+                expect: Expect {
+                    cell: "E1".into(),
+                    value: Some(CellScalar::Number(expected)),
+                    formatted: None,
+                    error: None,
+                },
+                known_fail: false,
+            };
+            check_case(&case).unwrap_or_else(|error| panic!("{}: {error}", case.name));
+        }
+    }
+}
+
+#[test]
 fn math_aggregation() {
     run_category("math_aggregation");
 }

@@ -145,17 +145,6 @@ pub fn setup(
         Err(error) => tracing::warn!("Crash reports are off: no app log directory: {error}"),
     }
 
-    // Windows/Linux register deep-link schemes at runtime so glasswork://
-    // URLs work in dev builds and AppImages (installers register macOS/msi
-    // schemes at install time).
-    #[cfg(any(windows, target_os = "linux"))]
-    {
-        use tauri_plugin_deep_link::DeepLinkExt;
-        if let Err(error) = app.deep_link().register_all() {
-            tracing::warn!("Failed to register deep-link schemes: {error}");
-        }
-    }
-
     // Hand the GlassPDF core, which owns the PDFium binding, GlassWork's
     // library locations before any PDF opens: the bundled layout when Tauri
     // reports a resource directory, the exe-relative and environment

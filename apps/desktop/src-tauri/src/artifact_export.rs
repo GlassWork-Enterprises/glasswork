@@ -1449,6 +1449,12 @@ mod cancellation_tests {
         assert!(!unsaved(&model_id, &csv), "opening a file is not an edit");
         edit(&model_id, 2);
         assert!(unsaved(&model_id, &csv));
+        export_artifact_mode_to_path(&csv, request("spreadsheet", "csv", Some(&model_id))).unwrap();
+        assert!(
+            unsaved(&model_id, &csv),
+            "values-only export is not a workbook save"
+        );
+        assert!(model_has_unsaved_changes(&model_id, None).unwrap());
         // A CSV cannot hold the workbook: the first Save asks for a name.
         assert_eq!(save_destination(&save(&model_id, &csv)), None);
         assert_eq!(
@@ -1471,7 +1477,7 @@ mod cancellation_tests {
         assert!(!unsaved(&model_id, &workbook));
         assert!(
             unsaved(&model_id, &csv),
-            "the CSV itself still has the old value"
+            "the CSV cannot hold workbook edits"
         );
 
         // From here on Save goes straight to the workbook.

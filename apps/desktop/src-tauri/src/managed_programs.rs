@@ -256,7 +256,7 @@ pub(crate) struct StartProgram {
     pub thread_id: String,
     pub label: String,
     pub run: Option<Arc<AtomicBool>>,
-    /// Built like `run`'s, already in a process group of its own.
+    /// The spawn boundary establishes the process group.
     pub command: tokio::process::Command,
     pub folder: Option<PathBuf>,
 }
@@ -319,6 +319,14 @@ impl ProgramManager {
     }
 
     pub(crate) fn start(self: &Arc<Self>, request: StartProgram) -> Result<String, String> {
+        self.start_with_identity(request, process_start_time)
+    }
+
+    fn start_with_identity(
+        self: &Arc<Self>,
+        request: StartProgram,
+        identity: impl FnOnce(u32) -> Option<String>,
+    ) -> Result<String, String> {
         let mut programs = self.programs.lock();
         if programs.closed {
             return Err("GlassWork is closing, so nothing was started.".to_string());
@@ -360,7 +368,7 @@ impl ProgramManager {
                 thread_id: request.thread_id.clone(),
                 label: request.label,
                 pid,
-                started: process_start_time(pid).unwrap_or_default(),
+                started: identity(pid).unwrap_or_default(),
                 folder: request.folder,
             },
             run: request.run,
@@ -382,6 +390,16 @@ impl ProgramManager {
         let saved = self.save(&programs);
         drop(programs);
         self.watch(program.clone(), child, reader);
+        // A fast exit may precede identity lookup. Let the watcher reap it
+        // (and its tree) normally. Windows jobs already close on a crash.
+        let saved = if cfg!(unix)
+            && program.record.started.is_empty()
+            && !program.wait_ended(Instant::now() + Duration::from_millis(100))
+        {
+            Err("Could not identify the running program for recovery.".to_string())
+        } else {
+            saved
+        };
         if let Err(error) = saved {
             program.kill(StopCause::RunStopped);
             program.wait_ended(Instant::now() + STOP_WAIT);

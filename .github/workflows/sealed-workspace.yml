@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.99.1
 
       - name: Install bubblewrap
         if: runner.os == 'Linux'
@@ -66,6 +66,9 @@ jobs:
 
       - name: Build
         run: cargo build --release --locked
+
+      - name: Check verdict precedence
+        run: cargo test --release --locked --bin seal-runner
 
       - name: Windows build does not route telemetry to Microsoft
         if: runner.os == 'Windows'
