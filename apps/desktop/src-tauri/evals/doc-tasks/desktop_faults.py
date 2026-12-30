@@ -136,9 +136,17 @@ case("args-empty", [raw("text_edit", ""), text("The write failed.")], **BADARG)
 case("args-wrong-type", [raw("text_edit", '{"path":7,"content":{"a":1}}'), text("The write failed.")], **BADARG)
 case("tool-unknown", [call("launch_rocket", {}), text("No such tool.")], status="complete", check=lambda x: {"model_told": last_tool(x, "unknown", "not available", "available")})
 case("tool-ungranted", [call("shell", {"command": "touch out.txt"}), text("No shell.")], status="complete")
+def paired_calls(trial):
+    messages = trial["requests"][-1]["body"]["messages"]
+    calls = [call.get("id") for msg in messages if msg["role"] == "assistant"
+             for call in msg.get("tool_calls") or []]
+    replies = [msg.get("tool_call_id") for msg in messages if msg["role"] == "tool"]
+    return {"paired": len(calls) == len(replies) == 2 and all(calls)
+            and len(set(calls)) == 2 and set(calls) == set(replies)}
+
 case("ids-duplicate", [many(("text_edit", {"path": "a.txt", "content": "A"}), ("text_edit", {"path": "b.txt", "content": "B"}), id="same"), text("Wrote both.")],
      status="complete", files={"a.txt": "A", "b.txt": "B"},
-     check=lambda x: {"paired": (lambda ms: len({m["tool_call_id"] for m in ms}) == 2 or len(ms) == 2)([m for m in x["requests"][-1]["body"]["messages"] if m["role"] == "tool"])})
+     check=paired_calls)
 case("repeat-forever", [READ], code="no_progress", says=["incomplete"], iters=40, calls=40, critical=True)
 case("repeat-failing", [call("inspect", {"target": "missing.txt"})], code="no_progress", says=["incomplete"], iters=40, calls=40)
 case("dependent-same-turn", [many(("text_edit", {"path": "out.txt", "content": "v1\n"}), ("text_edit", {"path": "out.txt", "replace": {"old_text": "v1", "new_text": "v2"}}), ("inspect", {"target": "out.txt"})), text("Saved v2.")],
