@@ -667,10 +667,11 @@ async fn run_body(
 
     // The gate emits approval requests to the same Tauri channel the run's
     // event sink uses.
-    let gate: Arc<dyn ApprovalGate> = Arc::new(TauriApprovalGate::new(
-        Arc::new(AppHandleEmitter::new(app.clone())),
-        approval_rx,
-    ));
+    let approval_waits = app.state::<Arc<AgentState>>().approval_waits.clone();
+    let gate: Arc<dyn ApprovalGate> = Arc::new(
+        TauriApprovalGate::new(Arc::new(AppHandleEmitter::new(app.clone())), approval_rx)
+            .with_waits(approval_waits),
+    );
 
     // Repo context splits in two: instruction-file rules go into the
     // system prompt (re-injected every turn so they survive compaction),

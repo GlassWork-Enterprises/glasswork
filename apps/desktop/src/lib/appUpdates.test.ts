@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   relaunch: vi.fn(),
+  keepWorkingMayRestart: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/plugin-updater', () => ({ check: mocks.check }));
 vi.mock('@tauri-apps/plugin-process', () => ({ relaunch: mocks.relaunch }));
+vi.mock('@/lib/tauri', () => ({ api: { keepWorkingMayRestart: mocks.keepWorkingMayRestart } }));
 
 type AppUpdates = typeof import('./appUpdates');
 
@@ -35,6 +37,7 @@ function mockUpdate(downloadAndInstall: () => Promise<void>) {
 beforeEach(() => {
   mocks.check.mockReset();
   mocks.relaunch.mockReset();
+  mocks.keepWorkingMayRestart.mockReset().mockResolvedValue(true);
   // Vitest runs in a node environment; the updater only talks to the
   // plugin when the Tauri shell marker is present on window.
   vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
@@ -209,6 +212,22 @@ describe('relaunchToApplyUpdate', () => {
   it('relaunches via the process plugin', async () => {
     const { relaunchToApplyUpdate } = await freshModule();
     mocks.relaunch.mockResolvedValue(undefined);
+
+    await relaunchToApplyUpdate();
+    expect(mocks.relaunch).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays open when the user keeps the work going', async () => {
+    const { relaunchToApplyUpdate } = await freshModule();
+    mocks.keepWorkingMayRestart.mockResolvedValue(false);
+
+    await relaunchToApplyUpdate();
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+
+  it('relaunches when the question cannot be asked', async () => {
+    const { relaunchToApplyUpdate } = await freshModule();
+    mocks.keepWorkingMayRestart.mockRejectedValue(new Error('no such command'));
 
     await relaunchToApplyUpdate();
     expect(mocks.relaunch).toHaveBeenCalledTimes(1);

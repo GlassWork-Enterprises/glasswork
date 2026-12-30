@@ -329,6 +329,8 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
     },
     workspaceDirectory: `/tmp/glasswork-scratchpad/${date}`,
   }),
+  keep_working_supported: () => false,
+  keep_working_may_restart: () => true,
   db_compact_stats: () => ({ fileBytes: 291504128, reclaimableBytes: 161021952 }),
   db_compact: () => ({ freedBytes: 161021952, fileBytes: 130482176 }),
   open_third_party_licenses: () => null,

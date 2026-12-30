@@ -11,6 +11,9 @@
 //!    that already timed out — and are dropped rather than applied to
 //!    whatever call happens to be waiting.
 //!
+//! The wait has a time limit, which counts only while the window shows
+//! (`approval_waits.rs`): a hidden window can show nobody the card.
+//!
 //! There is no post-approval undo window. One existed for months: it
 //! blocked every approved destructive call for ten seconds waiting for an
 //! `agent_cancel_pending` that no frontend code ever sent, because the UI
@@ -28,6 +31,7 @@
 #![allow(dead_code)]
 
 use super::approval::{ApprovalDecision, ApprovalGate, ApprovalRequest};
+use super::approval_waits::ApprovalWaits;
 use super::types::AgentApprovalDecision;
 use async_trait::async_trait;
 use serde::Serialize;
@@ -98,6 +102,9 @@ pub struct TauriApprovalGate {
     /// Hard cap on how long the gate waits for the user's approval. After
     /// this, the gate returns Timeout and the tool is refused.
     approval_timeout: Duration,
+    /// Counts this gate's waits, and stops their clock while the window is
+    /// hidden.
+    waits: Arc<ApprovalWaits>,
 }
 
 impl TauriApprovalGate {
@@ -109,7 +116,14 @@ impl TauriApprovalGate {
             emitter,
             approval_rx: Mutex::new(approval_rx),
             approval_timeout: Duration::from_secs(DEFAULT_APPROVAL_TIMEOUT_SECS),
+            waits: Arc::default(),
         }
+    }
+
+    /// Share the app's waits, which know whether the window is hidden.
+    pub fn with_waits(mut self, waits: Arc<ApprovalWaits>) -> Self {
+        self.waits = waits;
+        self
     }
 
     pub fn with_approval_timeout(mut self, t: Duration) -> Self {
@@ -133,6 +147,7 @@ impl ApprovalGate for TauriApprovalGate {
             category: request.category,
             reason: request.reason.clone(),
         };
+        let _wait = self.waits.begin(&request.session_id);
         self.emitter
             .emit(
                 APPROVAL_NEEDED_EVENT,
@@ -144,13 +159,12 @@ impl ApprovalGate for TauriApprovalGate {
         //    Anything else on the channel answers a card that is no longer
         //    outstanding; applying it here would authorize a call the user
         //    never saw.
-        let deadline = tokio::time::Instant::now() + self.approval_timeout;
-        let decision = {
+        let answer = async {
             let mut rx = self.approval_rx.lock().await;
             loop {
-                match tokio::time::timeout_at(deadline, rx.recv()).await {
-                    Ok(Some(decision)) if decision.request_id == request_id => break decision,
-                    Ok(Some(stale)) => {
+                match rx.recv().await {
+                    Some(decision) if decision.request_id == request_id => break Some(decision),
+                    Some(stale) => {
                         tracing::debug!(
                             target: "agent::tauri_approval",
                             "discarding approval for {} while awaiting {}",
@@ -158,15 +172,20 @@ impl ApprovalGate for TauriApprovalGate {
                             request_id
                         );
                     }
-                    Ok(None) => {
-                        return ApprovalDecision::InvalidResponse {
-                            edited: false,
-                            reason: "approval channel closed before user responded".to_string(),
-                        };
-                    }
-                    Err(_) => return ApprovalDecision::Timeout,
+                    None => break None,
                 }
             }
+        };
+        let answered = tokio::select! {
+            biased;
+            answered = answer => answered,
+            () = self.waits.shown_for(self.approval_timeout) => return ApprovalDecision::Timeout,
+        };
+        let Some(decision) = answered else {
+            return ApprovalDecision::InvalidResponse {
+                edited: false,
+                reason: "approval channel closed before user responded".to_string(),
+            };
         };
 
         if !decision.approved {
@@ -478,5 +497,108 @@ mod tests {
             } => assert_eq!(value.get("command").and_then(|v| v.as_str()), Some("ls")),
             other => panic!("expected approved with edited input, got {other:?}"),
         }
+    }
+
+    /// One request against a gate with the real five minutes, on a clock the
+    /// test drives: `tokio::time::sleep` moves it, no time passes.
+    struct HiddenWindow {
+        waits: Arc<ApprovalWaits>,
+        answers: Option<mpsc::Sender<AgentApprovalDecision>>,
+        emitter: Arc<RecordingEmitter>,
+        wait: tokio::task::JoinHandle<ApprovalDecision>,
+    }
+
+    impl HiddenWindow {
+        async fn ask() -> Self {
+            let (gate, answers, emitter) =
+                build_gate(Duration::from_secs(DEFAULT_APPROVAL_TIMEOUT_SECS));
+            let waits = Arc::new(ApprovalWaits::default());
+            let gate = gate.with_waits(waits.clone());
+            let wait = tokio::spawn(async move { gate.request_approval(make_request()).await });
+            let asked = Self {
+                waits,
+                answers: Some(answers),
+                emitter,
+                wait,
+            };
+            asked.pass(1).await;
+            assert_eq!(asked.waits.waiting_runs(), 1);
+            asked
+        }
+
+        async fn pass(&self, seconds: u64) {
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hidden_window_does_not_use_up_the_clock_and_showing_it_starts_it_in_full() {
+        let asked = HiddenWindow::ask().await;
+        asked.pass(200).await;
+        asked.waits.set_window_hidden(true);
+        asked.pass(24 * 60 * 60).await;
+        assert!(!asked.wait.is_finished(), "a hidden wait never runs out");
+
+        asked.waits.set_window_hidden(false);
+        asked.pass(DEFAULT_APPROVAL_TIMEOUT_SECS - 1).await;
+        assert!(!asked.wait.is_finished(), "the clock starts again in full");
+        asked.pass(2).await;
+        assert!(asked.wait.is_finished());
+        assert_eq!(asked.waits.waiting_runs(), 0);
+        assert!(matches!(
+            asked.wait.await.unwrap(),
+            ApprovalDecision::Timeout
+        ));
+    }
+
+    /// Windows, Linux, older macOS and the switch off never hide the window.
+    #[tokio::test(start_paused = true)]
+    async fn a_shown_window_keeps_the_five_minutes() {
+        let asked = HiddenWindow::ask().await;
+        asked.pass(DEFAULT_APPROVAL_TIMEOUT_SECS - 2).await;
+        assert!(!asked.wait.is_finished());
+        asked.pass(2).await;
+        assert!(matches!(
+            asked.wait.await.unwrap(),
+            ApprovalDecision::Timeout
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stop_ends_a_hidden_wait_without_approving() {
+        let mut asked = HiddenWindow::ask().await;
+        asked.waits.set_window_hidden(true);
+        asked.pass(3600).await;
+        // Stop drops the run's registered sender.
+        asked.answers.take();
+        asked.pass(1).await;
+        assert_eq!(asked.waits.waiting_runs(), 0);
+        assert!(matches!(
+            asked.wait.await.unwrap(),
+            ApprovalDecision::InvalidResponse { edited: false, .. }
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_after_a_long_hidden_wait_still_counts() {
+        let asked = HiddenWindow::ask().await;
+        asked.waits.set_window_hidden(true);
+        asked.pass(3600).await;
+        asked.waits.set_window_hidden(false);
+        asked
+            .answers
+            .as_ref()
+            .unwrap()
+            .send(AgentApprovalDecision {
+                request_id: emitted_request_id(&asked.emitter),
+                approved: true,
+                edited_input: None,
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            asked.wait.await.unwrap(),
+            ApprovalDecision::Approved { edited_input: None }
+        ));
     }
 }

@@ -254,7 +254,9 @@ fn deleting_a_thread_ends_its_programs_and_no_other_threads() {
 fn quitting_ends_everything_and_lets_nothing_start() {
     let fixture = Fixture::new();
     let servers = [fixture.server("one", None), fixture.server("two", None)];
+    assert_eq!(fixture.manager.running_count(), 2);
     fixture.manager.shutdown();
+    assert_eq!(fixture.manager.running_count(), 0);
     for server in servers {
         server.assert_gone();
     }

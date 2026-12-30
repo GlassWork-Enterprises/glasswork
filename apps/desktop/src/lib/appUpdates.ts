@@ -1,5 +1,6 @@
 import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
+import { api } from '@/lib/tauri';
 
 /**
  * Background auto-updater.
@@ -106,6 +107,9 @@ export function startAppUpdateChecks(nowMs = Date.now()): () => void {
   return () => clearInterval(timer);
 }
 
+/** Relaunch, once the user agrees when that stops work. */
 export async function relaunchToApplyUpdate(): Promise<void> {
+  // An update must never get stuck behind a question that cannot be asked.
+  if (!(await api.keepWorkingMayRestart().catch(() => true))) return;
   await relaunch();
 }

@@ -4238,6 +4238,17 @@ fn programs_end_with_the_app_the_thread_and_the_run() {
     );
 }
 
+/// The page opens the waiting thread on the event the host sends when the
+/// hidden window comes back; a renamed one would be heard by nobody.
+#[test]
+fn the_waiting_session_event_agrees_across_the_boundary() {
+    let event = "WAITING_SESSION_EVENT: &str = \"keep-working:waiting-session\";";
+    assert!(read("src/keep_working.rs").contains(event));
+    let page = read("../src/lib/waitingThread.ts");
+    assert!(page.contains("WAITING_SESSION_EVENT = 'keep-working:waiting-session';"));
+    assert!(page.contains("tauriListen<{ sessionId: string }>(WAITING_SESSION_EVENT"));
+}
+
 /// EXIT LOCK: a failed shell command's run row says how it ended only when
 /// `COMMAND_EXIT_PATTERN` in `runEventPresentation.ts` matches what
 /// `failed_command_ending` in `shell_tools.rs` writes; otherwise the row falls

@@ -350,6 +350,12 @@ export const api = {
 
   updateSettings: (settings: AppSettings) => tauriInvoke<void>('update_settings', { settings }),
 
+  /** Whether this computer can keep working with the window closed (macOS 14.6+). */
+  keepWorkingSupported: () => tauriInvoke<boolean>('keep_working_supported'),
+
+  /** Ask before a restart stops work. True when the app may restart. */
+  keepWorkingMayRestart: () => tauriInvoke<boolean>('keep_working_may_restart'),
+
   spreadsheetGridFetchRange: (request: SpreadsheetGridFetchRangeRequest) =>
     tauriInvoke<SpreadsheetGridRange>('spreadsheet_grid_fetch_range', { request }),
 
