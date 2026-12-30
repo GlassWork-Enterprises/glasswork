@@ -388,7 +388,9 @@ fn workflows_run_the_gates_nothing_else_does() {
     let provider_gate = "Critical scripted provider faults";
     let ci_tests = steps("ci.yml", "cargo-test");
     let faults = workflow_step(&ci_tests, provider_gate);
-    assert!(faults.contains("desktop_faults.py --critical"));
+    assert!(faults.contains(
+        "xvfb-run -a dbus-run-session -- python3 evals/doc-tasks/desktop_faults.py --critical"
+    ));
     assert!(faults.contains("unittest test_desktop_faults"));
     assert_eq!(
         faults,

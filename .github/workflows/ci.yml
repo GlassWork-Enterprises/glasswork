@@ -298,6 +298,9 @@ jobs:
             librsvg2-dev \
             speech-dispatcher \
             tesseract-ocr \
+            xvfb \
+            xauth \
+            dbus \
             patchelf
 
       - name: Setup Rust
@@ -631,7 +634,7 @@ jobs:
           set -euo pipefail
           (cd evals/doc-tasks && python3 -m unittest test_desktop_faults)
           cargo build --locked --features eval-runner --bin glasswork-eval
-          python3 evals/doc-tasks/desktop_faults.py --critical --jobs 2 \
+          xvfb-run -a dbus-run-session -- python3 evals/doc-tasks/desktop_faults.py --critical --jobs 2 \
             --binary target/debug/glasswork-eval --out "$RUNNER_TEMP/provider-faults.json"
 
       # run.py needs Python 3.11+ (tomllib); ubuntu-22.04 ships 3.10.
