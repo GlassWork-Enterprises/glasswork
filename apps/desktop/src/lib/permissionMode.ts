@@ -2,8 +2,8 @@ import type { PermissionMode } from '@/lib/ipc/settings';
 
 /** Resolve a run's typed permission mode from the Glass Box switch.
  *
- * The auto position maps to `auto`, not `bypass` (product decision,
- * 2026-08-12): bounded tool approvals can auto-allow, while raw shell/Python execution
+ * The auto position maps to `auto` (product decision, 2026-08-12):
+ * bounded tool approvals can auto-allow, while raw shell/Python execution
  * always requires per-call consent. Hard
  * denials, the trust audit, and the workbook-scope prompt-injection
  * guard stay live. The ask position leaves the mode unset, so the
@@ -16,7 +16,7 @@ import type { PermissionMode } from '@/lib/ipc/settings';
  * permissionLevel is `full_access`, which is folded into `fullAccess` by
  * the caller. This is the composer-side guard for Code's cap; the backend
  * owns it (`AgentConfig::effective_permission_mode` narrows a Code run's
- * `auto` or `bypass` to `accept_edits` whoever launched it). */
+ * `auto` to `accept_edits` whoever launched it). */
 export function permissionModeForRun(
   requested: PermissionMode | undefined,
   fullAccess: boolean
