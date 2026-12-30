@@ -1039,15 +1039,8 @@ fn file_status(path: &str, expected: &DocxFileRevision) -> Result<DocxFileStatus
             current_revision: None,
         });
     }
-    let metadata = std::fs::metadata(&path)
-        .map_err(|error| format!("Could not inspect DOCX source: {error}"))?;
-    let modified_millis = modified_millis(&metadata)?;
-    if metadata.len() == expected.byte_size && modified_millis == expected.modified_millis {
-        return Ok(DocxFileStatus {
-            status: DocxFileStatusKind::Unchanged,
-            current_revision: Some(expected.clone()),
-        });
-    }
+    // An external replacement can preserve length and modification time.
+    // Verify the bytes on focus just as we do before a write.
     let bytes = std::fs::read(&path).map_err(|error| {
         format!(
             "Could not read DOCX source: {}",
@@ -2138,6 +2131,10 @@ mod tests {
                 .status,
             DocxFileStatusKind::Unchanged
         );
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        std::fs::write(&path, b"replaced").unwrap();
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(modified).unwrap();
+        assert_eq!(file_status(&path.to_string_lossy(), &revision).unwrap().status, DocxFileStatusKind::Changed);
         std::fs::write(&path, b"changed outside GlassWork").unwrap();
         assert_eq!(
             file_status(&path.to_string_lossy(), &revision)
