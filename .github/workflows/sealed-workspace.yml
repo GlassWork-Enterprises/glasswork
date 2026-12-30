@@ -67,6 +67,9 @@ jobs:
       - name: Build
         run: cargo build --release --locked
 
+      - name: Check verdict precedence
+        run: cargo test --release --locked --bin seal-runner
+
       - name: Windows build does not route telemetry to Microsoft
         if: runner.os == 'Windows'
         # Reads what MXC's build script told the compiler; "=0" means unrouted.
