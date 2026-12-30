@@ -1,12 +1,9 @@
-import type { AppSettings } from '@/lib/ipc/settings';
 import { useEffect, useMemo, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
-import { Save, Key, X, Cable, LogOut, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Search, Check, HardDrive, Key, X, Cable, LogOut, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Separator } from '@/components/ui/separator';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { adoptSavedKeyAsDefault } from '@/lib/firstRun';
 import { confirmAction } from '@/lib/confirmAction';
@@ -18,29 +15,26 @@ import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
 
 interface SettingsPanelProps {
   onClose?: () => void;
-  /** Back-compat with the previous multi-tab layout; callers can pass the old
-   * names and we'll translate to the account/models grouping. */
   defaultTab?: string;
 }
 
-/** Translate old tab names from callers that haven't migrated to the new grouping. */
-function resolveTab(old: string | undefined): string {
-  switch (old) {
-    case 'api':
-    case 'models':
-      return 'models';
-    case 'connectors':
-      return 'connectors';
-    default:
-      return 'account';
-  }
+const sections = [
+  { id: 'account', label: 'General', icon: SlidersHorizontal, keywords: 'about glasswork version third-party licenses' },
+  { id: 'connectors', label: 'Connectors', icon: Cable, keywords: 'add disconnect mcp server tools services' },
+  { id: 'models', label: 'Models', icon: Key, keywords: 'provider api keys keychain' },
+  { id: 'storage', label: 'Storage', icon: HardDrive, keywords: 'compact database disk reclaimable space' },
+];
+
+function resolveTab(tab?: string) {
+  if (tab === 'api') return 'models';
+  return sections.find(({ id }) => id === tab)?.id ?? 'account';
 }
 
 function SectionHeader({ title, description }: { title: string; description?: string }) {
   return (
     <div>
       <h3 className="text-lg font-medium">{title}</h3>
-      {description && <p className="text-sm text-muted-foreground">{description}</p>}
+      {description && <p className="mt-1 text-sm text-foreground-secondary">{description}</p>}
     </div>
   );
 }
@@ -85,9 +79,9 @@ function StorageSettings() {
     <div className="space-y-3" data-testid="storage-settings">
       <SectionHeader
         title="Storage"
-        description="Deleted data leaves reusable free space inside the database file; compacting returns it to disk. This also runs automatically at launch when worthwhile."
+        description="Compacting returns unused database space to disk. GlassWork also does this automatically at launch when enough space can be reclaimed."
       />
-      <div className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
         <span className="text-muted-foreground">
           {stats
             ? `Database ${formatMb(stats.fileBytes)} · Reclaimable ${formatMb(stats.reclaimableBytes)}`
@@ -121,19 +115,19 @@ function removedDefaultNote(providerId: string): string | undefined {
 }
 
 export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) {
-  const { settings, fetchSettings, updateSettings, hasApiKey, setApiKey, deleteApiKey } =
+  const { settings, fetchSettings, _apiKeyStored, hasApiKey, setApiKey, deleteApiKey } =
     useSettingsStore();
 
   const [appVersion, setAppVersion] = useState('development');
-  const [localSettings, setLocalSettings] = useState<AppSettings | null>(null);
-  // The providers with a stored key (never its value: SEC-02), and the
-  // fields as the user types new keys.
-  const [storedKeys, setStoredKeys] = useState<ReadonlySet<string>>(new Set());
+  const [tab, setTab] = useState(() => resolveTab(defaultTab));
+  const [query, setQuery] = useState('');
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
-  const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
   const [providerInfo, setProviderInfo] = useState<Record<string, ProviderInfo>>(PROVIDER_INFO);
   const [saving, setSaving] = useState(false);
-  const keyProviders = useMemo(() => apiKeyProviders(providerInfo), [providerInfo]);
+  const keyProviders = useMemo(
+    () => apiKeyProviders(providerInfo).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })),
+    [providerInfo]
+  );
 
   useEffect(() => {
     fetchSettings();
@@ -160,20 +154,15 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
   }, []);
 
   useEffect(() => {
-    if (settings) {
-      setLocalSettings(settings);
-    }
-  }, [settings]);
-
-  useEffect(() => {
+    let cancelled = false;
     const loadKeys = async () => {
-      const stored = new Set<string>();
       for (const { id } of keyProviders) {
-        if (await hasApiKey(id)) stored.add(id);
+        if (cancelled) return;
+        await hasApiKey(id);
       }
-      setStoredKeys(stored);
     };
-    loadKeys();
+    void loadKeys();
+    return () => { cancelled = true; };
   }, [keyProviders, hasApiKey]);
 
   /** Delete one stored key once the user confirms; false when they decline.
@@ -182,7 +171,6 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
   const removeKey = async ({ id, name }: KeyProvider): Promise<boolean> => {
     if (!(await confirmAction(`Remove the stored ${name} API key from this device?`, 'Remove'))) return false;
     await deleteApiKey(id);
-    setStoredKeys((keys) => new Set([...keys].filter((provider) => provider !== id)));
     setApiKeys((keys) => withoutKey(keys, id));
     return true;
   };
@@ -199,43 +187,27 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
     }
   };
 
-  const handleSave = async () => {
-    if (!localSettings) return;
+  const handleSave = async ({ id, name }: KeyProvider) => {
+    const key = apiKeys[id]?.trim();
+    if (!key || saving) return;
     setSaving(true);
-    let failure: unknown = null;
-    // The providers this save wrote a key for. An empty field keeps the
-    // stored key; Remove deletes it.
-    const saved: string[] = [];
     try {
-      await updateSettings(localSettings);
-      for (const provider of keyProviders) {
-        const key = apiKeys[provider.id]?.trim() ?? '';
-        if (!key) continue;
-        await setApiKey(provider.id, key);
-        saved.push(provider.id);
-        setStoredKeys((keys) => new Set(keys).add(provider.id));
-        setApiKeys((keys) => withoutKey(keys, provider.id));
-      }
+      await setApiKey(id, key);
+      setApiKeys((keys) => withoutKey(keys, id));
     } catch (e) {
-      failure = e;
+      showError(e, `Could not save the ${name} key`, { force: true });
+      setSaving(false);
+      return;
     }
     try {
-      // A stored key fixes a default that cannot run, even when a step above
-      // failed: a key this save wrote first, then any other stored key. A
-      // default that runs stays.
-      const candidates = [...saved, ...storedKeys];
-      const adopted = candidates.length > 0 ? await adoptSavedKeyAsDefault(candidates) : null;
-      const adoptedNote = adopted && `${adopted.model} from ${adopted.providerName} is now your default model.`;
-      // force: the Workroom surface suppresses toasts, but this modal
-      // covers the composer and the toast is the save's only feedback.
-      if (failure) {
-        showError(failure, 'Failed to save settings', { force: true });
-        if (adoptedNote) showSuccess(adoptedNote, undefined, { force: true });
-      } else {
-        showSuccess('Settings saved', adoptedNote || undefined, { force: true });
-      }
+      const adopted = await adoptSavedKeyAsDefault([id]);
+      showSuccess(
+        `Saved the ${name} key`,
+        adopted ? `${adopted.model} from ${adopted.providerName} is now your default model.` : undefined,
+        { force: true }
+      );
     } catch (e) {
-      showError(failure ?? e, 'Failed to save settings', { force: true });
+      showError(e, 'Key saved, but the default model could not be updated', { force: true });
     } finally {
       setSaving(false);
     }
@@ -254,200 +226,174 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
     }
   };
 
-  if (!localSettings) {
-    return <div className="p-4">Loading settings...</div>;
-  }
+  if (!settings) return <div className="p-4">Loading settings...</div>;
 
-  const defaultResolvedTab = resolveTab(defaultTab);
-  const signedIn =
-    PRODUCT_AVAILABILITY.cloudAccountUi && localSettings.accountMode === 'cloud';
-  const tabTriggerClass =
-    'w-full justify-start gap-2 rounded-md px-3 py-2 text-left data-[state=active]:bg-background-hover data-[state=active]:shadow-none';
+  const term = query.trim().toLowerCase();
+  const matches = [
+    ...sections.map(({ id, label, keywords }) => ({ tab: id, label, keywords, provider: '' })),
+    ...keyProviders.map(({ id, name }) => ({
+      tab: 'models', label: `${name} API key`, keywords: id, provider: id,
+    })),
+  ].filter(({ label, keywords }) => `${label} ${keywords}`.toLowerCase().includes(term));
+
+  const navigate = (section: string, provider?: string) => {
+    setQuery('');
+    setTab(section);
+    if (provider) {
+      requestAnimationFrame(() => document.getElementById(`settings-key-${provider}`)?.focus());
+    }
+  };
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <div>
-          <h2 className="font-semibold">Settings</h2>
-          <div className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <span>GlassWork v{appVersion}</span>
-            <span aria-hidden="true">·</span>
+    <Tabs
+      orientation="vertical"
+      value={tab}
+      onValueChange={navigate}
+      className="grid h-full grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] grid-rows-[auto_minmax(0,1fr)] gap-x-3 px-4 pb-4 md:grid-cols-[9rem_minmax(0,1fr)_9rem] lg:grid-cols-[10rem_minmax(0,1fr)_10rem]"
+    >
+      <h2 className="self-center pl-3 font-semibold max-md:sr-only">Settings</h2>
+      <div className="relative col-start-2 my-5">
+        <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-foreground-secondary" />
+        <Input
+          type="search"
+          aria-label="Search settings"
+          placeholder="Search settings"
+          className="rounded-full pl-10"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && term && matches.length) {
+              navigate(matches[0].tab, matches[0].provider);
+            }
+          }}
+        />
+      </div>
+      {onClose && (
+        <Button variant="ghost" size="icon" className="self-center justify-self-end" onClick={onClose} aria-label="Close settings">
+          <X className="h-4 w-4" />
+        </Button>
+      )}
+
+      <aside className="col-start-1 row-start-2 flex flex-col overflow-y-auto p-1">
+        <TabsList aria-label="Settings sections" className="flex h-auto flex-col items-stretch gap-1 bg-transparent p-0">
+          {sections.map(({ id, label, icon: Icon }) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              onClick={() => setQuery('')}
+              title={label}
+              className="justify-center gap-2 rounded-md px-2 py-2 md:justify-start md:px-3 hover:bg-background-hover data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-[0_0_8px_rgba(108,165,247,0.15)] data-[state=active]:ring-1 data-[state=active]:ring-primary"
+            >
+              <Icon className="h-4 w-4" />
+              <span className="max-md:sr-only">{label}</span>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {PRODUCT_AVAILABILITY.cloudAccountUi && settings.accountMode === 'cloud' && (
+          <Button variant="ghost" className="mt-auto justify-start gap-2" onClick={handleSignOut} disabled={saving}>
+            <LogOut className="h-4 w-4" />
+            Log out
+          </Button>
+        )}
+      </aside>
+
+      {term && (
+        <div className="col-start-2 row-start-2 overflow-y-auto p-1" aria-label="Search results" role="region">
+          {!matches.length && <p role="status" className="text-sm text-foreground-secondary">No matching settings</p>}
+          {matches.map(({ label, tab, provider }) => (
+            <Button key={label} variant="ghost" className="w-full justify-start" onClick={() => navigate(tab, provider)}>
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
+      <div hidden={!!term} className="col-start-2 row-start-2 min-w-0">
+        <TabsContent value="account" className="mt-0 h-full overflow-y-auto p-1">
+          {PRODUCT_AVAILABILITY.cloudAccountUi && <AccountSettings />}
+          <SectionHeader title="About GlassWork" description={`GlassWork v${appVersion}`} />
+          <p className="mt-6 text-xs text-foreground-secondary">
+            View the license terms for libraries included in GlassWork.{' '}
             <button
               type="button"
-              className="hover:text-foreground hover:underline"
-              onClick={() =>
-                void api
-                  .openThirdPartyLicenses()
-                  .catch((e) => showError(e, 'Could not open the license list', { force: true }))
-              }
+              className="text-primary hover:underline"
+              onClick={() => void api.openThirdPartyLicenses().catch((e) =>
+                showError(e, 'Could not open the license list', { force: true })
+              )}
             >
               Third-party licenses
             </button>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button onClick={handleSave} disabled={saving}>
-            <Save className="mr-2 h-4 w-4" />
-            {saving ? 'Saving...' : 'Save Changes'}
-          </Button>
-          {onClose && (
-            <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close settings" title="Close settings">
-              <X className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
-      </div>
-
-      <Tabs defaultValue={defaultResolvedTab} className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="flex w-60 shrink-0 flex-col border-r border-border p-3">
-          <TabsList className="flex h-auto w-full flex-col items-stretch justify-start gap-1 bg-transparent p-0">
-            <TabsTrigger value="account" className={tabTriggerClass}>
-              <SlidersHorizontal className="h-4 w-4" />
-              General
-            </TabsTrigger>
-            <TabsTrigger value="models" className={tabTriggerClass}>
-              <Key className="h-4 w-4" />
-              Models
-            </TabsTrigger>
-            <TabsTrigger value="connectors" className={tabTriggerClass}>
-              <Cable className="h-4 w-4" />
-              Connectors
-            </TabsTrigger>
-          </TabsList>
-          {signedIn && (
-            <div className="mt-auto border-t border-border pt-3">
-              <Button
-                type="button"
-                variant="ghost"
-                className="w-full justify-start gap-2 text-muted-foreground"
-                onClick={() => void handleSignOut()}
-                disabled={saving}
-              >
-                <LogOut className="h-4 w-4" />
-                Log out
-              </Button>
-            </div>
-          )}
-        </aside>
-
-        <ScrollArea className="min-w-0 flex-1 overflow-hidden">
-          <div className="p-5">
-            <TabsContent value="account" className="mt-0">
-              {/* Account sign-in stays implemented but hidden: the launch is BYOK and local models only. */}
-              {PRODUCT_AVAILABILITY.cloudAccountUi && (
-                <>
-                  <AccountSettings />
-                  <Separator className="my-6" />
-                </>
-              )}
-              <StorageSettings />
-            </TabsContent>
-
-            {/* Models: API keys for LLM providers */}
-            <TabsContent value="models" className="mt-0">
-              <div className="space-y-6">
-                <SectionHeader
-                  title="Provider API keys"
-                  description="Connected provider keys are stored in the OS keychain where available, with an encrypted device fallback. Provider calls are made directly from the desktop app."
-                />
-                <Separator />
-                <ProviderKeyList
-                  providers={keyProviders}
-                  storedKeys={storedKeys}
-                  apiKeys={apiKeys}
-                  setApiKeys={setApiKeys}
-                  showKeys={showKeys}
-                  setShowKeys={setShowKeys}
-                  onRemove={(provider) => void handleRemoveKey(provider)}
-                  busy={saving}
-                />
+          </p>
+        </TabsContent>
+        <TabsContent value="connectors" className="mt-0 h-full overflow-y-auto p-1">
+          <ConnectorsSettings />
+        </TabsContent>
+        <TabsContent value="models" className="mt-0 h-full space-y-6 overflow-y-auto p-1">
+          <SectionHeader
+            title="Provider API keys"
+            description="GlassWork stores keys in your OS keychain when available and uses encrypted local storage otherwise. Requests go directly to each provider."
+          />
+          {keyProviders.map(({ id, name }) => {
+            const stored = _apiKeyStored.get(id);
+            const edited = !!apiKeys[id]?.trim();
+            return (
+              <div key={id} className="space-y-2">
+                <label htmlFor={`settings-key-${id}`} className="text-sm font-medium">{name}</label>
+                <div className="relative">
+                  <Input
+                    id={`settings-key-${id}`}
+                    type="password"
+                    autoComplete="off"
+                    className="pr-20"
+                    aria-label={`${name} API key`}
+                    value={apiKeys[id] || ''}
+                    disabled={saving}
+                    onChange={(e) => setApiKeys({ ...apiKeys, [id]: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleSave({ id, name });
+                    }}
+                    placeholder={stored ? 'Saved on this device. Enter a replacement key.' : `Enter your ${name} API key`}
+                  />
+                  <div className="absolute inset-y-0 right-1 flex items-center gap-1">
+                    {edited ? (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 rounded-full text-primary"
+                        disabled={saving}
+                        onClick={() => void handleSave({ id, name })}
+                        aria-label={`Save ${name} key`}
+                        title={`Save ${name} key`}
+                      >
+                        <Check className="h-4 w-4" />
+                      </Button>
+                    ) : stored && (
+                      <span role="img" aria-label={`${name} key saved`} title="Stored on this device" className="rounded-full bg-status-green/15 p-1 text-status-green ring-1 ring-status-green/40">
+                        <Check className="h-4 w-4" />
+                      </span>
+                    )}
+                    {stored && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-foreground-secondary hover:bg-destructive/10 hover:text-destructive"
+                        disabled={saving}
+                        onClick={() => void handleRemoveKey({ id, name })}
+                        aria-label={`Remove ${name} key`}
+                        title={`Remove ${name} key`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
               </div>
-            </TabsContent>
-
-            {/* Connectors: MCP servers giving the agent external tools */}
-            <TabsContent value="connectors" className="mt-0">
-              <ConnectorsSettings />
-            </TabsContent>
-          </div>
-        </ScrollArea>
-      </Tabs>
-    </div>
-  );
-}
-
-// ── Provider key list ──────────────────────────────────────────────
-//
-// Provider keys are saved to device credential storage and used for direct
-// desktop calls to the selected provider.
-
-interface ProviderKeyListProps {
-  providers: KeyProvider[];
-  /** Providers with a stored key: only these offer Remove. */
-  storedKeys: ReadonlySet<string>;
-  apiKeys: Record<string, string>;
-  setApiKeys: (keys: Record<string, string>) => void;
-  showKeys: Record<string, boolean>;
-  setShowKeys: (keys: Record<string, boolean>) => void;
-  onRemove: (provider: KeyProvider) => void;
-  busy: boolean;
-}
-
-function ProviderKeyList({
-  providers,
-  storedKeys,
-  apiKeys,
-  setApiKeys,
-  showKeys,
-  setShowKeys,
-  onRemove,
-  busy,
-}: ProviderKeyListProps) {
-  return (
-    <div className="space-y-4">
-      {[...providers].sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name }) => {
-        return (
-          <div key={id} className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="font-medium">{name}</label>
-            </div>
-            <div className="flex gap-2">
-              <Input
-                type={showKeys[id] ? 'text' : 'password'}
-                aria-label={`${name} API key`}
-                value={apiKeys[id] || ''}
-                onChange={(e) => setApiKeys({ ...apiKeys, [id]: e.target.value })}
-                placeholder={
-                  storedKeys.has(id)
-                    ? 'Stored on this device. Enter a new API key to replace it.'
-                    : `Enter your ${name} API key`
-                }
-              />
-              <Button
-                variant="outline"
-                onClick={() => setShowKeys({ ...showKeys, [id]: !showKeys[id] })}
-              >
-                {showKeys[id] ? 'Hide' : 'Show'}
-              </Button>
-              {storedKeys.has(id) ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 text-muted-foreground hover:text-red-300"
-                  disabled={busy}
-                  onClick={() => onRemove({ id, name })}
-                  aria-label={`Remove ${name} key`}
-                  title={`Remove ${name} key`}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              ) : (
-                // Holds Remove's width, so every row's field lines up.
-                <div className="h-10 w-10 shrink-0" aria-hidden />
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </div>
+            );
+          })}
+        </TabsContent>
+        <TabsContent value="storage" className="mt-0 h-full overflow-y-auto p-1">
+          <StorageSettings />
+        </TabsContent>
+      </div>
+    </Tabs>
   );
 }

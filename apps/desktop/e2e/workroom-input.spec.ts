@@ -514,7 +514,7 @@ test.describe('Workroom input bar', () => {
     await expect(page.getByText(/GlassWork Pro|GlassRouter/i)).toHaveCount(0);
     await expect(page.getByText('GlassWork Pro AI credits')).toHaveCount(0);
     await expect(page.getByText('Usage credits')).toHaveCount(0);
-    await expect(page.getByTestId('storage-settings')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'About GlassWork' })).toBeVisible();
   });
 
   test('Send button is disabled while textarea is empty', async ({ page }) => {
