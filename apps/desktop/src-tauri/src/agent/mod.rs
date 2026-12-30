@@ -40,6 +40,8 @@ pub mod event_sink;
 pub mod evidence;
 pub mod facades;
 mod file_search;
+#[cfg(test)]
+mod file_search_document_tests;
 mod financial_citation;
 pub mod glass_docx_tools;
 pub mod glass_pdf_tools;

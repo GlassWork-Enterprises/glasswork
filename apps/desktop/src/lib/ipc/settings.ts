@@ -1,7 +1,7 @@
 import type { AgentSettings } from './agent';
 
 // Settings types
-export type PermissionMode = 'default' | 'auto' | 'accept_edits' | 'plan' | 'dont_ask' | 'bypass';
+export type PermissionMode = 'default' | 'auto' | 'accept_edits' | 'plan' | 'dont_ask';
 
 export type BashRuleDecision = 'allowed' | 'denied' | 'needs_approval' | 'fall_through';
 

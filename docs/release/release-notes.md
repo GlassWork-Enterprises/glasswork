@@ -7,6 +7,9 @@ release.
 
 ## v0.0.2-beta.1 — unreleased
 
+- **File search reads documents.** It searches the text of Word, Excel,
+  PowerPoint and PDF files, says which page, slide, row or paragraph matched,
+  and lists what it could not search. Scanned PDFs are listed, not read.
 - **Current models for every provider.** The list adds this year's releases,
   including Claude Fable 5.2 and Opus 5.6 and OpenAI's Astra 6.2, and drops
   models their providers have retired. Prices, limits and defaults now all

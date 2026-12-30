@@ -5842,6 +5842,11 @@
           "strict_pricing": {
             "input_usd_per_million_tokens": 5,
             "output_usd_per_million_tokens": 30,
+            "long_context": {
+              "thresholdTokens": 272000,
+              "inputUsdPerMillionTokens": 10,
+              "outputUsdPerMillionTokens": 45
+            },
             "verified_from": "2026-12-29",
             "verified_until": "2027-01-31",
             "explicit_cache_only": true
@@ -7947,5 +7952,5 @@
       }
     ]
   },
-  "revision": "sha256:9dfe160b3b4f1e9e3a73f4946e4c017f9a7f5dd1e5cd1bc721582068a7527aa3"
+  "revision": "sha256:37213651e354fca562d2372f4a937014d4b05a93ab39f9dec945e4faccf24fe8"
 }

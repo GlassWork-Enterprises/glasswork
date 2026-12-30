@@ -32,13 +32,10 @@ pub struct RecordedLlmResult<T> {
 ///   scope (the prompt-injection guards). What stays live: bash
 ///   deny rules, sandbox denials, trust `Never` policies, resource
 ///   deny rules, and the trust audit log.
-///   Distinct from `Bypass`, which skips every bounded-tool juncture
-///   but the two hard denials that hold in every mode: sandbox denials
-///   and bash deny rules.
 /// - `AcceptEdits`: the "I'm watching, don't ask me to confirm every
 ///   edit in this project" mode, and the posture a Code run launches
 ///   with when Auto-apply is on (`effective_permission_mode` also
-///   clamps a Code run's `Auto` and `Bypass` to it). The gate promotes
+///   clamps a Code run's `Auto` to it). The gate promotes
 ///   ONE juncture, trust (`ToolGate::admit`), so what runs unprompted
 ///   is bounded tool calls: file edits inside the run's workspace, and
 ///   tools whose trust policy would otherwise ask. What still prompts:
@@ -48,8 +45,7 @@ pub struct RecordedLlmResult<T> {
 ///   commands that discard work; a connector call that is not a known
 ///   read; a path OUTSIDE the workspace allowlist; and any tool call
 ///   whose category is `Destructive`. Hard denials — bash deny rules,
-///   sandbox denials, trust `Never` — are untouched, as in every mode;
-///   `Bypass` keeps the first two.
+///   sandbox denials, trust `Never` — are untouched, as in every mode.
 /// - `Plan`: only `Read`-category tools stay in the manifest
 ///   (`tool_registry::tool_visible_for_mode`) — the agent literally
 ///   can't request the rest — and the system prompt gains the
@@ -68,11 +64,6 @@ pub struct RecordedLlmResult<T> {
 ///   and file access the sandbox allows outright — reads and writes
 ///   inside the run's workspace. For unattended agent runs where the
 ///   user has accepted that contract.
-/// - `Bypass`: skips approval and trust prompts for bounded tools while
-///   the sandbox's blocked-path protections and the user's bash deny
-///   rules still apply. Shell commands and Python scripts still ask,
-///   call by call. This is the typed form of the legacy `full_access`
-///   run setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionMode {
@@ -96,8 +87,6 @@ pub enum PermissionMode {
     /// configs and crosses the IPC boundary; a rename needs a serde alias and
     /// a migration, not a find-and-replace.
     DontAsk,
-    #[serde(alias = "full_access")]
-    Bypass,
 }
 
 impl PermissionMode {
@@ -108,7 +97,6 @@ impl PermissionMode {
             "accept_edits" | "acceptEdits" => Some(Self::AcceptEdits),
             "plan" => Some(Self::Plan),
             "dont_ask" | "dontAsk" => Some(Self::DontAsk),
-            "bypass" | "full_access" => Some(Self::Bypass),
             _ => None,
         }
     }

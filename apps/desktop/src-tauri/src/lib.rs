@@ -24,6 +24,7 @@ pub mod spending;
 // keep their paths, and owns every file the core never names (path facades,
 // file revisions).
 pub mod glass_pdf;
+mod glass_sheet;
 pub mod glass_slides;
 mod glass_slides_oracle;
 mod glass_slides_pdf;

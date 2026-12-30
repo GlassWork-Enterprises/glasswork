@@ -221,7 +221,7 @@ async function runGrLoop(
     maxIterations: 0, // No turn-count cap; Stop and spending controls still apply.
     tools: [],
     permissionMode: permissionModeForRun(
-      agentSettings?.permissionMode,
+      undefined,
       project.permissionLevel === 'full_access'
     ),
     workingDirectory: project.workingDirectory ?? session.workingDirectory ?? undefined,
