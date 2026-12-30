@@ -68,14 +68,14 @@ const LOCAL_IPC = new Set([
   'llm_provider_catalog',
   'llm_known_supports_vision',
   'local_model_catalog',
+  // agent/live_runs.rs: a snapshot of the runs this process holds in memory.
+  'agent_live_runs',
   'list_sessions',
   'list_projects',
   'crash_report_list',
   // commands/programs.rs: ProgramManager.left_over reads only the recovered
   // in-process program inventory, not the network.
   'programs_left_over',
-  // agent/live_runs.rs: a snapshot of the runs this process holds in memory.
-  'agent_live_runs',
   'workroom_tools_for_product',
   'voice_status',
 ]);
