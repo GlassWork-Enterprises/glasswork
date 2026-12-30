@@ -495,6 +495,14 @@ fn repair_call_ids(calls: &mut [ToolCall]) {
 }
 
 impl HeldAnswer {
+    fn hold(answer: String, round: &'static str, unresolved: Vec<String>) -> Self {
+        Self {
+            answer,
+            round,
+            unresolved,
+        }
+    }
+
     /// The answer and a note that the round did not finish. A flagged
     /// answer's note names what is still wrong, so it never reads as fixed.
     fn with_note(self, max_iter: u32) -> String {
@@ -2576,14 +2584,14 @@ impl SimpleLoop {
                             };
                         self.emit_host_round(round, reasons.clone(), turn_iteration)
                             .await;
-                        held_answer = Some(HeldAnswer {
-                            answer: retain_answer_across_verification(
+                        held_answer = Some(HeldAnswer::hold(
+                            retain_answer_across_verification(
                                 answer_before_verification.as_deref(),
                                 &response.content,
                             ),
                             round,
-                            unresolved: reasons,
-                        });
+                            reasons,
+                        ));
                         self.history.push(Message::host_reminder(reminder));
                         continue;
                     }
@@ -2611,14 +2619,14 @@ impl SimpleLoop {
                         self.history.push(Message::host_reminder(
                             spreadsheet_narrative_revision_reminder(&reasons),
                         ));
-                        held_answer = Some(HeldAnswer {
-                            answer: retain_answer_across_verification(
+                        held_answer = Some(HeldAnswer::hold(
+                            retain_answer_across_verification(
                                 answer_before_verification.as_deref(),
                                 &response.content,
                             ),
-                            round: "workbook label revision",
-                            unresolved: standing,
-                        });
+                            "workbook label revision",
+                            standing,
+                        ));
                         continue;
                     }
                     tracing::warn!(
@@ -2647,14 +2655,14 @@ impl SimpleLoop {
                         self.run_tool_state.unexported_spreadsheet_source(live_grid)
                     {
                         export_nudge_given = true;
-                        held_answer = Some(HeldAnswer {
-                            answer: retain_answer_across_verification(
+                        held_answer = Some(HeldAnswer::hold(
+                            retain_answer_across_verification(
                                 answer_before_verification.as_deref(),
                                 &response.content,
                             ),
-                            round: "spreadsheet export",
-                            unresolved: standing,
-                        });
+                            "spreadsheet export",
+                            standing,
+                        ));
                         self.emit_host_round(
                             "spreadsheet export",
                             vec![source_path.clone()],
@@ -2693,11 +2701,7 @@ impl SimpleLoop {
                     );
                     let reminder = output_selection_nudge(&draft);
                     answer_before_verification = Some(draft.clone());
-                    held_answer = Some(HeldAnswer {
-                        answer: draft,
-                        round: "final output selection",
-                        unresolved: standing,
-                    });
+                    held_answer = Some(HeldAnswer::hold(draft, "final output selection", standing));
                     self.history.push(Message::host_reminder(reminder));
                     continue;
                 }
@@ -2715,11 +2719,11 @@ impl SimpleLoop {
                     let draft = answer_before_verification
                         .get_or_insert_with(|| response.content.clone())
                         .clone();
-                    held_answer = Some(HeldAnswer {
-                        answer: draft.clone(),
-                        round: "artifact verification",
-                        unresolved: standing,
-                    });
+                    held_answer = Some(HeldAnswer::hold(
+                        draft.clone(),
+                        "artifact verification",
+                        standing,
+                    ));
                     let mut reminder =
                         if super::facades::InspectMask::for_profile(self.profile).verify {
                             artifact_verify_nudge(&draft)
@@ -2787,14 +2791,14 @@ impl SimpleLoop {
                     // not lose it or bring back an older draft.
                     for mode in [QueueDrainMode::Steer, QueueDrainMode::FollowUp] {
                         if self.drain_queue_into_history(mode).await {
-                            held_answer = Some(HeldAnswer {
-                                answer: retain_answer_across_verification(
+                            held_answer = Some(HeldAnswer::hold(
+                                retain_answer_across_verification(
                                     answer_before_verification.as_deref(),
                                     &response.content,
                                 ),
-                                round: "queued follow-up",
-                                unresolved: standing,
-                            });
+                                "queued follow-up",
+                                standing,
+                            ));
                             self.compact_after_queue_drain().await;
                             continue 'turns;
                         }
@@ -2814,11 +2818,7 @@ impl SimpleLoop {
                             answer_before_verification.take().as_deref(),
                             &response.content,
                         );
-                        held_answer = Some(HeldAnswer {
-                            answer: draft,
-                            round: "completion review",
-                            unresolved: standing,
-                        });
+                        held_answer = Some(HeldAnswer::hold(draft, "completion review", standing));
                         self.emit_event(AgentEvent::Progress {
                             session_id: self.session_id.clone(),
                             phase: COMPLETION_REVIEW_PHASE.to_string(),
