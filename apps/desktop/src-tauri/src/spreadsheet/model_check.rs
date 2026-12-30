@@ -1093,20 +1093,22 @@ fn error_and_circular_findings(
 /// covers. A model imported but never opened, or one above the
 /// eager-calculation ceiling, has no rows — and a clean result there is a
 /// lie, not a pass. After a full projection every formula cell owns at least
-/// one row (kind 'none' when it references nothing), so a shortfall is an
-/// exact test for incomplete coverage.
+/// one row (kind 'none' when it references nothing). Stale rows for other cells
+/// must never mask a missing formula.
 fn dependencies_cover_every_formula(conn: &DuckConnection, model_id: &str) -> DomainResult<bool> {
-    let (formula_cells, projected_cells): (i64, i64) = conn.query_row(
-        "SELECT
-           (SELECT COUNT(*) FROM cells
-             WHERE model_id = ?1 AND formula IS NOT NULL AND TRIM(formula) <> ''),
-           (SELECT COUNT(*) FROM (
-              SELECT DISTINCT sheet_id, cell_ref FROM dependencies
-               WHERE model_id = ?1 AND dependency_kind <> 'assertion'))",
+    Ok(conn.query_row(
+        "SELECT NOT EXISTS (
+             SELECT 1 FROM cells c
+             WHERE c.model_id = ?1 AND c.formula IS NOT NULL AND TRIM(c.formula) <> ''
+               AND NOT EXISTS (
+                   SELECT 1 FROM dependencies d
+                   WHERE d.model_id = c.model_id AND d.sheet_id = c.sheet_id
+                     AND d.cell_ref = c.cell_ref AND d.dependency_kind <> 'assertion'
+               )
+         )",
         duck_params![model_id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    Ok(projected_cells >= formula_cells)
+        |row| row.get(0),
+    )?)
 }
 
 /// One reference from a formula to a cell that holds nothing.
@@ -2022,6 +2024,27 @@ mod tests {
         )
         .unwrap()
         .rows
+    }
+
+    #[test]
+    fn a_stale_dependency_cannot_cover_a_missing_formula() {
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let dir = tempdir().unwrap();
+        let model_id = defect_fixture(dir.path());
+        let record = get_model_record(&model_id).unwrap();
+        let conn = open_duckdb(&record.duckdb_path).unwrap();
+        let conn = conn.lock();
+        assert!(dependencies_cover_every_formula(&conn, &model_id).unwrap());
+        let changed = conn
+            .execute(
+                "UPDATE dependencies SET cell_ref = 'XFD1048576'
+            WHERE dependency_kind <> 'assertion' AND cell_ref =
+            (SELECT MIN(cell_ref) FROM dependencies WHERE dependency_kind <> 'assertion')",
+                [],
+            )
+            .unwrap();
+        assert!(changed > 0);
+        assert!(!dependencies_cover_every_formula(&conn, &model_id).unwrap());
     }
 
     #[test]
