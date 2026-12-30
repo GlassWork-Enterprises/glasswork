@@ -2133,8 +2133,18 @@ mod tests {
         );
         let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
         std::fs::write(&path, b"replaced").unwrap();
-        std::fs::File::options().write(true).open(&path).unwrap().set_modified(modified).unwrap();
-        assert_eq!(file_status(&path.to_string_lossy(), &revision).unwrap().status, DocxFileStatusKind::Changed);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert_eq!(
+            file_status(&path.to_string_lossy(), &revision)
+                .unwrap()
+                .status,
+            DocxFileStatusKind::Changed
+        );
         std::fs::write(&path, b"changed outside GlassWork").unwrap();
         assert_eq!(
             file_status(&path.to_string_lossy(), &revision)

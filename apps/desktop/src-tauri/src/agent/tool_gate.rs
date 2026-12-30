@@ -772,7 +772,8 @@ impl ToolGate {
             // trust policy that allows connector_call still holds.
             // Older recorded calls predate typed connector intent.
             let connector_write = matches!(intent.resource, ToolResourceIntent::ConnectorWrite)
-                || (tool_name == "connector_call" && !matches!(intent.category, ToolCategory::Read));
+                || (tool_name == "connector_call"
+                    && !matches!(intent.category, ToolCategory::Read));
             let promoted = exact_call_approved || ((auto || accept_edits) && !connector_write);
             let trust_allows = matches!(trust_decision, TrustDecision::Allowed)
                 || (promoted && matches!(trust_decision, TrustDecision::NeedsApproval))
