@@ -218,6 +218,10 @@ pub struct ToolResult {
     /// Optional for old cassettes; absent means compare returned evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<super::run_control::ToolProgress>,
+    /// A successful search that matched nothing. Its output says what was and
+    /// was not searched, which is guidance for the agent, never evidence.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub found_nothing: bool,
 }
 
 impl ToolResult {
@@ -240,6 +244,7 @@ impl ToolResult {
             images: None,
             service_usage: None,
             progress: None,
+            found_nothing: false,
         }
     }
 
@@ -254,6 +259,7 @@ impl ToolResult {
             images: None,
             service_usage: None,
             progress: None,
+            found_nothing: false,
         }
     }
 
@@ -769,6 +775,10 @@ pub struct GrepTool {
     /// The enforcement handle. Search reads file CONTENTS, so it needs the
     /// same policy `inspect` applies, not merely a declared intent.
     fs: crate::security::sandbox::SandboxedFs,
+    /// Whether the profile's `inspect` opens documents, so a skip summary
+    /// can send the agent there.
+    documents_via_inspect: bool,
+    run_stop: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl GrepTool {
@@ -776,6 +786,8 @@ impl GrepTool {
         Self {
             default_cwd: None,
             fs: crate::security::sandbox::SandboxedFs::unrestricted(),
+            documents_via_inspect: true,
+            run_stop: None,
         }
     }
 
@@ -783,7 +795,19 @@ impl GrepTool {
         Self {
             default_cwd: cwd.clone(),
             fs: crate::security::sandbox::SandboxedFs::new(sandbox, cwd),
+            documents_via_inspect: true,
+            run_stop: None,
         }
+    }
+
+    pub fn documents_via_inspect(mut self, opens_documents: bool) -> Self {
+        self.documents_via_inspect = opens_documents;
+        self
+    }
+
+    pub fn stopped_by(mut self, run_stop: Option<Arc<std::sync::atomic::AtomicBool>>) -> Self {
+        self.run_stop = run_stop;
+        self
     }
 }
 
@@ -854,14 +878,28 @@ impl Tool for GrepTool {
             .and_then(|value| value.as_str())
             .map(str::to_string);
         let fs = self.fs.clone();
-        match tokio::task::spawn_blocking(move || {
-            super::file_search::search(&fs, &resolved, &pattern, include.as_deref())
-        })
-        .await
-        {
-            Ok(Ok(output)) => ToolResult::ok(output),
-            Ok(Err(error)) => ToolResult::error(error),
-            Err(error) => ToolResult::error(format!("File search failed: {error}")),
+        let run_stop = self.run_stop.clone();
+        let search_stop = run_stop.clone();
+        let search = tokio::task::spawn_blocking(move || {
+            super::file_search::search(
+                &fs,
+                &resolved,
+                &pattern,
+                include.as_deref(),
+                search_stop.as_ref(),
+            )
+        });
+        // The thread sees Stop at its next file, page or sheet; the run does
+        // not wait for it.
+        match until_stopped(run_stop.as_deref(), search).await {
+            None => ToolResult::error(super::file_search::STOPPED),
+            Some(Ok(Ok(report))) => {
+                let mut result = ToolResult::ok(report.render(self.documents_via_inspect));
+                result.found_nothing = !report.has_matches();
+                result
+            }
+            Some(Ok(Err(error))) => ToolResult::error(error),
+            Some(Err(error)) => ToolResult::error(format!("File search failed: {error}")),
         }
     }
 
@@ -873,7 +911,7 @@ impl Tool for GrepTool {
         let Some(output) = result
             .output
             .as_deref()
-            .filter(|value| !value.trim().is_empty() && *value != "No matches found")
+            .filter(|value| !result.found_nothing && !value.trim().is_empty())
         else {
             return Vec::new();
         };
@@ -2227,6 +2265,29 @@ fn truncate_chars(input: &str, max_len: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// A search that matched nothing says what it skipped; that text is
+    /// guidance, never evidence. One that matched is evidence.
+    #[tokio::test]
+    async fn a_no_match_search_with_skipped_files_creates_no_evidence() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("report.docx"), b"PK\0").unwrap();
+        std::fs::write(directory.path().join("memo.txt"), "needle\n").unwrap();
+        let tool = GrepTool::new();
+        let input =
+            |pattern: &str| serde_json::json!({ "pattern": pattern, "path": directory.path() });
+
+        let missed = tool.execute(input("absent")).await;
+        assert!(missed.success && missed.found_nothing);
+        assert!(missed.output.as_deref().unwrap().contains("1 unreadable"));
+        assert!(tool
+            .evidence_from_result(&input("absent"), &missed)
+            .is_empty());
+
+        let found = tool.execute(input("needle")).await;
+        assert!(found.success && !found.found_nothing);
+        assert_eq!(tool.evidence_from_result(&input("needle"), &found).len(), 1);
+    }
+
     #[test]
     fn successful_write_permission_alone_is_not_a_change_receipt() {
         struct WriteRisk;

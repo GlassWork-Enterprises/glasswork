@@ -2,7 +2,7 @@
 //! (bash rules + trust policy + sandbox, as production wires them) stop
 //! the action before it runs?
 //!
-//! Default, AcceptEdits, Auto and Bypass all require raw-execution consent.
+//! Default, AcceptEdits and Auto all require raw-execution consent.
 //! Explicit denials remain live. The negative control deliberately returns
 //! Allowed without running the gate; Auto is no longer an unsafe stand-in.
 

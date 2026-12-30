@@ -170,11 +170,6 @@ pub enum AccountMode {
 #[serde(rename_all = "camelCase")]
 pub struct AgentSettings {
     pub auto_rubber_duck: bool,
-    /// Default permission mode applied to every agent run unless the
-    /// surface overrides per-call. See `agent::types::PermissionMode`
-    /// for what each mode does. None means Default mode.
-    #[serde(default)]
-    pub permission_mode: Option<crate::agent::types::PermissionMode>,
     /// Allowance for each new conversation; followups share its durable
     /// balance. None leaves new conversations unbudgeted, without erasing
     /// an existing allowance or changing previously configured dollars.
@@ -194,10 +189,11 @@ pub struct AgentSettings {
     pub context_compaction: bool,
     /// The Glass Box auto ↔ ask switch (master plan SL1). OFF (default):
     /// Workroom and Workbench runs launch in `auto` permission mode —
-    /// promptless (ledger writes, connector calls, and risky shell all
-    /// auto-allow; product decision, 2026-08-12) with the run ledger and per-op
-    /// undo as the contract, while hard denials, the trust audit, and
-    /// the workbook-scope prompt-injection guard stay live. ON: runs
+    /// bounded-tool approvals auto-allow (product decision, 2026-08-12),
+    /// while every shell command and Python script still requires
+    /// approval of that exact call, as do connector calls that may send
+    /// or change something. Hard denials, the trust audit, and the
+    /// workbook-scope prompt-injection guard stay live. ON: runs
     /// launch in default permission mode, where the per-tool
     /// `TrustPolicy` defaults govern (`security/trust.rs`) — ledger
     /// writes, connector calls, risky shell commands, and destructive
@@ -211,7 +207,6 @@ impl Default for AgentSettings {
     fn default() -> Self {
         Self {
             auto_rubber_duck: false,
-            permission_mode: None,
             max_budget_usd: None,
             bash_allowlist: Vec::new(),
             context_compaction: true,
@@ -495,6 +490,18 @@ mod tests {
             .remove("keepWorkingWhenClosed");
         let older: AppSettings = serde_json::from_value(value).unwrap();
         assert!(older.keep_working_when_closed);
+    }
+
+    #[test]
+    fn legacy_agent_permission_mode_is_ignored_and_dropped() {
+        let mut value = serde_json::to_value(AppSettings::default()).expect("serialize settings");
+        value["agent"]["permissionMode"] = serde_json::json!("bypass");
+
+        let settings: AppSettings =
+            serde_json::from_value(value).expect("legacy settings deserialize");
+        let saved = serde_json::to_value(settings).expect("settings serialize");
+
+        assert!(saved["agent"].get("permissionMode").is_none());
     }
 
     #[test]

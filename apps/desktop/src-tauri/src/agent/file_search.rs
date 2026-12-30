@@ -3,30 +3,63 @@
 //! File search is an agent capability, not a thin wrapper around a Unix
 //! executable. Keeping traversal, matching, limits, and output here gives the
 //! `search` facade the same contract on Windows, macOS, and Linux.
+//!
+//! Plain text is searched before documents: opening a Word file or a PDF
+//! costs far more than reading source code, and a search that fills
+//! `MAX_MATCHES` from plain text never pays it.
 
+use crate::document_extract::{searchable_text, SearchTextError, SearchableFormat, SearchableText};
 use crate::security::sandbox::SandboxedFs;
 use regex::Regex;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 const MAX_MATCHES: usize = 50;
 const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
+/// Word, Excel, PowerPoint and PDF files carry images and packaging beside
+/// their text, so they get a larger limit than plain text.
+const MAX_DOCUMENT_BYTES: u64 = 32 * 1024 * 1024;
 /// Dependency, environment, build and cache trees, skipped by name at any
 /// depth. The walk sorts every path and stops at `MAX_MATCHES`, so a tree
 /// like these that sorts early fills the cap before the project's code.
-const SKIPPED_DIRECTORIES: [&str; 13] = [
+const SKIPPED_DIRECTORIES: [&str; 9] = [
     ".git",
     ".hg",
     ".svn",
     "node_modules",
-    "target",
-    "dist",
-    "build",
     ".glasswork_python",
     ".venv",
     "venv",
     ".next",
     ".pnpm-store",
-    "coverage",
+];
+
+/// Build output, but also ordinary folder names ("target" companies, a
+/// "build" plan). Skipped only where [`is_build_output`] finds a code project.
+const BUILD_DIRECTORIES: [&str; 4] = ["target", "build", "dist", "coverage"];
+
+/// Project files that, beside a [`BUILD_DIRECTORIES`] folder, mean a build
+/// tool made it.
+const PROJECT_FILES: [&str; 16] = [
+    "Cargo.toml",
+    "package.json",
+    "pyproject.toml",
+    "setup.py",
+    "go.mod",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "build.sbt",
+    "CMakeLists.txt",
+    "Makefile",
+    "meson.build",
+    "composer.json",
+    "Gemfile",
+    "pubspec.yaml",
+    "deno.json",
 ];
 
 /// Directories skipped only under a named parent: `(parent, child)`.
@@ -36,7 +69,212 @@ const SKIPPED_DIRECTORIES: [&str; 13] = [
 /// should still reach.
 const SKIPPED_NESTED_DIRECTORIES: [(&str, &str); 1] = [(".claude", "worktrees")];
 
-/// Search `root` for `pattern`, returning matching lines.
+/// How many skipped, and how many partly searched, files the summary names,
+/// so the agent can open them.
+const MAX_NAMED_FILES: usize = 5;
+
+/// Why a file the caller may read was not searched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum SkippedKind {
+    Word,
+    Excel,
+    PowerPoint,
+    /// A PDF of page images. Reading it takes OCR, which a search never runs.
+    ScannedPdf,
+    OtherBinary,
+    TooLarge,
+    Unreadable,
+    Link,
+}
+
+impl SkippedKind {
+    /// The kind of a binary file no extractor here searches. For the Office
+    /// kinds that is the older or rarer formats, such as `.doc` and `.xlsb`.
+    fn of_binary(path: &Path) -> Self {
+        let extension = path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match extension.as_str() {
+            "doc" | "docx" | "docm" | "dot" | "dotx" | "dotm" => Self::Word,
+            "xls" | "xlsx" | "xlsm" | "xlsb" | "xltx" | "xltm" => Self::Excel,
+            "ppt" | "pptx" | "pptm" | "pot" | "potx" | "potm" | "ppsx" => Self::PowerPoint,
+            _ => Self::OtherBinary,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Word => "Word (not .docx)",
+            Self::Excel => "Excel (not .xlsx or .xlsm)",
+            Self::PowerPoint => "PowerPoint (not .pptx)",
+            Self::ScannedPdf => "scanned PDF",
+            Self::OtherBinary => "other binary",
+            Self::TooLarge => "too large",
+            Self::Unreadable => "unreadable",
+            Self::Link => "links (not followed)",
+        }
+    }
+
+    /// Whether the summary names the file: only kinds `inspect` can open.
+    fn is_named(self) -> bool {
+        !matches!(self, Self::OtherBinary | Self::Unreadable | Self::Link)
+    }
+}
+
+/// What one search did not look at. A file the sandbox blocks is never
+/// counted or named here: only `protected` records that one was met.
+#[derive(Debug, Default)]
+struct Skipped {
+    files: BTreeMap<SkippedKind, usize>,
+    named: Vec<PathBuf>,
+    /// Files searched in part: what was left out of each.
+    partial: Vec<String>,
+    partial_count: usize,
+    folders: BTreeMap<String, usize>,
+    unreadable_folders: usize,
+    protected: bool,
+}
+
+impl Skipped {
+    fn file(&mut self, kind: SkippedKind, path: &Path) {
+        *self.files.entry(kind).or_default() += 1;
+        if kind.is_named() && self.named.len() < MAX_NAMED_FILES {
+            self.named.push(path.to_path_buf());
+        }
+    }
+
+    fn part_of(&mut self, path: &Path, text: &SearchableText) {
+        if text.gaps.is_empty() {
+            return;
+        }
+        self.partial_count += 1;
+        if self.partial.len() < MAX_NAMED_FILES {
+            self.partial
+                .push(format!("{} ({})", path.display(), text.gaps.join("; ")));
+        }
+    }
+
+    /// The bracketed line for files searched in part.
+    fn partial_summary(&self) -> Option<String> {
+        if self.partial.is_empty() {
+            return None;
+        }
+        let mut summary = format!("[only partly searched: {}", self.partial.join(", "));
+        if self.partial_count > self.partial.len() {
+            summary.push_str(&format!(
+                " and {} more",
+                self.partial_count - self.partial.len()
+            ));
+        }
+        summary.push(']');
+        Some(summary)
+    }
+
+    /// The bracketed line for files and folders not searched, or `None` when nothing was skipped.
+    fn summary(&self, documents_via_inspect: bool) -> Option<String> {
+        let mut parts = Vec::new();
+        if !self.files.is_empty() {
+            let counts: Vec<String> = self
+                .files
+                .iter()
+                .map(|(kind, count)| format!("{count} {}", kind.label()))
+                .collect();
+            parts.push(format!("files: {}", counts.join(", ")));
+        }
+        if !self.folders.is_empty() {
+            let names: Vec<String> = self
+                .folders
+                .iter()
+                .map(|(name, count)| match count {
+                    1 => name.clone(),
+                    _ => format!("{name} ({count})"),
+                })
+                .collect();
+            parts.push(format!("folders: {}", names.join(", ")));
+        }
+        if self.unreadable_folders > 0 {
+            parts.push(format!("unreadable folders: {}", self.unreadable_folders));
+        }
+        if parts.is_empty() {
+            return None;
+        }
+        let mut summary = format!("[not searched: {}.", parts.join("; "));
+        if !self.named.is_empty() {
+            let named_kinds: usize = self
+                .files
+                .iter()
+                .filter(|(kind, _)| kind.is_named())
+                .map(|(_, count)| count)
+                .sum();
+            let names: Vec<String> = self
+                .named
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect();
+            // `inspect` refuses a DOCX and redirects to `open_docx`; saying so
+            // here saves the agent that turn.
+            summary.push_str(if !documents_via_inspect {
+                " This mode's inspect opens text files only. Skipped: "
+            } else if self.files.contains_key(&SkippedKind::Word) {
+                " Open these with inspect (Word: open_docx): "
+            } else {
+                " Open these with inspect: "
+            });
+            summary.push_str(&names.join(", "));
+            if named_kinds > names.len() {
+                summary.push_str(&format!(" and {} more", named_kinds - names.len()));
+            }
+            summary.push('.');
+        }
+        summary.push(']');
+        Some(summary)
+    }
+}
+
+/// What a search found and what it did not look at. Callers decide what
+/// counts as evidence from [`has_matches`](Self::has_matches), never from
+/// the rendered text.
+#[derive(Debug)]
+pub(crate) struct FileSearchReport {
+    matches: Vec<String>,
+    skipped: Skipped,
+}
+
+impl FileSearchReport {
+    pub(crate) fn has_matches(&self) -> bool {
+        !self.matches.is_empty()
+    }
+
+    /// The text the agent reads. `documents_via_inspect` says whether this
+    /// profile's `inspect` opens documents, so the summary never sends the
+    /// agent to a read its profile refuses.
+    pub(crate) fn render(&self, documents_via_inspect: bool) -> String {
+        let mut lines = self.matches.clone();
+        if self.matches.len() == MAX_MATCHES {
+            lines.push(format!("[showing first {MAX_MATCHES} matches]"));
+        }
+        let summary = self.skipped.summary(documents_via_inspect);
+        let partial = self.skipped.partial_summary();
+        if self.matches.is_empty() {
+            lines.push(if summary.is_some() || partial.is_some() || self.skipped.protected {
+                "No matches found in the files searched. Some files were not searched, so the text may still exist.".to_string()
+            } else {
+                "No matches found".to_string()
+            });
+            if self.skipped.protected {
+                lines.push("[protected files are not searched]".to_string());
+            }
+        }
+        lines.extend(partial);
+        lines.extend(summary);
+        lines.join("\n")
+    }
+}
+
+/// Search `root` for `pattern`, returning matching lines and what was
+/// skipped.
 ///
 /// `fs` is the enforcement boundary, not a formality. Every candidate file
 /// is checked before it is opened, so a search rooted at an allowed
@@ -44,12 +282,16 @@ const SKIPPED_NESTED_DIRECTORIES: [(&str, &str); 1] = [(".claude", "worktrees")]
 /// happens to live inside it. This tool previously did no sandbox check at
 /// all and was absent from the gate's path table, which made it the one
 /// read surface that could return `~/.ssh/id_rsa` while `inspect` refused.
+///
+/// `run_stop` is the run's Stop flag, checked before each file and inside
+/// the document extractors.
 pub(crate) fn search(
     fs: &SandboxedFs,
     root: &Path,
     pattern: &str,
     include: Option<&str>,
-) -> Result<String, String> {
+    run_stop: Option<&Arc<AtomicBool>>,
+) -> Result<FileSearchReport, String> {
     fs.authorize_path(root, crate::security::sandbox::FileOperation::List)?;
     if !root.exists() {
         return Err(format!("Search path does not exist: {}", root.display()));
@@ -58,37 +300,34 @@ pub(crate) fn search(
         format!("Invalid search pattern: {error}. File search uses Rust regex; escape literal metacharacters (e.g. foo\\( to find foo().")
     })?;
     let include_matcher = include.map(glob_regex).transpose()?;
-    let mut files = collect_files(root)?;
+    let stopped = || run_stop.is_some_and(|flag| flag.load(Ordering::Relaxed));
+    let mut skipped = Skipped::default();
+    let mut files = collect_files(fs, root, include_matcher.as_ref(), &mut skipped, &stopped)?;
     files.sort();
 
     let mut matches = Vec::new();
+    let mut documents = Vec::new();
     for path in files {
+        if stopped() {
+            return Err(STOPPED.to_string());
+        }
         // Skip rather than fail: one protected file inside an allowed tree
         // must not make the whole search useless.
         if !fs.may_read(&path) {
+            skipped.protected = true;
             continue;
         }
-        if include_matcher.as_ref().is_some_and(|include| {
-            !path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| include.is_match(name))
-        }) {
+        if let Some(format) = SearchableFormat::of(&path) {
+            documents.push((path, format));
             continue;
         }
-        let Ok(metadata) = std::fs::metadata(&path) else {
-            continue;
+        let text = match read_plain_text(&path) {
+            Ok(text) => text,
+            Err(kind) => {
+                skipped.file(kind, &path);
+                continue;
+            }
         };
-        if metadata.len() > MAX_FILE_BYTES {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue;
-        };
-        if bytes.contains(&0) {
-            continue;
-        }
-        let text = String::from_utf8_lossy(&bytes);
         for (line_index, line) in text.lines().enumerate() {
             if !matcher.is_match(line) {
                 continue;
@@ -100,22 +339,132 @@ pub(crate) fn search(
                 truncate_line(line)
             ));
             if matches.len() == MAX_MATCHES {
-                return Ok(format!(
-                    "{}\n[showing first {MAX_MATCHES} matches]",
-                    matches.join("\n")
-                ));
+                return Ok(FileSearchReport { matches, skipped });
             }
         }
     }
 
-    if matches.is_empty() {
-        Ok("No matches found".to_string())
-    } else {
-        Ok(matches.join("\n"))
+    for (path, format) in documents {
+        let text = match read_document(&path, format, run_stop) {
+            Ok(text) => text,
+            Err(DocumentSkip::Stopped) => return Err(STOPPED.to_string()),
+            Err(DocumentSkip::Kind(kind)) => {
+                skipped.file(kind, &path);
+                continue;
+            }
+        };
+        skipped.part_of(&path, &text);
+        let room = MAX_MATCHES - matches.len();
+        matches.extend(
+            document_matches(&text, &matcher)
+                .take(room)
+                .map(|(location, line)| {
+                    format!("{} [{location}]: {}", path.display(), truncate_line(&line))
+                }),
+        );
+        if matches.len() == MAX_MATCHES {
+            break;
+        }
     }
+    Ok(FileSearchReport { matches, skipped })
 }
 
-fn collect_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) const STOPPED: &str = "File search stopped before it finished.";
+
+enum DocumentSkip {
+    Kind(SkippedKind),
+    Stopped,
+}
+
+/// A document's text, or why it was not searched. The caller has checked
+/// `may_read`, so the cache is never asked about a blocked file.
+fn read_document(
+    path: &Path,
+    format: SearchableFormat,
+    run_stop: Option<&Arc<AtomicBool>>,
+) -> Result<Arc<SearchableText>, DocumentSkip> {
+    let metadata =
+        std::fs::metadata(path).map_err(|_| DocumentSkip::Kind(SkippedKind::Unreadable))?;
+    if metadata.len() > MAX_DOCUMENT_BYTES {
+        return Err(DocumentSkip::Kind(SkippedKind::TooLarge));
+    }
+    searchable_text(path, format, &metadata, run_stop).map_err(|error| match error {
+        SearchTextError::NoTextLayer => DocumentSkip::Kind(SkippedKind::ScannedPdf),
+        SearchTextError::Unreadable => DocumentSkip::Kind(SkippedKind::Unreadable),
+        SearchTextError::Stopped => DocumentSkip::Stopped,
+    })
+}
+
+/// Matching lines and where each is. A PDF breaks lines where the page
+/// wraps, so a phrase that runs from one line into the next is matched too.
+fn document_matches<'a>(
+    text: &'a SearchableText,
+    matcher: &'a Regex,
+) -> impl Iterator<Item = (String, Cow<'a, str>)> {
+    text.lines.iter().enumerate().filter_map(|(index, line)| {
+        if matcher.is_match(&line.text) {
+            return Some((line.location.to_string(), Cow::Borrowed(line.text.as_str())));
+        }
+        let next = text
+            .lines
+            .get(index + 1)
+            .filter(|next| text.lines_wrap && next.location == line.location)?;
+        let joined = format!("{} {}", line.text, next.text);
+        // The next line reports its own matches.
+        (matcher.is_match(&joined) && !matcher.is_match(&next.text))
+            .then(|| (line.location.to_string(), Cow::Owned(joined)))
+    })
+}
+
+/// A plain-text file's content, or why it cannot be searched as text.
+fn read_plain_text(path: &Path) -> Result<String, SkippedKind> {
+    let metadata = std::fs::metadata(path).map_err(|_| SkippedKind::Unreadable)?;
+    if metadata.len() > MAX_FILE_BYTES {
+        return Err(SkippedKind::TooLarge);
+    }
+    let bytes = std::fs::read(path).map_err(|_| SkippedKind::Unreadable)?;
+    if let Some(text) = decode_utf16(&bytes) {
+        return Ok(text);
+    }
+    if bytes.contains(&0) {
+        return Err(SkippedKind::of_binary(path));
+    }
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
+}
+
+/// UTF-16 text that says so with a byte order mark. UTF-32 opens with the
+/// same two bytes and then two NULs, which no UTF-16 text file does.
+fn decode_utf16(bytes: &[u8]) -> Option<String> {
+    let (encoding, mark) = encoding_rs::Encoding::for_bom(bytes)?;
+    if encoding == encoding_rs::UTF_8 || bytes[mark..].starts_with(&[0, 0]) {
+        return None;
+    }
+    Some(encoding.decode_with_bom_removal(bytes).0.into_owned())
+}
+
+/// Finder's folder settings and Office's `~$` lock files are not content.
+fn is_system_file(name: &str) -> bool {
+    name == ".DS_Store" || name.starts_with("~$")
+}
+
+fn name_matches(include: Option<&Regex>, path: &Path) -> bool {
+    include.is_none_or(|include| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| include.is_match(name))
+    })
+}
+
+/// Every file under `root` that `include` admits. Links and folders that
+/// are not entered go into `skipped`, unless the sandbox blocks them.
+fn collect_files(
+    fs: &SandboxedFs,
+    root: &Path,
+    include: Option<&Regex>,
+    skipped: &mut Skipped,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Vec<PathBuf>, String> {
     // Unreadable entries below the root are skipped, but a root that cannot
     // be read at all would otherwise answer "No matches found".
     if root.is_file() {
@@ -126,7 +475,11 @@ fn collect_files(root: &Path) -> Result<Vec<PathBuf>, String> {
                 crate::utils::describe_read_error(&error)
             )
         })?;
-        return Ok(vec![root.to_path_buf()]);
+        return Ok(if name_matches(include, root) {
+            vec![root.to_path_buf()]
+        } else {
+            Vec::new()
+        });
     }
     if !root.is_dir() {
         return Err(format!(
@@ -138,6 +491,9 @@ fn collect_files(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     let mut directories = vec![root.to_path_buf()];
     while let Some(directory) = directories.pop() {
+        if stopped() {
+            return Err(STOPPED.to_string());
+        }
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(error) if directory == root => {
@@ -147,7 +503,14 @@ fn collect_files(root: &Path) -> Result<Vec<PathBuf>, String> {
                     crate::utils::describe_read_error(&error)
                 ))
             }
-            Err(_) => continue,
+            Err(_) => {
+                if fs.may_read(&directory) {
+                    skipped.unreadable_folders += 1;
+                } else {
+                    skipped.protected = true;
+                }
+                continue;
+            }
         };
         for entry in entries.flatten() {
             let path = entry.path();
@@ -155,14 +518,31 @@ fn collect_files(root: &Path) -> Result<Vec<PathBuf>, String> {
                 continue;
             };
             if file_type.is_symlink() {
+                // A link to a folder could hold a match under any name.
+                if name_matches(include, &path) || path.is_dir() {
+                    if fs.may_read(&path) {
+                        skipped.file(SkippedKind::Link, &path);
+                    } else {
+                        skipped.protected = true;
+                    }
+                }
                 continue;
             }
             if file_type.is_dir() {
                 if is_skipped_directory(&directory, &entry.file_name()) {
+                    if fs.may_read(&path) {
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        *skipped.folders.entry(name).or_default() += 1;
+                    } else {
+                        skipped.protected = true;
+                    }
                     continue;
                 }
                 directories.push(path);
-            } else if file_type.is_file() {
+            } else if file_type.is_file()
+                && name_matches(include, &path)
+                && !is_system_file(&entry.file_name().to_string_lossy())
+            {
                 files.push(path);
             }
         }
@@ -175,6 +555,7 @@ fn is_skipped_directory(parent: &Path, name: &std::ffi::OsStr) -> bool {
         return false;
     };
     SKIPPED_DIRECTORIES.contains(&name)
+        || (BUILD_DIRECTORIES.contains(&name) && is_build_output(parent, name))
         || SKIPPED_NESTED_DIRECTORIES
             .iter()
             .any(|(skipped_parent, child)| {
@@ -183,6 +564,14 @@ fn is_skipped_directory(parent: &Path, name: &std::ffi::OsStr) -> bool {
                         .file_name()
                         .is_some_and(|parent| parent == std::ffi::OsStr::new(skipped_parent))
             })
+}
+
+/// Whether a folder with a build-output name belongs to a code project: a
+/// project file sits beside it, or a build tool tagged it as a cache
+/// (Cargo writes `CACHEDIR.TAG`, wherever its target folder is).
+fn is_build_output(parent: &Path, name: &str) -> bool {
+    PROJECT_FILES.iter().any(|file| parent.join(file).is_file())
+        || parent.join(name).join("CACHEDIR.TAG").is_file()
 }
 
 /// A file-name glob: `*`, `?` and `{a,b}` alternation (`*.{ts,tsx}`, the
@@ -227,6 +616,129 @@ fn truncate_line(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn search(
+        fs: &SandboxedFs,
+        root: &Path,
+        pattern: &str,
+        include: Option<&str>,
+    ) -> Result<String, String> {
+        super::search(fs, root, pattern, include, None).map(|report| report.render(true))
+    }
+
+    fn search_all(root: &Path, pattern: &str) -> String {
+        search(&SandboxedFs::unrestricted(), root, pattern, None).expect("search succeeds")
+    }
+
+    /// Skipped files are counted by kind and named, with matches or without.
+    #[test]
+    fn skipped_files_and_folders_are_reported() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let root = directory.path();
+        for name in ["a.doc", "b.docm", "model.xls", "deck.ppt", "logo.png"] {
+            std::fs::write(root.join(name), b"PK\0needle").expect("write binary");
+        }
+        std::fs::write(root.join("damaged.docx"), b"PK\0needle").expect("write damaged");
+        std::fs::write(root.join("~$a.docx"), b"\0").expect("write lock file");
+        std::fs::write(root.join(".DS_Store"), b"\0").expect("write finder file");
+        let large = std::fs::File::create(root.join("large.log")).expect("create large");
+        large.set_len(MAX_FILE_BYTES + 1).expect("size large");
+        std::fs::create_dir(root.join("node_modules")).expect("create folder");
+
+        let none = search_all(root, "absent");
+        assert!(
+            none.starts_with("No matches found in the files searched."),
+            "{none}"
+        );
+        let counts = "[not searched: files: 2 Word (not .docx), 1 Excel (not .xlsx or .xlsm), \
+                      1 PowerPoint (not .pptx), 1 other binary, 1 too large, 1 unreadable; \
+                      folders: node_modules.";
+        assert!(none.contains(counts), "{none}");
+        assert!(
+            none.contains("Open these with inspect (Word: open_docx): "),
+            "{none}"
+        );
+        assert!(none.contains("a.doc, "), "{none}");
+        assert!(!none.contains("damaged.docx"), "{none}");
+
+        std::fs::write(root.join("memo.txt"), "needle\n").expect("write memo");
+        let found = search_all(root, "needle");
+        assert!(found.contains("memo.txt:1:needle"), "{found}");
+        assert!(found.contains(counts), "{found}");
+    }
+
+    /// Code's inspect opens no documents, so its summary must not say so.
+    #[test]
+    fn the_summary_follows_what_the_profiles_inspect_opens() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        std::fs::write(directory.path().join("a.doc"), b"PK\0").expect("write doc");
+        let report = super::search(
+            &SandboxedFs::unrestricted(),
+            directory.path(),
+            "absent",
+            None,
+            None,
+        )
+        .expect("search succeeds");
+        assert!(!report.has_matches());
+        let output = report.render(false);
+        assert!(!output.contains("Open these with"), "{output}");
+        assert!(output.contains("a.doc"), "{output}");
+    }
+
+    #[test]
+    fn an_include_glob_limits_the_counts() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        for name in ["a.doc", "logo.png"] {
+            std::fs::write(directory.path().join(name), b"PK\0").expect("write binary");
+        }
+        let run = |include| {
+            search(
+                &SandboxedFs::unrestricted(),
+                directory.path(),
+                "absent",
+                Some(include),
+            )
+            .expect("search succeeds")
+        };
+        assert_eq!(run("*.rs"), "No matches found");
+        let output = run("*.doc");
+        assert!(output.contains("files: 1 Word (not .docx)."), "{output}");
+    }
+
+    /// A blocked file is never named or counted: the result says only that
+    /// protected files are not searched.
+    #[test]
+    fn a_blocked_file_is_never_named_or_counted() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let blocked = directory.path().join("id_rsa");
+        std::fs::write(&blocked, b"needle\0").expect("write key");
+        assert!(!SandboxedFs::unrestricted().may_read(&blocked));
+
+        let output = search_all(directory.path(), "needle");
+        assert!(!output.contains("id_rsa"), "{output}");
+        assert!(!output.contains("not searched: "), "{output}");
+        assert!(
+            output.ends_with("[protected files are not searched]"),
+            "{output}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_files_and_links_are_counted() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().expect("tempdir");
+        let locked = directory.path().join("locked.txt");
+        std::fs::write(&locked, "needle\n").expect("write locked");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("lock");
+        std::os::unix::fs::symlink(&locked, directory.path().join("link.txt")).expect("link");
+        let output = search_all(directory.path(), "needle");
+        assert!(
+            output.contains("files: 1 unreadable, 1 links (not followed)."),
+            "{output}"
+        );
+    }
 
     /// A root the walk cannot list is an error the agent can act on, not
     /// "No matches found"; macOS answers a privacy-blocked folder this way.
@@ -343,6 +855,9 @@ mod tests {
             ".next/server/page.js",
             ".pnpm-store/v3/index.js",
             "coverage/index.html",
+            "target/debug/build.rs",
+            "dist/index.js",
+            "build/index.js",
             ".claude/worktrees/lane/src/main.ts",
         ] {
             write(skipped);
@@ -350,6 +865,7 @@ mod tests {
         write(".claude/commands/review.md");
         write("src/main.ts");
         write("worktrees/notes.md");
+        std::fs::write(directory.path().join("package.json"), "{}").expect("write manifest");
 
         let output = search(
             &SandboxedFs::unrestricted(),
@@ -358,8 +874,10 @@ mod tests {
             None,
         )
         .unwrap();
+        assert!(output.contains(".venv"), "{output}");
         let found: Vec<&str> = output
             .lines()
+            .filter(|line| !line.starts_with("[not searched: "))
             .map(|line| line.trim_end_matches(":1:needle"))
             .collect();
         let suffixes = ["review.md", "main.ts", "notes.md"];
@@ -375,6 +893,37 @@ mod tests {
         assert!(shown(&[".claude", "commands", "review.md"]), "{output}");
     }
 
+    /// "target", "build", "dist" and "coverage" are ordinary folder names
+    /// until something says a build tool made them.
+    #[test]
+    fn build_folder_names_are_skipped_only_in_a_code_project() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let write = |relative: &str, text: &str| {
+            let path = directory.path().join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create parent");
+            std::fs::write(path, text).expect("write file");
+        };
+        for name in BUILD_DIRECTORIES {
+            write(&format!("deals/{name}/memo.txt"), "needle\n");
+        }
+        write("crate/Cargo.toml", "[package]\n");
+        write("crate/target/debug/output.txt", "needle\n");
+        // A shared Cargo target folder has no manifest beside it.
+        write(
+            "shared/target/CACHEDIR.TAG",
+            "Signature: 8a477f597d28d172\n",
+        );
+        write("shared/target/output.txt", "needle\n");
+
+        let output = search_all(directory.path(), "needle");
+        for name in BUILD_DIRECTORIES {
+            let memo: PathBuf = ["deals", name, "memo.txt"].iter().collect();
+            assert!(output.contains(&memo.display().to_string()), "{output}");
+        }
+        assert!(!output.contains("output.txt"), "{output}");
+        assert!(output.contains("folders: target (2)."), "{output}");
+    }
+
     #[test]
     fn skips_binary_and_dependency_directories() {
         let directory = tempfile::tempdir().expect("tempdir");
@@ -385,14 +934,10 @@ mod tests {
         std::fs::write(dependencies.join("index.js"), "needle").expect("write dependency");
 
         assert_eq!(
-            search(
-                &SandboxedFs::unrestricted(),
-                directory.path(),
-                "needle",
-                None
-            )
-            .unwrap(),
-            "No matches found"
+            search_all(directory.path(), "needle"),
+            "No matches found in the files searched. Some files were not searched, so the \
+             text may still exist.\n\
+             [not searched: files: 1 other binary; folders: node_modules.]"
         );
     }
 }

@@ -15,7 +15,7 @@ Before a tool call runs, GlassWork sorts it into one of three outcomes:
 
 ### Asks first
 
-Every shell command and Python script requires approval for that exact call in Default, AcceptEdits, Auto and Bypass, including reads, builds and tests. DontAsk refuses raw execution; Plan does not expose it. Tool-name grants and command allowlists cannot skip this requirement.
+Every shell command and Python script requires approval for that exact call in Default, AcceptEdits and Auto, including reads, builds and tests. DontAsk refuses raw execution; Plan does not expose it. Tool-name grants and command allowlists cannot skip this requirement.
 
 In Code mode the agent can also start a program that keeps running, such as a preview server. Starting one asks exactly as running a command does, and the card adds "This keeps running until you stop it." Checking or stopping a program does not ask: neither runs a new command, each reaches only programs started in the same thread, and GlassWork refuses either one if the call carries a command.
 
