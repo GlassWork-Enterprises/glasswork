@@ -252,7 +252,7 @@ test.describe('Workbench chat agent run', () => {
           return (
             args.sessionId === 'workmate-run:workbench-spreadsheet-e2e' &&
             // Ask position leaves the mode unset entirely — neither the
-            // legacy bypass nor the promptless auto mode.
+            // the promptless auto mode.
             args.config?.permissionMode == null
           );
         });

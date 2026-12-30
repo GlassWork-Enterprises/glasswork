@@ -39,7 +39,6 @@ pub(crate) mod performance;
 #[cfg(test)]
 mod reliability_tests;
 pub(crate) mod render;
-mod script;
 mod session;
 mod text_dates;
 mod xlsx_chart;
@@ -71,7 +70,7 @@ pub use export::{
 pub use file_import::capture_legacy_formula_caches;
 pub(crate) use file_import::{import_spreadsheet_file_streaming, SpreadsheetFileImportRequest};
 pub(crate) use package_budget::{open_calamine_bytes, open_calamine_workbook};
-pub use script::{run_script, ScriptRunOutcome};
+pub(crate) use session::supports_eager_calculation;
 pub use session::{evict_session, warm_session};
 pub(crate) use xlsx_import::{
     plan_xlsx_stream, read_xlsx_import_metadata_with_progress, read_xlsx_number_format_maps,
@@ -80,10 +79,7 @@ pub(crate) use xlsx_import::{
 pub use xlsx_recovery::host::{recover_workbook_copy_to_new_path, WorkbookRecoveryReceipt};
 pub use xlsx_surgery::{export_model_with_surgery, KeptAnchor, KeptAnchorWarning};
 
-/// Emitted once after every apply/undo/redo batch.
-pub const CELLS_UPDATED_EVENT: &str = "spreadsheet_model:cells_updated";
-
-/// Wire payload for `CELLS_UPDATED_EVENT`:
+/// Wire payload for the host's `spreadsheet_model:cells_updated` event:
 /// `{modelId, actor, sequence, refetch, sheets: [{sheetName, cells: [{r, c, v, f?}]}],
 /// sheetNames: [..], columnWidths: [{sheetName, col, width}],
 /// rowHeights: [{sheetName, row, height}], charts?: [..]}`. `sheetNames` is
@@ -120,60 +116,4 @@ pub fn cells_updated_payload(outcome: &SpreadsheetApplyOutcome) -> serde_json::V
         payload["assertions"] = serde_json::json!(outcome.assertions);
     }
     payload
-}
-
-/// Emits `spreadsheet_model:cells_updated` for a completed batch. Same
-/// AppHandle-backed pattern as `agent::tauri_approval::AppHandleEmitter`;
-/// payload construction stays testable via `cells_updated_payload`.
-pub fn emit_cells_updated(app: &tauri::AppHandle, outcome: &SpreadsheetApplyOutcome) {
-    emit_model_update(app, outcome, false);
-}
-
-/// A historical restore can move the served sequence backwards. Name this
-/// transition explicitly so a delayed ordinary event cannot reset a view.
-pub fn emit_model_restored(app: &tauri::AppHandle, outcome: &SpreadsheetApplyOutcome) {
-    emit_model_update(app, outcome, true);
-}
-
-fn emit_model_update(app: &tauri::AppHandle, outcome: &SpreadsheetApplyOutcome, restored: bool) {
-    use tauri::Emitter;
-    let mut payload = cells_updated_payload(outcome);
-    if restored {
-        payload["revisionReset"] = serde_json::json!(true);
-    }
-    if let Err(error) = app.emit(CELLS_UPDATED_EVENT, payload) {
-        tracing::warn!(target: "spreadsheet", "emit({CELLS_UPDATED_EVENT}) failed: {error}");
-    }
-}
-
-/// Emits the hydration-reconcile event stashed on a model's session, if
-/// any. Commands that obtained a session call this BEFORE emitting their
-/// own batch event so the grid sees the reconciled base state first.
-pub fn emit_pending_reconcile(app: &tauri::AppHandle, model_id: &str) {
-    if let Some(outcome) = take_pending_reconcile(model_id) {
-        emit_cells_updated(app, &outcome);
-    }
-}
-
-/// Eagerly hydrate an eligible model's engine session (reconciling a stale
-/// projection) and emit the reconcile event, if any. Large models remain
-/// cold but prepare their compact dependency proof here, allowing independent
-/// values/formulas to stay projection-backed without a first-edit scan.
-pub fn warm_session_and_emit(app: &tauri::AppHandle, model_id: &str) -> Result<(), String> {
-    if !session::supports_eager_calculation(model_id).map_err(|error| error.to_string())? {
-        // This command is already dispatched on a background worker by the
-        // grid. Build only the compact precedent proof now, so the first
-        // constant or independent helper formula does not pay the scan.
-        warm_projection_dependencies(model_id).map_err(|error| error.to_string())?;
-        tracing::info!(
-            target: "spreadsheet",
-            "prepared large model {model_id} for projection-backed edits; full calculation session remains cold"
-        );
-        return Ok(());
-    }
-    let reconcile = warm_session(model_id).map_err(|error| error.to_string())?;
-    if let Some(outcome) = reconcile {
-        emit_cells_updated(app, &outcome);
-    }
-    Ok(())
 }

@@ -9,8 +9,8 @@
 //!
 //! - every crate module and host crate the substrate reaches is listed, and a
 //!   new one fails;
-//! - the host layers it already touches (agent tools, Tauri) stay confined to
-//!   the one file that touches them today;
+//! - a host layer the engine touches stays confined to the one file that
+//!   touches it (none today: `src/glass_sheet/` holds that wiring);
 //! - every `static` in the substrate and its storage adapter is listed.
 //!
 //! Each list is compared for EQUALITY, so removing a dependency fails too
@@ -42,24 +42,19 @@ const HOST_CRATES: [&str; 5] = ["tauri", "tokio", "rusqlite", "duckdb", "reqwest
 /// Everything outside the substrate that `src/spreadsheet/` production code
 /// reaches today. Delete an entry when its last use goes; never add one
 /// without a decision that the engine should depend on that layer.
-const ENGINE_DEPENDENCIES: [&str; 9] = [
-    "agent",        // script.rs runs Python through the agent's tool
+const ENGINE_DEPENDENCIES: [&str; 6] = [
     "calc",         // the calculation engine adapter (IronCalc)
     "chart_render", // chart rasterizing for previews
     "duckdb",       // the GlassWork store adapter's connection type
     "ooxml",        // format-neutral OOXML ZIP and XML helpers
     "storage",      // the model ledger and DuckDB projection
-    "tauri",        // event emitters in mod.rs
-    "tokio",        // script.rs moves blocking dumps off the runtime
     "utils",        // temp files and read-error wording
 ];
 
 /// Host layers the engine touches in exactly one file. A second file fails.
-const CONFINED_DEPENDENCIES: [(&str, &str); 3] = [
-    ("agent", "src/spreadsheet/script.rs"),
-    ("tauri", "src/spreadsheet/mod.rs"),
-    ("tokio", "src/spreadsheet/script.rs"),
-];
+/// Empty since the script runner and the window events moved to
+/// `src/glass_sheet/`; `ENGINE_DEPENDENCIES` refuses their return anywhere.
+const CONFINED_DEPENDENCIES: [(&str, &str); 0] = [];
 
 /// Every production `static` in the substrate and in the storage adapter it
 /// stands on (`src/storage/spreadsheet_*.rs`), as `file::NAME`.
@@ -455,7 +450,7 @@ fn reader_sees_host_crates_and_super_paths_that_leave_the_substrate() {
     assert_eq!(
         reach(
             "use super::super::agent::Tool;",
-            "src/spreadsheet/script.rs"
+            "src/spreadsheet/session.rs"
         ),
         ["agent"]
     );
@@ -465,8 +460,8 @@ fn reader_sees_host_crates_and_super_paths_that_leave_the_substrate() {
         "src/spreadsheet/render/paint.rs"
     )
     .is_empty());
-    assert!(reach("use super::apply::undo;", "src/spreadsheet/script.rs").is_empty());
-    assert!(reach("crate::spreadsheet::ops::A1", "src/spreadsheet/script.rs").is_empty());
+    assert!(reach("use super::apply::undo;", "src/spreadsheet/session.rs").is_empty());
+    assert!(reach("crate::spreadsheet::ops::A1", "src/spreadsheet/session.rs").is_empty());
     // Not the `tauri` crate, and not a `crate::` path.
     assert!(reach(
         "let my_tauri_handle = mycrate::thing();",
