@@ -440,7 +440,7 @@ mod tests {
         let source = temp.path().join("script.xlsx");
         fixture(&source, true, Some("true"));
         let model = legacy(&temp.path().join("models"), Some(&source), None);
-        let error = crate::spreadsheet::run_script(
+        let error = crate::glass_sheet::run_script(
             &model,
             Some("Model"),
             "raise AssertionError('must not execute')",
