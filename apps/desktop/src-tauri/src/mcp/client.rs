@@ -112,10 +112,9 @@ impl McpClient {
             .map_err(|e| format!("Could not parse connector command: {e}"))?;
         let (program, args) = words.split_first().ok_or("Connector command is empty")?;
         let mut command = crate::background_process::tokio_command(program);
-        crate::background_process::inherit_only_basic_env(&mut command);
+        crate::background_process::inherit_only_basic_env(&mut command, env);
         let mut child = command
             .args(args)
-            .envs(env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             // Stderr is the server's log channel; keep it out of the
