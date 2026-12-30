@@ -7689,22 +7689,20 @@ mod tests {
             PermissionMode::AcceptEdits,
         )
         .expect("Code states its AcceptEdits approvals");
-        for mode in [PermissionMode::Auto] {
-            let prompt = SimpleLoop::builder_for_test()
-                .llm(Arc::new(ScriptedChatClient::new(Vec::new())) as Arc<dyn ChatClient>)
-                .config(AgentConfig {
-                    profile: Some(AgentRunProfile::Code),
-                    permission_mode: Some(mode),
-                    working_directory: Some("/tmp/project".to_string()),
-                    ..AgentConfig::default()
-                })
-                .profile(AgentRunProfile::Code)
-                .session_id("code-prompt".to_string())
-                .build()
-                .expect("loop should build")
-                .build_system_prompt();
-            assert!(prompt.contains(accept_edits), "{mode:?}");
-        }
+        let prompt = SimpleLoop::builder_for_test()
+            .llm(Arc::new(ScriptedChatClient::new(Vec::new())) as Arc<dyn ChatClient>)
+            .config(AgentConfig {
+                profile: Some(AgentRunProfile::Code),
+                permission_mode: Some(PermissionMode::Auto),
+                working_directory: Some("/tmp/project".to_string()),
+                ..AgentConfig::default()
+            })
+            .profile(AgentRunProfile::Code)
+            .session_id("code-prompt".to_string())
+            .build()
+            .expect("loop should build")
+            .build_system_prompt();
+        assert!(prompt.contains(accept_edits));
     }
 
     #[test]
