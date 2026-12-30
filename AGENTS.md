@@ -115,7 +115,7 @@ Where two places must agree, a test reads one and checks the other; add a lock w
 
 ## Security Rules
 
-- API keys live in the OS credential vault when available, with encrypted local fallback.
+- Provider keys and connector secrets use only the OS credential vault. Legacy files are migration input only. Surface vault errors and never fall back to file or session storage.
 - Trust policies and audit logs persist in SQLite; load them only after DB initialization.
 - Any command that writes security state (trust policies, API keys, connector secrets) must return an error when persistence fails.
 - Full-access project permission can bypass normal prompts, but destructive behavior still needs explicit code paths, traceability, and clear UI copy.

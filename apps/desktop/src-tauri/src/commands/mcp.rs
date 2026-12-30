@@ -60,15 +60,26 @@ pub struct McpServerUpsertInput {
 fn view(record: mcp_servers::McpServerRecord, manager: &ConnectorManager) -> McpServerView {
     let status = manager.status(&record.id);
     let tools = manager.tools(&record.id).unwrap_or_default();
-    let has_bearer_token = keychain::get_connector_secret(&record.id, SECRET_FIELD_BEARER)
-        .ok()
-        .flatten()
-        .is_some();
-    let has_oauth_client = keychain::get_connector_secret(&record.id, SECRET_FIELD_CLIENT_ID)
-        .ok()
-        .flatten()
-        .is_some();
-    let mut env_keys: Vec<String> = mcp::stdio_env(&record.id).into_keys().collect();
+    let (has_bearer_token, has_oauth_client, mut env_keys, status) = match (
+        keychain::get_connector_secret(&record.id, SECRET_FIELD_BEARER),
+        keychain::get_connector_secret(&record.id, SECRET_FIELD_CLIENT_ID),
+        mcp::stdio_env(&record.id),
+    ) {
+        (Ok(token), Ok(client), Ok(env)) => (
+            token.is_some(),
+            client.is_some(),
+            env.into_keys().collect(),
+            status,
+        ),
+        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => (
+            false,
+            false,
+            Vec::new(),
+            ConnectorStatus::Error {
+                message: e.to_string(),
+            },
+        ),
+    };
     env_keys.sort();
     McpServerView {
         id: record.id,
@@ -223,14 +234,11 @@ pub async fn mcp_server_connect(
     let http = reqwest::Client::new();
     let oauth_config = oauth::OAuthClientConfig {
         client_id: keychain::get_connector_secret(&record.id, SECRET_FIELD_CLIENT_ID)
-            .ok()
-            .flatten(),
+            .map_err(|e| e.to_string())?,
         client_secret: keychain::get_connector_secret(&record.id, mcp::SECRET_FIELD_CLIENT_SECRET)
-            .ok()
-            .flatten(),
+            .map_err(|e| e.to_string())?,
         scope: keychain::get_connector_secret(&record.id, mcp::SECRET_FIELD_SCOPE)
-            .ok()
-            .flatten(),
+            .map_err(|e| e.to_string())?,
     };
     let browser = app.clone();
     // shell().open is deprecated upstream, but it's the browser-open path

@@ -32,7 +32,7 @@ GlassWork protects you with approvals, traces and audit logs, not a sandbox; see
 - Workroom agent modes: Work, Plan, Code, and Grounded Research. Code narrows the run to reading, editing, searching, and running commands in the project. In every mode, each shell command and Python script waits for your approval before it runs.
 - Grounded Research source ingestion, grounded answers, citations, source policies, evidence artifacts, and research-focused UI inside Workroom.
 - Workbench documents: spreadsheets (import, edit, formulas, charts, XLSX and CSV export), Word documents, PDFs and slide decks, each editable by you and by the agent.
-- Device credential storage for API keys where available, with encrypted fallback.
+- Provider keys and connector secrets are saved only in the OS credential vault. Linux requires `secret-tool` and an unlocked Secret Service keyring for credentials.
 - SQLite-backed history, settings, trust policies, audit logs, project state, and Grounded Research data.
 
 ## Installation

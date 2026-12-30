@@ -39,7 +39,7 @@ export function ConnectorsSettings() {
     try {
       setServers(await api.mcpServersList());
     } catch (error) {
-      showError(error instanceof Error ? error : new Error(String(error)), 'Connectors');
+      showError(error instanceof Error ? error : new Error(String(error)), 'Connectors', { force: true });
     } finally {
       setLoading(false);
     }
@@ -55,7 +55,7 @@ export function ConnectorsSettings() {
       await action();
       await refresh();
     } catch (error) {
-      showError(error instanceof Error ? error : new Error(String(error)), 'Connector');
+      showError(error instanceof Error ? error : new Error(String(error)), 'Connector', { force: true });
       await refresh();
     } finally {
       setBusyId(null);
@@ -264,7 +264,7 @@ function AddConnectorForm({ onDone }: { onDone: (saved: boolean) => void }) {
       await api.mcpServerConnect(view.id).catch(() => undefined);
       onDone(true);
     } catch (error) {
-      showError(error instanceof Error ? error : new Error(String(error)), 'Add connector');
+      showError(error instanceof Error ? error : new Error(String(error)), 'Add connector', { force: true });
       setSaving(false);
     }
   };

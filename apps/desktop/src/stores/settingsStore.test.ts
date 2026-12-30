@@ -21,6 +21,7 @@ describe('settings store API key cache', () => {
       loading: false,
       error: null,
       _apiKeyStored: new Map(),
+      keyReadErrors: new Map(),
       apiKeyVersion: 0,
     });
   });
@@ -37,11 +38,12 @@ describe('settings store API key cache', () => {
   });
 
   it('never caches a failed check, so the next one asks again', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(api.hasApiKey).mockRejectedValueOnce(new Error('keychain locked')).mockResolvedValue(true);
 
     expect(await useSettingsStore.getState().hasApiKey('zai')).toBe(false);
+    expect(useSettingsStore.getState().keyReadErrors.get('zai')).toBe('keychain locked');
     expect(await useSettingsStore.getState().hasApiKey('zai')).toBe(true);
+    expect(useSettingsStore.getState().keyReadErrors.size).toBe(0);
   });
 
   it('bumps the key version when provider keys are saved or deleted', async () => {

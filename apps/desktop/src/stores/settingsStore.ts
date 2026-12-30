@@ -26,6 +26,7 @@ interface SettingsState {
   /** Whether each provider has a stored key. The webview never holds a
    *  key's value: runs read their own in the backend (SEC-02). */
   _apiKeyStored: Map<string, boolean>;
+  keyReadErrors: Map<string, string>;
   apiKeyVersion: number;
 
   fetchSettings: () => Promise<void>;
@@ -89,11 +90,18 @@ const DEFAULT_SETTINGS: AppSettings = {
   },
 };
 
+function keyStatus(state: SettingsState, provider: string, stored: boolean) {
+  const keyReadErrors = new Map(state.keyReadErrors);
+  keyReadErrors.delete(provider);
+  return { keyReadErrors, _apiKeyStored: new Map(state._apiKeyStored).set(provider, stored) };
+}
+
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   loading: false,
   error: null,
   _apiKeyStored: new Map(),
+  keyReadErrors: new Map(),
   apiKeyVersion: 0,
 
   fetchSettings: async () => {
@@ -231,17 +239,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
     try {
       const stored = await api.hasApiKey(provider);
-      set((state) => {
-        const newCache = new Map(state._apiKeyStored);
-        newCache.set(provider, stored);
-        return { _apiKeyStored: newCache };
-      });
+      set((state) => keyStatus(state, provider, stored));
       return stored;
     } catch (error) {
       // Do NOT cache the failure: one transient keychain error (a locked
       // keychain, a denied prompt) would otherwise report the key missing
       // for the rest of the session.
-      console.error(`Failed to check for a stored ${provider} API key`, error);
+      const message = error instanceof Error ? error.message : String(error);
+      set((state) => ({ keyReadErrors: new Map(state.keyReadErrors).set(provider, message) }));
       return false;
     }
   },
@@ -249,11 +254,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setApiKey: async (provider, apiKey) => {
     try {
       await api.setApiKey(provider, apiKey);
-      set((state) => {
-        const newCache = new Map(state._apiKeyStored);
-        newCache.set(provider, apiKey.trim() !== '');
-        return { _apiKeyStored: newCache, apiKeyVersion: state.apiKeyVersion + 1 };
-      });
+      set((state) => ({
+        ...keyStatus(state, provider, apiKey.trim() !== ''),
+        apiKeyVersion: state.apiKeyVersion + 1,
+      }));
     } catch (e) {
       set({ error: String(e) });
       throw e;
@@ -263,11 +267,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   deleteApiKey: async (provider) => {
     try {
       await api.deleteApiKey(provider);
-      set((state) => {
-        const newCache = new Map(state._apiKeyStored);
-        newCache.set(provider, false);
-        return { _apiKeyStored: newCache, apiKeyVersion: state.apiKeyVersion + 1 };
-      });
+      set((state) => ({
+        ...keyStatus(state, provider, false),
+        apiKeyVersion: state.apiKeyVersion + 1,
+      }));
     } catch (e) {
       set({ error: String(e) });
       throw e;

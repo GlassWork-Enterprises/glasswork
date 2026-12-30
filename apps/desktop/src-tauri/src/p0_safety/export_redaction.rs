@@ -17,7 +17,7 @@
 //!
 //! The unshaped key is also the user's stored Mistral key: only its value
 //! can identify it. The boundaries run in a child process whose credential
-//! store is a private temp directory (`GLASSWORK_SMOKE_STATE_DIR`), so no OS
+//! store is a private test double (`GLASSWORK_SMOKE_STATE_DIR`), so no OS
 //! keychain is read or written. The child saves the key through the real
 //! store (`storage::keychain::set_api_key`), as Settings does; the panic
 //! child, a fresh process, loads it (`get_api_key`), as a run does. The
@@ -199,7 +199,11 @@ fn panic_report(payload: &str) -> String {
 }
 
 fn panic_child(dir: &str, payload: String) {
-    // A fresh process: the app loads the stored key before it panics.
+    // Seed the fresh process without registering the value for redaction.
+    // Only the production read below can teach the redactor this key.
+    crate::storage::keychain::TEST_SECRETS
+        .lock()
+        .insert(STORED_PROVIDER.into(), unshaped_key());
     let stored = crate::storage::keychain::get_api_key(STORED_PROVIDER).unwrap();
     assert_eq!(stored, Some(unshaped_key()), "the stored key did not load");
     let reporter = CrashReporter::start(dir.into(), "9.9.9", None, &LogFile::default()).unwrap();
