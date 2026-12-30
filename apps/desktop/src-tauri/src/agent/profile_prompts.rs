@@ -471,7 +471,7 @@ The host asks before every shell command, and reads and edits outside the projec
 </approvals>";
 
 const RAW_EXECUTION_APPROVALS: &str = "<approvals>
-The host requires approval for every shell command and Python script, even in Auto or Bypass. Use bounded tools when possible. Approval of one call does not approve a later call.
+The host requires approval for every shell command and Python script, even in Auto. Use bounded tools when possible. Approval of one call does not approve a later call.
 </approvals>";
 const CODE_NO_RAW_EXECUTION: &str = "<approvals>
 This mode cannot ask for approval. Do not request shell commands; use the available bounded tools instead.
@@ -481,8 +481,8 @@ This mode cannot ask for approval. Do not request shell commands or Python scrip
 </approvals>";
 
 /// State the raw-execution boundary in every run. Code also names bounded
-/// edits that remain automatic. Effective Code modes still clamp Auto and
-/// Bypass to AcceptEdits; no mode silently grants raw code execution.
+/// edits that remain automatic. Effective Code modes still clamp Auto
+/// to AcceptEdits; no mode silently grants raw code execution.
 pub(crate) fn permission_mode_block(
     profile: AgentRunProfile,
     mode: PermissionMode,
@@ -493,13 +493,9 @@ pub(crate) fn permission_mode_block(
         (_, PermissionMode::DontAsk) => Some(NO_RAW_EXECUTION),
         (AgentRunProfile::Code, PermissionMode::Default) => Some(CODE_DEFAULT_APPROVALS),
         (AgentRunProfile::Code, PermissionMode::AcceptEdits) => Some(CODE_ACCEPT_EDITS_APPROVALS),
-        (
-            _,
-            PermissionMode::Default
-            | PermissionMode::Auto
-            | PermissionMode::AcceptEdits
-            | PermissionMode::Bypass,
-        ) => Some(RAW_EXECUTION_APPROVALS),
+        (_, PermissionMode::Default | PermissionMode::Auto | PermissionMode::AcceptEdits) => {
+            Some(RAW_EXECUTION_APPROVALS)
+        }
     }
 }
 
@@ -1017,12 +1013,11 @@ questions using ONLY the sources"
     /// approvals against the gate.
     #[test]
     fn every_mode_states_its_raw_execution_approval_boundary() {
-        const NOT_PLAN: [PermissionMode; 5] = [
+        const NOT_PLAN: [PermissionMode; 4] = [
             PermissionMode::Default,
             PermissionMode::Auto,
             PermissionMode::AcceptEdits,
             PermissionMode::DontAsk,
-            PermissionMode::Bypass,
         ];
         for profile in [
             AgentRunProfile::Workroom,
@@ -1056,11 +1051,7 @@ questions using ONLY the sources"
             code(PermissionMode::AcceptEdits),
             Some(CODE_ACCEPT_EDITS_APPROVALS)
         );
-        for mode in [
-            PermissionMode::Auto,
-            PermissionMode::Bypass,
-            PermissionMode::DontAsk,
-        ] {
+        for mode in [PermissionMode::Auto, PermissionMode::DontAsk] {
             assert_eq!(
                 code(mode),
                 Some(if mode == PermissionMode::DontAsk {

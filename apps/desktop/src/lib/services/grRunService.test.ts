@@ -389,8 +389,8 @@ describe('grRunService', () => {
   });
 
   it('maps a full-access project to auto mode, like Workroom and Workbench', async () => {
-    // GR rides the same permissionModeForRun helper: the auto position is
-    // the typed 'auto' mode (scope guard live), never legacy bypass.
+    // GR rides the same permissionModeForRun helper: a full-access
+    // project maps to the typed 'auto' mode, with the scope guard live.
     useProjectStore.setState({
       projects: [{ ...project, permissionLevel: 'full_access' }],
       loading: false,

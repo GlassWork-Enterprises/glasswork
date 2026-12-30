@@ -302,9 +302,6 @@ export interface EscalationPayload {
 
 export interface AgentSettings {
   autoRubberDuck: boolean;
-  /// Default permission mode for new agent runs. Undefined means
-  /// `default`.
-  permissionMode?: PermissionMode;
   /// Halt a run after accumulated model spend exceeds this. Undefined
   /// disables the cap.
   maxBudgetUsd?: number;

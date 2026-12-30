@@ -5690,7 +5690,7 @@ mod facade_tests {
     /// Dropping parts of the user's workbook is the user's call, never the
     /// model's: an export carrying `confirmRebuild` declares Destructive, so
     /// the gate asks where the run can ask, refuses where it cannot, and
-    /// follows Auto/Bypass as for any destructive action. Trust is Auto here
+    /// follows Auto as for any destructive action. Trust is Auto here
     /// (the user chose "always allow spreadsheet_edit") — the case where the
     /// category alone separates the two calls.
     #[test]
@@ -5772,7 +5772,6 @@ mod facade_tests {
             (PermissionMode::AcceptEdits, "asks"),
             (PermissionMode::DontAsk, "refused"),
             (PermissionMode::Auto, "allowed"),
-            (PermissionMode::Bypass, "allowed"),
         ] {
             assert_eq!(
                 decide(mode, &granted, &plain),
