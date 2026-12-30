@@ -9,6 +9,7 @@ import type {
   FrontendCrashReportRequest,
 } from '@/lib/ipc/crashReports';
 import type { ProgramRequest, ProgramView } from '@/lib/ipc/programs';
+import type { LiveRunsSnapshot } from '@/lib/ipc/liveRuns';
 import type {
   AgentConfig,
   AgentRuntimeQueueMode,
@@ -627,6 +628,9 @@ export const api = {
       approved,
       editedInput: editedInput ?? null,
     }),
+
+  /** Every run the engine has live, with the approval it waits for. */
+  agentLiveRuns: () => tauriInvoke<LiveRunsSnapshot>('agent_live_runs'),
 
   agentStop: (sessionId: string) =>
     tauriInvoke<void>('agent_stop', { sessionId }),

@@ -973,6 +973,8 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   programs_list: () => [],
   programs_left_over: () => [],
   agent_approve: () => null,
+  // The engine's record of live runs (agent/live_runs.rs): none.
+  agent_live_runs: () => ({ number: 0, runs: [] }),
   agent_runtime_queue_message: () => null,
   agent_runtime_queue_remove: () => true,
   agent_runtime_steer_now: () => true,

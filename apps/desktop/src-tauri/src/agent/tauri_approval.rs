@@ -3,16 +3,18 @@
 //! Wires the trait-abstracted `ApprovalGate` to the desktop UI via Tauri
 //! events. When a destructive tool fires, the gate:
 //!
-//! 1. Emits `agent:approval_needed` with a fresh `requestId`, plus the tool
-//!    name, input, side-effects and session_id. The frontend's approval
-//!    modal listens for this event and renders the prompt.
+//! 1. Puts the card on the run's record (`live_runs.rs`) under a fresh
+//!    `requestId`, then emits `agent:approval_needed` with the tool name,
+//!    input, side-effects and session_id. The frontend's approval modal
+//!    listens for this event and renders the prompt; a page that loads later
+//!    draws the same card from the record.
 //! 2. Awaits the `AgentApprovalDecision` carrying that SAME `requestId`.
-//!    Decisions for any other request are stale — a double click, or a card
-//!    that already timed out — and are dropped rather than applied to
-//!    whatever call happens to be waiting.
+//!    The record refuses decisions for any other request — a double click, or
+//!    a card that already timed out — so none reaches whatever call happens
+//!    to be waiting.
 //!
 //! The wait has a time limit, which counts only while the window shows
-//! (`approval_waits.rs`): a hidden window can show nobody the card.
+//! (`LiveRuns::shown_for`): a hidden window can show nobody the card.
 //!
 //! There is no post-approval undo window. One existed for months: it
 //! blocked every approved destructive call for ten seconds waiting for an
@@ -31,14 +33,12 @@
 #![allow(dead_code)]
 
 use super::approval::{ApprovalDecision, ApprovalGate, ApprovalRequest};
-use super::approval_waits::ApprovalWaits;
-use super::types::AgentApprovalDecision;
+use super::live_runs::{LiveRunHandle, PendingApproval};
 use async_trait::async_trait;
 use serde::Serialize;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
-use tokio::sync::{mpsc, Mutex};
 use uuid::Uuid;
 
 const APPROVAL_NEEDED_EVENT: &str = "agent:approval_needed";
@@ -76,54 +76,33 @@ impl EventEmitter for AppHandleEmitter {
 
 // ── Wire payloads ────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize)]
+/// The card as the record holds it, and the session it belongs to.
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ApprovalNeededPayload {
     session_id: String,
-    /// Correlates this card with the decision the frontend sends back.
-    request_id: String,
-    tool_name: String,
-    tool_input: serde_json::Value,
-    side_effects: String,
-    category: super::types::ToolCategory,
-    /// Why the gate asks, for the card.
-    reason: String,
+    #[serde(flatten)]
+    card: PendingApproval,
 }
 
 // ── TauriApprovalGate ─────────────────────────────────────────────
 
 pub struct TauriApprovalGate {
     emitter: Arc<dyn EventEmitter>,
-    /// Per-session mpsc receiver for `AgentApprovalDecision`. Wrapped in
-    /// a `Mutex` because the receiver needs `&mut self` to recv, but
-    /// `ApprovalGate::request_approval` takes `&self`. Tokio's Mutex (not
-    /// parking_lot) so we can hold it across await points.
-    approval_rx: Mutex<mpsc::Receiver<AgentApprovalDecision>>,
+    /// The run that asks: its record holds the card and takes the answer.
+    run: LiveRunHandle,
     /// Hard cap on how long the gate waits for the user's approval. After
     /// this, the gate returns Timeout and the tool is refused.
     approval_timeout: Duration,
-    /// Counts this gate's waits, and stops their clock while the window is
-    /// hidden.
-    waits: Arc<ApprovalWaits>,
 }
 
 impl TauriApprovalGate {
-    pub fn new(
-        emitter: Arc<dyn EventEmitter>,
-        approval_rx: mpsc::Receiver<AgentApprovalDecision>,
-    ) -> Self {
+    pub fn new(emitter: Arc<dyn EventEmitter>, run: LiveRunHandle) -> Self {
         Self {
             emitter,
-            approval_rx: Mutex::new(approval_rx),
+            run,
             approval_timeout: Duration::from_secs(DEFAULT_APPROVAL_TIMEOUT_SECS),
-            waits: Arc::default(),
         }
-    }
-
-    /// Share the app's waits, which know whether the window is hidden.
-    pub fn with_waits(mut self, waits: Arc<ApprovalWaits>) -> Self {
-        self.waits = waits;
-        self
     }
 
     pub fn with_approval_timeout(mut self, t: Duration) -> Self {
@@ -135,19 +114,28 @@ impl TauriApprovalGate {
 #[async_trait]
 impl ApprovalGate for TauriApprovalGate {
     async fn request_approval(&self, request: ApprovalRequest) -> ApprovalDecision {
-        // 1. Emit the approval-needed card, tagged so the answer can be
-        //    matched back to it.
-        let request_id = format!("approval-{}", Uuid::new_v4());
-        let needed = ApprovalNeededPayload {
-            session_id: request.session_id.clone(),
-            request_id: request_id.clone(),
-            tool_name: request.tool_name.clone(),
-            tool_input: request.tool_input.clone(),
-            side_effects: request.side_effects.clone(),
+        // 1. Put the card on the record, then announce it, tagged so the
+        //    answer can be matched back to it. In this order: a page that
+        //    reads the record between the two still finds the card.
+        let card = PendingApproval {
+            request_id: format!("approval-{}", Uuid::new_v4()),
+            tool_name: request.tool_name,
+            tool_input: request.tool_input,
+            side_effects: request.side_effects,
             category: request.category,
-            reason: request.reason.clone(),
+            reason: request.reason,
         };
-        let _wait = self.waits.begin(&request.session_id);
+        let closed = || ApprovalDecision::InvalidResponse {
+            edited: false,
+            reason: "approval channel closed before user responded".to_string(),
+        };
+        let Some(mut open) = self.run.ask(card.clone()) else {
+            return closed();
+        };
+        let needed = ApprovalNeededPayload {
+            session_id: request.session_id,
+            card,
+        };
         self.emitter
             .emit(
                 APPROVAL_NEEDED_EVENT,
@@ -155,37 +143,17 @@ impl ApprovalGate for TauriApprovalGate {
             )
             .await;
 
-        // 2. Await the decision for THIS request, with a hard timeout.
-        //    Anything else on the channel answers a card that is no longer
-        //    outstanding; applying it here would authorize a call the user
-        //    never saw.
-        let answer = async {
-            let mut rx = self.approval_rx.lock().await;
-            loop {
-                match rx.recv().await {
-                    Some(decision) if decision.request_id == request_id => break Some(decision),
-                    Some(stale) => {
-                        tracing::debug!(
-                            target: "agent::tauri_approval",
-                            "discarding approval for {} while awaiting {}",
-                            stale.request_id,
-                            request_id
-                        );
-                    }
-                    None => break None,
-                }
-            }
-        };
+        // 2. Await the decision for THIS card, with a hard timeout.
         let answered = tokio::select! {
             biased;
-            answered = answer => answered,
-            () = self.waits.shown_for(self.approval_timeout) => return ApprovalDecision::Timeout,
+            answered = open.answered() => answered,
+            () = self.run.runs().shown_for(self.approval_timeout) => match open.give_up() {
+                Some(decision) => Some(decision),
+                None => return ApprovalDecision::Timeout,
+            },
         };
         let Some(decision) = answered else {
-            return ApprovalDecision::InvalidResponse {
-                edited: false,
-                reason: "approval channel closed before user responded".to_string(),
-            };
+            return closed();
         };
 
         if !decision.approved {
@@ -217,9 +185,12 @@ impl ApprovalGate for TauriApprovalGate {
 
 #[cfg(test)]
 mod tests {
+    use super::super::live_runs::{LiveRun, LiveRuns, NOT_WAITING};
     use super::*;
-    use crate::agent::types::ToolCategory;
+    use crate::agent::types::{AgentApprovalDecision, ToolCategory};
+    use crate::agent::{AgentConfig, AgentRunProfile};
     use parking_lot::Mutex as PlMutex;
+    use std::sync::atomic::AtomicBool;
 
     /// `EventEmitter` that records every emitted event for inspection.
     struct RecordingEmitter {
@@ -253,18 +224,38 @@ mod tests {
         }
     }
 
-    fn build_gate(
-        approval_timeout: Duration,
-    ) -> (
-        TauriApprovalGate,
-        mpsc::Sender<AgentApprovalDecision>,
-        Arc<RecordingEmitter>,
-    ) {
+    /// The user's side of one run: what `agent_approve` and `agent_stop` do.
+    struct User {
+        runs: Arc<LiveRuns>,
+        cancel: Arc<AtomicBool>,
+    }
+
+    impl User {
+        fn send(&self, decision: AgentApprovalDecision) -> Result<(), String> {
+            self.runs.answer("test-session", decision)
+        }
+
+        fn stop(&self) {
+            self.runs.stop(&self.cancel);
+        }
+    }
+
+    fn build_gate(approval_timeout: Duration) -> (TauriApprovalGate, User, Arc<RecordingEmitter>) {
         let emitter = Arc::new(RecordingEmitter::new());
-        let (approval_tx, approval_rx) = mpsc::channel::<AgentApprovalDecision>(4);
-        let gate = TauriApprovalGate::new(emitter.clone(), approval_rx)
-            .with_approval_timeout(approval_timeout);
-        (gate, approval_tx, emitter)
+        let user = User {
+            runs: Arc::default(),
+            cancel: Arc::default(),
+        };
+        let run = LiveRun::starting(
+            "test-session",
+            "run",
+            &AgentConfig::default(),
+            AgentRunProfile::Workroom,
+        );
+        let gate =
+            TauriApprovalGate::new(emitter.clone(), user.runs.start(run, user.cancel.clone()))
+                .with_approval_timeout(approval_timeout);
+        (gate, user, emitter)
     }
 
     fn make_request() -> ApprovalRequest {
@@ -295,7 +286,7 @@ mod tests {
 
     #[tokio::test]
     async fn approval_for_the_outstanding_request_is_honoured() {
-        let (gate, approval_tx, emitter) = build_gate(Duration::from_secs(5));
+        let (gate, user, emitter) = build_gate(Duration::from_secs(5));
         let probe = emitter.clone();
         tokio::spawn(async move {
             // Wait for the card so the id is known.
@@ -305,14 +296,12 @@ mod tests {
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            approval_tx
-                .send(AgentApprovalDecision {
-                    request_id: emitted_request_id(&probe),
-                    approved: true,
-                    edited_input: None,
-                })
-                .await
-                .unwrap();
+            user.send(AgentApprovalDecision {
+                request_id: emitted_request_id(&probe),
+                approved: true,
+                edited_input: None,
+            })
+            .unwrap();
         });
         let decision = gate.request_approval(make_request()).await;
         assert!(matches!(decision, ApprovalDecision::Approved { .. }));
@@ -323,7 +312,7 @@ mod tests {
     /// records on `approval_requested`, which the card never used to see.
     #[tokio::test]
     async fn the_card_carries_the_reason_the_gate_asks() {
-        let (gate, _approval_tx, emitter) = build_gate(Duration::from_millis(50));
+        let (gate, _user, emitter) = build_gate(Duration::from_millis(50));
         let _ = gate.request_approval(make_request()).await;
         let card = emitter
             .events()
@@ -338,26 +327,31 @@ mod tests {
         );
     }
 
-    /// The gate used to take whatever arrived next on the channel, so a
+    /// The gate used to take whatever arrived next on a channel, so a
     /// decision left over from an earlier card approved the NEXT tool call.
     #[tokio::test]
     async fn a_stale_decision_does_not_approve_the_next_call() {
-        let (gate, approval_tx, _emitter) = build_gate(Duration::from_millis(300));
-        approval_tx
-            .send(AgentApprovalDecision {
-                request_id: "approval-from-a-previous-card".to_string(),
-                approved: true,
-                edited_input: None,
-            })
-            .await
-            .unwrap();
+        let (gate, user, emitter) = build_gate(Duration::from_millis(300));
+        assert!(matches!(
+            gate.request_approval(make_request()).await,
+            ApprovalDecision::Timeout
+        ));
+        let late = AgentApprovalDecision {
+            request_id: emitted_request_id(&emitter),
+            approved: true,
+            edited_input: None,
+        };
+        assert_eq!(user.send(late.clone()), Err(NOT_WAITING.to_string()));
 
-        // Nothing answers THIS card, so it must time out rather than consume
-        // the queued approval meant for a different one.
-        let decision = gate.request_approval(make_request()).await;
+        // Nothing answers THIS card, so it must time out rather than take
+        // the approval meant for a different one.
+        let (decision, refused) = tokio::join!(gate.request_approval(make_request()), async {
+            user.send(late)
+        });
+        assert_eq!(refused, Err(NOT_WAITING.to_string()));
         assert!(
             matches!(decision, ApprovalDecision::Timeout),
-            "a queued decision for another request must not authorize this one"
+            "a decision for another request must not authorize this one"
         );
     }
 
@@ -370,7 +364,7 @@ mod tests {
             r#"{"command":"#,
             r#"{"command":"SYNTHETIC"} trailing"#,
         ] {
-            let (gate, approval_tx, emitter) = build_gate(Duration::from_secs(5));
+            let (gate, user, emitter) = build_gate(Duration::from_secs(5));
             let probe = emitter.clone();
             tokio::spawn(async move {
                 for _ in 0..200 {
@@ -379,14 +373,12 @@ mod tests {
                     }
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
-                approval_tx
-                    .send(AgentApprovalDecision {
-                        request_id: emitted_request_id(&probe),
-                        approved: true,
-                        edited_input: Some(raw.into()),
-                    })
-                    .await
-                    .unwrap();
+                user.send(AgentApprovalDecision {
+                    request_id: emitted_request_id(&probe),
+                    approved: true,
+                    edited_input: Some(raw.into()),
+                })
+                .unwrap();
             });
             let decision = gate.request_approval(make_request()).await;
             assert!(
@@ -397,17 +389,22 @@ mod tests {
 
     #[tokio::test]
     async fn a_closed_channel_never_approves_the_original() {
-        let (gate, approval_tx, _) = build_gate(Duration::from_millis(50));
-        drop(approval_tx);
+        let (gate, user, emitter) = build_gate(Duration::from_millis(50));
+        user.stop();
         assert!(matches!(
             gate.request_approval(make_request()).await,
             ApprovalDecision::InvalidResponse { edited: false, .. }
         ));
+        assert_eq!(
+            emitter.count(APPROVAL_NEEDED_EVENT),
+            0,
+            "a stopping run shows no card"
+        );
     }
 
     #[tokio::test]
     async fn denial_is_reported_as_denied() {
-        let (gate, approval_tx, emitter) = build_gate(Duration::from_secs(5));
+        let (gate, user, emitter) = build_gate(Duration::from_secs(5));
         let probe = emitter.clone();
         tokio::spawn(async move {
             for _ in 0..200 {
@@ -416,14 +413,12 @@ mod tests {
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            approval_tx
-                .send(AgentApprovalDecision {
-                    request_id: emitted_request_id(&probe),
-                    approved: false,
-                    edited_input: None,
-                })
-                .await
-                .unwrap();
+            user.send(AgentApprovalDecision {
+                request_id: emitted_request_id(&probe),
+                approved: false,
+                edited_input: None,
+            })
+            .unwrap();
         });
         assert!(matches!(
             gate.request_approval(make_request()).await,
@@ -433,7 +428,7 @@ mod tests {
 
     #[tokio::test]
     async fn no_decision_times_out() {
-        let (gate, _approval_tx, _emitter) = build_gate(Duration::from_millis(80));
+        let (gate, _user, _emitter) = build_gate(Duration::from_millis(80));
         assert!(matches!(
             gate.request_approval(make_request()).await,
             ApprovalDecision::Timeout
@@ -444,7 +439,7 @@ mod tests {
     /// for ten seconds on an undo window whose UI was never built.
     #[tokio::test]
     async fn an_approved_destructive_call_is_not_delayed() {
-        let (gate, approval_tx, emitter) = build_gate(Duration::from_secs(5));
+        let (gate, user, emitter) = build_gate(Duration::from_secs(5));
         let probe = emitter.clone();
         tokio::spawn(async move {
             for _ in 0..200 {
@@ -453,14 +448,12 @@ mod tests {
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            approval_tx
-                .send(AgentApprovalDecision {
-                    request_id: emitted_request_id(&probe),
-                    approved: true,
-                    edited_input: None,
-                })
-                .await
-                .unwrap();
+            user.send(AgentApprovalDecision {
+                request_id: emitted_request_id(&probe),
+                approved: true,
+                edited_input: None,
+            })
+            .unwrap();
         });
         let started = std::time::Instant::now();
         let decision = gate.request_approval(make_request()).await;
@@ -473,7 +466,7 @@ mod tests {
 
     #[tokio::test]
     async fn edited_input_is_parsed_into_a_value() {
-        let (gate, approval_tx, emitter) = build_gate(Duration::from_secs(5));
+        let (gate, user, emitter) = build_gate(Duration::from_secs(5));
         let probe = emitter.clone();
         tokio::spawn(async move {
             for _ in 0..200 {
@@ -482,14 +475,12 @@ mod tests {
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            approval_tx
-                .send(AgentApprovalDecision {
-                    request_id: emitted_request_id(&probe),
-                    approved: true,
-                    edited_input: Some("{\"command\":\"ls\"}".to_string()),
-                })
-                .await
-                .unwrap();
+            user.send(AgentApprovalDecision {
+                request_id: emitted_request_id(&probe),
+                approved: true,
+                edited_input: Some("{\"command\":\"ls\"}".to_string()),
+            })
+            .unwrap();
         });
         match gate.request_approval(make_request()).await {
             ApprovalDecision::Approved {
@@ -502,27 +493,23 @@ mod tests {
     /// One request against a gate with the real five minutes, on a clock the
     /// test drives: `tokio::time::sleep` moves it, no time passes.
     struct HiddenWindow {
-        waits: Arc<ApprovalWaits>,
-        answers: Option<mpsc::Sender<AgentApprovalDecision>>,
+        user: User,
         emitter: Arc<RecordingEmitter>,
         wait: tokio::task::JoinHandle<ApprovalDecision>,
     }
 
     impl HiddenWindow {
         async fn ask() -> Self {
-            let (gate, answers, emitter) =
+            let (gate, user, emitter) =
                 build_gate(Duration::from_secs(DEFAULT_APPROVAL_TIMEOUT_SECS));
-            let waits = Arc::new(ApprovalWaits::default());
-            let gate = gate.with_waits(waits.clone());
             let wait = tokio::spawn(async move { gate.request_approval(make_request()).await });
             let asked = Self {
-                waits,
-                answers: Some(answers),
+                user,
                 emitter,
                 wait,
             };
             asked.pass(1).await;
-            assert_eq!(asked.waits.waiting_runs(), 1);
+            assert_eq!(asked.user.runs.counts().waiting, 1);
             asked
         }
 
@@ -535,16 +522,16 @@ mod tests {
     async fn a_hidden_window_does_not_use_up_the_clock_and_showing_it_starts_it_in_full() {
         let asked = HiddenWindow::ask().await;
         asked.pass(200).await;
-        asked.waits.set_window_hidden(true);
+        asked.user.runs.set_window_hidden(true);
         asked.pass(24 * 60 * 60).await;
         assert!(!asked.wait.is_finished(), "a hidden wait never runs out");
 
-        asked.waits.set_window_hidden(false);
+        asked.user.runs.set_window_hidden(false);
         asked.pass(DEFAULT_APPROVAL_TIMEOUT_SECS - 1).await;
         assert!(!asked.wait.is_finished(), "the clock starts again in full");
         asked.pass(2).await;
         assert!(asked.wait.is_finished());
-        assert_eq!(asked.waits.waiting_runs(), 0);
+        assert_eq!(asked.user.runs.counts().waiting, 0);
         assert!(matches!(
             asked.wait.await.unwrap(),
             ApprovalDecision::Timeout
@@ -566,13 +553,12 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn stop_ends_a_hidden_wait_without_approving() {
-        let mut asked = HiddenWindow::ask().await;
-        asked.waits.set_window_hidden(true);
+        let asked = HiddenWindow::ask().await;
+        asked.user.runs.set_window_hidden(true);
         asked.pass(3600).await;
-        // Stop drops the run's registered sender.
-        asked.answers.take();
+        asked.user.stop();
         asked.pass(1).await;
-        assert_eq!(asked.waits.waiting_runs(), 0);
+        assert_eq!(asked.user.runs.counts().waiting, 0);
         assert!(matches!(
             asked.wait.await.unwrap(),
             ApprovalDecision::InvalidResponse { edited: false, .. }
@@ -582,19 +568,16 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn an_answer_after_a_long_hidden_wait_still_counts() {
         let asked = HiddenWindow::ask().await;
-        asked.waits.set_window_hidden(true);
+        asked.user.runs.set_window_hidden(true);
         asked.pass(3600).await;
-        asked.waits.set_window_hidden(false);
+        asked.user.runs.set_window_hidden(false);
         asked
-            .answers
-            .as_ref()
-            .unwrap()
+            .user
             .send(AgentApprovalDecision {
                 request_id: emitted_request_id(&asked.emitter),
                 approved: true,
                 edited_input: None,
             })
-            .await
             .unwrap();
         assert!(matches!(
             asked.wait.await.unwrap(),

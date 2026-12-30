@@ -288,6 +288,7 @@ pub(crate) fn invoke_handler(
         // Agent commands
         commands::agent::agent_start,
         commands::agent::agent_approve,
+        commands::agent::agent_live_runs,
         commands::agent::agent_stop,
         // Programs the Code agent left running
         commands::programs::programs_list,

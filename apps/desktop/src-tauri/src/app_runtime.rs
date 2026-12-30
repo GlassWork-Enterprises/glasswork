@@ -1,6 +1,6 @@
 use crate::{
-    commands, crash_report, git, headless, keep_working, llm, managed_programs, mcp, memory, pty,
-    routines, security, storage, voice,
+    agent::live_runs::LIVE_RUNS_CHANGED_EVENT, commands, crash_report, git, headless, keep_working,
+    llm, managed_programs, mcp, memory, pty, routines, security, storage, voice,
 };
 use tauri::{Emitter, Manager};
 
@@ -261,6 +261,13 @@ pub fn setup(
 
     // Initialize Agent state
     let agent_state = std::sync::Arc::new(commands::agent::AgentState::new());
+    let page = app.handle().clone();
+    agent_state.live_runs.announce_with(move |number| {
+        let changed = serde_json::json!({ "number": number });
+        if let Err(error) = page.emit(LIVE_RUNS_CHANGED_EVENT, changed) {
+            tracing::warn!("Could not tell the page that live runs changed: {error}");
+        }
+    });
     app.manage(agent_state.clone());
 
     // Settings that cannot be read leave closing and quitting as they were.

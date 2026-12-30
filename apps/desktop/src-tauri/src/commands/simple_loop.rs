@@ -1,10 +1,9 @@
 //! # Tauri commands for SimpleLoop
 //!
 //! Production entry point that wires `SimpleLoop` into the desktop app.
-//! Reuses the existing per-session approval/cancel channel registry
-//! (`AgentState`) so the existing `agent_approve`
-//! commands work unchanged against SimpleLoop — the frontend approval UI
-//! doesn't need any changes.
+//! Reuses the existing per-session run registry (`AgentState`) so the
+//! existing `agent_approve` commands work unchanged against SimpleLoop — the
+//! frontend approval UI doesn't need any changes.
 //!
 //! ## Commands
 //!
@@ -20,6 +19,7 @@ use crate::agent::approval::ApprovalGate;
 use crate::agent::event_sink::{AgentEvent, EventSink, LedgerEventSink, TauriEventSink};
 use crate::agent::evidence::{stable_digest, EvidenceRecord};
 use crate::agent::grounding::GroundingLedger;
+use crate::agent::live_runs::{LiveRun, LiveRunHandle};
 use crate::agent::pinned_constraints::{ConstraintSource, PinnedConstraints};
 use crate::agent::run_queue::AgentRunQueue;
 use crate::agent::simple_loop::{completion_event, RunOutcome, SimpleLoop};
@@ -29,7 +29,6 @@ use crate::agent::tool_gate::PublicationRefusalCheck;
 use crate::agent::tool_registry::{self, ToolBuildContext};
 use crate::agent::tools::Tool;
 use crate::agent::transcript::{RecordingChatClient, RecordingTool, RunRecorder};
-use crate::agent::types::AgentApprovalDecision;
 use crate::agent::web_access::WebAccess;
 use crate::agent::{AgentConfig, AgentRunProfile};
 use crate::commands::agent::{AgentState, RunMessageQueue};
@@ -42,7 +41,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tauri::Manager;
-use tokio::sync::mpsc;
 
 /// Run a `SimpleLoop` task to completion, returning the final assistant
 /// message text. Approval prompts for destructive tools are emitted as
@@ -75,7 +73,7 @@ pub async fn run_simple_loop_task(
         .conversation_run_id
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let (run, approval_rx) = RunRegistration::register(&agent_state, &session_id, run_id);
+    let run = RunRegistration::register(&agent_state, &session_id, run_id, &config, profile);
     run_registered_task(
         session_id,
         prompt,
@@ -86,7 +84,6 @@ pub async fn run_simple_loop_task(
         trust_manager,
         profile,
         run,
-        approval_rx,
     )
     .await
 }
@@ -107,7 +104,7 @@ pub fn spawn_simple_loop_task(
         .conversation_run_id
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let (run, approval_rx) = RunRegistration::register(&agent_state, &session_id, run_id);
+    let run = RunRegistration::register(&agent_state, &session_id, run_id, &config, profile);
     tokio::spawn(async move {
         let _ = run_registered_task(
             session_id,
@@ -119,7 +116,6 @@ pub fn spawn_simple_loop_task(
             trust_manager,
             profile,
             run,
-            approval_rx,
         )
         .await;
     });
@@ -136,7 +132,6 @@ async fn run_registered_task(
     trust_manager: Arc<Mutex<TrustManager>>,
     profile: AgentRunProfile,
     run: RunRegistration,
-    approval_rx: mpsc::Receiver<AgentApprovalDecision>,
 ) -> Result<String, String> {
     // Keep warm provider connections across runs. Capability discoveries stay
     // run-local so changed gateways or account settings are probed afresh.
@@ -153,7 +148,6 @@ async fn run_registered_task(
         app.clone(),
         llm,
         trust_manager,
-        approval_rx,
         &run,
         event_sink.clone(),
         profile,
@@ -216,47 +210,45 @@ async fn unless_panicked(
 /// its stop signal by a whole model round-trip (the cancel flag is polled at
 /// iteration boundaries), so a newer run may already have registered fresh
 /// entries under the same key. Blindly removing by key once severed the NEW
-/// run's approval channel, and every later Approve click failed with "No
-/// active agent for session".
+/// run's approval channel, and every later Approve click failed.
 struct RunRegistration {
     session_id: String,
     run_id: String,
-    /// Weak, so the cleanup identity never keeps the channel open:
-    /// `agent_stop` drops the registered sender to wake a pending approval.
-    approval_probe: mpsc::WeakSender<AgentApprovalDecision>,
     cancel_flag: Arc<AtomicBool>,
     queue: Arc<RunMessageQueue>,
+    /// The run's record, which holds its approval card.
+    live: LiveRunHandle,
 }
 
 impl RunRegistration {
-    /// Register a starting run's approval channel, cancel flag and message
-    /// queue, so `agent_approve`, `agent_stop` and the queue commands reach
-    /// it by session id.
+    /// Register a starting run's cancel flag, message queue and live record,
+    /// so `agent_stop`, the queue commands and `agent_approve` reach it by
+    /// session id.
     fn register(
         state: &AgentState,
         session_id: &str,
         run_id: String,
-    ) -> (Self, mpsc::Receiver<AgentApprovalDecision>) {
-        let (approval_tx, approval_rx) = mpsc::channel::<AgentApprovalDecision>(1);
-        let approval_probe = approval_tx.downgrade();
-        state
-            .approval_txs
-            .lock()
-            .insert(session_id.to_string(), approval_tx);
+        config: &AgentConfig,
+        profile: AgentRunProfile,
+    ) -> Self {
         let cancel_flag = Arc::new(AtomicBool::new(false));
         state
             .cancel_flags
             .lock()
             .insert(session_id.to_string(), cancel_flag.clone());
         let queue = state.register_run_queue(session_id);
-        let run = Self {
+        // Last: the page may act on a run as soon as the record names it.
+        let live = state.live_runs.start(
+            LiveRun::starting(session_id, &run_id, config, profile),
+            cancel_flag.clone(),
+        );
+        Self {
             session_id: session_id.to_string(),
             run_id,
-            approval_probe,
             cancel_flag,
             queue,
-        };
-        (run, approval_rx)
+            live,
+        }
     }
 
     /// The run is over, on whichever path: remove the entries it registered,
@@ -265,7 +257,8 @@ impl RunRegistration {
     /// with it: the frontend's queue chips hold their text and return it
     /// to the composer.
     fn release(self, state: &AgentState) {
-        remove_owned_approval_channel(state, &self.session_id, &self.approval_probe);
+        // First: whoever waits for the flag to go finds the record gone too.
+        self.live.end();
         {
             let mut flags = state.cancel_flags.lock();
             if flags
@@ -404,23 +397,6 @@ async fn end_run(
     }
 }
 
-fn remove_owned_approval_channel(
-    state: &AgentState,
-    session_id: &str,
-    probe: &mpsc::WeakSender<AgentApprovalDecision>,
-) {
-    let Some(probe) = probe.upgrade() else {
-        return;
-    };
-    let mut senders = state.approval_txs.lock();
-    if senders
-        .get(session_id)
-        .is_some_and(|sender| sender.same_channel(&probe))
-    {
-        senders.remove(session_id);
-    }
-}
-
 /// The run body: set the run up, run SimpleLoop, persist what it produced.
 /// It announces nothing itself — every return, the `?` exits included, goes
 /// to `end_run`.
@@ -432,7 +408,6 @@ async fn run_body(
     app: tauri::AppHandle,
     llm: Arc<LlmManager>,
     trust_manager: Arc<Mutex<TrustManager>>,
-    approval_rx: mpsc::Receiver<AgentApprovalDecision>,
     run: &RunRegistration,
     event_sink: Arc<dyn EventSink>,
     profile: AgentRunProfile,
@@ -667,11 +642,10 @@ async fn run_body(
 
     // The gate emits approval requests to the same Tauri channel the run's
     // event sink uses.
-    let approval_waits = app.state::<Arc<AgentState>>().approval_waits.clone();
-    let gate: Arc<dyn ApprovalGate> = Arc::new(
-        TauriApprovalGate::new(Arc::new(AppHandleEmitter::new(app.clone())), approval_rx)
-            .with_waits(approval_waits),
-    );
+    let gate: Arc<dyn ApprovalGate> = Arc::new(TauriApprovalGate::new(
+        Arc::new(AppHandleEmitter::new(app.clone())),
+        run.live.clone(),
+    ));
 
     // Repo context splits in two: instruction-file rules go into the
     // system prompt (re-injected every turn so they survive compaction),
@@ -1569,47 +1543,65 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn weak_cleanup_probe_allows_stop_to_close_a_pending_approval() {
-        use crate::agent::approval::{ApprovalDecision, ApprovalGate, ApprovalRequest};
-        use crate::agent::tauri_approval::EventEmitter;
-        use crate::agent::types::ToolCategory;
-        use std::sync::atomic::{AtomicBool, Ordering};
+    /// Register a run the way both entry points do.
+    fn register(state: &AgentState, session_id: &str, run_id: &str) -> RunRegistration {
+        RunRegistration::register(
+            state,
+            session_id,
+            run_id.to_string(),
+            &AgentConfig::default(),
+            AgentRunProfile::Workroom,
+        )
+    }
 
-        struct PendingApprovalEmitter(tokio::sync::Notify);
-        #[async_trait::async_trait]
-        impl EventEmitter for PendingApprovalEmitter {
-            async fn emit(&self, _event: &str, _payload: serde_json::Value) {
-                self.0.notify_one();
-            }
-        }
-        let state = crate::commands::agent::AgentState::new();
-        let (sender, receiver) = mpsc::channel::<AgentApprovalDecision>(1);
-        let probe: mpsc::WeakSender<AgentApprovalDecision> = sender.downgrade();
-        state.approval_txs.lock().insert("session".into(), sender);
-        let cancel = Arc::new(AtomicBool::new(false));
-        state
-            .cancel_flags
-            .lock()
-            .insert("session".into(), cancel.clone());
-        let emitter = Arc::new(PendingApprovalEmitter(tokio::sync::Notify::new()));
-        let gate = TauriApprovalGate::new(emitter.clone(), receiver);
-        let request = ApprovalRequest {
+    fn shell_request(session_id: &str) -> crate::agent::approval::ApprovalRequest {
+        crate::agent::approval::ApprovalRequest {
             tool_name: "inspect".into(),
             tool_input: serde_json::json!({"target":"sheet_model_outside"}),
             side_effects: "read another workbook".into(),
-            category: ToolCategory::Read,
-            session_id: "session".into(),
+            category: crate::agent::types::ToolCategory::Read,
+            session_id: session_id.into(),
             reason: "read another workbook".into(),
-        };
+        }
+    }
+
+    /// Says when a card is on screen.
+    #[derive(Default)]
+    struct PendingApprovalEmitter(tokio::sync::Notify);
+
+    #[async_trait::async_trait]
+    impl crate::agent::tauri_approval::EventEmitter for PendingApprovalEmitter {
+        async fn emit(&self, _event: &str, _payload: serde_json::Value) {
+            self.0.notify_one();
+        }
+    }
+
+    #[tokio::test]
+    async fn stop_wakes_a_run_that_waits_for_approval_without_approving() {
+        use crate::agent::approval::{ApprovalDecision, ApprovalGate};
+        use crate::commands::agent::stop_run;
+        use std::sync::atomic::Ordering;
+
+        let state = AgentState::new();
+        let run = register(&state, "session", "run");
+        let cancel = run.cancel_flag.clone();
+        let emitter = Arc::new(PendingApprovalEmitter::default());
+        let gate = TauriApprovalGate::new(emitter.clone(), run.live.clone());
+        let programs = crate::managed_programs::tests::Fixture::new();
         let (decision, ()) = tokio::time::timeout(std::time::Duration::from_secs(1), async {
-            tokio::join!(gate.request_approval(request), async {
-                emitter.0.notified().await;
-                // The same stop boundary used by agent_stop: cancel the
-                // loop, then remove the registry's only strong sender.
-                state.cancel_flags.lock()["session"].store(true, Ordering::Relaxed);
-                state.approval_txs.lock().remove("session");
-            })
+            tokio::join!(
+                async {
+                    let decision = gate.request_approval(shell_request("session")).await;
+                    run.release(&state);
+                    decision
+                },
+                async {
+                    emitter.0.notified().await;
+                    assert_eq!(state.live_runs.counts().waiting, 1);
+                    // What agent_stop does; it returns once the run released.
+                    stop_run(&state, &programs.manager, "session").await;
+                }
+            )
         })
         .await
         .expect("Stop must wake the pending gate, not wait for its five-minute timeout");
@@ -1617,33 +1609,41 @@ mod tests {
             matches!(decision, ApprovalDecision::InvalidResponse { reason, edited: false } if reason.contains("channel closed"))
         );
         assert!(cancel.load(Ordering::Relaxed));
-        assert!(probe.upgrade().is_none());
-        remove_owned_approval_channel(&state, "session", &probe);
+        assert!(state.live_runs.snapshot().runs.is_empty());
     }
 
-    #[test]
-    fn approval_cleanup_preserves_a_newer_run_for_the_same_session() {
-        let state = crate::commands::agent::AgentState::new();
-        let (old, _old_receiver) = mpsc::channel::<AgentApprovalDecision>(1);
-        let probe = old.downgrade();
-        state
-            .approval_txs
-            .lock()
-            .insert("session".into(), old.clone());
-        remove_owned_approval_channel(&state, "session", &probe);
-        assert!(!state.approval_txs.lock().contains_key("session"));
+    /// An ended run takes only its own card with it: the newer run on the
+    /// same session keeps its card, and an answer still reaches it.
+    #[tokio::test]
+    async fn approval_cleanup_preserves_a_newer_run_for_the_same_session() {
+        use crate::agent::approval::{ApprovalDecision, ApprovalGate};
+        use crate::agent::types::AgentApprovalDecision;
 
-        let (new, _new_receiver) = mpsc::channel::<AgentApprovalDecision>(1);
-        state
-            .approval_txs
-            .lock()
-            .insert("session".into(), new.clone());
-        remove_owned_approval_channel(&state, "session", &probe);
-        assert!(state.approval_txs.lock()["session"].same_channel(&new));
-        drop(old);
-        assert!(probe.upgrade().is_none());
-        remove_owned_approval_channel(&state, "session", &probe);
-        assert!(state.approval_txs.lock()["session"].same_channel(&new));
+        let state = AgentState::new();
+        let old = register(&state, "session", "run-old");
+        let new = register(&state, "session", "run-new");
+        let emitter = Arc::new(PendingApprovalEmitter::default());
+        let gate = TauriApprovalGate::new(emitter.clone(), new.live.clone());
+        let (decision, ()) = tokio::join!(gate.request_approval(shell_request("session")), async {
+            emitter.0.notified().await;
+            old.release(&state);
+            let runs = state.live_runs.snapshot().runs;
+            assert_eq!(runs.len(), 1);
+            assert_eq!(runs[0].run_id, "run-new");
+            let card = runs[0].pending_approval.as_ref().expect("its card stays");
+            let answer = AgentApprovalDecision {
+                request_id: card.request_id.clone(),
+                approved: true,
+                edited_input: None,
+            };
+            state.live_runs.answer("session", answer).unwrap();
+        });
+        assert!(matches!(
+            decision,
+            ApprovalDecision::Approved { edited_input: None }
+        ));
+        new.release(&state);
+        assert!(state.live_runs.snapshot().runs.is_empty());
     }
 
     /// The property that replaced the fabrication: a run keyed by a runtime
@@ -1853,8 +1853,8 @@ mod tests {
             ..AgentConfig::default()
         };
         let state = AgentState::new();
-        let (run, _approvals) = RunRegistration::register(&state, "session", run_id.clone());
-        assert_eq!(state.active_run_count(), 1);
+        let run = register(&state, "session", &run_id);
+        assert_eq!(state.live_runs.counts().live, 1);
 
         let sink = CapturingSink::default();
         let announced = Mutex::new(Vec::new());
@@ -1888,33 +1888,33 @@ mod tests {
             crate::agent::event_sink::AgentEvent::Error { session_id, error_code, .. }
                 if session_id == "session" && error_code.as_deref() == Some("run_failed")
         ));
-        assert_eq!(state.active_run_count(), 0);
-        assert!(state.approval_txs.lock().is_empty());
+        assert_eq!(state.live_runs.counts().live, 0);
+        assert!(state.live_runs.snapshot().runs.is_empty());
     }
 
-    /// The quit confirmation counts what the registry holds: a run counts
-    /// from its start until its end releases it, once per session.
+    /// The quit confirmation counts what the record holds: a run counts
+    /// from its start until its end releases it.
     #[test]
     fn a_run_counts_as_active_from_registration_to_release() {
         let state = AgentState::new();
-        assert_eq!(state.active_run_count(), 0);
-        let (run_a, _a_approvals) = RunRegistration::register(&state, "a", "run-a".into());
-        let (run_b, _b_approvals) = RunRegistration::register(&state, "b", "run-b".into());
-        assert_eq!(state.active_run_count(), 2);
+        assert_eq!(state.live_runs.counts().live, 0);
+        let run_a = register(&state, "a", "run-a");
+        let run_b = register(&state, "b", "run-b");
+        assert_eq!(state.live_runs.counts().live, 2);
         run_a.release(&state);
-        assert_eq!(state.active_run_count(), 1);
+        assert_eq!(state.live_runs.counts().live, 1);
         run_b.release(&state);
-        assert_eq!(state.active_run_count(), 0);
+        assert_eq!(state.live_runs.counts().live, 0);
     }
 
     /// A run's end removes what IT registered: a newer run already live on
-    /// the same session keeps its approval channel, cancel flag and queue.
+    /// the same session keeps its record, cancel flag and queue.
     #[tokio::test]
     async fn a_run_end_releases_only_its_own_registration() {
         use crate::agent::run_queue::QueueDrainMode;
         let state = AgentState::new();
-        let (run_a, _a_approvals) = RunRegistration::register(&state, "s", "run-a".into());
-        let (run_b, _b_approvals) = RunRegistration::register(&state, "s", "run-b".into());
+        let run_a = register(&state, "s", "run-a");
+        let run_b = register(&state, "s", "run-b");
         let b_cancel = run_b.cancel_flag.clone();
         let b_queue = run_b.queue.clone();
         state
@@ -1923,7 +1923,7 @@ mod tests {
 
         run_a.release(&state);
 
-        assert!(state.approval_txs.lock().contains_key("s"));
+        assert_eq!(state.live_runs.snapshot().runs[0].run_id, "run-b");
         assert!(Arc::ptr_eq(&state.cancel_flags.lock()["s"], &b_cancel));
         assert_eq!(
             b_queue.drain("s", QueueDrainMode::FollowUp).await,
@@ -1935,9 +1935,9 @@ mod tests {
             .enqueue_runtime_message("s", QueueDrainMode::Steer, "undelivered".into())
             .expect("B is still live");
         run_b.release(&state);
-        assert!(state.approval_txs.lock().is_empty());
+        assert!(state.live_runs.snapshot().runs.is_empty());
         assert!(state.cancel_flags.lock().is_empty());
-        let (run_c, _c_approvals) = RunRegistration::register(&state, "s", "run-c".into());
+        let run_c = register(&state, "s", "run-c");
         assert!(run_c
             .queue
             .drain("s", QueueDrainMode::Steer)

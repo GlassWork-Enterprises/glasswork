@@ -13,6 +13,8 @@ import type {
   PlanSelection,
   VerificationResult,
 } from '@/lib/ipc/agent';
+import type { PendingApproval as EngineApproval } from '@/lib/ipc/liveRuns';
+import type { ConversationCitation } from '@/lib/ipc/research';
 /** Auxiliary paid services never replace the task's primary model usage. */
 export interface ServiceUsage {
   provider: string;
@@ -98,13 +100,31 @@ export interface TodoItem {
   status: 'pending' | 'in_progress' | 'completed';
 }
 
-/** The card an `agent:approval_needed` event raises. */
+/** The card on screen, from an `agent:approval_needed` event or, after a
+ *  reload, from the engine's record of live runs. */
 export interface PendingApproval {
   requestId: string;
   toolName: string;
   toolInput: string;
   /** Why the gate asks: the same reason the run ledger records. */
   reason: string;
+}
+
+/** The engine sends the input as JSON, unlike the string inputs on tool_call
+ *  and tool_execution_start. Normalize it at the IPC boundary, so the card
+ *  and the step log both receive text. */
+export function approvalCard(
+  approval: Pick<EngineApproval, 'requestId' | 'toolName' | 'toolInput' | 'reason'>
+): PendingApproval {
+  const { requestId, toolName, toolInput, reason } = approval;
+  return {
+    // Sent back with the decision so the backend can tell this answer from
+    // one meant for an earlier card.
+    requestId,
+    toolName,
+    toolInput: typeof toolInput === 'string' ? toolInput : JSON.stringify(toolInput) ?? '',
+    reason,
+  };
 }
 
 export interface AgentSession {
@@ -137,6 +157,9 @@ export interface AgentSession {
   /// Completed turns' full reasoning text, one entry per turn. Kept for the
   /// run record and combined into one Thinking disclosure in the activity UI.
   turnReasoning: { iteration: number; text: string }[];
+  /// Sources the engine resolved for the final answer, just before it. Read
+  /// only for a Grounded Research run restored after a reload.
+  resolvedCitations?: ConversationCitation[];
 }
 
 export function emptyAgentSession(): AgentSession {
