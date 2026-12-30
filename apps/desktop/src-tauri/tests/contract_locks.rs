@@ -5543,3 +5543,151 @@ fn e2e_first_run_bypass_writes_the_key_the_app_reads() {
     );
     assert_eq!(mock, app);
 }
+
+// ---- MODEL NAME LOCK ----
+
+/// Files that may name a model, and why. Everything else asks the catalog.
+const MODEL_NAME_EXCEPTIONS: &[(&str, &str)] = &[
+    ("eval_budget.rs", "eval runner: pins the model it bills"),
+    ("desktop_eval.rs", "eval runner: the models it accepts"),
+    (
+        "agent/pdf_transcript_cassette.rs",
+        "recorded eval transcript",
+    ),
+    ("agent/code_mode_runner.rs", "eval runner default"),
+    ("llm/mod.rs", "eval runner: routes its pinned model"),
+    ("p0_safety/", "safety evals name the models they probe"),
+    (
+        "gr/embed.rs",
+        "a stored vector space is tied to its embedder",
+    ),
+    ("storage/gr_eval/", "embedding benchmark"),
+];
+
+/// Local names GlassRouter does not describe: the bundled llama.cpp program
+/// and the Ollama defaults.
+const LOCAL_MODEL_NAMES: &[&str] = &["llama-server", "llama.cpp-", "llama3.1", "gemma4:e4b"];
+
+/// GlassRouter decides what each model is and does. A string literal in
+/// shipped Rust or TypeScript that starts a catalog model id ("gpt-5.6",
+/// "claude", "kimi-") is a guess that goes stale when a model ships, so the
+/// fact belongs in GlassRouter's catalog instead.
+#[test]
+fn shipped_code_names_no_catalog_model() {
+    let catalog: serde_json::Value =
+        serde_json::from_str(&read("../src/catalog/model-catalog.v1.json")).unwrap();
+    let texts = |value: &serde_json::Value| -> Vec<String> {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.as_str().map(str::to_string))
+            .collect()
+    };
+    let mut providers = HashSet::new();
+    for provider in catalog["catalog_providers"].as_array().unwrap() {
+        providers.insert(provider["id"].as_str().unwrap().to_string());
+        providers.extend(texts(&provider["client_aliases"]));
+    }
+    // "claude-opus" and "gpt-5.6" are families; "claude" and "gpt" are what a
+    // name-guessing rule would match on.
+    let first_word = |text: &str| -> String {
+        text.rsplit('/')
+            .next()
+            .unwrap()
+            .chars()
+            .take_while(char::is_ascii_alphabetic)
+            .collect::<String>()
+            .to_ascii_lowercase()
+    };
+    let families: BTreeSet<String> = catalog["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|model| first_word(model["family"].as_str().unwrap()))
+        // "text-embedding" would make every "text" a model.
+        .filter(|word| word != "text")
+        .collect();
+    let model_name = regex::Regex::new(r"^([a-z0-9_-]+/)?[a-z]+([0-9.-][a-z0-9.:-]*)?$").unwrap();
+    let names_a_model = |literal: &str| {
+        let literal = literal.to_ascii_lowercase();
+        model_name.is_match(&literal)
+            && !providers.contains(&literal)
+            && !LOCAL_MODEL_NAMES
+                .iter()
+                .any(|name| literal.starts_with(name))
+            && families.contains(&first_word(&literal))
+    };
+    assert!(names_a_model("gpt-5.6") && names_a_model("claude") && names_a_model("kimi-"));
+    assert!(
+        names_a_model("moonshotai/kimi-k3") && !names_a_model("mistral") && !names_a_model("text")
+    );
+
+    let literal = regex::Regex::new(r#""([^"\s]+)"|'([^'\s]+)'"#).unwrap();
+    let mut found = Vec::new();
+    let mut scanned = 0;
+    for (root, extensions) in [("src", &["rs"][..]), ("../src", &["ts", "tsx"][..])] {
+        let base = crate_root().join(root);
+        let mut pending = vec![base.clone()];
+        while let Some(directory) = pending.pop() {
+            for entry in fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                let shipped = path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extensions.contains(&extension))
+                    && !name.ends_with("tests.rs")
+                    && !name.contains(".test.");
+                if !shipped {
+                    continue;
+                }
+                let relative = path
+                    .strip_prefix(&base)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if root == "src"
+                    && MODEL_NAME_EXCEPTIONS
+                        .iter()
+                        .any(|(prefix, _)| relative.starts_with(prefix))
+                {
+                    continue;
+                }
+                let source = fs::read_to_string(&path).unwrap();
+                let source = if root == "src" {
+                    production_source::production_source(&source, &relative)
+                } else {
+                    source
+                };
+                scanned += 1;
+                for (index, line) in source.lines().enumerate() {
+                    let trimmed = line.trim_start();
+                    if ["//", "*", "/*"]
+                        .iter()
+                        .any(|mark| trimmed.starts_with(mark))
+                    {
+                        continue;
+                    }
+                    for capture in literal.captures_iter(line) {
+                        let text = capture.get(1).or(capture.get(2)).unwrap().as_str();
+                        if names_a_model(text) {
+                            found.push(format!("{root}/{relative}:{}: {text}", index + 1));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(scanned > 300, "only {scanned} files scanned");
+    assert!(
+        found.is_empty(),
+        "these name a model; put the fact in GlassRouter's catalog and read it \
+         through model_catalog.rs or glassrouterCatalog.ts:\n{}",
+        found.join("\n")
+    );
+}
