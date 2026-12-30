@@ -4251,7 +4251,7 @@ fn the_live_run_record_agrees_across_the_boundary() {
     let starting = record
         .split("pub fn starting(")
         .nth(1)
-        .and_then(|body| body.split("Self {").next())
+        .and_then(|body| body.split("\n        Self {").next())
         .expect("LiveRun::starting names each profile's surface and mode");
     let (surfaces, modes): (BTreeSet<String>, BTreeSet<String>) = pair
         .captures_iter(starting)
