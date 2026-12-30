@@ -229,7 +229,7 @@ pub(crate) fn invoke_handler(
         commands::settings::db_compact_stats,
         commands::settings::db_compact,
         commands::settings::open_third_party_licenses,
-        // Local crash reports (Send feedback -> Crash reports)
+        // Local crash reports (Settings -> Feedback -> Crash reports)
         commands::crash_reports::crash_report_list,
         commands::crash_reports::crash_report_read,
         commands::crash_reports::crash_report_reveal,

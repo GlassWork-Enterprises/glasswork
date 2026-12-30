@@ -158,7 +158,7 @@ Versions restart at 0.0.1 for the public research preview; 1.0.0 is reserved for
 
 - If GlassWork crashes, it saves a plain-text report on your computer and
   tells you the next time it opens, with buttons to start a GitHub bug
-  report and to show the file. Nothing is uploaded. Send feedback > Crash
+  report and to show the file. Nothing is uploaded. Settings > Feedback > Crash
   reports lists, shows and deletes them. Keep the full report local;
   only share a short excerpt after removing sensitive details.
 - An agent run that hits an internal error now ends as failed instead of

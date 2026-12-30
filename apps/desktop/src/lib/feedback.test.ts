@@ -1,10 +1,5 @@
-/** Contract tests for the title-bar Send feedback button. */
 import { describe, expect, it, vi } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
 
-// FeedbackButton pulls in shell IPC + tauri app metadata edges; stub them so
-// the button renders and its click handler runs in the node test environment
-// (real menu interaction is a Radix portal, which needs a DOM).
 vi.mock('@/lib/shell', () => ({ openInBrowser: vi.fn() }));
 vi.mock('@/lib/platform', () => ({ isMacShell: false, osLabel: () => 'macOS' }));
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: vi.fn() }));
@@ -12,21 +7,11 @@ vi.mock('@tauri-apps/api/app', () => ({ getVersion: vi.fn() }));
 import { getVersion } from '@tauri-apps/api/app';
 import { openInBrowser } from '@/lib/shell';
 import { buildFeedbackUrl, openFeedbackIssue } from '@/lib/feedback';
-import { FeedbackButton } from './FeedbackButton';
 
-describe('FeedbackButton', () => {
-  it('renders an accessible ghost trigger that opts out of window drag', () => {
-    const markup = renderToStaticMarkup(<FeedbackButton />);
-    expect(markup).toContain('aria-label="Send feedback"');
-    expect(markup).toContain('data-no-window-drag="true"');
-  });
-
+describe('Feedback issue links', () => {
   it('clicking "Report a bug" opens the bug-report template with version and os prefilled', async () => {
     vi.mocked(getVersion).mockResolvedValue('1.2.3-test');
 
-    // openFeedbackIssue('bug') is the onSelect handler of the "Report a bug"
-    // menu item (see FeedbackButton.tsx); real menu clicks are a Radix
-    // portal interaction, which needs a DOM the node test env lacks.
     await openFeedbackIssue('bug');
 
     expect(openInBrowser).toHaveBeenCalledTimes(1);
@@ -38,8 +23,6 @@ describe('FeedbackButton', () => {
   it('clicking "Request a change" opens the change-request template with version and os prefilled', async () => {
     vi.mocked(getVersion).mockResolvedValue('1.2.3-test');
 
-    // openFeedbackIssue('change') is the onSelect handler of the
-    // "Request a change" menu item.
     await openFeedbackIssue('change');
 
     expect(openInBrowser).toHaveBeenCalledTimes(1);

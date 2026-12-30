@@ -21,7 +21,7 @@ export function buildFeedbackUrl(kind: FeedbackKind, version: string, os: string
   return `${ISSUES_URL_BASE}?${params.toString()}`;
 }
 
-/** Click handler for the title-bar feedback menu items. */
+/** Click handler for the feedback actions. */
 export async function openFeedbackIssue(kind: FeedbackKind): Promise<void> {
   const version = await getVersion().catch(() => 'development');
   await openInBrowser(buildFeedbackUrl(kind, version, osLabel()));

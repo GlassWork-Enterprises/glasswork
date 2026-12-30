@@ -203,7 +203,7 @@ async fn unless_panicked(
                 .unwrap_or_else(|| "no message".to_string());
             Err(RunFailure::from(format!(
                 "GlassWork hit an internal error and ended this run: {detail}. To report it, \
-                 attach its crash report from Send feedback > Crash reports."
+                 attach its crash report from Settings > Feedback > Crash reports."
             )))
         })
 }

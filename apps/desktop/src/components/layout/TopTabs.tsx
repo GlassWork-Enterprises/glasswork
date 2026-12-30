@@ -9,7 +9,6 @@ import {
   Settings as SettingsIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { FeedbackButton } from '@/components/layout/FeedbackButton';
 import { GeneralChatLauncher } from '@/components/chat/GeneralChatLauncher';
 import { WorkbenchTabStrip } from '@/components/layout/WorkbenchTabStrip';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -192,7 +191,6 @@ export function TopTabs() {
           className="h-8 w-auto px-2 text-foreground-secondary hover:bg-background-hover hover:text-foreground"
         />
         <div aria-hidden data-tauri-drag-region className="h-5 w-px bg-border" />
-        <FeedbackButton />
         <Button
           type="button"
           variant="ghost"

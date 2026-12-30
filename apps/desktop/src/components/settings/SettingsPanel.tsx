@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
-import { Search, Check, HardDrive, Key, X, Cable, LogOut, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Search, MessageSquarePlus, Check, HardDrive, Key, X, Cable, LogOut, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -10,6 +10,7 @@ import { confirmAction } from '@/lib/confirmAction';
 import { api, apiKeyProviders, loadProviderInfo, PROVIDER_INFO, type ProviderInfo } from '@/lib/tauri';
 import { showSuccess, showError } from '@/lib/toast';
 import { AccountSettings } from './AccountSettings';
+import { FeedbackSettings } from './FeedbackSettings';
 import { ConnectorsSettings } from './ConnectorsSettings';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
 
@@ -21,6 +22,7 @@ interface SettingsPanelProps {
 const sections = [
   { id: 'account', label: 'General', icon: SlidersHorizontal, keywords: 'about glasswork version third-party licenses' },
   { id: 'connectors', label: 'Connectors', icon: Cable, keywords: 'add disconnect mcp server tools services' },
+  { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus, keywords: 'send feedback report a bug request a change crash reports github' },
   { id: 'models', label: 'Models', icon: Key, keywords: 'provider api keys keychain' },
   { id: 'storage', label: 'Storage', icon: HardDrive, keywords: 'compact database disk reclaimable space' },
 ];
@@ -326,6 +328,9 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
         </TabsContent>
         <TabsContent value="connectors" className="mt-0 h-full overflow-y-auto p-1">
           <ConnectorsSettings />
+        </TabsContent>
+        <TabsContent value="feedback" className="mt-0 h-full overflow-y-auto p-1">
+          <FeedbackSettings />
         </TabsContent>
         <TabsContent value="models" className="mt-0 h-full space-y-6 overflow-y-auto p-1">
           <SectionHeader

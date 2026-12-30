@@ -10,7 +10,7 @@ Choose the active model in the Workroom or Workbench composer. When the default 
 
 GlassWork calls OpenAI, Anthropic, Google, Ollama, Groq, xAI, Meta, DeepSeek, Mistral, NVIDIA, Z.ai, Kimi, Qwen, and OpenRouter directly over HTTP. Settings > Models takes a key for each of them except Ollama, which needs none. It has no field for a custom endpoint URL or model id: the model picker offers the models GlassWork's catalog lists for each hosted provider.
 
-Search settings by section, task, or provider. General shows the app version and third-party licenses. Storage shows local database size and lets you compact it. Use Connectors to manage MCP servers. Connectors are global: a connected connector works in every project, and Disconnect turns it off until you connect it again.
+Search settings by section, task, or provider. General shows the app version and third-party licenses. Feedback opens GitHub issue forms and local crash reports. Storage shows local database size and lets you compact it. Use Connectors to manage MCP servers. Connectors are global: a connected connector works in every project, and Disconnect turns it off until you connect it again.
 
 ## Run limits
 

@@ -6,7 +6,7 @@ import { bypassOnboarding, getTauriCalls, installTauriMock } from './support/tau
  * issue. The unit tests beside `src/lib/crashReports.ts` cover the wording
  * and the dedupe rules. This drives the mounted chain: App asks
  * `crash_report_list` once the main layout is up, shows the notice, and its
- * buttons reach the bug-report form and the report's file; Send feedback >
+ * buttons reach the bug-report form and the report's file; Settings > Feedback >
  * Crash reports reads, reveals and deletes one; main.tsx's listeners write a
  * report for an uncaught error.
  */
@@ -94,16 +94,22 @@ test.describe('crash reports', () => {
     await installTauriMock(page);
     await bypassOnboarding(page);
     await page.goto('/');
-    await expect(page.getByTestId('feedback-button')).toBeVisible();
+    await expect(page.locator('header').getByRole('button', { name: 'Settings' })).toBeVisible();
     await expect.poll(async () => (await callsTo(page, 'crash_report_list')).length).toBe(1);
     await expect(page.getByText('GlassWork quit unexpectedly last time')).toHaveCount(0);
   });
 
-  test('Send feedback > Crash reports reads, reveals and deletes a report', async ({ page }) => {
+  test('Settings > Feedback > Crash reports reads, reveals and deletes a report', async ({ page }) => {
     await installCrashedLastSession(page);
     await page.goto('/');
-    await page.getByTestId('feedback-button').click();
-    await page.getByRole('menuitem', { name: 'Crash reports…' }).click();
+    await page.locator('header').getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('tab', { name: 'Feedback' }).click();
+    await page.getByRole('button', { name: 'Report a bug' }).click();
+    await page.getByRole('button', { name: 'Request a change' }).click();
+    await expect.poll(async () => (await callsTo(page, 'plugin:shell|open')).map(
+      (call) => new URL(String(call.args.path)).searchParams.get('template')
+    )).toEqual(['bug-report.yml', 'change-request.yml']);
+    await page.getByRole('button', { name: 'Crash reports' }).click();
 
     const dialog = page.getByTestId('crash-reports-dialog');
     await expect(dialog).toBeVisible();
@@ -133,7 +139,7 @@ test.describe('crash reports', () => {
     await installTauriMock(page);
     await bypassOnboarding(page);
     await page.goto('/');
-    await expect(page.getByTestId('feedback-button')).toBeVisible();
+    await expect(page.locator('header').getByRole('button', { name: 'Settings' })).toBeVisible();
 
     await page.evaluate(() => {
       setTimeout(() => {
