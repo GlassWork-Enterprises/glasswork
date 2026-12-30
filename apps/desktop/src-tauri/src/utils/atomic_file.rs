@@ -45,6 +45,9 @@ pub fn write_file_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 /// `write_file_atomically` for a private store: owner-only (0600) from the
 /// first byte, whatever mode the file it replaces had.
+/// The synced payload and atomic rename protect readers during process
+/// failure. We do not promise persistence across power loss. A directory
+/// sync error after publication cannot be reported as an uncommitted write.
 pub(crate) fn write_private_file_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let destination = absolute_destination(path)?;
     let parent = destination
