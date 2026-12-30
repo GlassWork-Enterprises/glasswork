@@ -174,3 +174,19 @@ test.describe('Saving a spreadsheet', () => {
     await expect(mark(page)).toBeVisible();
   });
 });
+
+test('mock Save preserves the workbook path for mixed case and macro files', async ({ page }) => {
+  await installTauriMock(page);
+  await page.goto('/');
+  for (const sourcePath of ['/tmp/Budget.XLSX', '/tmp/Budget.Xlsm']) {
+    const result = await page.evaluate(async (sourcePath) => {
+      const host = (window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (name: string, args: unknown) => Promise<{path: string}> };
+      }).__TAURI_INTERNALS__;
+      return host.invoke('artifact_mode_export', {
+        request: { kind: 'spreadsheet', sourcePath, saveInPlace: true, format: 'xlsx' },
+      });
+    }, sourcePath);
+    expect(result.path).toBe(sourcePath);
+  }
+});

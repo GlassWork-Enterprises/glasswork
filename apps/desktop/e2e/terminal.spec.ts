@@ -12,8 +12,13 @@ const calls = async (page: Page, cmd: string) =>
   (await getTauriCalls(page)).filter((call) => call.cmd === cmd).map((call) => call.args);
 
 /** Opens a terminal and returns how it asked for its shell. */
-async function openTerminal(page: Page): Promise<Reconnect> {
+async function openTerminal(page: Page, snapshot?: string): Promise<Reconnect> {
   await installTauriMock(page);
+  if (snapshot) {
+    await page.addInitScript((snapshot) => {
+      Object.assign(window, { __TAURI_MOCK_PTY_SNAPSHOT__: snapshot });
+    }, snapshot);
+  }
   await page.goto('/');
   await page.getByRole('button', { name: /Open work tools and capabilities/i }).click();
   await page.getByText('Open terminal', { exact: true }).click();
@@ -85,4 +90,12 @@ test('the first message loads at its own size and types nothing', async ({ page 
 
   await receive(page, '\x1b[5n');
   await expect.poll(async () => (await calls(page, 'pty_write')).map((call) => call.data)).toEqual(['\x1b[0n']);
+});
+
+test('a reconnect restores existing output before live bytes', async ({ page }) => {
+  await openTerminal(page, 'previous');
+  await expect.poll(async () => (await terminalState(page)).firstLine).toBe('previous');
+  await receive(page, ' output');
+  await expect.poll(async () => (await terminalState(page)).firstLine).toBe('previous output');
+  await expect(page.locator('.xterm-accessibility')).toHaveCount(1);
 });

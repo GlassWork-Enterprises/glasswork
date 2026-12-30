@@ -1211,7 +1211,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
     connectorDefaults: {},
     updatedAt: '2026-01-01T00:00:00Z',
   }),
-  pty_reconnect: () => 'created',
+  pty_reconnect: ({ output }) => {
+    const snapshot = (window as Window & { __TAURI_MOCK_PTY_SNAPSHOT__?: string }).__TAURI_MOCK_PTY_SNAPSHOT__;
+    if (snapshot === undefined) return 'created';
+    (output as { onmessage: (bytes: ArrayBuffer) => void }).onmessage(new TextEncoder().encode(snapshot).buffer);
+    return 'existing';
+  },
   pty_ack: () => null,
   pty_detach: () => null,
   pty_resize: () => null,
@@ -1230,7 +1235,7 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       | undefined;
     const format = req?.format ?? 'xlsx';
     // A Save goes to the document's own workbook file, as the host does it.
-    const inPlace = Boolean(req?.saveInPlace && req.sourcePath?.endsWith('.xlsx'));
+    const inPlace = Boolean(req?.kind === 'spreadsheet' && format === 'xlsx' && req.saveInPlace && req.sourcePath?.match(/\.xls[xm]$/i));
     const path = inPlace ? req!.sourcePath! : `/mock/Downloads/${req?.title ?? 'artifact'}.${format}`;
     const lost = (window as any).__TAURI_MOCK_REBUILD_LOSES__ as string[] | undefined;
     if (lost && !req?.confirmRebuild) {
