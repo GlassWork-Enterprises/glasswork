@@ -469,7 +469,40 @@ struct HeldAnswer {
     unresolved: Vec<String>,
 }
 
+/// Keep the first occurrence of every provider ID. A malformed batch still
+/// needs one unambiguous result per call in history, approvals and the ledger.
+fn repair_call_ids(calls: &mut [ToolCall]) {
+    use std::collections::HashSet;
+    let mut reserved: HashSet<_> = calls.iter().map(|call| call.id.clone()).collect();
+    if reserved.len() == calls.len() && !reserved.contains("") {
+        return;
+    }
+    let mut seen = HashSet::new();
+    let mut next = 0;
+    for call in calls {
+        if !call.id.is_empty() && seen.insert(call.id.clone()) {
+            continue;
+        }
+        loop {
+            let candidate = format!("call_{next}");
+            next += 1;
+            if reserved.insert(candidate.clone()) {
+                call.id = candidate;
+                break;
+            }
+        }
+    }
+}
+
 impl HeldAnswer {
+    fn hold(answer: String, round: &'static str, unresolved: Vec<String>) -> Self {
+        Self {
+            answer,
+            round,
+            unresolved,
+        }
+    }
+
     /// The answer and a note that the round did not finish. A flagged
     /// answer's note names what is still wrong, so it never reads as fixed.
     fn with_note(self, max_iter: u32) -> String {
@@ -2437,7 +2470,7 @@ impl SimpleLoop {
 
             // Terminal case: no tool calls. Record the assistant message and
             // return its content as the final answer.
-            let tool_calls = response.tool_calls.unwrap_or_default();
+            let mut tool_calls = response.tool_calls.unwrap_or_default();
             if tool_calls.is_empty() {
                 // No text on the summary turn: the run hit its cap without
                 // a hand-off, which is the cap's outcome, not a failure.
@@ -2551,14 +2584,14 @@ impl SimpleLoop {
                             };
                         self.emit_host_round(round, reasons.clone(), turn_iteration)
                             .await;
-                        held_answer = Some(HeldAnswer {
-                            answer: retain_answer_across_verification(
+                        held_answer = Some(HeldAnswer::hold(
+                            retain_answer_across_verification(
                                 answer_before_verification.as_deref(),
                                 &response.content,
                             ),
                             round,
-                            unresolved: reasons,
-                        });
+                            reasons,
+                        ));
                         self.history.push(Message::host_reminder(reminder));
                         continue;
                     }
@@ -2586,14 +2619,14 @@ impl SimpleLoop {
                         self.history.push(Message::host_reminder(
                             spreadsheet_narrative_revision_reminder(&reasons),
                         ));
-                        held_answer = Some(HeldAnswer {
-                            answer: retain_answer_across_verification(
+                        held_answer = Some(HeldAnswer::hold(
+                            retain_answer_across_verification(
                                 answer_before_verification.as_deref(),
                                 &response.content,
                             ),
-                            round: "workbook label revision",
-                            unresolved: standing,
-                        });
+                            "workbook label revision",
+                            standing,
+                        ));
                         continue;
                     }
                     tracing::warn!(
@@ -2622,14 +2655,14 @@ impl SimpleLoop {
                         self.run_tool_state.unexported_spreadsheet_source(live_grid)
                     {
                         export_nudge_given = true;
-                        held_answer = Some(HeldAnswer {
-                            answer: retain_answer_across_verification(
+                        held_answer = Some(HeldAnswer::hold(
+                            retain_answer_across_verification(
                                 answer_before_verification.as_deref(),
                                 &response.content,
                             ),
-                            round: "spreadsheet export",
-                            unresolved: standing,
-                        });
+                            "spreadsheet export",
+                            standing,
+                        ));
                         self.emit_host_round(
                             "spreadsheet export",
                             vec![source_path.clone()],
@@ -2668,11 +2701,7 @@ impl SimpleLoop {
                     );
                     let reminder = output_selection_nudge(&draft);
                     answer_before_verification = Some(draft.clone());
-                    held_answer = Some(HeldAnswer {
-                        answer: draft,
-                        round: "final output selection",
-                        unresolved: standing,
-                    });
+                    held_answer = Some(HeldAnswer::hold(draft, "final output selection", standing));
                     self.history.push(Message::host_reminder(reminder));
                     continue;
                 }
@@ -2690,11 +2719,11 @@ impl SimpleLoop {
                     let draft = answer_before_verification
                         .get_or_insert_with(|| response.content.clone())
                         .clone();
-                    held_answer = Some(HeldAnswer {
-                        answer: draft.clone(),
-                        round: "artifact verification",
-                        unresolved: standing,
-                    });
+                    held_answer = Some(HeldAnswer::hold(
+                        draft.clone(),
+                        "artifact verification",
+                        standing,
+                    ));
                     let mut reminder =
                         if super::facades::InspectMask::for_profile(self.profile).verify {
                             artifact_verify_nudge(&draft)
@@ -2762,14 +2791,14 @@ impl SimpleLoop {
                     // not lose it or bring back an older draft.
                     for mode in [QueueDrainMode::Steer, QueueDrainMode::FollowUp] {
                         if self.drain_queue_into_history(mode).await {
-                            held_answer = Some(HeldAnswer {
-                                answer: retain_answer_across_verification(
+                            held_answer = Some(HeldAnswer::hold(
+                                retain_answer_across_verification(
                                     answer_before_verification.as_deref(),
                                     &response.content,
                                 ),
-                                round: "queued follow-up",
-                                unresolved: standing,
-                            });
+                                "queued follow-up",
+                                standing,
+                            ));
                             self.compact_after_queue_drain().await;
                             continue 'turns;
                         }
@@ -2789,11 +2818,7 @@ impl SimpleLoop {
                             answer_before_verification.take().as_deref(),
                             &response.content,
                         );
-                        held_answer = Some(HeldAnswer {
-                            answer: draft,
-                            round: "completion review",
-                            unresolved: standing,
-                        });
+                        held_answer = Some(HeldAnswer::hold(draft, "completion review", standing));
                         self.emit_event(AgentEvent::Progress {
                             session_id: self.session_id.clone(),
                             phase: COMPLETION_REVIEW_PHASE.to_string(),
@@ -2812,6 +2837,7 @@ impl SimpleLoop {
                 return RunOutcome::Answered(self.finalize_answer(answer).await);
             }
 
+            repair_call_ids(&mut tool_calls);
             // The assistant turn contains both any prose AND the tool calls.
             // Some providers (Anthropic, OpenAI) put a text "thought" in
             // `content` alongside `tool_calls`; record both.
@@ -7221,6 +7247,18 @@ mod tests {
                 arguments: args.to_string(),
             },
         }
+    }
+
+    #[test]
+    fn duplicate_call_ids_preserve_every_distinct_provider_id() {
+        let mut calls = ["same", "same", "call_0", "", "same"]
+            .map(|id| make_tool_call(id, "inspect", serde_json::json!({})));
+        repair_call_ids(&mut calls);
+        assert_eq!(calls[0].id, "same");
+        assert_eq!(calls[2].id, "call_0");
+        let ids: std::collections::HashSet<_> = calls.iter().map(|call| call.id.as_str()).collect();
+        assert_eq!(ids.len(), calls.len());
+        assert!(!ids.contains(""));
     }
 
     fn build_test_loop(

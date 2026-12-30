@@ -162,6 +162,32 @@ fn ci_and_release_pin_the_same_rust_toolchains() {
             "a version, not a channel: {versions:?}"
         );
     }
+    // SDK, evaluation and benchmark jobs should reproduce the same toolchains.
+    for entry in fs::read_dir(crate_root().join("../../../.github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        if !matches!(
+            path.extension().and_then(|ext| ext.to_str()),
+            Some("yml" | "yaml")
+        ) {
+            continue;
+        }
+        let source = fs::read_to_string(&path).unwrap();
+        for (job, body) in workflow_jobs(&source) {
+            let expected = if body.contains("cargo clippy") {
+                &lint
+            } else {
+                &build
+            };
+            for found in action.captures_iter(&body) {
+                assert!(
+                    expected.contains(&found[1]),
+                    "{} {job} uses Rust {}",
+                    path.display(),
+                    &found[1]
+                );
+            }
+        }
+    }
     // A pinned version comes without the rustfmt and Clippy the runner's own
     // stable has. The host tests format generated Rust.
     for (source, job, components) in [
@@ -357,6 +383,18 @@ fn workflows_run_the_gates_nothing_else_does() {
     assert!(
         read("tests/roundtrip_goldens.rs").contains("std::env::var_os(\"CI\").is_none()"),
         "the goldens no longer fail under CI when openpyxl is missing"
+    );
+
+    let provider_gate = "Critical scripted provider faults";
+    let ci_tests = steps("ci.yml", "cargo-test");
+    let faults = workflow_step(&ci_tests, provider_gate);
+    assert!(faults.contains(
+        "xvfb-run -a dbus-run-session -- python3 evals/doc-tasks/desktop_faults.py --critical"
+    ));
+    assert!(faults.contains("unittest test_desktop_faults"));
+    assert_eq!(
+        faults,
+        workflow_step(&steps("release.yml", "preflight-rust-tests"), provider_gate)
     );
 
     let release_tests = steps("release.yml", "preflight-rust-tests");
@@ -5582,4 +5620,19 @@ fn shipped_code_names_no_catalog_model() {
          through model_catalog.rs or glassrouterCatalog.ts:\n{}",
         found.join("\n")
     );
+}
+
+/// The evaluator uses shared setup without installing the deep-link plugin.
+/// Looking up missing plugin state panics on Linux and Windows. Installing it
+/// in the evaluator could redirect the user's glasswork:// URLs.
+#[test]
+fn only_the_desktop_app_registers_deep_links() {
+    let desktop = read("src/lib.rs");
+    assert!(desktop.contains(".plugin(tauri_plugin_deep_link::init())"));
+    assert!(desktop.contains(".deep_link().register_all()"));
+    for path in ["src/app_runtime.rs", "src/desktop_eval.rs"] {
+        let source = read(path);
+        assert!(!source.contains(".deep_link()"), "{path}");
+        assert!(!source.contains("tauri_plugin_deep_link::init()"), "{path}");
+    }
 }

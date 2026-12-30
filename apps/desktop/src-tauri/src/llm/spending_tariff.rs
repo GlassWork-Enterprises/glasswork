@@ -36,19 +36,30 @@ fn day(date: &str) -> Option<u32> {
     date.replace('-', "").parse().ok()
 }
 
+const UNVERIFIED: &str =
+    "The selected model has no verified strict spending tariff; no request was sent.";
+
 pub(super) fn verified(model: &str, today_utc: u32) -> Result<Tariff, &'static str> {
-    const UNVERIFIED: &str =
-        "The selected model has no verified strict spending tariff; no request was sent.";
     // The exact id only: the catalog also resolves aliases, which may price
     // differently.
     let facts = model_facts("openai", model)
         .filter(|facts| facts.model_id == model)
         .ok_or(UNVERIFIED)?;
+    verify_facts(facts, today_utc)
+}
+
+fn verify_facts(
+    facts: crate::model_catalog::ModelFacts,
+    today_utc: u32,
+) -> Result<Tariff, &'static str> {
     let (Some(strict), Some(pricing), Some(output)) =
         (facts.strict_pricing, facts.pricing, facts.max_output_tokens)
     else {
         return Err(UNVERIFIED);
     };
+    if strict.long_context != pricing.long_context {
+        return Err("Model catalog and verified long-context tariff disagree; refresh pricing before generation.");
+    }
     let current = day(&strict.verified_from)
         .zip(day(&strict.verified_until))
         .is_some_and(|(from, until)| (from..until).contains(&today_utc));
@@ -193,6 +204,43 @@ mod tests {
     }
     fn body() -> Value {
         json!({"model":"gpt-5.6-sol","input":[{"role":"user","content":[{"type":"input_text","text":"synthetic"}]}],"max_output_tokens":128000})
+    }
+    #[test]
+    fn every_strict_model_refuses_unverified_tier_changes() {
+        use crate::model_catalog::LongContextPricing;
+        for (model, _) in crate::model_catalog::strictly_priced_openai_models() {
+            let facts = model_facts("openai", &model).unwrap();
+            let tier = facts.pricing.unwrap().long_context;
+            let sample = tier.unwrap_or(LongContextPricing {
+                threshold_tokens: 100,
+                input_usd_per_million_tokens: 1.,
+                output_usd_per_million_tokens: 2.,
+            });
+            for changed in [
+                tier,
+                None,
+                Some(LongContextPricing {
+                    threshold_tokens: sample.threshold_tokens + 1,
+                    ..sample
+                }),
+                Some(LongContextPricing {
+                    input_usd_per_million_tokens: 0.,
+                    ..sample
+                }),
+                Some(LongContextPricing {
+                    output_usd_per_million_tokens: 0.,
+                    ..sample
+                }),
+            ] {
+                let mut edited = facts.clone();
+                edited.pricing.as_mut().unwrap().long_context = changed;
+                assert_eq!(
+                    verify_facts(edited, verified_day()).is_ok(),
+                    tier == changed,
+                    "{model} {changed:?}"
+                );
+            }
+        }
     }
     #[test]
     fn exact_tier_boundary() {

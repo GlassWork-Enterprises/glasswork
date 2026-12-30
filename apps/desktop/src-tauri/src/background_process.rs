@@ -350,15 +350,19 @@ const BASIC_ENV: &[&str] = &[
 
 /// Pass a third-party child only [`BASIC_ENV`] and `LC_*` from this
 /// process's environment. Stricter than [`scrub_secret_env`], which guesses
-/// from the name: a `DATABASE_URL` holding a password passes that one. Call
-/// it before `envs`, which adds what the user configured.
-pub(crate) fn inherit_only_basic_env(command: &mut tokio::process::Command) {
+/// from the name: a `DATABASE_URL` holding a password passes that one.
+/// Explicit connector settings take precedence over inherited values.
+pub(crate) fn inherit_only_basic_env(
+    command: &mut tokio::process::Command,
+    configured: &std::collections::HashMap<String, String>,
+) {
     for (name, _) in std::env::vars_os() {
         let upper = name.to_string_lossy().to_ascii_uppercase();
         if !BASIC_ENV.contains(&upper.as_str()) && !upper.starts_with("LC_") {
             command.env_remove(name);
         }
     }
+    command.envs(configured);
 }
 
 /// Start the child as the leader of a process group of its own, so
@@ -408,12 +412,13 @@ pub(crate) struct ProcessTree {
 }
 
 impl ProcessTree {
-    /// Spawn `command`, which must already have its own process group.
+    /// Make the child the leader of the group that this tree stops.
     #[cfg(unix)]
     pub(crate) fn spawn(
         mut command: std::process::Command,
     ) -> std::io::Result<(std::process::Child, Self)> {
-        let child = command.spawn()?;
+        use std::os::unix::process::CommandExt;
+        let child = command.process_group(0).spawn()?;
         let tree = Self { pid: child.id() };
         Ok((child, tree))
     }

@@ -103,7 +103,13 @@ test.describe('Saving a spreadsheet', () => {
     await openBudget(page);
     await expect(mark(page)).toHaveCount(0);
     await type(page, 'B2', '777', false);
-    await page.keyboard.press('ControlOrMeta+s');
+    // Playwright resolves ControlOrMeta on the host, which can differ
+    // from the platform the emulated browser reports to GlassWork.
+    const mac = await page.evaluate(async () => {
+      const keyboard = '/src/lib/keyboard.ts';
+      return (await import(/* @vite-ignore */ keyboard)).isMac;
+    });
+    await page.keyboard.press(mac ? 'Meta+s' : 'Control+s');
 
     await expect(page.getByText(`Saved ${NAME}`, { exact: true })).toBeVisible();
     expect(await saves(page)).toMatchObject([
@@ -173,4 +179,20 @@ test.describe('Saving a spreadsheet', () => {
     await expect(tab(page)).toHaveCount(1);
     await expect(mark(page)).toBeVisible();
   });
+});
+
+test('mock Save preserves the workbook path for mixed case and macro files', async ({ page }) => {
+  await installTauriMock(page);
+  await page.goto('/');
+  for (const sourcePath of ['/tmp/Budget.XLSX', '/tmp/Budget.Xlsm']) {
+    const result = await page.evaluate(async (sourcePath) => {
+      const host = (window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (name: string, args: unknown) => Promise<{path: string}> };
+      }).__TAURI_INTERNALS__;
+      return host.invoke('artifact_mode_export', {
+        request: { kind: 'spreadsheet', sourcePath, saveInPlace: true, format: 'xlsx' },
+      });
+    }, sourcePath);
+    expect(result.path).toBe(sourcePath);
+  }
 });

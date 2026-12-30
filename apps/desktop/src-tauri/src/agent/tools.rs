@@ -18,6 +18,7 @@ pub use super::shell_tools::{
 #[serde(rename_all = "camelCase")]
 pub enum ToolResourceIntent {
     None,
+    ConnectorWrite,
     ShellCommand(String),
     /// The source a `python` call runs; the gate judges its text as the
     /// shell's command text is judged.

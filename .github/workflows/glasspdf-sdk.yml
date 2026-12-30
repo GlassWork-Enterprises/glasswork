@@ -62,8 +62,6 @@ jobs:
         with:
           node-version: '22.11.0'
       - uses: pnpm/action-setup@v5
-        with:
-          version: 10.28.1
       - name: Install locked workspace dependencies
         run: pnpm install --frozen-lockfile
       - name: Lock public types and wire shapes to the core
@@ -99,9 +97,7 @@ jobs:
         with:
           node-version: '22.11.0'
       - uses: pnpm/action-setup@v5
-        with:
-          version: 10.28.1
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.1
       - name: Install locked workspace dependencies
         run: pnpm install --frozen-lockfile
       - name: Fetch PDFium
@@ -147,7 +143,7 @@ jobs:
         working-directory: packages/glasspdf
     steps:
       - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.101.0
         with:
           components: rustfmt, clippy
 

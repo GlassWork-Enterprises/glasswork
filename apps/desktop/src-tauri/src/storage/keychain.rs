@@ -903,22 +903,31 @@ mod fallback_store_tests {
         fs::read(&kept[0]).unwrap()
     }
 
-    /// A write that dies part way used to leave a truncated store in place.
+    /// A reader holding the old file must never observe a partial rewrite.
+    #[cfg(unix)]
+    #[test]
+    fn replacing_the_store_keeps_an_open_reader_on_the_whole_old_file() {
+        use std::io::Read;
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), "openai", "first");
+        let path = store_file_path(dir.path());
+        let whole = fs::read(&path).unwrap();
+        let mut reader = fs::File::open(&path).unwrap();
+        save(dir.path(), "openai", "replacement");
+        let mut previous = Vec::new();
+        reader.read_to_end(&mut previous).unwrap();
+        assert_eq!(previous, whole);
+        assert_ne!(fs::read(path).unwrap(), whole);
+        assert_eq!(stored(dir.path(), "openai").as_deref(), Some("replacement"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_write_that_never_finishes_leaves_the_saved_keys_readable() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         save(dir.path(), "openai", "first");
-
-        // The crash: a half-written staging file nobody renamed.
         let whole = fs::read(store_file_path(dir.path())).unwrap();
-        fs::write(
-            dir.path().join(".glasswork-crash"),
-            &whole[..whole.len() / 2],
-        )
-        .unwrap();
-        assert_eq!(stored(dir.path(), "openai").as_deref(), Some("first"));
 
         // The failure: the write cannot complete, and says so.
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();

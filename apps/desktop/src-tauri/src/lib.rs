@@ -97,6 +97,17 @@ pub fn run() {
         // browser source capture.
         .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
+            // Windows/Linux register deep-link schemes at runtime so glasswork://
+            // URLs work in dev builds and AppImages (installers register macOS/msi
+            // schemes at install time).
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(error) = app.deep_link().register_all() {
+                    tracing::warn!("Failed to register deep-link schemes: {error}");
+                }
+            }
+
             // Tauri panics when its setup callback returns Err. On macOS
             // that panic crosses an Objective-C callback and aborts, hiding
             // actionable failures such as opening a newer database.
