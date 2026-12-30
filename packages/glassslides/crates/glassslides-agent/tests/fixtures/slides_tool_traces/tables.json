@@ -72,7 +72,7 @@
       130
     ]
   },
-  "description": "Tables: insert_table and set_table_cell_text; the table inspection.",
+  "description": "Create and inspect a table, edit a cell and insert a row and column.",
   "family": "tables",
   "session_id": "glassslides-trace-tables",
   "sources": [
@@ -473,21 +473,43 @@
       "contract_version": 1,
       "request": {
         "pptx_id": "pptx-b7232f67a4289d09a0745b4c-1",
-        "revision": {
-          "byte_size": 60856,
-          "content_hash": "73ecdaf356936b51dc3febcd25767d7951c734ba3e46e92fbf91d68249c6df6f"
+        "transaction": {
+          "base_revision": {
+            "byte_size": 60856,
+            "content_hash": "73ecdaf356936b51dc3febcd25767d7951c734ba3e46e92fbf91d68249c6df6f"
+          },
+          "edits": [
+            {
+              "anchor": {
+                "part": "ppt/slides/slide2.xml",
+                "shape_id": "5"
+              },
+              "op": "insert_table_row",
+              "row": 1
+            },
+            {
+              "anchor": {
+                "part": "ppt/slides/slide2.xml",
+                "shape_id": "5"
+              },
+              "column": 1,
+              "op": "insert_table_column"
+            }
+          ]
         }
       },
       "result": {
         "complete": true,
+        "completion_state": "edited_not_saved",
         "contract_version": 1,
+        "edit_assets": [],
         "pptx_id": "pptx-b7232f67a4289d09a0745b4c-1",
         "receipt": {
           "actor": "GlassWork",
           "assertions": [],
           "base_revision": {
-            "byte_size": 60839,
-            "content_hash": "e46585d15d33c6be9d135d3d65b67eda1955250f81579510e801debfa9097070"
+            "byte_size": 60856,
+            "content_hash": "73ecdaf356936b51dc3febcd25767d7951c734ba3e46e92fbf91d68249c6df6f"
           },
           "changed_slides": [
             "ppt/slides/slide2.xml"
@@ -496,8 +518,8 @@
           "created_slides": [],
           "layout_remap": [],
           "output_revision": {
-            "byte_size": 60856,
-            "content_hash": "73ecdaf356936b51dc3febcd25767d7951c734ba3e46e92fbf91d68249c6df6f"
+            "byte_size": 60906,
+            "content_hash": "1689cca923951eab339bbad5b50acc9c8eb01bba98f9e0c3cbe86981fdab6cc0"
           },
           "preservation": {
             "mismatched_parts": [],
@@ -514,7 +536,72 @@
           "slide_order": null,
           "verification": {
             "checks": [
-              "Operation 1: reopened post-state matched; row 1, column 1 of 'Table 5' rewritten",
+              "Operation 1: reopened post-state matched; Blank row inserted after 1 in 'Table 5'",
+              "Operation 2: reopened post-state matched; Blank column inserted after 1 in 'Table 5'",
+              "All untouched compressed package parts are byte-identical"
+            ],
+            "passed": true,
+            "visual_fidelity": "unverified_in_powerpoint"
+          }
+        },
+        "recovery_available": false,
+        "revision": {
+          "byte_size": 60906,
+          "content_hash": "1689cca923951eab339bbad5b50acc9c8eb01bba98f9e0c3cbe86981fdab6cc0"
+        },
+        "warnings": [
+          "Native PowerPoint rendering is unverified; GlassSlides checks its own retained package and preview."
+        ]
+      },
+      "tool": "apply_pptx_edits"
+    },
+    {
+      "contract_version": 1,
+      "request": {
+        "pptx_id": "pptx-b7232f67a4289d09a0745b4c-1",
+        "revision": {
+          "byte_size": 60906,
+          "content_hash": "1689cca923951eab339bbad5b50acc9c8eb01bba98f9e0c3cbe86981fdab6cc0"
+        }
+      },
+      "result": {
+        "complete": true,
+        "contract_version": 1,
+        "pptx_id": "pptx-b7232f67a4289d09a0745b4c-1",
+        "receipt": {
+          "actor": "GlassWork",
+          "assertions": [],
+          "base_revision": {
+            "byte_size": 60856,
+            "content_hash": "73ecdaf356936b51dc3febcd25767d7951c734ba3e46e92fbf91d68249c6df6f"
+          },
+          "changed_slides": [
+            "ppt/slides/slide2.xml"
+          ],
+          "created_shapes": [],
+          "created_slides": [],
+          "layout_remap": [],
+          "output_revision": {
+            "byte_size": 60906,
+            "content_hash": "1689cca923951eab339bbad5b50acc9c8eb01bba98f9e0c3cbe86981fdab6cc0"
+          },
+          "preservation": {
+            "mismatched_parts": [],
+            "parts_added": [],
+            "parts_copied": 49,
+            "parts_patched": [
+              "ppt/slides/slide2.xml"
+            ],
+            "parts_removed": [],
+            "untouched_parts_byte_identical": true
+          },
+          "removed_slides": [],
+          "retained_unreferenced_parts": [],
+          "slide_order": null,
+          "verification": {
+            "checks": [
+              "Operation 1: reopened post-state matched; Blank row inserted after 1 in 'Table 5'",
+              "Operation 2: reopened post-state matched; Blank column inserted after 1 in 'Table 5'",
               "All untouched compressed package parts are byte-identical"
             ],
             "passed": true,
@@ -523,8 +610,8 @@
         },
         "rendered_verified": false,
         "revision": {
-          "byte_size": 60856,
-          "content_hash": "73ecdaf356936b51dc3febcd25767d7951c734ba3e46e92fbf91d68249c6df6f"
+          "byte_size": 60906,
+          "content_hash": "1689cca923951eab339bbad5b50acc9c8eb01bba98f9e0c3cbe86981fdab6cc0"
         },
         "semantic_verified": true,
         "warnings": [
@@ -539,8 +626,8 @@
         "destination": "tables.pptx",
         "pptx_id": "pptx-b7232f67a4289d09a0745b4c-1",
         "revision": {
-          "byte_size": 60856,
-          "content_hash": "73ecdaf356936b51dc3febcd25767d7951c734ba3e46e92fbf91d68249c6df6f"
+          "byte_size": 60906,
+          "content_hash": "1689cca923951eab339bbad5b50acc9c8eb01bba98f9e0c3cbe86981fdab6cc0"
         }
       },
       "result": {
@@ -551,8 +638,8 @@
         "output": {
           "reference": "tables.pptx",
           "revision": {
-            "byte_size": 60856,
-            "content_hash": "73ecdaf356936b51dc3febcd25767d7951c734ba3e46e92fbf91d68249c6df6f"
+            "byte_size": 60906,
+            "content_hash": "1689cca923951eab339bbad5b50acc9c8eb01bba98f9e0c3cbe86981fdab6cc0"
           }
         },
         "pptx_id": "pptx-b7232f67a4289d09a0745b4c-1",
@@ -567,8 +654,8 @@
           "untouched_parts_byte_identical": true
         },
         "revision": {
-          "byte_size": 60856,
-          "content_hash": "73ecdaf356936b51dc3febcd25767d7951c734ba3e46e92fbf91d68249c6df6f"
+          "byte_size": 60906,
+          "content_hash": "1689cca923951eab339bbad5b50acc9c8eb01bba98f9e0c3cbe86981fdab6cc0"
         },
         "warnings": [
           "Native PowerPoint rendering is unverified; GlassSlides checks its own retained package and preview."

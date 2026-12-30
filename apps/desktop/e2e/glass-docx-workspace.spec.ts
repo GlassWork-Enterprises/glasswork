@@ -124,7 +124,7 @@ test('pages collapse beside the document and returning from a spreadsheet restor
   await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBe(610);
   await reader.getByRole('tab', { name: 'File', exact: true }).click();
   await expect(reader.getByRole('button', { name: 'Open in Microsoft Word' })).toBeVisible();
-  await reader.getByRole('button', { name: 'Workbench home' }).click();
+  await page.locator('header').getByRole('button', { name: 'New Workbench tab' }).click();
   await page.getByTestId('workbench-home-session').filter({ hasText: 'Switch workbook' }).click();
   await expect(page.locator('[data-spreadsheet-cell="A1"]').first()).toBeVisible();
   await page.getByRole('button', { name: /^Quarterly memo\.docx/ }).click();
@@ -292,7 +292,7 @@ test('a render failure retains Versions and Workbench home recovery controls', a
   const error = page.getByTestId('glass-docx-reader-error');
   await expect(error.getByText('GlassWork could not open this document', { exact: true })).toBeVisible();
   await expect(error.getByText('Malformed DOCX package.')).toBeVisible();
-  await expect(error.getByRole('button', { name: 'Workbench home' })).toBeVisible();
+  await expect(page.locator('header').getByRole('button', { name: 'New Workbench tab' })).toBeVisible();
   await error.getByRole('button', { name: 'Versions', exact: true }).click();
   await expect(page.getByText('Imported.', { exact: true })).toBeVisible();
 });

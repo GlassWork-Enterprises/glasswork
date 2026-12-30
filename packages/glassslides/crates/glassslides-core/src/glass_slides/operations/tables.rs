@@ -242,6 +242,148 @@ pub(super) fn verify_set_table_cell_text(
     Ok(true)
 }
 
+// Insert only empty XML, never duplicate embedded content, fields or IDs.
+// Splitting the selected dimension keeps the frame and every other size.
+pub(super) fn insert_band(
+    context: &mut ApplyContext,
+    current: &SlidesDocument,
+    anchor: &SlidesAnchor,
+    index: usize,
+    column: bool,
+) -> Result<OpOutcome, SlidesError> {
+    let part = &anchor.part;
+    find_slide(current, part)?;
+    let shape = current.shape(anchor)?;
+    let table = shape
+        .table
+        .as_ref()
+        .ok_or_else(|| refused("Select a native table"))?;
+    if table
+        .rows
+        .iter()
+        .flat_map(|r| &r.cells)
+        .any(|c| c.merged || c.grid_span != 1 || c.row_span != 1)
+    {
+        return Err(refused(
+            "Unmerge the table before inserting rows or columns",
+        ));
+    }
+    if (table.rows.len() + usize::from(!column)) * (table.columns.len() + usize::from(column))
+        > MAX_TABLE_CELLS
+    {
+        return Err(refused("The expanded table exceeds the cell limit"));
+    }
+    let source = context.package.xml(part)?.to_owned();
+    let root = xml::parse(&source)?;
+    let invalid = || refused("The selected table position is unavailable");
+    let tbl = shape_node(&root, &anchor.shape_id)?
+        .child("graphic")
+        .and_then(|g| g.child("graphicData"))
+        .and_then(|d| d.child("tbl"))
+        .ok_or_else(invalid)?;
+    let rows: Vec<_> = tbl.children.iter().filter(|e| e.name == "tr").collect();
+    let (band, attr) = if column {
+        (
+            tbl.child("tblGrid")
+                .and_then(|g| g.children.iter().filter(|e| e.name == "gridCol").nth(index))
+                .ok_or_else(invalid)?,
+            "w",
+        )
+    } else {
+        (*rows.get(index).ok_or_else(invalid)?, "h")
+    };
+    let size = band
+        .attr(attr)
+        .and_then(|s| s.parse::<u64>().ok())
+        .ok_or_else(invalid)?;
+    let half = std::num::NonZeroU64::new(size / 2)
+        .ok_or_else(invalid)?
+        .get();
+    let updated =
+        super::patch::rewrite_attributes(&source, band, &[(attr, (size - half).to_string())])?;
+    let ns = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
+    let cell = format!(
+        r#"<a:tc {ns}><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>"#
+    );
+    let mut output = updated;
+    let mut cursor = band.span.end;
+    if column {
+        output.push_str(&format!(r#"<a:gridCol {ns} w="{}"/>"#, half));
+        for row in rows {
+            let existing = row
+                .children
+                .iter()
+                .filter(|e| e.name == "tc")
+                .nth(index)
+                .ok_or_else(invalid)?;
+            if existing.span.end <= cursor {
+                return Err(invalid());
+            }
+            output.push_str(&source[cursor..existing.span.end]);
+            output.push_str(&cell);
+            cursor = existing.span.end;
+        }
+    } else {
+        output.push_str(&format!(
+            r#"<a:tr {ns} h="{}">{}</a:tr>"#,
+            half,
+            cell.repeat(table.columns.len())
+        ));
+    }
+    context.splice(part, &source, band.span.start..cursor, &output);
+    let kind = if column { "column" } else { "row" };
+    Ok(OpOutcome::noted(
+        part,
+        Some(format!(
+            "Blank {kind} inserted after {index} in '{}'",
+            shape.name
+        )),
+    ))
+}
+
+pub(super) fn verify_insert_band(
+    document: &SlidesDocument,
+    current: &SlidesDocument,
+    anchor: &SlidesAnchor,
+    index: usize,
+    column: bool,
+) -> Result<bool, SlidesError> {
+    let old = current.shape(anchor)?;
+    let new = document.shape(anchor)?;
+    let (Some(before), Some(after)) = (&old.table, &new.table) else {
+        return Ok(false);
+    };
+    if old.rect != new.rect
+        || after.rows.len() != before.rows.len() + usize::from(!column)
+        || after.columns.len() != before.columns.len() + usize::from(column)
+    {
+        return Ok(false);
+    }
+    let mut restored = after.clone();
+    if column {
+        for row in &mut restored.rows {
+            if !row.cells.remove(index + 1).text().is_empty() {
+                return Ok(false);
+            }
+        }
+        let added = restored.columns.remove(index + 1);
+        restored.columns[index] += added;
+        if emu(restored.columns[index]) != emu(before.columns[index]) {
+            return Ok(false);
+        }
+        restored.columns[index] = before.columns[index];
+    } else {
+        let added = restored.rows.remove(index + 1);
+        if added.cells.iter().any(|cell| !cell.text().is_empty())
+            || emu(restored.rows[index].height + added.height) != emu(before.rows[index].height)
+        {
+            return Ok(false);
+        }
+        restored.rows[index].height = before.rows[index].height;
+    }
+    Ok(&restored == before)
+}
+
 /// What `insert_table` writes: its box, each row's cell texts, and whether
 /// the table style styles the first row as a header.
 pub(super) struct NewTable<'a> {

@@ -512,6 +512,10 @@ export const api = {
     tauriInvoke<WireDocxOpenResponse>('glass_docx_open', { request }),
 
   // The file's raw bytes, not JSON: see `commands::glass_docx::glass_docx_read_source`.
+  glassDocxSaveAs: (request: GlassDocxReadSourceRequest) =>
+    tauriInvoke<string | null>('glass_docx_save_as', { request }),
+  glassDocxWordSnapshot: (request: GlassDocxReadSourceRequest) =>
+    tauriInvoke<string>('glass_docx_word_snapshot', { request }),
   glassDocxReadSource: (request: GlassDocxReadSourceRequest) =>
     tauriInvoke<ArrayBuffer>('glass_docx_read_source', { request }),
 

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { basename } from 'node:path';
-import { bypassOnboarding, getTauriCalls, installTauriMock } from './support/tauri-mock';
+import { bypassOnboarding, getTauriCalls, installTauriMock, mockTauriCommand } from './support/tauri-mock';
 import { docxCoreHandlers, startDocxCoreBridge, type DocxCoreBridge } from './support/docx-core-bridge';
 
 /**
@@ -413,12 +413,8 @@ test('a save landing mid-word, and the notice it raises, leave Cmd+Z taking the 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(page.locator('p[data-docx-editable]', { hasText: /^Bulleted beta$/ })).toBeVisible();
   await expect.poll(() => texts(workingVersion()), saveWait).toEqual(before);
-  // The fork's notice stayed up through the typing; the next click, which
-  // ends the typing group anyway, takes it down.
-  const notice = page.getByText('Editing report_v02.docx');
-  await expect(notice).toBeVisible();
-  await reader.getByTestId('document-page-viewport').click({ position: { x: 4, y: 4 } });
-  await expect(notice).toBeHidden();
+  await expect(reader.getByText('Autosaving a copy · original unchanged')).toBeVisible();
+  await expect(page.getByText('Editing report_v02.docx')).toHaveCount(0);
 });
 
 test('drawn from a save the core wrote, a later save of the same bytes never makes undo bring typing back', async ({ page }) => {
@@ -930,7 +926,7 @@ test('leaving the document before the autosave fires still saves what was typed'
   await expect(reader.getByTestId('glass-docx-save-status')).toHaveText('Unsaved changes');
   expect(await applies(page)).toHaveLength(0);
   await reader.getByRole('tab', { name: 'File' }).click();
-  await reader.getByRole('button', { name: /Workbench home/ }).click();
+  await page.locator('header').getByRole('button', { name: 'New Workbench tab' }).click();
   await expect(page.getByTestId('glass-docx-reader')).toHaveCount(0);
   await expect.poll(() => existsSyncSafe(workingVersion()) && texts(workingVersion()).includes('Bulleted gamma typed just before leaving'), saveWait).toBe(true);
 });
@@ -1194,4 +1190,36 @@ test('unsupported indent of an imported single-level list explains refusal and p
   expect(bridge.sha(bridge.sourcePath)).toBe(original);
   expect(existsSyncSafe(workingVersion())).toBe(false);
   expect(await applies(page)).toHaveLength(1);
+});
+
+test('explicit save flushes pending typing and File offers Save As', async ({ page }) => {
+  const reader = await openReader(page);
+  await caretAt(page, 'Bulleted beta', 'end');
+  await page.keyboard.insertText(' saved now');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(reader.getByText(/^Saved report_v02.docx ·/)).toBeVisible(saveWait);
+  expect(texts(workingVersion())).toContain('Bulleted beta saved now');
+  await reader.getByRole('tab', { name: 'File' }).click();
+  await expect(reader.getByRole('button', { name: 'Save As', exact: true })).toBeVisible();
+  await expect(reader.getByRole('button', { name: 'Workbench home' })).toHaveCount(0);
+});
+
+test('Word receives a new path after another edit to the open document', async ({ page }) => {
+  const reader = await openReader(page);
+  await mockTauriCommand(page, 'glass_docx_open_external', () => ({ app: 'preferred' }));
+  await mockTauriCommand(page, 'glass_docx_word_snapshot', () => 'report_v03.docx');
+  const opened = async () => (await getTauriCalls(page))
+    .filter(({ cmd }) => cmd === 'glass_docx_open_external')
+    .map(({ args }) => (args.request as { path: string }).path);
+  await caretAt(page, 'Bulleted beta', 'end');
+  await page.keyboard.insertText(' one');
+  await reader.getByRole('tab', { name: 'File' }).click();
+  const word = reader.getByRole('button', { name: 'Open in Microsoft Word' });
+  await word.click();
+  await expect.poll(opened, saveWait).toEqual([workingVersion()]);
+  await caretAt(page, 'Bulleted beta one', 'end');
+  await page.keyboard.insertText(' two');
+  await word.click();
+  await expect.poll(opened, saveWait).toEqual([workingVersion(), 'report_v03.docx']);
+  expect(texts(workingVersion())).toContain('Bulleted beta one two');
 });

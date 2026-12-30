@@ -176,6 +176,8 @@ pub(crate) fn invoke_handler(
         commands::glass_pdf::glass_pdf_redo_edit,
         commands::glass_docx::glass_docx_open,
         commands::glass_docx::glass_docx_read_source,
+        commands::glass_docx::glass_docx_save_as,
+        commands::glass_docx::glass_docx_word_snapshot,
         commands::glass_docx::glass_docx_search,
         commands::glass_docx::glass_docx_file_status,
         commands::glass_docx::glass_docx_resolve_anchor,

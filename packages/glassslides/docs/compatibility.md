@@ -21,7 +21,7 @@ template. Nothing here has been opened in PowerPoint
 | Rectangles, rounded rectangles, ellipses | Yes | Solid fill; outline not drawn | `insert_shape`, `set_geometry`, `set_z_order`, `delete_shape` | `test:each_preset_shape_is_filled_centred_and_named_for_its_outline`, `test:slide_object_fills_resolve_theme_colours_or_say_why_not`, `test:each_stacking_move_changes_only_the_moved_elements_place`, `test:delete_and_layout_binding_preserve_package_inventory` |
 | Other preset and custom outlines | Yes | Retained box naming its kind | `set_geometry`, `delete_shape` | `test:each_unmappable_kind_classifies_from_synthetic_xml`, `test:custom_outlines_outside_a_chart_stay_retained` |
 | Pictures | Yes | PNG or JPEG within the preview's image limits; past them, a retained box | `insert_image` (with alt text), `set_geometry`, `set_z_order`, `delete_shape` | `test:real_corpus_png_has_bounded_dimensions_and_measured_preview`, `test:oversized_embedded_image_is_preserved_without_preview_decode`, `test:a_picture_on_report_slide_one_lands_on_top_with_its_own_media_and_relationship`, `test:each_stacking_move_changes_only_the_moved_elements_place` |
-| Tables | Yes | Cells with their own fills and edges; table styles not applied | `set_table_cell_text`, `insert_table` | `test:report_table_draws_its_cells_text_and_grid_not_a_retained_box`, `test:a_cell_edit_rewrites_only_that_cell_of_the_slide`, `test:a_table_on_report_slide_one_reopens_as_a_table_on_top` |
+| Tables | Yes | Cells with their own fills and edges; table styles not applied | `set_table_cell_text`, `insert_table`, `insert_table_row`, `insert_table_column` | `test:report_table_draws_its_cells_text_and_grid_not_a_retained_box`, `test:a_cell_edit_rewrites_only_that_cell_of_the_slide`, `test:a_table_on_report_slide_one_reopens_as_a_table_on_top`, `test:insert_row_and_column_preserve_existing_cells_and_frame` |
 | Groups | Yes | Members placed through the group's transform | `set_geometry` on the whole group; members read-only | `test:members_follow_the_group_scale_quarter_turns_mirrors_rotation_and_nesting`, `test:group_members_are_read_only_and_reached_only_through_the_group` |
 | Charts GlassSlides draws as shapes | Yes, with their data table in a tags part | Shapes | `insert_chart`, `update_chart_data` | `test:a_column_chart_on_report_slide_one_reopens_as_a_chart_with_its_table`, `test:updating_chart_data_rewrites_only_the_slide_and_its_tag_part` |
 | Native charts, SmartArt, OLE objects, equations, audio, video, 3D models, ink | Parts copied unchanged | Retained box naming its kind; a video shows its poster frame | `set_geometry` on graphic frames | Charts, SmartArt, OLE objects, audio and video in corpus decks: `test:native_chart_frames_stay_retained_charts_and_move_without_touching_their_parts`, `test:corpus_smartart_and_ole_frames_are_retained_on_a_slide_without_text`, `test:corpus_media_are_retained_video_and_audio_showing_their_poster`; their payloads are inert stand-ins, and equations, 3D models and ink are unverified retention (no corpus deck holds them). Classification: `test:each_unmappable_kind_classifies_from_synthetic_xml`; frame moves: `test:slides_graphic_frame_geometry_keeps_drawingml_children` |
@@ -192,6 +192,11 @@ repository.
   LibreOffice, reopening edited decks independently, reads the new cell
   text and font sizes as GlassSlides does —
   `test:table_decks_export_for_the_libreoffice_probe`.
+- In an unmerged table, `insert_table_row` adds a blank row below the
+  zero-based row and `insert_table_column` adds a blank column to the right
+  of the zero-based column. The selected row or column shares its space
+  with the new one, keeping the table frame and existing cell contents
+  intact. See `test:insert_row_and_column_preserve_existing_cells_and_frame`.
 - Table insertion: `insert_table` adds a table on top of a slide that
   reopens as a `table` object, "Table" and its id, at its box, its columns
   and rows sharing the box equally and its cells holding their text; only

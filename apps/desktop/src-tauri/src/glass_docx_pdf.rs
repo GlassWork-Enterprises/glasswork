@@ -187,7 +187,9 @@ fn verify(bytes: &[u8], sizes: &[DocxPdfPage], expected: &[String]) -> Result<us
 }
 
 fn verify_text(actual: &str, expected: &[String]) -> Result<(), String> {
-    let mut actual = normalized(actual);
+    // PDFium returns U+0002 for a line-final hyphen in a wrapped
+    // identifier. Restore that one character before comparing entire blocks.
+    let mut actual = normalized(actual).replace('\u{2}', "-");
     let mut counts = std::collections::BTreeMap::<String, usize>::new();
     for block in expected {
         let probe = normalized(block);
@@ -258,6 +260,13 @@ mod tests {
             export_with(req, |_| panic!("stale source must not reach the browser")).unwrap_err();
         assert!(error.contains("changed"));
         assert!(!file.with_extension("pdf").exists());
+    }
+
+    #[test]
+    fn pdfium_wrap_hyphens_preserve_the_authored_character() {
+        let expected = vec!["src-tauri".to_owned()];
+        assert!(verify_text("src\u{2}tauri", &expected).is_ok());
+        assert!(verify_text("srctauri", &expected).is_err());
     }
 
     #[test]

@@ -138,7 +138,9 @@ export function prepareRenderedDocxPdf(host: HTMLElement, computed: (element: El
   // inline declarations while preparing HTML for Chromium. Note wrapper
   // margins are browser defaults, not authored paragraph spacing; leaving
   // them in can strand a footnote/footer on an otherwise empty extra page.
-  const printCss = `${viewerCss}\n${pageCss}\nhtml,body{margin:0;padding:0} .glass-docx-print{display:block;color:black;background:white;zoom:1} .glass-docx-print section.glassdocx{box-shadow:none;box-decoration-break:clone;print-color-adjust:exact;-webkit-print-color-adjust:exact} .glass-docx-print section.glassdocx>article{margin-bottom:auto} .glass-docx-print .glass-docx-notes{margin-top:0;margin-bottom:0} .glass-docx-print .glassdocx ins{color:inherit;text-decoration:none} .glass-docx-print table{break-inside:auto} .glass-docx-print tr{break-inside:avoid}`;
+  // Disable automatic line-end hyphenation. Chromium exposes discretionary
+  // hyphens as real characters to PDFium, breaking saved-text verification.
+  const printCss = `${viewerCss}\n${pageCss}\nhtml,body{margin:0;padding:0} .glass-docx-print section.glassdocx *{hyphens:none!important} .glass-docx-print{display:block;color:black;background:white;zoom:1} .glass-docx-print section.glassdocx{box-shadow:none;box-decoration-break:clone;print-color-adjust:exact;-webkit-print-color-adjust:exact} .glass-docx-print section.glassdocx>article{margin-bottom:auto} .glass-docx-print .glass-docx-notes{margin-top:0;margin-bottom:0} .glass-docx-print .glassdocx ins{color:inherit;text-decoration:none} .glass-docx-print table{break-inside:auto} .glass-docx-print tr{break-inside:avoid}`;
   // Escape the HTML raw-text terminator before putting CSS in a style tag.
   const html = `<style>${printCss.replace(/<\/style/gi, '<\\/style')}</style>${root.outerHTML}`;
   if (new TextEncoder().encode(html).byteLength > MAX_HTML_BYTES) throw new Error('The rendered document exceeds the 64 MB PDF export limit.');

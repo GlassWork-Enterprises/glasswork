@@ -60,12 +60,14 @@ function workmateChatThreadKey(threadId: string): string {
  * owns completion and exports even while this dock is unmounted.
  */
 export function WorkmateChatDock({
+  fill,
   session,
   focusRequest,
   onOpenAnchor,
   onOpenCitation,
   anchorLiveValue,
 }: {
+  fill?: boolean;
   session: WorkbenchSession;
   focusRequest: number;
   onOpenAnchor: (anchor: ResolvedAnchor) => void;
@@ -333,7 +335,7 @@ export function WorkmateChatDock({
     <div
       className={cn(
         'flex shrink-0 flex-col bg-transparent p-3',
-        running ? 'max-h-[40vh]' : 'max-h-[28vh]'
+        fill ? 'h-full justify-end' : running ? 'max-h-[40vh]' : 'max-h-[28vh]'
       )}
       data-testid="workmate-chat-dock"
     >

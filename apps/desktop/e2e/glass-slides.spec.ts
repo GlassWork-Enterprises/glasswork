@@ -52,6 +52,14 @@ test('GlassSlides waits for image decoding, keeps a preview that lands late for 
       pendingSlideImages: Array<{ url: string; resolve: () => void; reject: (reason: Error) => void }>;
       revokedSlideImages: string[];
     };
+    // Keep the rail out of view until we choose a slide so its visible
+    // thumbnails do not pre-decode the slide this test stalls.
+    const Observer = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Observer {
+      observe(element: Element) {
+        if (element.tagName !== 'CANVAS') super.observe(element);
+      }
+    };
     state.holdSlideImages = false;
     state.pendingSlideImages = [];
     state.revokedSlideImages = [];
@@ -190,7 +198,7 @@ test('GlassSlides keeps the last slides shown, prepares the next one, and revoke
   });
   // Slide 1 is up, and slide 2 was prepared without a click.
   await expect(image).toHaveAttribute('alt', 'Slide 1: Actual quarterly results');
-  await expect.poll(rendered).toEqual([0, 1]);
+  await expect.poll(rendered).toEqual([0, 1, 2]);
   const thumbnails = reader.getByTestId('workbench-slide-thumbnail');
   await thumbnails.nth(1).click();
   await expect(image).toHaveAttribute('alt', 'Slide 2: Model drivers');
@@ -221,7 +229,7 @@ test('GlassSlides keeps the last slides shown, prepares the next one, and revoke
   expect(new Set(after.revoked).size).toBe(after.revoked.length);
   const live = after.created.filter((url) => !after.revoked.includes(url));
   expect(live).toContain(await image.getAttribute('src'));
-  expect(live.length).toBeLessThanOrEqual(2);
+  expect(live.length).toBeLessThanOrEqual(3);
 });
 
 test('Blank presentation opens a one-slide deck in the GlassSlides reader', async ({ page }) => {
@@ -348,9 +356,10 @@ test('GlassSlides names the faces an overflowing text box was measured with', as
     text_fit: [{ shape_id: '3', status: 'overflow', measured_width: 640, measured_height: 300, lines: 12, line_widths: Array(12).fill(640), measuring_faces: [{ face: 'Carlito', source_family: 'Calibri', metrics: 'metric_compatible' }] }],
     faces: [], face_css: {},
   }));
-  // Slide 3, not slide 2: slide 2 was prepared while slide 1 was up, from
-  // the render before this one.
-  await reader.getByTestId('workbench-slide-thumbnail').nth(2).click();
+  // The thumbnail rail can prepare all visible slides. Reload to pick
+  // up the new render response even for a previously visible slide.
+  await reader.getByRole('tab', { name: 'File' }).click();
+  await reader.getByRole('button', { name: 'Reload' }).click();
   await expect(reader.getByTestId('glass-slides-fit-notice')).toHaveText('Text exceeds its frame in this preview, measured in Carlito (Calibri widths). Review in the original application before delivery.');
 });
 
@@ -988,4 +997,48 @@ test('GlassSlides dismissal never reports failed latest typing as durable', asyn
   await page.getByRole('button', { name: 'board.pptx', exact: true }).click();
   await reader.getByText('Show recovery text', { exact: true }).click();
   await expect(reader.getByLabel('Recovered unsaved text')).toHaveValue(/LAST-DURABLE-TYPING/);
+});
+
+test('slide previews, arrow navigation and position survive Workroom', async ({ page }) => {
+  await openDeck(page);
+  const rail = page.getByTestId('workbench-slide-thumbnail');
+  await expect(rail.first().locator('canvas')).toHaveAttribute('width', '256');
+  await rail.first().click();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await expect(rail.nth(2)).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Workroom', exact: true }).click();
+  await page.getByRole('button', { name: 'Workbench', exact: true }).click();
+  await expect(rail.nth(2)).toHaveAttribute('aria-selected', 'true');
+  await rail.nth(2).click();
+  await page.keyboard.press('ArrowLeft');
+  await expect(rail.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Select Margin table' }).click();
+  await page.getByTestId('glass-slides-table-cell').first().click({ button: 'right' });
+  await page.getByRole('button', { name: 'Insert row below' }).click();
+  await expect(page.getByText('Insert below row 1, sharing its height.')).toBeVisible();
+});
+
+test('Workmate keeps its draft while switching and resizing both views', async ({ page }) => {
+  await openDeck(page);
+  const orb = page.getByTestId('workmate-chat-launcher');
+  if (await orb.getAttribute('aria-label') === 'Expand Workmate') await orb.click();
+  const draft = page.getByTestId('workmate-composer').locator('textarea');
+  await draft.fill('Keep this draft');
+  for (const side of [false, true]) {
+    if (side) await page.getByRole('button', { name: 'Side Panel View' }).click();
+    const pane = page.getByTestId(side ? 'workbench-side-workspace' : 'workbench-bottom-workspace');
+    const size = side ? 'width' : 'height';
+    const before = (await pane.boundingBox())![size];
+    const grip = page.getByRole('separator', { name: 'Resize Workmate' });
+    await grip.hover();
+    await page.mouse.down();
+    const box = (await grip.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2 - (side ? 50 : 0), box.y + box.height / 2 - (side ? 0 : 80));
+    await page.mouse.up();
+    expect((await pane.boundingBox())![size]).toBeGreaterThan(before);
+    await expect(draft).toHaveValue('Keep this draft');
+  }
+  await page.getByRole('button', { name: 'Bottom Panel View' }).click();
+  await expect(draft).toHaveValue('Keep this draft');
 });

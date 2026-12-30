@@ -173,12 +173,16 @@ for (const fixture of fixtures) {
     await open(page, base);
     let patched = 0;
     let refused = 0;
+    let splitSteps = 0;
     let current = base;
     /** Save, patch, compare; a refusal leaves the old pages, so render anew. */
     const step = async (label: string, edits: (saved: Saved) => Edit[]) => {
       let next: Saved;
       try { next = save(current, edits(current)); } catch { return; }
       current = next;
+      // A paragraph patch cannot recompute measured page boundaries.
+      // Split sections must take the full render path without mutating the DOM.
+      if (await page.locator('#document > section[data-docx-flow]').count() > 1) splitSteps += 1;
       const result = await patch(page, next);
       if (result.patched) {
         patched += 1;
@@ -198,8 +202,10 @@ for (const fixture of fixtures) {
       await step(`centred paragraph ${ordinal}`, (saved) => [align(at(saved, ordinal), 'center')]);
     }
     await step('all of them at once', (saved) => picks.map((ordinal) => half(at(saved, ordinal), { bold: false, underline: true })));
-    // A refusal is safe but slow: documents of plain text take every patch.
-    if (['report.docx', 'lists.docx', 'numbering-formats.docx'].includes(name)) expect([patched, refused]).toEqual([picks.length * 5 + 1, 0]);
+    // Every step on an unsplit plain document must still take the fast path.
+    if (['report.docx', 'lists.docx', 'numbering-formats.docx'].includes(name)) {
+      expect([patched, refused]).toEqual([picks.length * 5 + 1 - splitSteps, splitSteps]);
+    }
     testInfo.annotations.push({ type: 'patched', description: `${patched} patched, ${refused} refused` });
     // eslint-disable-next-line no-console
     if (process.env.GLASSDOCX_PATCH_REPORT) console.log(`${name}: ${patched} patched, ${refused} refused, ${picks.length} paragraphs`);

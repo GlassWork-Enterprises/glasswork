@@ -52,6 +52,7 @@ export function WorkbenchHome({
   onImportFiles,
   onCreateBlankSpreadsheet,
   onCreateBlankPresentation,
+  onCreateBlankWord,
   onOpenSession,
 }: {
   activeProjectId: string | null | undefined;
@@ -60,6 +61,7 @@ export function WorkbenchHome({
     control?: LocalFileImportControl
   ) => Promise<void> | void;
   onCreateBlankSpreadsheet: () => Promise<boolean> | boolean;
+  onCreateBlankWord: (format: "pdf" | "docx") => Promise<boolean>;
   onCreateBlankPresentation: () => Promise<boolean> | boolean;
   onOpenSession: (session: WorkbenchSession) => void;
 }) {
@@ -227,6 +229,7 @@ export function WorkbenchHome({
         onImportFiles={onImportFiles}
         onCreateBlankSpreadsheet={onCreateBlankSpreadsheet}
         onCreateBlankPresentation={onCreateBlankPresentation}
+        onCreateBlankWord={onCreateBlankWord}
       />
     </div>
   );

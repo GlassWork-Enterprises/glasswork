@@ -43,6 +43,61 @@ export type DocxSelectionTarget =
   | { status: 'spans_paragraphs' }
   | { status: 'ready'; part: string; paragraphId: string; selectedText: string; range: DocxTextRange | null; rangeBlocker: string | null };
 
+/** docx-preview starts a section at each saved break but leaves unsplit
+ * sections as tall as their contents. Partition the measured body at block
+ * boundaries, keeping each original node and its edit identity exactly once.
+ * A single oversized block stays intact, so no text or table rows are lost. */
+function pageGroups(page: HTMLElement, scale: number) {
+  const view = page.ownerDocument.defaultView;
+  const article = page.querySelector(':scope > article');
+  if (!view || !article || page.querySelectorAll(':scope > article').length !== 1) return null;
+  const style = view.getComputedStyle(page);
+  const paper = parseFloat(style.minHeight) * scale;
+  if (!Number.isFinite(paper) || paper <= 0 || page.getBoundingClientRect().height <= paper + 1) return null;
+  const body = article.getBoundingClientRect();
+  const available = paper - (page.getBoundingClientRect().height - body.height);
+  if (available <= 0 || body.height <= available + 1) return null;
+  const groups: Element[][] = [[]];
+  let top = body.top;
+  for (const block of Array.from(article.children)) {
+    const rect = block.getBoundingClientRect();
+    if (groups[groups.length - 1].length && rect.bottom - top > available + 1) {
+      groups.push([]);
+      top = rect.top;
+    }
+    groups[groups.length - 1].push(block);
+  }
+  return groups.length > 1 ? { article, groups } : null;
+}
+
+function paginateSections(sections: HTMLElement[]): HTMLElement[] {
+  return sections.flatMap((page) => {
+    const split = pageGroups(page, 1);
+    if (!split) return [page];
+    const { article, groups } = split;
+    const pages = [page];
+    for (const group of groups.slice(1)) {
+      const next = page.cloneNode(false) as HTMLElement;
+      const content = article.cloneNode(false);
+      for (const block of group) content.appendChild(block);
+      for (const child of Array.from(page.children)) {
+        if (child === article) next.append(content);
+        else if (child.matches('header, footer')) next.append(child.cloneNode(true));
+      }
+      pages[pages.length - 1].after(next);
+      pages.push(next);
+    }
+    if (pages.length > 1) {
+      for (const fragment of pages) fragment.dataset.docxFlow = 'true';
+      for (const notes of page.querySelectorAll(':scope > ol')) {
+        const last = pages[pages.length - 1];
+        last.insertBefore(notes, last.querySelector(':scope > footer'));
+      }
+    }
+    return pages;
+  });
+}
+
 const RENDER_OPTIONS: Partial<Options> = {
   className: 'glassdocx',
   inWrapper: false,
@@ -165,14 +220,16 @@ export class GlassDocxViewerSession {
     const rendered = await renderDocument(parsed, RENDER_OPTIONS);
     const drawn: Drawn = { document, nodes: takeBodyMarks(rendered) };
     container.replaceChildren(...rendered);
-    const pages = Array.from(
-      container.querySelectorAll<HTMLElement>('section.glassdocx')
-    );
+    const sections = Array.from(container.querySelectorAll<HTMLElement>('section.glassdocx'));
+    sections.forEach((section) => section.classList.add('glass-docx-page'));
+    await container.ownerDocument.fonts.ready;
+    // Keep the source pagination when the file already supplies page
+    // breaks. Only estimate breaks for a continuous document.
+    const pages = sections.length === 1 ? paginateSections(sections) : sections;
     if (pages.length === 0) {
       throw new Error('GlassDocx did not produce any rendered pages.');
     }
     pages.forEach((page, index) => {
-      page.classList.add('glass-docx-page');
       page.dataset.pageNumber = String(index + 1);
       page.setAttribute('role', 'region');
       page.setAttribute('aria-label', `Page ${index + 1}`);
@@ -225,7 +282,7 @@ export class GlassDocxViewerSession {
       undrawnMoveParagraphs: moves.undrawn,
       renderMillis: performance.now() - started,
       warnings: [
-        'Browser pagination follows source-declared breaks; Word layout is unverified.',
+        'Browser pagination uses saved breaks and measured blocks. Word may reflow.',
         ...(revisionMatches ? [] : [renderedSourceRevision
           ? 'The supplied descriptor revision does not match the rendered source bytes.'
           : 'Source revision verification requires WebCrypto in a secure browser context.']),
@@ -599,24 +656,36 @@ export class GlassDocxViewerSession {
     const mapped = [...this.drawn.nodes.values()].flat();
     if (mapped.some((node) => !this.container.contains(node))) return false;
 
-    const restoreSelection = this.holdSelection(new Map(patches.map(({ old }, position) => [old, fresh[position]])));
-    const pages = new Set<number>();
-    patches.forEach(({ index, old, paragraph }, position) => {
+    // A patch can move a break. Re-layout split sections in full and
+    // roll back an overflowing patch before committing the new descriptor.
+    const pages = new Set(patches.map(({ old }) => this.pages.findIndex((page) => page.contains(old))));
+    if ([...pages].some((index) => this.pages[index].dataset.docxFlow)) return false;
+    const replacements = new Map(patches.map(({ old }, position) => [old, fresh[position]]));
+    const restoreSelection = this.holdSelection(replacements);
+    patches.forEach(({ old, paragraph }, position) => {
+      markParagraph(fresh[position], paragraph);
+      old.replaceWith(fresh[position]);
+    });
+    if (!this.measurePages([...pages])) {
+      for (const [old, node] of replacements) {
+        node.replaceWith(old);
+        replacements.set(old, old);
+      }
+      restoreSelection();
+      return false;
+    }
+    patches.forEach(({ index, old }, position) => {
       const node = fresh[position];
-      markParagraph(node, paragraph);
       if (this.highlighted.includes(old)) {
         node.classList.add('glass-docx-anchor-highlight');
         this.highlighted = this.highlighted.map((element) => (element === old ? node : element));
       }
-      pages.add(this.pages.findIndex((page) => page.contains(old)));
-      old.replaceWith(node);
       this.drawn.nodes.set(index, [node]);
     });
     restoreSelection();
     this.drawn.document = document;
     this.typedIn.clear();
     this.paragraphs.splice(0, this.paragraphs.length, ...descriptor.paragraphs);
-    this.measurePages([...pages]);
     this.evidence.descriptorRevision = { ...revision };
     this.evidence.renderedSourceRevision = { ...revision };
     this.evidence.renderMillis = performance.now() - started;
@@ -653,7 +722,7 @@ export class GlassDocxViewerSession {
 
   /** Measure pages again after their paragraphs changed, at the size a full
    *  render gives them: whole, shown and unscaled. */
-  private measurePages(indexes: number[]): void {
+  private measurePages(indexes: number[]): boolean {
     const states = indexes.map((index) => {
       const page = this.pages[index];
       const hidden = page.hidden;
@@ -661,6 +730,13 @@ export class GlassDocxViewerSession {
       page.style.contentVisibility = 'visible';
       return { index, page, hidden };
     });
+    if (this.pages.length === 1 && states.some(({ page }) => pageGroups(page, this.scale))) {
+      for (const { page, hidden } of states) {
+        page.style.contentVisibility = 'auto';
+        page.hidden = hidden;
+      }
+      return false;
+    }
     const sizes = states.map(({ page }) => page.getBoundingClientRect());
     states.forEach(({ index, page, hidden }, position) => {
       const measured = this.evidence.pages[index];
@@ -671,6 +747,7 @@ export class GlassDocxViewerSession {
       page.style.containIntrinsicSize = `auto ${Math.max(1, measured.height)}px`;
       page.hidden = hidden;
     });
+    return true;
   }
 
   dispose(): void {

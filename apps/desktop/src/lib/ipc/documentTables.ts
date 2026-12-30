@@ -33,6 +33,7 @@ export interface DocumentTableExportRequest {
   path: string;
   tableId: string;
   expectedSourceHash: string;
+  insert?: { row: number } | { column: number };
 }
 
 export interface DocumentTableExportResponse {

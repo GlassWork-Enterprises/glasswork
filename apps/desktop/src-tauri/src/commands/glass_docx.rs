@@ -412,6 +412,88 @@ pub async fn glass_docx_file_status(
 
 #[tauri::command]
 #[tracing::instrument(target = "latency", level = "debug", skip_all)]
+pub async fn glass_docx_save_as(
+    app: AppHandle,
+    request: GlassDocxReadSourceRequest,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = docx_path(&request.path)?;
+        let ext = source
+            .extension()
+            .and_then(|s| s.to_str())
+            .ok_or("Missing document extension")?;
+        let Some(chosen) = app
+            .dialog()
+            .file()
+            .set_title("Save As — save a copy")
+            .set_file_name(format!(
+                "{} copy.{ext}",
+                source.file_stem().unwrap_or_default().to_string_lossy()
+            ))
+            .add_filter("Word document", &[ext])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let mut destination = chosen.into_path().map_err(|_| "Choose a local file")?;
+        if destination.extension().is_none() {
+            destination.set_extension(ext);
+        }
+        if !destination
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+        {
+            return Err(format!("Choose a .{ext} file"));
+        }
+        if destination.exists() {
+            return Err("Choose a new name to keep the existing file unchanged.".into());
+        }
+        save_docx_copy(request, Some(destination)).map(Some)
+    })
+    .await
+    .map_err(|e| format!("Save As failed: {e}"))?
+}
+
+#[tauri::command]
+#[tracing::instrument(target = "latency", level = "debug", skip_all)]
+pub async fn glass_docx_word_snapshot(
+    request: GlassDocxReadSourceRequest,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || save_docx_copy(request, None))
+        .await
+        .map_err(|e| format!("Word snapshot failed: {e}"))?
+}
+
+fn save_docx_copy(
+    request: GlassDocxReadSourceRequest,
+    destination: Option<PathBuf>,
+) -> Result<String, String> {
+    use crate::storage::artifact_versions::{
+        publish_artifact_with_validation, ArtifactPublication,
+    };
+    let path = docx_path(&request.path)?;
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    if file_revision(&path, &bytes)?.content_hash != request.expected_revision.content_hash {
+        return Err("Document changed on disk. Reload it before saving a copy.".into());
+    }
+    let output = if let Some(dest) = destination {
+        publish_artifact_with_validation(
+            &dest,
+            ArtifactPublication::NewVersion,
+            Some(&path),
+            |file| std::fs::write(file, &bytes).map_err(|e| e.to_string()),
+            |_| Ok(()),
+        )?
+        .0
+    } else {
+        write_next_version(&path, &bytes)?
+    };
+    Ok(output.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+#[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub async fn glass_docx_open_external(
     app_handle: AppHandle,
     request: GlassDocxOpenExternalRequest,
@@ -1248,6 +1330,26 @@ mod tests {
 
     fn sha(path: &Path) -> String {
         format!("{:x}", Sha256::digest(std::fs::read(path).unwrap()))
+    }
+
+    #[test]
+    fn saved_copy_and_word_snapshot_match_only_the_expected_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("document.docx");
+        let doc = crate::glass_docx::DocxDocument::create(&Default::default()).unwrap();
+        std::fs::write(&path, doc.source_bytes()).unwrap();
+        let request = GlassDocxReadSourceRequest {
+            path: path.to_string_lossy().into_owned(),
+            expected_revision: file_revision(&path, doc.source_bytes()).unwrap(),
+        };
+        let first = save_docx_copy(request.clone(), Some(dir.path().join("copy.docx"))).unwrap();
+        let second = save_docx_copy(request.clone(), None).unwrap();
+        assert_ne!(first, second);
+        for copy in [first, second] {
+            assert_eq!(std::fs::read(copy).unwrap(), doc.source_bytes());
+        }
+        std::fs::write(path, b"changed").unwrap();
+        assert!(save_docx_copy(request, None).is_err());
     }
 
     #[test]

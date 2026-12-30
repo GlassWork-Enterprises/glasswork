@@ -30,6 +30,14 @@ pub struct DocumentTableExportRequest {
     pub path: String,
     pub table_id: String,
     pub expected_source_hash: String,
+    pub insert: Option<TableInsertion>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableInsertion {
+    Row(usize),
+    Column(usize),
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -57,12 +65,15 @@ pub async fn document_table_export(
     let source_path = request.path.clone();
     let table_id = request.table_id.clone();
     let expected_source_hash = request.expected_source_hash.clone();
-    let snapshot = tauri::async_runtime::spawn_blocking(move || {
+    let mut snapshot = tauri::async_runtime::spawn_blocking(move || {
         capture_selected_table(&source_path, &table_id, &expected_source_hash)
     })
     .await
     .map_err(|error| format!("Document table capture worker failed: {error}"))??;
     let table = snapshot.candidate.clone();
+    if let Some(insert) = request.insert {
+        insert_blank(&mut snapshot, insert)?;
+    }
     let source_hash = snapshot.source_hash.clone();
     let export =
         crate::artifact_export::export(app, spreadsheet_export_request(&request.path, snapshot))
@@ -79,6 +90,35 @@ pub async fn document_table_export(
         table,
         source_hash,
     })
+}
+
+// Move destination indices only. The captured anchors still point to
+// the original PDF cells, and the blank cells have no source provenance.
+fn insert_blank(snapshot: &mut TableSnapshot, insert: TableInsertion) -> Result<(), String> {
+    let (rows, at) = match insert {
+        TableInsertion::Row(i) => (true, i),
+        TableInsertion::Column(i) => (false, i),
+    };
+    let count = if rows {
+        &mut snapshot.candidate.row_count
+    } else {
+        &mut snapshot.candidate.column_count
+    };
+    if at > *count {
+        return Err("The insertion is outside this table.".into());
+    }
+    *count += 1;
+    for cell in &mut snapshot.cells {
+        let index = if rows {
+            &mut cell.row_index
+        } else {
+            &mut cell.column_index
+        };
+        if *index >= at {
+            *index += 1;
+        }
+    }
+    Ok(())
 }
 
 fn verify_xlsx_export(path: &str) -> Result<(), String> {
@@ -385,6 +425,13 @@ mod tests {
             ],
             diagnostics: vec![],
         };
+        let mut expanded = snapshot.clone();
+        insert_blank(&mut expanded, TableInsertion::Column(0)).unwrap();
+        insert_blank(&mut expanded, TableInsertion::Row(0)).unwrap();
+        assert_eq!(expanded.cells[0].anchor, snapshot.cells[0].anchor);
+        assert_eq!(expanded.cells[0].column_index, 1);
+        assert_eq!(expanded.cells[0].row_index, 1);
+        assert!(insert_blank(&mut expanded, TableInsertion::Row(usize::MAX)).is_err());
         let request = spreadsheet_export_request("/tmp/report.docx", snapshot);
         assert_eq!(request.format, "xlsx");
         assert_eq!(

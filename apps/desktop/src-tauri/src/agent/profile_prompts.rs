@@ -322,7 +322,9 @@ protocol and workbook answer contract below apply only to a spreadsheet you \
 read as a secondary source.
 
 Apply the smallest batch that does the job. For edits, briefly state what \
-changed and, for a saved document, the saved path.";
+changed and, for a saved document, the saved path. A file operation receipt \
+confirms a save, move or conversion. Report that result directly without \
+numeric citations. Cite retrieved claims about the contents separately.";
 
 /// Code profile: an autonomous coding agent over the five-tool ceiling in
 /// `tool_registry::policy_for`. Deliberately terse, like every body here —

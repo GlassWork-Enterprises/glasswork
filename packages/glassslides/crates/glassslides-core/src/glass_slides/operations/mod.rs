@@ -253,6 +253,12 @@ pub enum SlidesOperation {
         column: usize,
         text: String,
     },
+    /// Insert one blank row below a zero-based row of an unmerged table.
+    /// The two rows share the original row height.
+    InsertTableRow { anchor: SlidesAnchor, row: usize },
+    /// Insert one blank column after a zero-based column of an unmerged table.
+    /// The two columns share the original column width.
+    InsertTableColumn { anchor: SlidesAnchor, column: usize },
     /// Add a table on top of the slide part `part`, at `rect` (points, on
     /// the slide, unrotated). `rows` gives each row's cell texts, one
     /// paragraph per line; every row needs the same number of cells, at
@@ -1012,6 +1018,12 @@ fn apply_one(
                 alignment: *alignment,
             },
         ),
+        SlidesOperation::InsertTableRow { anchor, row } => {
+            tables::insert_band(context, current, anchor, *row, false)
+        }
+        SlidesOperation::InsertTableColumn { anchor, column } => {
+            tables::insert_band(context, current, anchor, *column, true)
+        }
         SlidesOperation::SetTableCellText {
             anchor,
             row,
@@ -1182,6 +1194,12 @@ fn verify_one(
                 alignment: *alignment,
             },
         )?,
+        SlidesOperation::InsertTableRow { anchor, row } => {
+            tables::verify_insert_band(document, current, anchor, *row, false)?
+        }
+        SlidesOperation::InsertTableColumn { anchor, column } => {
+            tables::verify_insert_band(document, current, anchor, *column, true)?
+        }
         SlidesOperation::SetTableCellText {
             anchor,
             row,

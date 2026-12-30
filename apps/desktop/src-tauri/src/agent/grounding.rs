@@ -109,6 +109,77 @@ pub fn verify_grounded_answer(answer: &str, ledger: &GroundingLedger) -> Groundi
     }
 }
 
+/// A short confirmation naming an output observed on disk is backed by
+/// the run receipt. Any additional claim or citation goes through the
+/// ordinary evidence checks.
+pub(super) fn is_file_receipt(answer: &str, outputs: &[std::path::PathBuf]) -> bool {
+    let mut rest = answer.to_owned();
+    let mut found = false;
+    for output in outputs {
+        let Some(path) = output.to_str() else {
+            continue;
+        };
+        if !path.is_empty() && rest.contains(path) {
+            rest = rest.replace(path, " ");
+            if let Some(name) = output.file_name().and_then(|name| name.to_str()) {
+                rest = rest.replace(name, " ");
+            }
+            found = true;
+        }
+    }
+    found
+        && rest
+            .to_ascii_lowercase()
+            .split(|c: char| c.is_whitespace() || ".,:!*_`[]()".contains(c))
+            .all(|token| {
+                matches!(
+                    token,
+                    "" | "i"
+                        | "the"
+                        | "your"
+                        | "a"
+                        | "it"
+                        | "as"
+                        | "to"
+                        | "at"
+                        | "in"
+                        | "and"
+                        | "done"
+                        | "saved"
+                        | "exported"
+                        | "moved"
+                        | "converted"
+                        | "file"
+                        | "copy"
+                        | "document"
+                        | "pdf"
+                        | "docx"
+                        | "word"
+                        | "open"
+                        | "download"
+                )
+            })
+}
+
+#[test]
+fn file_receipts_require_a_known_path_and_no_other_claims() {
+    let outputs = vec![std::path::PathBuf::from("/project/My file.pdf")];
+    assert!(is_file_receipt(
+        "Saved the PDF to `/project/My file.pdf`.",
+        &outputs
+    ));
+    assert!(is_file_receipt(
+        "Done! [My file.pdf](/project/My file.pdf)",
+        &outputs
+    ));
+    assert!(!is_file_receipt("Saved /other.pdf", &outputs));
+    assert!(!is_file_receipt("Saved /project/My file.pdf [1]", &outputs));
+    assert!(!is_file_receipt(
+        "Saved /project/My file.pdf. Revenues rose.",
+        &outputs
+    ));
+}
+
 /// Citation checks for Workroom, Workbench, and Chat. These profiles may answer
 /// from general knowledge when no evidence tool ran; once a source-bearing
 /// tool returns evidence, factual output must resolve to that run registry.

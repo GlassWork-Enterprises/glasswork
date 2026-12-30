@@ -404,7 +404,7 @@ function ProviderKeyList({
 }: ProviderKeyListProps) {
   return (
     <div className="space-y-4">
-      {providers.map(({ id, name }) => {
+      {[...providers].sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name }) => {
         return (
           <div key={id} className="space-y-2">
             <div className="flex items-center justify-between">

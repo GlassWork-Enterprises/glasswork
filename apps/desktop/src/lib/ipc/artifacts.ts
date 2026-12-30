@@ -117,7 +117,7 @@ export interface ArtifactModeImportProgressEvent {
 }
 
 export interface ArtifactModeCreateRequest {
-  kind: 'spreadsheet' | 'word' | 'slides';
+  kind: 'spreadsheet' | 'word' | 'slides' | 'docx' | 'pdf';
   projectId?: string | null;
   title?: string | null;
 }

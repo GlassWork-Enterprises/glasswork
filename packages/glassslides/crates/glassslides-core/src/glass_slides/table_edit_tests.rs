@@ -338,3 +338,31 @@ fn search_finds_table_cells_by_row_and_column_and_skips_hidden_merged_text() {
     );
     assert!(cells("hidden").is_empty());
 }
+
+#[test]
+fn insert_row_and_column_preserve_existing_cells_and_frame() {
+    let (written, receipt) = apply(
+        REPORT,
+        vec![
+            SlidesOperation::InsertTableRow {
+                anchor: table(),
+                row: 0,
+            },
+            SlidesOperation::InsertTableColumn {
+                anchor: table(),
+                column: 0,
+            },
+        ],
+    )
+    .unwrap();
+    assert!(receipt.verification.passed);
+    assert!(receipt.preservation.untouched_parts_byte_identical);
+    assert_eq!(
+        texts(table_shape(&written).table.as_ref().unwrap()),
+        [
+            ["Metric", "", "Value"],
+            ["", "", ""],
+            ["Revenue", "", "120"]
+        ]
+    );
+}

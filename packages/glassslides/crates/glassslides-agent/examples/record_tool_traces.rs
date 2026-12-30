@@ -369,7 +369,7 @@ fn authoring() -> Workflow {
 fn tables() -> Workflow {
     let mut flow = Workflow::new(
         "tables",
-        "Tables: insert_table and set_table_cell_text; the table inspection.",
+        "Create and inspect a table, edit a cell and insert a row and column.",
         &[REPORT],
     );
     let mut deck = flow.open(json!({"source": REPORT}));
@@ -385,6 +385,11 @@ fn tables() -> Workflow {
         &mut deck,
         json!([{"op": "set_table_cell_text", "anchor": table, "row": 1, "column": 1,
                 "text": "135"}]),
+    );
+    flow.apply(
+        &mut deck,
+        json!([{"op": "insert_table_row", "anchor": table, "row": 1},
+               {"op": "insert_table_column", "anchor": table, "column": 1}]),
     );
     flow.verify_and_save(&deck, "tables.pptx");
     flow

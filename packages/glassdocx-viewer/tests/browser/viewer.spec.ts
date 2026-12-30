@@ -766,3 +766,13 @@ for (const fixture of ['report.docx', 'nested-textbox.docx', 'alternatecontent-t
     if (fixture === 'report.docx' || fixture === 'drawings.docx') expect(result.pictures).toBeGreaterThan(0);
   });
 }
+
+test('a long section without saved breaks flows across pages without duplicating anchors', async ({ page }) => {
+  await page.goto('/tests/browser/?fixture=flowing.docx');
+  await expect(page.locator('#status')).toHaveText('Document ready');
+  const sections = page.locator('section.glassdocx');
+  expect(await sections.count()).toBeGreaterThan(1);
+  const paragraphs = sections.locator('article > p[data-docx-paragraph-id]');
+  expect(await paragraphs.allTextContents()).toEqual(Array.from({ length: 120 }, (_, i) => `Paragraph ${i}`));
+  expect(await paragraphs.evaluateAll((nodes) => new Set(nodes.map((node) => node.getAttribute('data-docx-paragraph-id'))).size)).toBe(120);
+});

@@ -729,6 +729,8 @@ fn unclear_dates_notice(
 /// The blank documents Workbench can create, each in its one file type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BlankDocument {
+    Docx,
+    Pdf,
     Spreadsheet,
     Presentation,
 }
@@ -738,6 +740,8 @@ impl BlankDocument {
         match kind {
             "spreadsheet" => Ok(Self::Spreadsheet),
             "slides" => Ok(Self::Presentation),
+            "docx" => Ok(Self::Docx),
+            "pdf" => Ok(Self::Pdf),
             _ => Err(format!(
                 "Could not create document model: {} is currently an unsupported blank document type within Workbench.",
                 kind.to_ascii_uppercase()
@@ -749,6 +753,8 @@ impl BlankDocument {
         match self {
             Self::Spreadsheet => "xlsx",
             Self::Presentation => "pptx",
+            Self::Docx => "docx",
+            Self::Pdf => "pdf",
         }
     }
 
@@ -756,6 +762,8 @@ impl BlankDocument {
         match self {
             Self::Spreadsheet => "spreadsheet",
             Self::Presentation => "presentation",
+            Self::Docx => "document",
+            Self::Pdf => "PDF",
         }
     }
 
@@ -763,6 +771,8 @@ impl BlankDocument {
         match self {
             Self::Spreadsheet => "Untitled spreadsheet",
             Self::Presentation => "Untitled presentation",
+            Self::Docx => "Untitled document",
+            Self::Pdf => "Untitled PDF",
         }
     }
 }
@@ -846,6 +856,7 @@ pub(crate) async fn create(
     match blank {
         BlankDocument::Spreadsheet => create_blank_spreadsheet(&app, &path).map(Some),
         BlankDocument::Presentation => create_blank_presentation(&path).map(Some),
+        BlankDocument::Docx | BlankDocument::Pdf => create_blank_word(&path, blank).map(Some),
     }
 }
 
@@ -874,6 +885,39 @@ fn blank_destination(mut path: PathBuf, document: BlankDocument) -> Result<PathB
         ));
     }
     Ok(path)
+}
+
+fn create_blank_word(
+    path: &Path,
+    blank: BlankDocument,
+) -> Result<ArtifactModeImportResponse, String> {
+    use crate::storage::artifact_versions::{publish_artifact_with, ArtifactPublication};
+    let (path, ()) = publish_artifact_with(path, ArtifactPublication::NewVersion, |staging| {
+        if blank == BlankDocument::Pdf {
+            crate::document_extract::create_text_pdf(staging, "", "")?;
+        } else {
+            let document =
+                crate::glass_docx::DocxDocument::create(&crate::glass_docx::DocxCreateSpec {
+                    paragraphs: vec![crate::glass_docx::DocxNewParagraph {
+                        text: String::new(),
+                        style: None,
+                    }],
+                    ..Default::default()
+                })?;
+            std::fs::write(staging, document.source_bytes())
+                .map_err(|error| format!("Could not write DOCX: {error}"))?;
+        }
+        Ok(())
+    })?;
+    Ok(response_from_text(
+        ArtifactModeImportRequest {
+            kind: "word".into(),
+            path: path.to_string_lossy().into_owned(),
+            model_id: None,
+            import_id: None,
+        },
+        String::new(),
+    ))
 }
 
 fn create_blank_spreadsheet(
@@ -3335,6 +3379,23 @@ mod tests {
             refused,
             "Blank Workbench spreadsheets must use the .xlsx file type."
         );
+    }
+
+    #[test]
+    fn blank_word_files_open_in_their_native_readers() {
+        let dir = tempfile::tempdir().unwrap();
+        for ext in ["docx", "pdf"] {
+            let path = dir.path().join(format!("blank.{ext}"));
+            let result = create_blank_word(&path, BlankDocument::from_kind(ext).unwrap()).unwrap();
+            assert_eq!(result.format, ext);
+            if ext == "docx" {
+                let doc =
+                    crate::glass_docx::DocxDocument::open(std::fs::read(path).unwrap()).unwrap();
+                assert!(!doc.descriptor().paragraphs.is_empty());
+            } else {
+                crate::glass_pdf::open_file(&path).unwrap();
+            }
+        }
     }
 
     #[test]

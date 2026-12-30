@@ -3116,6 +3116,11 @@ impl SimpleLoop {
     /// evidence-producing tool has registered a passage.
     fn citation_failure_reasons(&self, answer: &str) -> Option<Vec<String>> {
         let ledger = self.grounding.as_ref()?;
+        if self.profile == AgentRunProfile::Workbench
+            && grounding::is_file_receipt(answer, &self.run_tool_state.output_candidates())
+        {
+            return None;
+        }
         let ledger = ledger.lock();
         let verdict = if matches!(self.profile, AgentRunProfile::GroundedResearch) {
             grounding::verify_grounded_answer(answer, &ledger)

@@ -33,8 +33,8 @@
 
 /* Margin hints belong to the interactive page only, never the document
    model or thumbnail. They don't intercept typing or alter page geometry. */
-.glass-docx-render-root:is(.glass-docx-editing, [data-header-footer-editing]) .glass-docx-page::before,
-.glass-docx-render-root:is(.glass-docx-editing, [data-header-footer-editing]) .glass-docx-page::after {
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page::before,
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page::after {
   position: absolute;
   left: 12px;
   right: 12px;
@@ -43,17 +43,12 @@
   pointer-events: none;
   opacity: 0;
 }
-.glass-docx-render-root:is(.glass-docx-editing, [data-header-footer-editing]) .glass-docx-page::before {
-  content: 'Header · double-click to edit';
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page::before {
   top: 6px;
 }
-.glass-docx-render-root:is(.glass-docx-editing, [data-header-footer-editing]) .glass-docx-page::after {
-  content: 'Footer · double-click to edit';
+.glass-docx-render-root[data-header-footer-editing] .glass-docx-page::after {
   bottom: 6px;
 }
-.glass-docx-render-root.glass-docx-editing .glass-docx-page:hover::before,
-.glass-docx-render-root.glass-docx-editing .glass-docx-page:hover::after { opacity: 1; }
-
 /* Header and footer editing, which the host turns on with
    `data-header-footer-editing` (Word's double-click into the margin): the
    body dims, and every page names and bounds its header and footer. The

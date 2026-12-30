@@ -12,6 +12,7 @@ import {
 import {
   Clipboard,
   FileSpreadsheet,
+  FileText,
   Globe,
   Presentation,
   UploadCloud,
@@ -84,6 +85,7 @@ interface AddGrSourceDialogProps {
     control?: LocalFileImportControl
   ) => Promise<void> | void;
   onCreateBlankSpreadsheet?: () => Promise<boolean> | boolean;
+  onCreateBlankWord?: (format: 'pdf' | 'docx') => Promise<boolean>;
   onCreateBlankPresentation?: () => Promise<boolean> | boolean;
   onAddProjectFolder?: (folderPath: string) => Promise<void> | void;
   folderImportDestination?: FolderImportDestination;
@@ -121,6 +123,7 @@ export function AddGrSourceDialog({
   onImportFiles,
   onCreateBlankSpreadsheet,
   onCreateBlankPresentation,
+  onCreateBlankWord,
   onAddProjectFolder,
   folderImportDestination = 'research',
 }: AddGrSourceDialogProps) {
@@ -613,6 +616,11 @@ export function AddGrSourceDialog({
                     disabled={loading}
                   />
                 )}
+                {onCreateBlankWord && (['docx', 'pdf'] as const).map((format) => (
+                  <SourceChoiceButton key={format} icon={<FileText className="h-4 w-4" />} disabled={loading}
+                    label={format === 'pdf' ? 'Blank PDF' : 'Blank Docx'}
+                    onClick={() => void createBlank(() => onCreateBlankWord(format), 'Creating blank document…')} />
+                ))}
                 {sourceOptions.blankPresentations && onCreateBlankPresentation && (
                   <SourceChoiceButton
                     icon={<Presentation className="h-4 w-4" />}

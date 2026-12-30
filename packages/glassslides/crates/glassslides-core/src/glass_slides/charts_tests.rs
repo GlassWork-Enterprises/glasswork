@@ -1296,7 +1296,7 @@ fn sample_point(chart: &SlideShape, member: &SlideShape) -> Option<[f64; 2]> {
     let spec = chart.chart.as_ref()?;
     if member.name.starts_with("Bar ") || member.name.starts_with("Legend key") {
         (rect.width >= 4.0 && rect.height >= 4.0)
-            .then(|| [rect.x + rect.width / 2.0, rect.y + rect.height / 2.0])
+            .then_some([rect.x + rect.width / 2.0, rect.y + rect.height / 2.0])
     } else if let Some(index) = member.name.strip_prefix("Wedge ") {
         // Half way out along the wedge's middle angle.
         let index: usize = index.parse().ok()?;

@@ -363,6 +363,34 @@ test.describe('Workbench home', () => {
     await expect(main.getByRole('button', { name: /Add Sources/i })).toBeVisible();
   });
 
+  for (const format of ['docx', 'pdf'] as const) {
+    test(`Add Sources opens a blank ${format} as a document`, async ({ page }) => {
+      await installTauriMock(page, { defaults: {
+        artifact_mode_create: ({ request }) => {
+          const kind = (request as { kind: string }).kind;
+          return { kind: 'word', path: '/tmp/blank.' + kind, title: 'Blank', format: kind, summary: '', textPreview: '',
+            document: { paragraphs: [] }, spreadsheet: null, slides: null };
+        },
+        document_table_list: () => ({ sourceHash: 'revision', tables: [{
+          id: 'table', label: 'Sales', anchor: { pageNumber: 1 }, confidence: 0.8, rowCount: 4, columnCount: 3,
+        }] }),
+        document_table_export: () => ({ export: { status: 'cancelled' } }),
+      } });
+      await page.goto('/');
+      await page.getByRole('button', { name: /^Workbench$/i }).click();
+      await page.locator('main').getByRole('button', { name: /Add Sources/i }).click();
+      await page.getByRole('dialog').getByRole('button', { name: format === 'pdf' ? 'Blank PDF' : 'Blank Docx' }).click();
+      await expect(page.getByTestId(`glass-${format}-reader`)).toBeVisible();
+      if (format === 'pdf') {
+        await page.getByTestId('document-page').first().click({ button: 'right' });
+        await page.getByRole('spinbutton', { name: 'New column position' }).fill('2');
+        await page.getByRole('button', { name: 'Insert column at position' }).click();
+        await expect.poll(async () => (await getTauriCalls(page)).find((call) => call.cmd === 'document_table_export')?.args)
+          .toMatchObject({ request: { tableId: 'table', expectedSourceHash: 'revision', insert: { column: 1 } } });
+      }
+    });
+  }
+
   test('adds Workbench sources without a Workroom project', async ({ page }) => {
     await installTauriMock(page);
     await page.goto('/');

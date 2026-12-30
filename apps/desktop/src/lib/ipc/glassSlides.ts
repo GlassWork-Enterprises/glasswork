@@ -283,6 +283,8 @@ export type SlidesOperation =
    */
   | { op: 'set_text_format'; anchor: SlidesAnchor; bold?: boolean; italic?: boolean; color?: string; alignment?: SlidesTextAlignment }
   /** Rewrites one table cell's text, one paragraph per line, in its first run's format; `row` and `column` are zero-based. Merged, linked and field cells refuse. */
+  | { op: 'insert_table_row'; anchor: SlidesAnchor; row: number }
+  | { op: 'insert_table_column'; anchor: SlidesAnchor; column: number }
   | { op: 'set_table_cell_text'; anchor: SlidesAnchor; row: number; column: number; text: string }
   /**
    * Adds a table on top of slide `part`, its unrotated box on the slide; `rows` holds each row's cell texts (every row the same
