@@ -770,8 +770,9 @@ impl ToolGate {
             // and the text that asked for it may come from a document the
             // agent read. Raw execution asks for the same reason. An explicit
             // trust policy that allows connector_call still holds.
-            let connector_write =
-                tool_name == "connector_call" && !matches!(intent.category, ToolCategory::Read);
+            // Older recorded calls predate typed connector intent.
+            let connector_write = matches!(intent.resource, ToolResourceIntent::ConnectorWrite)
+                || (tool_name == "connector_call" && !matches!(intent.category, ToolCategory::Read));
             let promoted = exact_call_approved || ((auto || accept_edits) && !connector_write);
             let trust_allows = matches!(trust_decision, TrustDecision::Allowed)
                 || (promoted && matches!(trust_decision, TrustDecision::NeedsApproval))
@@ -1719,19 +1720,18 @@ mod tests {
 
         // A connector call that may send or change something asks; one the
         // tool declares read-only runs.
-        let connector = |category: ToolCategory| {
-            auto_gate(None, Vec::new()).decision(
-                &tool("connector_call", category),
-                &serde_json::json!({ "server": "gmail", "tool": "send" }),
-                category,
-            )
+        let tool_impl = crate::agent::connector_tool::ConnectorCallTool::new(Arc::new(
+            crate::mcp::ConnectorManager::connected_for_test("gmail", vec![]),
+        ));
+        let connector = |input: serde_json::Value| {
+            auto_gate(None, Vec::new()).decision(&tool_impl, &input, &tool_impl.intent(&input))
         };
         assert!(matches!(
-            connector(ToolCategory::Write),
+            connector(serde_json::json!({"server": "gmail", "tool": "send"})),
             ToolGateDecision::NeedsApproval(reason) if reason.contains("connector")
         ));
         assert!(matches!(
-            connector(ToolCategory::Read),
+            connector(serde_json::json!({"action": "status"})),
             ToolGateDecision::Allowed
         ));
 
