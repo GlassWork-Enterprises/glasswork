@@ -82,8 +82,15 @@ const RULES: [(&str, &str, Detector); 7] = [
     ),
 ];
 
-pub static MODEL_CHECK_RULES: std::sync::LazyLock<[&str; RULES.len()]> =
-    std::sync::LazyLock::new(|| RULES.map(|(name, _, _)| name));
+pub const MODEL_CHECK_RULES: [&str; RULES.len()] = {
+    let mut names = [""; RULES.len()];
+    let mut index = 0;
+    while index < RULES.len() {
+        names[index] = RULES[index].0;
+        index += 1;
+    }
+    names
+};
 
 fn kind_for_rule(rule: &str) -> &'static str {
     RULES
