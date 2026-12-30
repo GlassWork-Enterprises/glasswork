@@ -7,6 +7,10 @@ use super::db;
 
 const SETTINGS_KEY: &str = "app_settings";
 
+/// Its own row: the page saves `AppSettings` whole, from the copy it read at
+/// launch, and would put back an answer given since.
+const KEEP_WORKING_AGREED_KEY: &str = "keep_working_agreed";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -43,6 +47,10 @@ pub struct AppSettings {
     /// whether a toggle is currently actionable. Default: every flag is false.
     #[serde(default)]
     pub extensions: ExtensionToggles,
+    /// Closing the window hides it while work goes on (`keep_working.rs`,
+    /// macOS 14.6 and later). OFF quits, as GlassWork did before.
+    #[serde(default = "default_true")]
+    pub keep_working_when_closed: bool,
 }
 
 impl Default for AppSettings {
@@ -61,6 +69,7 @@ impl Default for AppSettings {
             account_mode: AccountMode::default(),
             cloud_api_base: None,
             extensions: ExtensionToggles::default(),
+            keep_working_when_closed: true,
         }
     }
 }
@@ -329,6 +338,35 @@ pub async fn save_settings(
     db::with_db(|conn| save_settings_to_connection(conn, settings))
 }
 
+/// Whether the user once answered Keep Working when closing the window.
+/// Asked again when that cannot be read.
+pub fn keep_working_agreed() -> bool {
+    let agreed = db::with_db(|conn| {
+        let saved: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = ?",
+                [KEEP_WORKING_AGREED_KEY],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(saved.as_deref() == Some("true"))
+    });
+    agreed.unwrap_or_else(|error| {
+        tracing::warn!("Could not read the answer about closing the window: {error}");
+        false
+    })
+}
+
+pub fn remember_keep_working_agreed() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    db::with_db(|conn| {
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, 'true')",
+            [KEEP_WORKING_AGREED_KEY],
+        )?;
+        Ok(())
+    })
+}
+
 fn save_settings_to_connection(
     conn: &rusqlite::Connection,
     settings: &AppSettings,
@@ -437,6 +475,21 @@ mod tests {
             serde_json::from_value(value).expect("deserialize old settings");
 
         assert!(settings.chat.default_provider.is_none());
+    }
+
+    #[test]
+    fn settings_saved_before_the_window_switch_turn_it_on_and_off_stays_off() {
+        let mut value = serde_json::to_value(AppSettings::default()).unwrap();
+        assert_eq!(value["keepWorkingWhenClosed"], true);
+        value["keepWorkingWhenClosed"] = serde_json::json!(false);
+        let off: AppSettings = serde_json::from_value(value.clone()).unwrap();
+        assert!(!off.keep_working_when_closed);
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("keepWorkingWhenClosed");
+        let older: AppSettings = serde_json::from_value(value).unwrap();
+        assert!(older.keep_working_when_closed);
     }
 
     #[test]

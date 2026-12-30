@@ -13,7 +13,7 @@ Connected provider keys are the simplest local path:
 5. Save the settings.
 6. Choose the provider and model from the model picker in the Workroom or Workbench composer.
 
-Keys are stored in the OS credential vault when available, with encrypted local fallback. With connected keys, the desktop app calls the provider directly and that provider bills you directly.
+Saving keys requires access to the OS credential vault. With connected keys, the desktop app calls the provider directly and that provider bills you directly.
 
 ## ChatGPT plan
 

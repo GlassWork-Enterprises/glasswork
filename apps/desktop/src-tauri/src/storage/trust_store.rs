@@ -144,6 +144,9 @@ mod redaction_tests {
             "arguments": { "to": "sam@example.com", "api_key": shapeless, "max_tokens": 4096 },
             "headers": [{ "Authorization": format!("Bearer {shapeless}") }],
             "body": nested,
+            "password": {"nested": ["private-audit-marker"]},
+            "pin": 71928354,
+            "secret": true,
         })
         .to_string();
         save_audit_entry_on(&conn, "s", "shell", &action, "Allowed", Some(&command)).unwrap();
@@ -151,7 +154,13 @@ mod redaction_tests {
         let saved = load_recent_audit_entries_on(&conn, 1).unwrap().remove(0);
         drop(conn);
         let bytes = std::fs::read(&path).unwrap();
-        for secret in [vendor.as_str(), shapeless, stored] {
+        for secret in [
+            vendor.as_str(),
+            shapeless,
+            stored,
+            "private-audit-marker",
+            "71928354",
+        ] {
             assert!(
                 !bytes
                     .windows(secret.len())
@@ -162,6 +171,9 @@ mod redaction_tests {
         }
         // What the call was stays readable, and the action is still JSON.
         let saved: serde_json::Value = serde_json::from_str(&saved.action).unwrap();
+        for field in ["password", "pin", "secret"] {
+            assert_eq!(saved[field], crate::llm::redact::REDACTED);
+        }
         assert_eq!(saved["arguments"]["to"], "sam@example.com");
         assert_eq!(saved["arguments"]["max_tokens"], 4096);
         assert!(saved["command"].as_str().unwrap().contains("./run --note"));

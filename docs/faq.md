@@ -20,7 +20,7 @@ With connected provider keys, the desktop app calls your selected provider direc
 
 ## Where are API keys stored?
 
-API keys are stored in the OS credential vault where available. If the vault is unavailable, GlassWork uses an encrypted device fallback. Settings shows whether a key is stored, never the key itself.
+GlassWork saves API keys only in the OS credential vault. If it is unavailable, [restore vault access](configuration.md#data-storage) or use a local Ollama model. Settings shows whether a key is stored, never the key itself.
 
 ## Can GlassWork access files I did not allow?
 
@@ -53,7 +53,7 @@ Include your OS, app version, what you expected, what happened, and relevant log
 
 ## Where are crash reports?
 
-When GlassWork crashes or quits unexpectedly, it saves a crash report on your computer and says so the next time it opens. Nothing is uploaded automatically. Do not attach the full report to a public issue. Send feedback > Crash reports lists them, shows each one, and opens their folder.
+When GlassWork crashes or quits unexpectedly, it saves a crash report on your computer and says so the next time it opens. Nothing is uploaded automatically. Do not attach the full report to a public issue. Settings > Feedback > Crash reports lists them, shows each one, and opens their folder.
 
 - macOS: `~/Library/Logs/com.glasswork.app/crash-reports`
 - Windows: `%LOCALAPPDATA%\com.glasswork.app\logs\crash-reports`

@@ -326,6 +326,32 @@ fn a_blocked_document_never_reaches_results_counts_or_the_cache() {
     assert!(!is_cached_for_search(&blocked));
 }
 
+/// A cached match must still pass the current sandbox's path check.
+#[test]
+fn a_later_sandbox_cannot_read_previous_search_results() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let protected = root.join(".ssh");
+    std::fs::create_dir(&protected).unwrap();
+    let doc = protected.join("prior.docx");
+    write_docx(&doc, &[PHRASE.to_string()]);
+    std::fs::write(protected.join("prior.txt"), PHRASE).unwrap();
+
+    let first = run(&root, PHRASE);
+    assert!(
+        first.contains("prior.txt") && first.contains("prior.docx"),
+        "{first}"
+    );
+    assert!(is_cached_for_search(&doc));
+
+    let sandbox = crate::security::sandbox::FileSandbox::with_home(root.clone());
+    let restricted = SandboxedFs::new(Arc::new(parking_lot::Mutex::new(sandbox)), None);
+    let next = search(&restricted, &root, PHRASE, None, None)
+        .unwrap()
+        .render(true);
+    assert!(!next.contains(PHRASE) && !next.contains("prior."), "{next}");
+}
+
 /// Same path, size and modified time answers from memory; a new modified
 /// time reads the file again.
 #[test]

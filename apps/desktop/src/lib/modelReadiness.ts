@@ -97,7 +97,7 @@ export async function unusableProviderMessage(
     return status.planEnabled ? null : CHATGPT_PLAN_OFF_MESSAGE;
   }
   const keyless = await missingKeyProviderName(provider.providerType);
-  if (keyless) return missingKeyMessage(keyless);
+  if (keyless) return useSettingsStore.getState().keyReadErrors.get(provider.providerType) ?? missingKeyMessage(keyless);
   if (provider.providerType === 'ollama') {
     if (isOllamaCloudTag(provider.model)) return OLLAMA_MODEL_UNAVAILABLE_MESSAGE;
     try {

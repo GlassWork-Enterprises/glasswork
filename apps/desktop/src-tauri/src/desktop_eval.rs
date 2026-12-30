@@ -552,8 +552,8 @@ fn entry() -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
     }
-    // Credential read is explicit, before redirecting the entire test process
-    // to its private encrypted store. Keys never enter request/output files.
+    // Credential read is explicit, before disabling vault access for
+    // the test process. Keys never enter request/output files.
     if request.live && request.stored_provider_key {
         request.config.api_key =
             crate::storage::keychain::get_api_key(&request.config.provider_type)

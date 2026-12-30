@@ -81,13 +81,15 @@ export function runCompletionText(
 
 /** One entry point for every surface's live agent status and run log. */
 export function presentAgentRun(input: AgentRunPresentationInput): RunPresentation {
-  const runLog = agentSessionToRunLog(
+  const live = agentSessionToRunLog(
     input.session,
     input.lane,
     input.status,
     input.completedAt,
     input.stopped,
   );
+  const restored = input.lane?.restoredActivity;
+  const runLog = live && restored ? { ...live, events: [...restored, ...live.events] } : live;
   if (input.status === 'running') {
     return {
       content: workroomRunStatus(input.session, input.lane?.runMode),

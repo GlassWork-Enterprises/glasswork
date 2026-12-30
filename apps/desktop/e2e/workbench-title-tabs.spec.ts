@@ -446,9 +446,9 @@ test.describe('Workbench title-bar tabs', () => {
   });
 
   test('overflow reports itself and the clicked tab scrolls into view', async ({ page }) => {
-    // Tabs shrink Chrome-style to a 90px floor before scrolling, so five
-    // tabs FIT at the default width — narrow the window to force overflow.
-    await page.setViewportSize({ width: 980, height: 720 });
+    // Leave less than five 90px tabs even with compact Windows font metrics
+    // and the extra room from moving Feedback into Settings.
+    await page.setViewportSize({ width: 860, height: 720 });
     await openWorkbench(page);
     const titles = [
       'Alpha Model.xlsx',

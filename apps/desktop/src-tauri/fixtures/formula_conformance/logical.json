@@ -1,5 +1,11 @@
 [
   {
+    "name": "or_direct_text_after_true_is_value_error",
+    "cells": { "Z1": "=OR(TRUE,\"x\")" },
+    "expect": { "cell": "Z1", "error": "#VALUE!" },
+    "known_fail": true
+  },
+  {
     "name": "if_true_branch",
     "cells": { "A1": "=IF(1>0,\"yes\",\"no\")" },
     "expect": { "cell": "A1", "value": { "kind": "text", "value": "yes" } },

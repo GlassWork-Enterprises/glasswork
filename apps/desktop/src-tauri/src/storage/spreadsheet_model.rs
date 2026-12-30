@@ -1935,8 +1935,9 @@ pub(crate) fn record_model_export(
 
 /// Whether the model holds edits that the file at `path` does not. The file
 /// is the one the model was opened from or one it wrote; without a path the
-/// question is whether any file holds the edits. Reconcile events are not
-/// edits: they only recalculate what the workbook already says.
+/// question is whether any workbook holds the edits.
+/// A values-only export cannot preserve the workbook, even at the source path.
+/// Reconcile events are not edits: they only recalculate what the workbook already says.
 pub fn model_has_unsaved_changes(model_id: &str, path: Option<&str>) -> StorageResult<bool> {
     let record = get_model_record(model_id)?;
     let latest_edit = db::with_db(|conn| {
@@ -1955,8 +1956,10 @@ pub fn model_has_unsaved_changes(model_id: &str, path: Option<&str>) -> StorageR
     };
     let conn = open_duckdb(&record.duckdb_path)?;
     let conn = conn.read_lock();
-    let mut stmt =
-        conn.prepare("SELECT path, ledger_sequence, created_at FROM exports WHERE model_id = ?1")?;
+    let mut stmt = conn.prepare(
+        "SELECT path, ledger_sequence, created_at FROM exports
+         WHERE model_id = ?1 AND format = 'xlsx'",
+    )?;
     let mut rows = stmt.query(duck_params![record.model_id.as_str()])?;
     while let Some(row) = rows.next()? {
         let Some(written) = row.get::<_, Option<String>>(0)? else {

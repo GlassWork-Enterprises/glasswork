@@ -24,6 +24,7 @@
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "transparent": true,
+        "backgroundThrottling": "disabled",
         "windowEffects": {
           "effects": ["hudWindow"],
           "state": "active"

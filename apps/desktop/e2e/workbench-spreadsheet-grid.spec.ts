@@ -2097,7 +2097,7 @@ test.describe('Workbench spreadsheet live grid', () => {
     // Text fields keep the NATIVE per-field select-all: mod+A inside a
     // provider API-key input selects that field's text only.
     await settings.getByRole('tab', { name: /Models/i }).click();
-    const keyInput = settings.getByPlaceholder(/API key/i).first();
+    const keyInput = settings.getByLabel(/API key$/i).first();
     await keyInput.click();
     await keyInput.fill('sk-e2e-select-all');
     await page.keyboard.press(nativeSelectAll);

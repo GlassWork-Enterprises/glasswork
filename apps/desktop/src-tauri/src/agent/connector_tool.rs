@@ -13,7 +13,7 @@
 //! require the server annotation and the local operation-name check.
 
 use super::evidence::{stable_digest, EvidenceRecord};
-use super::tools::{Tool, ToolIntent, ToolResult};
+use super::tools::{Tool, ToolIntent, ToolResourceIntent, ToolResult};
 use super::types::ToolCategory;
 use crate::mcp::{ConnectorManager, ConnectorSummary};
 use async_trait::async_trait;
@@ -297,11 +297,11 @@ impl Tool for ConnectorCallTool {
             || local
             || self.is_list_tools(text("server"), text("tool"))
             || self.operation_is_read_only(text("server"), text("tool"));
-        ToolIntent::new(if reads {
-            ToolCategory::Read
+        if reads {
+            ToolIntent::new(ToolCategory::Read)
         } else {
-            ToolCategory::Write
-        })
+            ToolIntent::new(ToolCategory::Write).with_resource(ToolResourceIntent::ConnectorWrite)
+        }
     }
 
     fn side_effects(&self) -> &str {
@@ -545,6 +545,8 @@ mod tests {
             tool.intent(&serde_json::json!({ "server": server, "tool": name }))
                 .category
         };
+        let write = tool.intent(&serde_json::json!({"server":"mail", "tool":"send_message"}));
+        assert_eq!(write.resource, ToolResourceIntent::ConnectorWrite);
         assert_eq!(category("mail", "search"), ToolCategory::Read);
         assert_eq!(category("mail", LIST_TOOLS), ToolCategory::Read);
         assert_eq!(category("mail", "lookup"), ToolCategory::Write);

@@ -366,7 +366,7 @@ const expectStored = async (page: Page, provider: string, stored: boolean) => {
   await expect(field).toHaveValue('');
   await expect(field).toHaveAttribute(
     'placeholder',
-    stored ? 'Stored on this device. Enter a new API key to replace it.' : `Enter your ${provider} API key`
+    stored ? 'Saved on this device. Enter a replacement key.' : `Enter your ${provider} API key`
   );
 };
 
@@ -401,7 +401,7 @@ test('a saved Ollama Cloud choice opens setup without sending or losing the draf
   await dialog.getByRole('button', { name: 'Add an API key' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await keyField(page, 'Anthropic').fill('sk-ant-synthetic-key');
-  await settings.getByRole('button', { name: 'Save Changes' }).click();
+  await settings.getByRole('button', { name: 'Save Anthropic key' }).click();
   await expect(page.getByText('claude-opus-5 from Anthropic is now your default model.')).toBeVisible();
   await settings.getByRole('button', { name: 'Close settings' }).click();
   await expect(composer).toHaveValue(draft);
@@ -414,6 +414,27 @@ test('a saved Ollama Cloud choice opens setup without sending or losing the draf
 });
 
 test.describe('Settings > Models keys', () => {
+  test('an unavailable vault gives recovery steps and can be retried', async ({ page }) => {
+    await bypassOnboarding(page);
+    await install(page, {
+      has_api_key: ({ provider }) => {
+        if (provider !== 'anthropic') return false;
+        if (sessionStorage.getItem('unlocked')) return true;
+        throw "GlassWork couldn't access your system's credential vault. Unlock your login keychain and try again.";
+      },
+    });
+    await page.goto('/');
+    const settings = await openModelsSettings(page);
+    const alert = settings.getByRole('alert');
+    await expect(alert).toContainText("GlassWork couldn't access your system's credential vault.");
+    await expect(alert).toContainText('Unlock your login keychain');
+    await page.evaluate(() => sessionStorage.setItem('unlocked', 'yes'));
+    await alert.getByRole('button', { name: 'Retry' }).click();
+    await expect(alert).toHaveCount(0);
+    await expectStored(page, 'Anthropic', true);
+    expect(await callsTo(page, 'set_api_key')).toEqual([]);
+  });
+
   test('after Skip, a key saved in Settings becomes the default and the next send runs on it', async ({ page }) => {
     await install(page, { agent_start: () => null });
     await page.goto('/');
@@ -422,7 +443,7 @@ test.describe('Settings > Models keys', () => {
 
     const settings = await openModelsSettings(page);
     await keyField(page, 'Anthropic').fill('  sk-ant-from-settings ');
-    await settings.getByRole('button', { name: 'Save Changes' }).click();
+    await settings.getByRole('button', { name: 'Save Anthropic key' }).click();
     // Says what changed: the default was the placeholder, so it moved.
     await expect(page.getByText('claude-opus-5 from Anthropic is now your default model.')).toBeVisible();
     expect(await callsTo(page, 'set_api_key')).toEqual([{ provider: 'anthropic', apiKey: 'sk-ant-from-settings' }]);
@@ -433,12 +454,12 @@ test.describe('Settings > Models keys', () => {
     await expect(page.getByText('No model provider is connected yet', { exact: false })).toHaveCount(0);
   });
 
-  test('a save that stores one key and then fails still lands on a default that runs', async ({ page }) => {
+  test('saving one key leaves other drafts untouched, including after a failed save', async ({ page }) => {
     await install(page, {
       agent_start: () => null,
       set_api_key: new Function(
         'args',
-        `if (args.provider === 'openai') throw 'Failed to save API key: the OS credential vault is locked';
+        `if (args.provider === 'openai') throw "GlassWork couldn't access your system's credential vault. Unlock your login keychain and try again.";
          window.__FIRST_RUN_KEYS__ = { ...(window.__FIRST_RUN_KEYS__ ?? {}), [args.provider]: args.apiKey }; return null;`
       ) as CommandHandler,
     });
@@ -448,8 +469,14 @@ test.describe('Settings > Models keys', () => {
     const settings = await openModelsSettings(page);
     await keyField(page, 'Anthropic').fill('sk-ant-x');
     await keyField(page, 'Openai').fill('sk-openai-x');
-    await settings.getByRole('button', { name: 'Save Changes' }).click();
-    await expect(page.getByText('Failed to save settings', { exact: true })).toBeVisible();
+    await settings.getByRole('button', { name: 'Save Anthropic key' }).click();
+    await expect(settings.getByLabel('Anthropic key saved')).toBeVisible();
+    expect(await callsTo(page, 'set_api_key')).toEqual([{ provider: 'anthropic', apiKey: 'sk-ant-x' }]);
+    await settings.getByRole('button', { name: 'Save Openai key' }).click();
+    await expect(page.getByText('Could not save the Openai key', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Unlock your login keychain/)).toBeVisible();
+    await expect(keyField(page, 'Openai')).toHaveValue('sk-openai-x');
+    await expect(settings.getByLabel('Openai key saved')).toHaveCount(0);
     await expect(page.getByText('claude-opus-5 from Anthropic is now your default model.')).toBeVisible();
     expect(await savedDefault(page)).toMatchObject({ providerType: 'anthropic', model: 'claude-opus-5' });
 
@@ -457,7 +484,7 @@ test.describe('Settings > Models keys', () => {
     expect(await sendTask(page)).toEqual({ providerType: 'anthropic', model: 'claude-opus-5' });
   });
 
-  test('a key already stored fixes a default that cannot run on the next save', async ({ page }) => {
+  test('replacing a stored key fixes a default that cannot run', async ({ page }) => {
     // Past the first-run gate on the placeholder default with a key stored:
     // what an earlier save that stored the key but never adopted it left.
     await bypassOnboarding(page);
@@ -466,9 +493,10 @@ test.describe('Settings > Models keys', () => {
 
     const settings = await openModelsSettings(page);
     await expectStored(page, 'Anthropic', true);
-    await settings.getByRole('button', { name: 'Save Changes' }).click();
+    await keyField(page, 'Anthropic').fill('sk-ant-replaced');
+    await keyField(page, 'Anthropic').press('Enter');
     await expect(page.getByText('claude-opus-5 from Anthropic is now your default model.')).toBeVisible();
-    expect(await callsTo(page, 'set_api_key')).toEqual([]);
+    expect(await callsTo(page, 'set_api_key')).toEqual([{ provider: 'anthropic', apiKey: 'sk-ant-replaced' }]);
 
     await settings.getByRole('button', { name: 'Close settings' }).click();
     expect(await sendTask(page)).toEqual({ providerType: 'anthropic', model: 'claude-opus-5' });
@@ -503,8 +531,8 @@ test.describe('Settings > Models keys', () => {
     const settings = await openModelsSettings(page);
     await expectStored(page, 'Openai', true);
     await keyField(page, 'Anthropic').fill('sk-ant-second');
-    await settings.getByRole('button', { name: 'Save Changes' }).click();
-    await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
+    await settings.getByRole('button', { name: 'Save Anthropic key' }).click();
+    await expect(page.getByText('Saved the Anthropic key', { exact: true })).toBeVisible();
     await expect(page.getByText(/is now your default model/)).toHaveCount(0);
     // Only the new key is written; the unchanged one is not saved again.
     expect(await callsTo(page, 'set_api_key')).toEqual([{ provider: 'anthropic', apiKey: 'sk-ant-second' }]);
@@ -571,14 +599,15 @@ test.describe('Settings > Models keys', () => {
     await expectStored(page, 'Anthropic', false);
   });
 
-  test("saving with a stored key's field empty keeps that key", async ({ page }) => {
+  test("a blank field cannot overwrite a stored key", async ({ page }) => {
     await bypassOnboarding(page);
     await install(page, freshInstall({ providerType: 'openai', model: 'gpt-5.5' }, { openai: 'sk-openai', anthropic: 'sk-ant-old' }));
     await page.goto('/');
     const settings = await openModelsSettings(page);
     await expectStored(page, 'Anthropic', true);
-    await settings.getByRole('button', { name: 'Save Changes' }).click();
-    await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
+    await keyField(page, 'Anthropic').fill('   ');
+    await expect(settings.getByRole('button', { name: 'Save Anthropic key' })).toHaveCount(0);
+    await keyField(page, 'Anthropic').press('Enter');
     expect(await callsTo(page, 'delete_api_key')).toEqual([]);
     expect(await callsTo(page, 'set_api_key')).toEqual([]);
 

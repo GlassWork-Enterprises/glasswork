@@ -307,3 +307,20 @@ fn a_program_that_ignores_its_input_blocks_no_other_terminal() {
     );
     manager.close_session("b");
 }
+
+#[test]
+fn a_program_in_the_foreground_counts_and_a_shell_at_its_prompt_does_not() {
+    let manager = PtyManager::default();
+    let shell = run(&manager, "a", "view", "echo ready; exec /bin/sh -i");
+    shell.wait_for_text("ready");
+    assert_eq!(manager.running_program_count(), 0);
+
+    manager.write("a", b"sleep 30\n").unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    while manager.running_program_count() != 1 {
+        assert!(Instant::now() < deadline, "the program never counted");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    manager.close_session("a");
+    assert_eq!(manager.running_program_count(), 0);
+}

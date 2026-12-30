@@ -33,7 +33,7 @@ Keep answers short and evidenced. Record round history in a changelog, never the
 - Code is a mode, not a surface: `AgentRunProfile::Code`, a five-tool ceiling (`result_slice`, `shell`, `inspect`, `search`, `text_edit`) with no task-list tool on purpose, and the `accept_edits` posture when Auto-apply is on — never `auto`, even under a project's `full_access`.
 - Project and coding depth live inside Workroom: no top-level coding tab, in the app or launch docs.
 - Composing in Workroom with NO project provisions the visible "Scratchpad" project (`ensure_scratchpad_project`, workspaces at `~/Desktop/GlassWork/Scratchpad/<date>`); the hidden per-session app-data workspace is only the provisioning-failure fallback. "Other threads" rows delete via a ledger purge in the session deletion transaction; project threads archive in that transaction.
-- Settings covers model-provider API keys, connectors (MCP servers; an enabled one serves every project), and storage under General. Launch is BYOK, local or the user's ChatGPT plan: no GlassWork account, credits or purchase UI. Add no other section without an explicit product decision.
+- Settings has General (version, licenses), Connectors (add or toggle MCP servers globally), Feedback (GitHub forms, local crash reports), Models (API keys, ChatGPT plan) and Storage. No GlassWork sign-in, credits, purchases or extra sections without product approval.
 - Onboarding must not ask users to pick folders or projects.
 - Never claim durable Workroom task inboxes or restart-safe artifact galleries unless wired and tested.
 - Agent DOCX/PPTX/PDF edits use each format's five canonical tools; retired `docx_edit`/`pptx_edit`/`pdf_edit` only migrate saved configs (`tool_registry::RETIRED_TOOLS`) and trust policies (`security/trust.rs`, migration 76): never register or teach them.
@@ -41,7 +41,7 @@ Keep answers short and evidenced. Record round history in a changelog, never the
 
 ## Design Rules
 
-Desktop UI rules (Midnight Glass palette and tokens, translucency, title-bar session tabs and grouping, control sizing) live in `.github/instructions/design-rules.instructions.md`. Read it before any UI, styling, or layout change, even when it did not load itself.
+Read `.github/instructions/design-rules.instructions.md` before any UI, styling or layout change, even if it did not load automatically.
 
 ## Commands
 
@@ -115,7 +115,7 @@ Where two places must agree, a test reads one and checks the other; add a lock w
 
 ## Security Rules
 
-- API keys live in the OS credential vault when available, with encrypted local fallback.
+- Provider keys and connector secrets use only the OS credential vault. Legacy files are migration input only. Surface vault errors and never fall back to file or session storage.
 - Trust policies and audit logs persist in SQLite; load them only after DB initialization.
 - Any command that writes security state (trust policies, API keys, connector secrets) must return an error when persistence fails.
 - Full-access project permission can bypass normal prompts, but destructive behavior still needs explicit code paths, traceability, and clear UI copy.

@@ -1,4 +1,5 @@
 import type { CriticVerdict } from '@/lib/ipc/agent';
+import type { PendingApproval } from '@/lib/ipc/liveRuns';
 /**
  * Tauri event listeners for the agent runtime. Each listener appends a
  * step to the active session, or updates session state for trace /
@@ -8,8 +9,9 @@ import type { CriticVerdict } from '@/lib/ipc/agent';
  * grow without overwhelming the public store API in the same file.
  */
 import type { UnlistenFn } from '@tauri-apps/api/event';import { tauriListen } from '@/lib/tauri';
+import { citationFromResolvedEvidence, type ResolvedEvidenceCitation } from '@/lib/citations';
 import { useNavigationStore } from '../navigationStore';
-import { getOrCreateSession, type TodoItem, type ServiceUsage } from './types';
+import { approvalCard, getOrCreateSession, type TodoItem, type ServiceUsage } from './types';
 import type { SetState } from './lifecycle';
 
 /** Full-retention ceiling (tail-kept), matching the backend's durable cap:
@@ -308,21 +310,10 @@ export function installAgentEventListeners(set: SetState): () => void {
   );
 
   unlistens.push(
-    tauriListen<{
-      sessionId: string;
-      requestId: string;
-      toolName: string;
-      toolInput: unknown;
-      reason: string;
-    }>(
+    tauriListen<PendingApproval & { sessionId: string }>(
       'agent:approval_needed',
       (payload) => {
-        // ApprovalNeededPayload sends serde_json::Value, unlike the string
-        // inputs on tool_call/tool_execution_start. Normalize at the IPC
-        // boundary so both the approval card and step log receive text.
-        const toolInput = typeof payload.toolInput === 'string'
-          ? payload.toolInput
-          : JSON.stringify(payload.toolInput) ?? '';
+        const card = approvalCard(payload);
         set((state) => {
           const session = getOrCreateSession(state.sessions, payload.sessionId);
           return {
@@ -334,19 +325,12 @@ export function installAgentEventListeners(set: SetState): () => void {
                   ...session.steps,
                   {
                     type: 'approval_needed',
-                    toolName: payload.toolName,
-                    toolInput,
+                    toolName: card.toolName,
+                    toolInput: card.toolInput,
                     timestamp: Date.now(),
                   },
                 ],
-                pendingApproval: {
-                  // Sent back with the decision so the backend can tell this
-                  // answer from one meant for an earlier card.
-                  requestId: payload.requestId,
-                  toolName: payload.toolName,
-                  toolInput,
-                  reason: payload.reason,
-                },
+                pendingApproval: card,
               },
             },
           };
@@ -553,6 +537,23 @@ export function installAgentEventListeners(set: SetState): () => void {
           },
         };
       });
+    })
+  );
+
+  unlistens.push(
+    tauriListen<{
+      sessionId: string;
+      citations: { number: number; citation: ResolvedEvidenceCitation }[];
+    }>('agent:citations_resolved', ({ sessionId, citations }) => {
+      const resolvedCitations = (citations ?? []).map(({ citation, number }) =>
+        citationFromResolvedEvidence(citation, number)
+      );
+      set((state) => ({
+        sessions: {
+          ...state.sessions,
+          [sessionId]: { ...getOrCreateSession(state.sessions, sessionId), resolvedCitations },
+        },
+      }));
     })
   );
 

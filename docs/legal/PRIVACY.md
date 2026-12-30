@@ -10,7 +10,7 @@ GlassWork is operated by GlassWork Enterprises Inc. ("GlassWork", "we", "us"). C
 
 ## Desktop data
 
-The desktop app stores provider API keys in the operating system credential vault when available, with an encrypted device fallback. It stores conversations, project settings, execution traces, trust policies, audit logs, and workspace state in the platform app-data directory:
+The desktop app saves provider API keys and desktop connector secrets only in the operating system credential vault. On upgrade it imports previous encrypted credential files into the vault and removes the files after successful migration. It stores conversations, project settings, execution traces, trust policies, audit logs, and workspace state in the platform app-data directory:
 
 - macOS: `~/Library/Application Support/com.glasswork.app/`
 - Windows: `%APPDATA%\com.glasswork.app\`
@@ -89,7 +89,7 @@ Until an end-to-end deletion and export workflow is implemented and tested, user
 
 ## Security
 
-GlassWork uses operating-system credential storage where available, encrypted fallback storage for desktop provider keys, encryption for hosted connector secrets, TLS for network transport, and repository secret scanning. No system is perfectly secure. Report suspected vulnerabilities privately, as [SECURITY.md](../../SECURITY.md) describes: through GitHub private vulnerability reporting or to security@glasswork.app.
+GlassWork uses operating-system credential storage for desktop secrets, encryption for hosted connector secrets, TLS for network transport, and repository secret scanning. No system is perfectly secure. Report suspected vulnerabilities privately, as [SECURITY.md](../../SECURITY.md) describes: through GitHub private vulnerability reporting or to security@glasswork.app.
 
 ## Children
 

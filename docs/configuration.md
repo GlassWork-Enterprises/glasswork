@@ -4,11 +4,13 @@ Open Settings with the Settings button in the title bar.
 
 ## Models and provider keys
 
-Add provider API keys, or sign in with your [ChatGPT plan](providers.md#chatgpt-plan), under Settings > Models. Provider keys stay in the OS keychain when available, with encrypted local fallback. Choose the active model from the model picker in the Workroom or Workbench composer; the current Settings UI does not expose temperature or token-limit controls. When the default model cannot run (after Skip for now on the first-run screen, or once its key is gone), Save Changes switches the app default to the default model of a provider with a stored key, preferring a key you just saved, and Settings says so. A default that runs never changes, nor does one whose key that save removed. The trash button beside a stored key removes it from the keychain and the fallback, after you confirm.
+In Settings > Models, sign in with your [ChatGPT plan](providers.md#chatgpt-plan) or enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork saves keys only in the operating system credential vault. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
+
+Choose the active model in the Workroom or Workbench composer. When the default model cannot run, saving a key switches the default to that provider’s default model and tells you what changed. Removing a key leaves your model choice in place.
 
 GlassWork calls OpenAI, Anthropic, Google, Ollama, Groq, xAI, Meta, DeepSeek, Mistral, NVIDIA, Z.ai, Kimi, Qwen, and OpenRouter directly over HTTP. Settings > Models takes a key for each of them except Ollama, which needs none. It has no field for a custom endpoint URL or model id: the model picker offers the models GlassWork's catalog lists for each hosted provider.
 
-The other Settings tabs are General, which holds local database storage and compaction, and Connectors. Connectors are global: a connected connector works in every project, and Disconnect turns it off until you connect it again.
+Search settings by section, task, or provider. General shows the app version and third-party licenses. Feedback opens GitHub issue forms and local crash reports. Storage shows local database size and lets you compact it. Use Connectors to manage MCP servers. Connectors are global: a connected connector works in every project, and Disconnect turns it off until you connect it again.
 
 ## Run limits
 
@@ -82,4 +84,8 @@ GlassWork reads these from the environment it starts in. On macOS, an app opened
 
 GlassWork keeps settings, conversations, projects and Grounded Research data together in one database, `glasswork.db`, in the app data directory above, so they reset together. Quit GlassWork and move that directory somewhere else as a backup; the next launch creates an empty one. Project folders, including `GlassWork/Scratchpad` on your Desktop, stay where they are.
 
-API keys live outside that directory, in the OS credential vault (in macOS Keychain Access, search for `com.glasswork.api_keys`) or, where no vault is available, the encrypted fallback file `~/.glasswork/api_keys.enc`. To remove a key, use Remove beside it in Settings > Models; deleting the app data directory leaves keys in place.
+API keys live outside that directory, in the OS credential vault (in macOS Keychain Access, search for `com.glasswork.api_keys`). To remove a key, use Remove beside it in Settings > Models; deleting the app data directory leaves keys in place.
+
+If the vault is unavailable, GlassWork cannot save keys or connector credentials. Unlock the login keychain on macOS or check Credential Manager on Windows. On Linux, install `secret-tool` (provided by `libsecret-tools` on Debian and Ubuntu) and unlock a Secret Service keyring. Retry in Settings > Models. Local Ollama models work without a vault.
+
+On upgrade, GlassWork imports credentials from `~/.glasswork/api_keys.enc`, keeping existing vault entries. It reads back each newly imported credential before removing the old store and its encryption key. If import fails, fix access to the vault and the old files, then restart GlassWork to retry. Keep both files private until migration succeeds.

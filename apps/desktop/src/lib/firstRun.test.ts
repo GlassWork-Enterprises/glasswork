@@ -50,7 +50,7 @@ describe('first-run gate', () => {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => void storage.set(key, value),
     });
-    useSettingsStore.setState({ _apiKeyStored: new Map(), settings: null, error: null });
+    useSettingsStore.setState({ _apiKeyStored: new Map(), keyReadErrors: new Map(), settings: null, error: null });
     vi.spyOn(api, 'llmProviderCatalog').mockRejectedValue(new Error('no host'));
     vi.spyOn(api, 'updateSettings').mockImplementation(async (settings) => void saved.push(settings));
   });
@@ -188,6 +188,17 @@ describe('first-run gate', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await needsFirstRun(loaded())).toBe(true);
     expect(readFirstRunOutcome()).toBeNull();
+    expect(saved).toEqual([]);
+  });
+
+  it('keeps the chosen provider when the vault cannot confirm its key', async () => {
+    vi.spyOn(api, 'hasApiKey').mockImplementation(async (provider) => {
+      if (provider === 'openai') throw new Error('vault locked');
+      return provider === 'anthropic';
+    });
+    const settings = { defaultProvider: { providerType: 'openai', model: 'gpt-5.5' } } as AppSettings;
+    expect(await needsFirstRun(loaded(settings))).toBe(true);
+    expect(await adoptSavedKeyAsDefault(['anthropic'])).toBeNull();
     expect(saved).toEqual([]);
   });
 

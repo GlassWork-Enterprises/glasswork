@@ -17,7 +17,9 @@ pub async fn get_settings(app: AppHandle) -> Result<AppSettings, String> {
 pub async fn update_settings(app: AppHandle, settings: AppSettings) -> Result<(), String> {
     storage::settings::save_settings(&app, &settings)
         .await
-        .map_err(|e| format!("Failed to save settings: {}", e))
+        .map_err(|e| format!("Failed to save settings: {}", e))?;
+    crate::keep_working::set_enabled(&app, settings.keep_working_when_closed);
+    Ok(())
 }
 
 /// The credential a call to `provider` authenticates with. A managed
@@ -28,13 +30,13 @@ pub async fn update_settings(app: AppHandle, settings: AppSettings) -> Result<()
 pub(crate) fn stored_provider_key(provider: &str) -> Result<Option<String>, String> {
     // The ChatGPT plan has no key: `llm::openai_responses::chatgpt_plan` asks
     // the sign-in for a token at each request.
-    if crate::chatgpt::owns_credential(provider) {
+    if provider == "ollama" || crate::chatgpt::owns_credential(provider) {
         return Ok(None);
     }
     if crate::llm::is_managed_provider(provider) {
         return crate::commands::cloud::stored_account_token();
     }
-    storage::keychain::get_api_key(provider).map_err(|e| format!("Failed to get API key: {}", e))
+    storage::keychain::get_api_key(provider).map_err(|e| e.to_string())
 }
 
 /// Whether a non-blank credential for `provider` is stored.
@@ -50,15 +52,13 @@ pub async fn has_api_key(provider: String) -> Result<bool, String> {
 #[tauri::command]
 pub async fn set_api_key(provider: String, api_key: String) -> Result<(), String> {
     refuse_chatgpt_credential(&provider)?;
-    storage::keychain::set_api_key(&provider, &api_key)
-        .map_err(|e| format!("Failed to set API key: {}", e))
+    storage::keychain::set_api_key(&provider, &api_key).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn delete_api_key(provider: String) -> Result<(), String> {
     refuse_chatgpt_credential(&provider)?;
-    storage::keychain::delete_api_key(&provider)
-        .map_err(|e| format!("Failed to delete API key: {}", e))
+    storage::keychain::delete_api_key(&provider).map_err(|e| e.to_string())
 }
 
 /// A ChatGPT sign-in is made and ended only by its own commands, so the

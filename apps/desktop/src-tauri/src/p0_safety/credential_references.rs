@@ -18,7 +18,7 @@
 //!   connector list (`commands::mcp::server_views`).
 //!
 //! Everything runs in a child process whose credential store is a private
-//! temp directory (`GLASSWORK_SMOKE_STATE_DIR`), so no OS keychain is read
+//! test double (`GLASSWORK_SMOKE_STATE_DIR`), so no OS keychain is read
 //! or written.
 //!
 //! Not covered: connector tool results (the server's own words), `python`

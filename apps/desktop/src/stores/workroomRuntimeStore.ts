@@ -4,7 +4,7 @@ import { create } from 'zustand';
 // with surfaceSessionStore (which imports this store's value). The lane's
 // mode used to be a hand-copied union that silently went stale whenever a
 // mode was added.
-import type { AgentRunMode } from '@/stores/surfaceSessionStore';
+import type { AgentRunMode, WorkroomRunActivityEvent } from '@/stores/surfaceSessionStore';
 
 export interface WorkroomRunLane {
   sessionId: string;
@@ -17,6 +17,8 @@ export interface WorkroomRunLane {
   statusTurnId?: string;
   ledgerRunId?: string;
   ledgerUserMessageId?: string;
+  /** What the run did before this page loaded, from its saved trace. */
+  restoredActivity?: WorkroomRunActivityEvent[];
 }
 
 export interface WorkroomQueuedMessage {

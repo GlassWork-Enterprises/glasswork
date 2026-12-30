@@ -9,7 +9,6 @@ import {
   Settings as SettingsIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { FeedbackButton } from '@/components/layout/FeedbackButton';
 import { GeneralChatLauncher } from '@/components/chat/GeneralChatLauncher';
 import { WorkbenchTabStrip } from '@/components/layout/WorkbenchTabStrip';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -19,6 +18,7 @@ import { useSurfaceSessionStore } from '@/stores/surfaceSessionStore';
 import { outputProjectKey, useOutputTabsStore } from '@/stores/outputTabsStore';
 import {
   getAppUpdateState,
+  getAppUpdateVersion,
   relaunchToApplyUpdate,
   startAppUpdateChecks,
   subscribeToAppUpdateState,
@@ -173,18 +173,20 @@ export function TopTabs() {
               <TooltipTrigger asChild>
                 <Button
                   type="button"
-                  variant="ghost"
                   size="sm"
                   data-no-window-drag="true"
                   data-testid="update-relaunch-button"
-                  aria-label="New version available. Relaunch to update"
-                  className="h-8 w-8 p-0 text-foreground-secondary hover:bg-background-hover hover:text-foreground"
+                  aria-label="Update: relaunch GlassWork"
+                  className="h-7 gap-1.5 rounded-full px-3"
                   onClick={() => void relaunchToApplyUpdate()}
                 >
-                  <RefreshCw className="h-4 w-4" />
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                  <span>Update</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">New version available. Relaunch to update</TooltipContent>
+              <TooltipContent side="bottom">
+                GlassWork {getAppUpdateVersion()} is ready. Relaunch to use it.
+              </TooltipContent>
             </Tooltip>
           </TooltipProvider>
         )}
@@ -192,7 +194,6 @@ export function TopTabs() {
           className="h-8 w-auto px-2 text-foreground-secondary hover:bg-background-hover hover:text-foreground"
         />
         <div aria-hidden data-tauri-drag-region className="h-5 w-px bg-border" />
-        <FeedbackButton />
         <Button
           type="button"
           variant="ghost"

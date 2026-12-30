@@ -51,7 +51,7 @@ test.describe('App chrome navigation', () => {
     const logo = header.getByTestId('titlebar-logo');
     const workroom = header.getByRole('button', { name: /^Workroom$/ });
     const workbench = header.getByRole('button', { name: /^Workbench$/ });
-    const feedback = header.getByTestId('feedback-button');
+    await expect(header.getByRole('button', { name: 'Send feedback' })).toHaveCount(0);
     const settings = header.getByRole('button', { name: /^Settings$/ });
     const boxes = await Promise.all([
       sourcesToggle.boundingBox(),
@@ -59,11 +59,10 @@ test.describe('App chrome navigation', () => {
       workroom.boundingBox(),
       workbench.boundingBox(),
       chatLauncher.boundingBox(),
-      feedback.boundingBox(),
       settings.boundingBox(),
     ]);
     if (boxes.some((box) => !box)) throw new Error('Title bar controls were not measurable');
-    const [sourcesBox, logoBox, workroomBox, workbenchBox, chatBox, feedbackBox, settingsBox] =
+    const [sourcesBox, logoBox, workroomBox, workbenchBox, chatBox, settingsBox] =
       boxes as NonNullable<(typeof boxes)[number]>[];
     const gaps = [
       logoBox.x - (sourcesBox.x + sourcesBox.width),
@@ -71,16 +70,10 @@ test.describe('App chrome navigation', () => {
       workbenchBox.x - (workroomBox.x + workroomBox.width),
     ];
     expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(1);
-    // Chat sits right of the drag band, immediately left of the Feedback
-    // button (a divider apart) which leads into Account, never adjacent to
-    // the surface cluster.
     expect(chatBox.x).toBeGreaterThan(workbenchBox.x + workbenchBox.width + 100);
-    const chatToFeedback = feedbackBox.x - (chatBox.x + chatBox.width);
-    expect(chatToFeedback).toBeGreaterThan(0);
-    expect(chatToFeedback).toBeLessThanOrEqual(32);
-    const feedbackToSettings = settingsBox.x - (feedbackBox.x + feedbackBox.width);
-    expect(feedbackToSettings).toBeGreaterThan(0);
-    expect(feedbackToSettings).toBeLessThanOrEqual(32);
+    const chatToSettings = settingsBox.x - (chatBox.x + chatBox.width);
+    expect(chatToSettings).toBeGreaterThan(0);
+    expect(chatToSettings).toBeLessThanOrEqual(32);
   });
 
   test('double-clicking blank title-bar chrome toggles maximize, but controls do not', async ({

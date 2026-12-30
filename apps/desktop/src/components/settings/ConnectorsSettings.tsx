@@ -39,7 +39,7 @@ export function ConnectorsSettings() {
     try {
       setServers(await api.mcpServersList());
     } catch (error) {
-      showError(error instanceof Error ? error : new Error(String(error)), 'Connectors');
+      showError(error instanceof Error ? error : new Error(String(error)), 'Connectors', { force: true });
     } finally {
       setLoading(false);
     }
@@ -55,7 +55,7 @@ export function ConnectorsSettings() {
       await action();
       await refresh();
     } catch (error) {
-      showError(error instanceof Error ? error : new Error(String(error)), 'Connector');
+      showError(error instanceof Error ? error : new Error(String(error)), 'Connector', { force: true });
       await refresh();
     } finally {
       setBusyId(null);
@@ -65,8 +65,8 @@ export function ConnectorsSettings() {
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-medium">Connectors</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
+        <h3 className="text-lg font-medium">Connectors</h3>
+        <p className="mt-1 text-sm text-foreground-secondary">
           Connect external services (email, calendars, repositories) through MCP servers.
           A connected connector works in every project; a disconnected one stays off until
           you connect it again. If a server needs sign-in, a browser opens when you connect.
@@ -264,7 +264,7 @@ function AddConnectorForm({ onDone }: { onDone: (saved: boolean) => void }) {
       await api.mcpServerConnect(view.id).catch(() => undefined);
       onDone(true);
     } catch (error) {
-      showError(error instanceof Error ? error : new Error(String(error)), 'Add connector');
+      showError(error instanceof Error ? error : new Error(String(error)), 'Add connector', { force: true });
       setSaving(false);
     }
   };

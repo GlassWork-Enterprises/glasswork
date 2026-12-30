@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   relaunch: vi.fn(),
+  keepWorkingMayRestart: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/plugin-updater', () => ({ check: mocks.check }));
 vi.mock('@tauri-apps/plugin-process', () => ({ relaunch: mocks.relaunch }));
+vi.mock('@/lib/tauri', () => ({ api: { keepWorkingMayRestart: mocks.keepWorkingMayRestart } }));
 
 type AppUpdates = typeof import('./appUpdates');
 
@@ -29,12 +31,13 @@ function deferred<T>() {
 
 /** A minimal stand-in for the plugin's Update object. */
 function mockUpdate(downloadAndInstall: () => Promise<void>) {
-  return { downloadAndInstall };
+  return { version: '9.9.9', downloadAndInstall };
 }
 
 beforeEach(() => {
   mocks.check.mockReset();
   mocks.relaunch.mockReset();
+  mocks.keepWorkingMayRestart.mockReset().mockResolvedValue(true);
   // Vitest runs in a node environment; the updater only talks to the
   // plugin when the Tauri shell marker is present on window.
   vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
@@ -72,17 +75,17 @@ describe('shouldCheckForUpdates', () => {
 });
 
 describe('runAppUpdateCheck state transitions', () => {
-  it('stays idle when no update is available', async () => {
+  it('reports current when no update is available', async () => {
     const { runAppUpdateCheck, getAppUpdateState } = await freshModule();
     mocks.check.mockResolvedValue(null);
 
-    await expect(runAppUpdateCheck()).resolves.toBe('idle');
-    expect(getAppUpdateState()).toBe('idle');
+    await expect(runAppUpdateCheck()).resolves.toBe('current');
+    expect(getAppUpdateState()).toBe('current');
     expect(mocks.check).toHaveBeenCalledTimes(1);
   });
 
-  it('downloads immediately and moves idle -> downloading -> ready', async () => {
-    const { runAppUpdateCheck, getAppUpdateState, subscribeToAppUpdateState } =
+  it('downloads immediately and moves idle -> checking -> downloading -> ready', async () => {
+    const { runAppUpdateCheck, getAppUpdateState, getAppUpdateVersion, subscribeToAppUpdateState } =
       await freshModule();
     const install = deferred<void>();
     const downloadAndInstall = vi.fn(() => install.promise);
@@ -94,32 +97,34 @@ describe('runAppUpdateCheck state transitions', () => {
     const run = runAppUpdateCheck();
     await vi.waitFor(() => expect(downloadAndInstall).toHaveBeenCalled());
     expect(getAppUpdateState()).toBe('downloading');
+    expect(getAppUpdateVersion()).toBe('9.9.9');
 
     install.resolve();
     await expect(run).resolves.toBe('ready');
     expect(getAppUpdateState()).toBe('ready');
-    expect(observed).toEqual(['downloading', 'ready']);
+    expect(observed).toEqual(['checking', 'downloading', 'ready']);
   });
 
-  it('treats a failed check as a silent no-op and retries later', async () => {
+  it('reports a failed check and retries later', async () => {
     const { runAppUpdateCheck, getAppUpdateState } = await freshModule();
     mocks.check.mockRejectedValueOnce(new Error('offline'));
 
-    await expect(runAppUpdateCheck()).resolves.toBe('idle');
-    expect(getAppUpdateState()).toBe('idle');
+    await expect(runAppUpdateCheck()).resolves.toBe('failed');
+    expect(getAppUpdateState()).toBe('failed');
 
     mocks.check.mockResolvedValue(mockUpdate(vi.fn(async () => undefined)));
     await expect(runAppUpdateCheck()).resolves.toBe('ready');
   });
 
-  it('returns to idle when the download fails, keeping retry possible', async () => {
-    const { runAppUpdateCheck, getAppUpdateState } = await freshModule();
+  it('reports a failed download and forgets its version, keeping retry possible', async () => {
+    const { runAppUpdateCheck, getAppUpdateState, getAppUpdateVersion } = await freshModule();
     mocks.check.mockResolvedValue(
       mockUpdate(vi.fn(() => Promise.reject(new Error('bad signature'))))
     );
 
-    await expect(runAppUpdateCheck()).resolves.toBe('idle');
-    expect(getAppUpdateState()).toBe('idle');
+    await expect(runAppUpdateCheck()).resolves.toBe('failed');
+    expect(getAppUpdateState()).toBe('failed');
+    expect(getAppUpdateVersion()).toBeNull();
   });
 
   it('never calls the plugin outside the Tauri shell', async () => {
@@ -148,8 +153,8 @@ describe('runAppUpdateCheck state transitions', () => {
     const first = runAppUpdateCheck();
     const second = runAppUpdateCheck();
     pending.resolve(null);
-    await expect(first).resolves.toBe('idle');
-    await expect(second).resolves.toBe('idle');
+    await expect(first).resolves.toBe('current');
+    await expect(second).resolves.toBe('checking');
     expect(mocks.check).toHaveBeenCalledTimes(1);
   });
 });
@@ -207,6 +212,22 @@ describe('relaunchToApplyUpdate', () => {
   it('relaunches via the process plugin', async () => {
     const { relaunchToApplyUpdate } = await freshModule();
     mocks.relaunch.mockResolvedValue(undefined);
+
+    await relaunchToApplyUpdate();
+    expect(mocks.relaunch).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays open when the user keeps the work going', async () => {
+    const { relaunchToApplyUpdate } = await freshModule();
+    mocks.keepWorkingMayRestart.mockResolvedValue(false);
+
+    await relaunchToApplyUpdate();
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+
+  it('relaunches when the question cannot be asked', async () => {
+    const { relaunchToApplyUpdate } = await freshModule();
+    mocks.keepWorkingMayRestart.mockRejectedValue(new Error('no such command'));
 
     await relaunchToApplyUpdate();
     expect(mocks.relaunch).toHaveBeenCalledTimes(1);

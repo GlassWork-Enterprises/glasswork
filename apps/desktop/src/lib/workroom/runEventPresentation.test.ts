@@ -1859,6 +1859,7 @@ describe('live run presentation skip', () => {
     streamingReasoning: (session) => session.streamingReasoning.trim() ? '' : 'Checking the ledger totals.',
     streamingReasoningIteration: (session) => (session.streamingReasoningIteration ?? 0) + 1,
     turnReasoning: (session) => session.turnReasoning.length ? [] : [{ iteration: 1, text: 'Earlier turn thought.' }],
+    resolvedCitations: (session) => session.resolvedCitations ? undefined : [{ id: 'citation-1', displayNumber: 1 }],
   };
 
   // Live states that between them reach every branch the presenter reads.
