@@ -280,36 +280,41 @@ pub fn redact_export_text(text: &str) -> String {
     redact_text(&redact_stored_secrets(text))
 }
 
-/// A field name whose string value is a credential, whatever it looks like.
+/// A field name whose entire value is a credential, whatever it looks like.
 fn secret_field_pattern() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN.get_or_init(|| {
-        Regex::new(r"(?i)password|passwd|secret|api[_-]?key|private[_-]?key|authorization|token$")
-            .expect("secret field pattern compiles")
+        Regex::new(
+            r"(?i)password|passwd|secret|api[_-]?key|private[_-]?key|authorization|token$|^pin$",
+        )
+        .expect("secret field pattern compiles")
     })
 }
 
 /// [`redact_export_text`] for text that may be JSON, such as a tool call's
 /// input. The text patterns do not see `"api_key":"…"`, where a quote parts
-/// the name from the colon, so JSON is walked: a string under a secret name
+/// the name from the colon, so JSON is walked: a value under a secret name
 /// goes whole and every other string is scrubbed as text. A string that is
 /// itself JSON is walked too. Text that is not JSON is scrubbed as text.
-pub fn redact_export_json(text: &str) -> String {
+pub(crate) fn redact_export_json(text: &str) -> String {
     use serde_json::Value;
-    fn walk(value: &mut Value, secret: bool) {
+    fn walk(value: &mut Value) {
         match value {
-            Value::String(text) if secret && !text.is_empty() => *text = REDACTED.to_string(),
             Value::String(text) => *text = redact_export_json(text),
-            Value::Array(items) => items.iter_mut().for_each(|item| walk(item, secret)),
+            Value::Array(items) => items.iter_mut().for_each(walk),
             Value::Object(fields) => fields.iter_mut().for_each(|(name, field)| {
-                walk(field, secret_field_pattern().is_match(name));
+                if secret_field_pattern().is_match(name) {
+                    *field = Value::String(REDACTED.to_string());
+                } else {
+                    walk(field);
+                }
             }),
             _ => {}
         }
     }
     match serde_json::from_str::<Value>(text) {
         Ok(mut value @ (Value::Object(_) | Value::Array(_))) => {
-            walk(&mut value, false);
+            walk(&mut value);
             value.to_string()
         }
         _ => redact_export_text(text),
