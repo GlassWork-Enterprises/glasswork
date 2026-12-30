@@ -64,7 +64,7 @@ cargo test --lib --tests
 
 `tauri::generate_context!()` needs `dist/`: run `corepack pnpm build` or `mkdir -p dist` before Rust-only checks.
 
-README.md lists build prerequisites (CMake for vendored `whisper.cpp`; Linux ALSA and Speech Dispatcher dev packages).
+README.md lists build prerequisites.
 
 Latency benches, probes and gates: `docs/latency.md`.
 
@@ -83,7 +83,7 @@ Latency benches, probes and gates: `docs/latency.md`.
 - GlassPDF, GlassDocx, GlassSlides and GlassSheet are peer substrates, each reusable alone by UI and agents. A substrate core takes owned bytes and imports no Tauri, filesystem policy, agent code, React or other substrate; browser layout and host lifecycle stay above it. The `glasspdf*` and `glassdocx*` TS packages call no host IPC and import no React. Each `*-agent` crate owns its five canonical tool contracts; GlassWork's `agent/glass_*_tools.rs` adapters own their policy. GlassWork owns host policy, audit, sessions, version placement, external-app opening, cross-artifact handoff, and Workbench composition. `packages/paged-surface` may share viewport mechanics only; never merge PDF geometry with DOCX structure or spreadsheet semantics.
 - `glass_tabular` is a small transfer contract, not a substrate: GlassPDF/GlassDocx emit a captured table with native anchors; GlassWork makes it a versioned XLSX opened in GlassSheet. PDF detection is conservative and discloses confidence; DOCX captures come from retained OOXML table structure.
 - `src-tauri/src/llm/`: provider adapters. Keep OpenAI-compatible routing in shared config; never duplicate adapter logic.
-- `src-tauri/src/mcp/`: MCP connector client. Connectors are configured, not compiled in; the agent reaches every one through the single `connector_call` tool.
+- `src-tauri/src/mcp/`: MCP connector client. The agent reaches connectors only through `connector_call`.
 - `packages/design-system/`: shared design tokens for desktop.
 
 GlassWork accounts and managed models (both off at launch) talk to `https://api.glasswork.app` (account-service source: `apps/cloud-api`). All first-party source is Apache-2.0; BYOK keys and local Ollama models need no cloud.
@@ -98,6 +98,7 @@ Where two places must agree, a test reads one and checks the other; add a lock w
 
 - `src-tauri/tests/handler_registration.rs` — every `#[tauri::command]` is registered.
 - `src-tauri/tests/contract_locks.rs` — every registered command has a frontend caller; every emitted `agent:*` event has a listener or a declared ledger-only reason; spreadsheet and image-preview extensions agree across IPC and Workbench routing; both package smokes set the credential-store override `storage/keychain.rs` reads (Windows before first launch, until `finally`); `RunFiles` matches the `files` union of `artifactVersionLatestForRuns` in `lib/tauri.ts` (RUN FILES LOCK); `docs/configuration.md` names exactly the sandbox blocklists (FILE SANDBOX DOC LOCK); the Code prompt's `<approvals>` state what `tool_gate.rs` asks in Code, and `WorkroomInput.tsx` and `WorkToolsMenu.tsx` repeat them (POSTURE LOCK); shell exit endings match the run row (EXIT LOCK); release preflight repeats CI's gates, none disabled (RELEASE LOCK); latency spans and gates stay wired (LATENCY LOCKS).
+- `contract_locks.rs`: shipped code names no catalog model (MODEL NAME LOCK); GlassRouter exports `model-catalog.v1.json`, never edit it.
 - `sheet_core/tokens.rs` — paint constants match the TypeScript grid (TOKEN LOCK), plus the SVG golden and the Playwright contract spec.
 - `agent/spreadsheet_model_tools.rs` — the agent can reach every `SpreadsheetModelOperation` variant (OP LOCK).
 - `agent/tool_registry.rs` — every profile ceiling names a real tool (CEILING LOCK); no skill, prompt or summary names a retired tool (RETIRED NAME LOCK).

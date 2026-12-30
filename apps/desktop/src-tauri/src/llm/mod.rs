@@ -21,7 +21,6 @@ mod transport_error;
 /// status/pull commands, and the local embedding client all resolve
 /// through this so `OLLAMA_HOST` cannot split them across two servers.
 pub use ollama::ollama_base_url;
-pub(crate) use spending_tariff::sol_is_long_context;
 
 #[cfg(test)]
 pub(crate) use tool_schema::untyped_nodes;
@@ -423,13 +422,11 @@ fn number_directly_after(lower: &str, keyword: &str) -> Option<u64> {
     None
 }
 
-fn transient_fallback_models(provider: &str, model: &str) -> Vec<&'static str> {
-    match (provider, model) {
-        ("google", "gemini-3-pro-preview") => vec!["gemini-2.5-flash", "gemini-2.5-flash-lite"],
-        ("google", "gemini-2.5-pro") => vec!["gemini-2.5-flash", "gemini-2.5-flash-lite"],
-        ("google", "gemini-2.5-flash") => vec!["gemini-2.5-flash-lite"],
-        _ => Vec::new(),
-    }
+/// Models the catalog says to try on the same key when this one is overloaded.
+fn transient_fallback_models(provider: &str, model: &str) -> Vec<String> {
+    crate::model_catalog::model_facts(provider, model)
+        .map(|facts| facts.fallback_model_ids)
+        .unwrap_or_default()
 }
 
 fn messages_have_images(messages: &[Message]) -> bool {
@@ -1145,17 +1142,14 @@ data: {"type":"response.completed","response":{"id":"resp_stream","model":"gpt-6
     }
 
     #[test]
-    fn google_transient_fallbacks_stay_same_or_lower_tier() {
+    fn transient_fallbacks_come_from_the_catalog() {
         assert_eq!(
-            transient_fallback_models("google", "gemini-2.5-flash"),
-            vec!["gemini-2.5-flash-lite"]
+            transient_fallback_models("google", "gemini-3.8-flash"),
+            vec!["gemini-3.5-flash-lite"]
         );
-        assert_eq!(
-            transient_fallback_models("google", "gemini-2.5-pro"),
-            vec!["gemini-2.5-flash", "gemini-2.5-flash-lite"]
-        );
-        assert!(transient_fallback_models("google", "gemini-2.5-flash-lite").is_empty());
-        assert!(transient_fallback_models("openai", "gpt-4o").is_empty());
+        assert!(transient_fallback_models("google", "gemini-3.5-flash-lite").is_empty());
+        assert!(transient_fallback_models("google", "gemini-unlisted").is_empty());
+        assert!(transient_fallback_models("openai", "gpt-5.5").is_empty());
     }
 
     /// The active credential may have no recognizable shape, so every
@@ -1944,7 +1938,7 @@ impl LlmManager {
                             }
 
                             let mut last_error = original_error.clone();
-                            for fallback_model in fallback_models {
+                            for fallback_model in &fallback_models {
                                 tracing::warn!(
                                     provider = other,
                                     model,

@@ -67,27 +67,16 @@ fn provider_catalog() -> Vec<ProviderCatalogEntry> {
     entries
 }
 
+/// GlassRouter's catalog names each provider's default. Ollama is the one
+/// provider it does not describe: that app serves whatever the user pulled.
 fn provider_default_model(provider_id: &str, first_model: Option<&str>) -> String {
-    match provider_id {
-        "glasswork_pro" | "glasswork_cloud" => "glassrouter/auto".to_string(),
-        "zai" => "glm-5.2".to_string(),
-        "openrouter" => "anthropic/claude-opus-5".to_string(),
-        "google" => "gemini-3.7-flash".to_string(),
-        // gpt-5.5 stays the default even though the 5.6 family is back in
-        // the picker (served over /v1/responses by llm::openai_responses
-        // since 2026-08-21 — chat-completions still rejects tools +
-        // reasoning for 5.6, verified live 2026-08-20). Promote a 5.6
-        // model here only after a live-key agent smoke on the new surface.
-        "openai" => "gpt-5.5".to_string(),
-        "xai" => "grok-4.5".to_string(),
-        "meta" => "muse-spark-1.1".to_string(),
-        "kimi" => "kimi-k2.7-code".to_string(),
-        "qwen" => "qwen3.8-max".to_string(),
-        "nvidia" => "nvidia/nemotron-3-super-120b-a12b".to_string(),
-        "anthropic" => "claude-opus-5".to_string(),
-        "ollama" => "llama3.1".to_string(),
-        _ => first_model.unwrap_or("").to_string(),
+    if provider_id == "ollama" {
+        return "llama3.1".to_string();
     }
+    crate::model_catalog::default_model(provider_id)
+        .or(first_model)
+        .unwrap_or("")
+        .to_string()
 }
 
 #[derive(Debug, Clone, Deserialize)]

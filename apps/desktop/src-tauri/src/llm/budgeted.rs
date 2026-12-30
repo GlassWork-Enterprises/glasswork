@@ -1,6 +1,7 @@
 //! Product spending boundary shared by main inference and compaction.
 //! Unbounded/unknown transports fail closed; optional caps never change the
 //! selected dollar amount or borrow the evaluation ledger's daily allowance.
+use super::spending_tariff::nano_per_token;
 use super::{
     ChatClient, ChatResponse, LlmManager, Message, ModelTarget, StreamDelta, ToolDefinition,
 };
@@ -103,11 +104,7 @@ fn tariff(model: &str, _scope: &SpendingScope) -> Result<super::spending_tariff:
     let tariff = super::spending_tariff::verified(model, today).map_err(denied)?;
     let (input, output) = crate::agent::model_registry::known_costs("openai", model)
         .ok_or_else(|| denied("Model catalog has no price for this budgeted model."))?;
-    if (
-        (input * 1000.0).ceil() as i64,
-        (output * 1000.0).ceil() as i64,
-    ) != (tariff.base_input, tariff.base_output)
-    {
+    if (nano_per_token(input), nano_per_token(output)) != (tariff.base_input, tariff.base_output) {
         return Err(denied(
             "Model catalog and verified tariff disagree; refresh pricing before generation.",
         ));
@@ -161,7 +158,7 @@ mod tests {
         )
     }
     fn answer(input: u32, output: u32) -> Value {
-        json!({"id":"synthetic","model":"gpt-4o","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Synthetic answer."}]}],"usage":{"input_tokens":input,"output_tokens":output,"total_tokens":input+output}})
+        json!({"id":"synthetic","model":"gpt-5.4-mini","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Synthetic answer."}]}],"usage":{"input_tokens":input,"output_tokens":output,"total_tokens":input+output}})
     }
     fn fixture(
         origin: String,
@@ -173,14 +170,15 @@ mod tests {
         scope.test_origin = Some(origin);
         // Wire/settlement fixtures test the verified tariff, not today's
         // wall clock. Expiration is tested separately and stays fail-closed.
-        scope.test_today = Some(20261201);
+        scope.test_today = Some(crate::llm::spending_tariff::verified_day());
         let client = BudgetedChatClient::new(&LlmManager::new(), scope.clone());
         (dir, scope, client)
     }
     #[tokio::test]
     async fn expired_tariff_refuses_before_contacting_the_fixture_server() {
         let (_dir, mut scope, _) = fixture("http://127.0.0.1:1/v1".into(), 3.0);
-        scope.test_today = Some(20261231);
+        // Every verified price lapses.
+        scope.test_today = Some(99991231);
         let client = BudgetedChatClient::new(&LlmManager::new(), scope);
         let error = client
             .chat(
@@ -324,10 +322,15 @@ mod tests {
             json_response(answer(10, 16)),
         ]);
         let origin = format!("http://{address}/v1");
-        let (_dir, scope, client) = fixture(origin.clone(), 0.000225);
+        let (_dir, scope, client) = fixture(origin.clone(), 0.000_097_5);
         let result = client
             .chat(
-                ModelTarget::new("openai", "gpt-4o", Some("synthetic-key"), Some(&origin)),
+                ModelTarget::new(
+                    "openai",
+                    "gpt-5.4-mini",
+                    Some("synthetic-key"),
+                    Some(&origin),
+                ),
                 vec![Message::user("Synthetic text")],
                 None,
             )
@@ -340,8 +343,8 @@ mod tests {
         let body: Value = serde_json::from_str(calls[1].split("\r\n\r\n").nth(1).unwrap()).unwrap();
         assert_eq!(body["max_output_tokens"], 20);
         assert_eq!(body["service_tier"], "default");
-        assert!(body.get("reasoning").is_none());
-        assert_eq!(scope.snapshot().unwrap().settled_nano, 185_000);
+        assert_eq!(body["reasoning"]["effort"], "medium");
+        assert_eq!(scope.snapshot().unwrap().settled_nano, 79_500);
     }
     #[tokio::test]
     async fn cannot_afford_generation_sends_only_free_preflight_and_does_not_fallback() {
@@ -350,7 +353,12 @@ mod tests {
         let (_d, scope, client) = fixture(origin.clone(), 0.000001);
         let error = client
             .chat(
-                ModelTarget::new("openai", "gpt-4o", Some("synthetic-key"), Some(&origin)),
+                ModelTarget::new(
+                    "openai",
+                    "gpt-5.4-mini",
+                    Some("synthetic-key"),
+                    Some(&origin),
+                ),
                 vec![Message::user("Synthetic")],
                 None,
             )
@@ -402,15 +410,15 @@ mod tests {
             ),
             (
                 "openai",
-                "gpt-4o-2024-08-06",
+                "gpt-4o",
                 "http://127.0.0.1:9/v1",
-                "catalog has no price",
+                "no verified strict spending tariff",
             ),
             (
                 "openai",
                 "gpt-5.4-mini-2026-03-17",
                 "http://127.0.0.1:9/v1",
-                "catalog has no price",
+                "no verified strict spending tariff",
             ),
         ] {
             let error = client
@@ -426,7 +434,7 @@ mod tests {
         assert!(client
             .validate_target(ModelTarget::new(
                 "openai",
-                "gpt-4o",
+                "gpt-5.4-mini",
                 None,
                 Some("http://127.0.0.1:9/v1")
             ))
@@ -436,9 +444,9 @@ mod tests {
     async fn unknown_provider_price_or_endpoint_sends_nothing() {
         let (_d, _s, client) = fixture("http://127.0.0.1:9/v1".into(), 1.0);
         for (provider, model, url) in [
-            ("custom", "gpt-4o", "http://127.0.0.1:9/v1"),
+            ("custom", "gpt-5.4-mini", "http://127.0.0.1:9/v1"),
             ("openai", "unknown-model", "http://127.0.0.1:9/v1"),
-            ("openai", "gpt-4o", "http://127.0.0.1:8/v1"),
+            ("openai", "gpt-5.4-mini", "http://127.0.0.1:8/v1"),
         ] {
             let error = client
                 .chat(
@@ -463,10 +471,15 @@ mod tests {
             json_response(json!({"input_tokens":10})),
         ]);
         let origin = format!("http://{address}/v1");
-        let (_d, scope, client) = fixture(origin.clone(), 0.000225);
+        let (_d, scope, client) = fixture(origin.clone(), 0.000_097_5);
         let error = client
             .chat(
-                ModelTarget::new("openai", "gpt-4o", Some("synthetic-key"), Some(&origin)),
+                ModelTarget::new(
+                    "openai",
+                    "gpt-5.4-mini",
+                    Some("synthetic-key"),
+                    Some(&origin),
+                ),
                 vec![Message::user("Synthetic")],
                 None,
             )
@@ -474,7 +487,7 @@ mod tests {
             .unwrap_err();
         assert!(error.downcast_ref::<SpendingDenied>().is_some());
         assert_eq!(requests.try_iter().count(), 3);
-        assert_eq!(scope.snapshot().unwrap().reserved_nano, 225_000);
+        assert_eq!(scope.snapshot().unwrap().reserved_nano, 97_500);
     }
     #[tokio::test]
     async fn streamed_receipts_settle_but_missing_usage_keeps_the_maximum() {
@@ -494,10 +507,15 @@ mod tests {
                 ),
             ]);
             let origin = format!("http://{address}/v1");
-            let (_d, scope, client) = fixture(origin.clone(), 0.000225);
+            let (_d, scope, client) = fixture(origin.clone(), 0.000_097_5);
             let result = client
                 .chat_streamed(
-                    ModelTarget::new("openai", "gpt-4o", Some("synthetic-key"), Some(&origin)),
+                    ModelTarget::new(
+                        "openai",
+                        "gpt-5.4-mini",
+                        Some("synthetic-key"),
+                        Some(&origin),
+                    ),
                     vec![Message::user("Synthetic")],
                     None,
                     &mut |_| {},
@@ -507,8 +525,8 @@ mod tests {
             assert_eq!(result.content, "Synthetic answer.");
             assert_eq!(requests.try_iter().count(), 2);
             let state = scope.snapshot().unwrap();
-            assert_eq!(state.settled_nano, if missing { 0 } else { 185_000 });
-            assert_eq!(state.reserved_nano, if missing { 225_000 } else { 0 });
+            assert_eq!(state.settled_nano, if missing { 0 } else { 79_500 });
+            assert_eq!(state.reserved_nano, if missing { 97_500 } else { 0 });
         }
     }
     #[tokio::test]
@@ -534,11 +552,16 @@ mod tests {
             let _ = socket.read(&mut [0; 1]);
         });
         let origin = format!("http://{address}/v1");
-        let (_d, scope, client) = fixture(origin.clone(), 0.000225);
+        let (_d, scope, client) = fixture(origin.clone(), 0.000_097_5);
         let task = tokio::spawn(async move {
             client
                 .chat_streamed(
-                    ModelTarget::new("openai", "gpt-4o", Some("synthetic-key"), Some(&origin)),
+                    ModelTarget::new(
+                        "openai",
+                        "gpt-5.4-mini",
+                        Some("synthetic-key"),
+                        Some(&origin),
+                    ),
                     vec![Message::user("Synthetic")],
                     None,
                     &mut |_| {},
@@ -554,17 +577,22 @@ mod tests {
         .unwrap();
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
-        assert_eq!(scope.snapshot().unwrap().reserved_nano, 225_000);
+        assert_eq!(scope.snapshot().unwrap().reserved_nano, 97_500);
         server.join().unwrap();
     }
     #[tokio::test]
     async fn a_proven_connect_failure_releases_only_the_unsent_attempt() {
         let (address, requests) = serve(vec![json_response(json!({"input_tokens":10}))]);
         let origin = format!("http://{address}/v1");
-        let (_d, scope, client) = fixture(origin.clone(), 0.000225);
+        let (_d, scope, client) = fixture(origin.clone(), 0.000_097_5);
         let result = client
             .chat(
-                ModelTarget::new("openai", "gpt-4o", Some("synthetic-key"), Some(&origin)),
+                ModelTarget::new(
+                    "openai",
+                    "gpt-5.4-mini",
+                    Some("synthetic-key"),
+                    Some(&origin),
+                ),
                 vec![Message::user("Synthetic")],
                 None,
             )
@@ -574,7 +602,7 @@ mod tests {
         let state = scope.snapshot().unwrap();
         assert_eq!(state.reserved_nano, 0);
         assert_eq!(state.settled_nano, 0);
-        assert_eq!(state.remaining_nano(), 225_000);
+        assert_eq!(state.remaining_nano(), 97_500);
     }
     #[tokio::test]
     async fn incomplete_usage_receipts_never_release_reserved_output() {
@@ -589,29 +617,34 @@ mod tests {
                 json_response(final_answer),
             ]);
             let origin = format!("http://{address}/v1");
-            let (_d, scope, client) = fixture(origin.clone(), 0.000225);
+            let (_d, scope, client) = fixture(origin.clone(), 0.000_097_5);
             client
                 .chat(
-                    ModelTarget::new("openai", "gpt-4o", Some("synthetic-key"), Some(&origin)),
+                    ModelTarget::new(
+                        "openai",
+                        "gpt-5.4-mini",
+                        Some("synthetic-key"),
+                        Some(&origin),
+                    ),
                     vec![Message::user("Synthetic")],
                     None,
                 )
                 .await
                 .unwrap();
-            assert_eq!(scope.snapshot().unwrap().reserved_nano, 225_000);
+            assert_eq!(scope.snapshot().unwrap().reserved_nano, 97_500);
         }
     }
     #[tokio::test]
     async fn ledger_failure_stops_the_loop_without_a_plain_request_fallback() {
         let (address, requests) = serve(vec![json_response(json!({"input_tokens":10}))]);
         let origin = format!("http://{address}/v1");
-        let (dir, _scope, client) = fixture(origin.clone(), 0.000225);
+        let (dir, _scope, client) = fixture(origin.clone(), 0.000_097_5);
         std::fs::write(dir.path().join("spend.db"), b"Synthetic corrupt ledger").unwrap();
         let mut agent = crate::agent::simple_loop::SimpleLoop::builder_for_test()
             .llm(std::sync::Arc::new(client))
             .config(crate::agent::AgentConfig {
                 provider_type: "openai".into(),
-                model: "gpt-4o".into(),
+                model: "gpt-5.4-mini".into(),
                 api_key: Some("synthetic-key".into()),
                 base_url: Some(origin),
                 ..Default::default()
