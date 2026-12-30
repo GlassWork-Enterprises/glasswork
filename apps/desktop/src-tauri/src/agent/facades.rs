@@ -130,30 +130,37 @@ pub struct SearchMask {
     /// file search can send the model there. Read from `InspectMask`, never
     /// restated.
     pub folders_via_inspect: bool,
+    /// Whether that `inspect` opens documents, so a file search can say how
+    /// to read what it skipped. Read from `InspectMask` too.
+    pub documents_via_inspect: bool,
 }
 
 impl SearchMask {
     pub fn for_profile(profile: AgentRunProfile) -> Self {
-        let folders_via_inspect =
-            InspectMask::for_profile(profile).directories != DirectoryScope::None;
+        let inspect = InspectMask::for_profile(profile);
+        let folders_via_inspect = inspect.directories != DirectoryScope::None;
+        let documents_via_inspect = inspect.documents;
         match profile {
             AgentRunProfile::Workroom => Self {
                 files: true,
                 web: true,
                 corpus: true,
                 folders_via_inspect,
+                documents_via_inspect,
             },
             AgentRunProfile::GroundedResearch => Self {
                 files: false,
                 web: true,
                 corpus: true,
                 folders_via_inspect,
+                documents_via_inspect,
             },
             AgentRunProfile::Workbench | AgentRunProfile::Chat => Self {
                 files: false,
                 web: true,
                 corpus: false,
                 folders_via_inspect,
+                documents_via_inspect,
             },
             // Code greps the repository and reads the web for docs; the GR
             // corpus is a research surface it has no source tools for.
@@ -162,6 +169,7 @@ impl SearchMask {
                 web: true,
                 corpus: false,
                 folders_via_inspect,
+                documents_via_inspect,
             },
         }
     }
@@ -482,6 +490,7 @@ fn facade_result(result: ToolResult, model: &FacadeModel) -> ToolResult {
         images: result.images,
         service_usage: result.service_usage,
         progress: result.progress,
+        found_nothing: result.found_nothing,
     }
 }
 
@@ -2547,7 +2556,10 @@ fn search_description(mask: SearchMask) -> String {
         text.push_str(
             " scope:\"files\" searches file contents in the project (query is a Rust regex; \
              escape literal metacharacters, e.g. foo\\( to find foo(; \
-             optional path and include glob).",
+             optional path and include glob). It covers plain text and .docx, .xlsx, .xlsm, \
+             .pptx and .pdf text, with the page, slide, sheet row or paragraph of each match. \
+             Not covered: scanned PDFs, speaker notes, formulas, and number formats (search \
+             1250, not 1,250). The result lists what was skipped; the text may be there.",
         );
     }
     text.push_str(match (mask.web, mask.corpus) {
@@ -2722,6 +2734,8 @@ impl Tool for SearchTool {
                     delegate["include"] = include;
                 }
                 GrepTool::with_sandbox(self.sandbox.clone(), self.default_cwd.clone())
+                    .documents_via_inspect(self.mask.documents_via_inspect)
+                    .stopped_by(self.search_cancel.clone())
                     .execute(delegate)
                     .await
             }
@@ -4584,6 +4598,7 @@ mod facade_tests {
             images: Some(Vec::new()),
             service_usage: None,
             progress: None,
+            found_nothing: false,
         };
         let merged = facade_result(delegate, &model);
         assert!(merged.success);
@@ -5222,6 +5237,7 @@ mod facade_tests {
             web: false,
             corpus: false,
             folders_via_inspect: false,
+            documents_via_inspect: false,
         };
         assert!(search_description(files).contains("Rust regex"));
         assert!(
@@ -5240,6 +5256,7 @@ mod facade_tests {
                 web: true,
                 corpus: false,
                 folders_via_inspect: false,
+                documents_via_inspect: false,
             },
         );
         let denied = masked
@@ -5500,6 +5517,7 @@ mod facade_tests {
                 web: true,
                 corpus: false,
                 folders_via_inspect: true,
+                documents_via_inspect: true,
             },
         );
         // Empty domains must fail before any search-provider request; the
@@ -5538,6 +5556,7 @@ mod facade_tests {
                 web: true,
                 corpus: false,
                 folders_via_inspect: true,
+                documents_via_inspect: true,
             },
         );
         let result = tool

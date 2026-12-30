@@ -3855,6 +3855,7 @@ impl SimpleLoop {
             mut images,
             service_usage: _,
             progress: _,
+            found_nothing: _,
         } = result;
         let mut success = success;
         let mut result_payload = match (success, output, error) {
