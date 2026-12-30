@@ -19,3 +19,9 @@ class ProviderFaultChecks(unittest.TestCase):
     def test_provider_suite_keeps_its_coverage(self):
         self.assertGreaterEqual(len(CASES), 65)
         self.assertGreaterEqual(sum(c["critical"] for c in CASES.values()), 29)
+
+    def test_startup_failure_reports_exit_and_display_without_dumping_logs(self):
+        from desktop_faults import startup_failure
+        self.assertEqual(startup_failure(101, "Failed to initialize gtk! private data"),
+                         "exit=101 GTK initialization failed")
+        self.assertEqual(startup_failure(2, "private data"), "exit=2")

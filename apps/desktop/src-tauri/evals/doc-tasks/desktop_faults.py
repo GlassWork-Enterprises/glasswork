@@ -232,6 +232,12 @@ PROFILE = {"work": ("workroom", "auto", ["inspect", "text_edit"]), "plan": ("wor
            "code": ("code", "accept_edits", ["inspect", "text_edit", "shell"]), "gr": ("grounded_research", "auto", ["search"])}
 
 
+def startup_failure(exit_code, log):
+    # Report process failures without copying desktop logs into public CI.
+    gtk = "failed to initialize gtk" in log.lower() or "cannot open display" in log.lower()
+    return f"exit={exit_code}" + (" GTK initialization failed" if gtk else "")
+
+
 def trial(binary, name, number):
     c = CASES[name]
     root = Path(tempfile.mkdtemp(prefix=f"glasswork-desktop-eval-fault-{name}-")).resolve()
@@ -266,6 +272,8 @@ def trial(binary, name, number):
     finally: server.shutdown(); server.server_close()
     r["seconds"] = round(time.time() - began, 1); r["request_count"] = state["n"]
     if not (root / "run.json").exists():
+        log = root / "app.log"
+        r["startup_failure"] = startup_failure(r["exit"], log.read_text() if log.exists() else "")
         r["checks"]["captured"] = False; r["pass"] = False; return r
     run = json.loads((root / "run.json").read_text())
     db = Path(run["app_data_dir"]) / "glasswork.db"
@@ -323,7 +331,7 @@ def main():
     a.out.write_text(json.dumps(dict(binary_sha256=hashlib.sha256(frozen.read_bytes()).hexdigest(), trials=results), indent=2, default=str))
     for r in results:
         bad = [k for k, v in r["checks"].items() if not v]
-        print("PASS" if r["pass"] else "FAIL", r["case"], f"{r['seconds']}s", f"req={r['request_count']}", (r.get("db") or {}).get("status"), (r.get("db") or {}).get("code"), bad or "")
+        print("PASS" if r["pass"] else "FAIL", r["case"], f"{r['seconds']}s", f"req={r['request_count']}", (r.get("db") or {}).get("status"), (r.get("db") or {}).get("code"), bad or "", r.get("startup_failure", ""))
     return 0 if all(r["pass"] for r in results) else 1
 
 
