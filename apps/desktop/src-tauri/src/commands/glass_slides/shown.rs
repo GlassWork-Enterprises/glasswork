@@ -5,9 +5,9 @@
 //!
 //! - Which revision a file hashed to, with the size and modified time it had
 //!   then ([`FileStamp`]). While the file still has both, a READ (render,
-//!   checks, layout check, PDF export, file status) takes that revision
-//!   without hashing the file again. A write never does: apply, undo and
-//!   redo read and hash the file every time.
+//!   checks, layout check) takes that revision
+//!   without hashing the file again. File status and PDF export rehash, as do apply, undo and
+//!   redo.
 //! - The documents opened from the files most recently shown: at most
 //!   [`MAX_SHOWN`] of them and [`MAX_SHOWN_BYTES`] of source bytes together,
 //!   dropping the least recently used first.

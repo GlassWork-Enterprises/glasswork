@@ -280,6 +280,15 @@ fn check(
     if let Some(known) = known {
         return Ok((&known == expected).then_some(Checked::Unchanged));
     }
+    hash_revision(source, expected, decks, stamp)
+}
+
+fn hash_revision(
+    source: &Path,
+    expected: &SlidesRevision,
+    decks: &Mutex<ShownDecks>,
+    stamp: Option<FileStamp>,
+) -> Result<Option<Checked>, String> {
     let bytes = std::fs::read(source).map_err(|error| crate::utils::describe_read_error(&error))?;
     let revision = SlidesRevision::of(&bytes);
     if let Ok(mut decks) = decks.lock() {
@@ -543,7 +552,13 @@ fn export_pdf(
 ) -> Result<SlidesPdfExport, String> {
     let source = path(&request.path)?;
     let changed = "Presentation changed outside GlassWork; reload before exporting";
-    let checked = check(&source, &request.expected_revision, decks)?.ok_or(changed)?;
+    let checked = hash_revision(
+        &source,
+        &request.expected_revision,
+        decks,
+        FileStamp::settled(&source),
+    )?
+    .ok_or(changed)?;
     let held = sessions
         .try_lock()
         .ok()
@@ -593,8 +608,7 @@ pub async fn glass_slides_file_status(request: SlidesRevisionRequest) -> Result<
 }
 
 /// Whether the file is still the revision the caller shows, asked each time
-/// the window gets focus: answered from its size and modified time while
-/// they are those it was last hashed with, as `glass_docx`'s is.
+/// the window gets focus. A replacement may preserve both size and mtime.
 fn file_status(
     request: SlidesRevisionRequest,
     decks: &Mutex<ShownDecks>,
@@ -603,14 +617,19 @@ fn file_status(
         return Ok("missing".to_string());
     }
     let source = path(&request.path)?;
-    Ok(
-        if check(&source, &request.expected_revision, decks)?.is_some() {
-            "unchanged"
-        } else {
-            "changed"
-        }
-        .to_string(),
-    )
+    Ok(if hash_revision(
+        &source,
+        &request.expected_revision,
+        decks,
+        FileStamp::settled(&source),
+    )?
+    .is_some()
+    {
+        "unchanged"
+    } else {
+        "changed"
+    }
+    .to_string())
 }
 
 #[tauri::command]
@@ -1776,7 +1795,7 @@ mod shown_tests {
     }
 
     /// Opening reads, hashes and opens the file once. Ten slide changes, the
-    /// deck's checks and a focus then do none of the three, and each slide
+    /// deck's checks then do none of the three, and each slide
     /// is the one a fresh open of the file draws.
     #[test]
     fn ten_slide_changes_of_an_unedited_deck_open_its_file_once() {
@@ -1801,12 +1820,13 @@ mod shown_tests {
             expected_revision: descriptor.revision.clone(),
         };
         check_assertions(request, &reader.sessions, &reader.decks).unwrap();
-        assert_eq!(reader.status(&path, &descriptor.revision), "unchanged");
         assert_eq!(
             reader.counts(),
             (1, 1),
             "a slide change hashed or reopened the file"
         );
+        assert_eq!(reader.status(&path, &descriptor.revision), "unchanged");
+        assert_eq!(reader.counts(), (2, 1));
     }
 
     /// A file another program saved over is refused on the next slide
@@ -1831,6 +1851,22 @@ mod shown_tests {
         assert_eq!(reloaded, SlidesRevision::of(&theirs));
         reader.render(&path, &reloaded, 0).unwrap();
         assert_eq!(reader.render(&path, &revision, 0).unwrap_err(), CHANGED);
+
+        // An external replacement may preserve both size and modification time.
+        let restored = deck(&dir, "restored.pptx", REPORT, 60);
+        let modified = std::fs::metadata(&restored).unwrap().modified().unwrap();
+        let original = reader.open(&restored).revision;
+        let mut changed = REPORT.to_vec();
+        changed[0] ^= 1;
+        std::fs::write(&restored, changed).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&restored)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert_eq!(reader.status(&restored, &original), "changed");
+        assert_eq!(reader.render(&restored, &original, 0).unwrap_err(), CHANGED);
 
         // Another size under a modified time put back to the old one.
         let other = deck(&dir, "other.pptx", REPORT, 60);
