@@ -68,8 +68,12 @@ release.
   and keep a drafted answer if a follow-up returns nothing.
 - Three published `serde_json` security advisories are addressed by the
   dependency update to 1.0.157.
-- **Install and update by hand.** Download the signed Mac DMG and replace
-  the app in Applications. This is a Mac beta; Intel and Ventura runtime
+- **An Update button when a new version is ready.** GlassWork downloads new
+  versions in the background, then shows **Update** in the title bar; click it
+  to relaunch into the new one. **Settings** shows whether you are up to date
+  and can check now.
+- **Mac beta.** To install it by hand, download the signed DMG and replace the
+  app in Applications. Intel and Ventura runtime
   acceptance remains outstanding, and Windows and Linux will follow later.
 
 ## v0.0.1-beta.2 — December 21, 2026

@@ -19,6 +19,7 @@ import { useSurfaceSessionStore } from '@/stores/surfaceSessionStore';
 import { outputProjectKey, useOutputTabsStore } from '@/stores/outputTabsStore';
 import {
   getAppUpdateState,
+  getAppUpdateVersion,
   relaunchToApplyUpdate,
   startAppUpdateChecks,
   subscribeToAppUpdateState,
@@ -173,18 +174,20 @@ export function TopTabs() {
               <TooltipTrigger asChild>
                 <Button
                   type="button"
-                  variant="ghost"
                   size="sm"
                   data-no-window-drag="true"
                   data-testid="update-relaunch-button"
-                  aria-label="New version available. Relaunch to update"
-                  className="h-8 w-8 p-0 text-foreground-secondary hover:bg-background-hover hover:text-foreground"
+                  aria-label="Update: relaunch GlassWork"
+                  className="h-7 gap-1.5 rounded-full px-3"
                   onClick={() => void relaunchToApplyUpdate()}
                 >
-                  <RefreshCw className="h-4 w-4" />
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                  <span>Update</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">New version available. Relaunch to update</TooltipContent>
+              <TooltipContent side="bottom">
+                GlassWork {getAppUpdateVersion()} is ready. Relaunch to use it.
+              </TooltipContent>
             </Tooltip>
           </TooltipProvider>
         )}

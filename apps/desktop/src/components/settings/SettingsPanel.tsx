@@ -13,6 +13,7 @@ import { confirmAction } from '@/lib/confirmAction';
 import { api, apiKeyProviders, loadProviderInfo, PROVIDER_INFO, type ProviderInfo } from '@/lib/tauri';
 import { showSuccess, showError } from '@/lib/toast';
 import { AccountSettings } from './AccountSettings';
+import { AppUpdateStatus } from './AppUpdateStatus';
 import { ConnectorsSettings } from './ConnectorsSettings';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
 
@@ -271,6 +272,8 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
           <h2 className="font-semibold">Settings</h2>
           <div className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <span>GlassWork v{appVersion}</span>
+            <span aria-hidden="true">·</span>
+            <AppUpdateStatus />
             <span aria-hidden="true">·</span>
             <button
               type="button"
