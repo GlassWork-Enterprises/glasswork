@@ -207,6 +207,141 @@
   ],
   "models": [
     {
+      "id": "amazon/ergo-1.0",
+      "object": "model",
+      "display_name": "Amazon Ergo 1.0",
+      "family": "ergo",
+      "owned_by": "amazon",
+      "selectable": true,
+      "aliases": [],
+      "context_window_tokens": 1048576,
+      "supports_tools": true,
+      "supports_vision": false,
+      "supports_embeddings": false,
+      "provider_id": "openrouter",
+      "backend_model": "amazon/ergo-1.0",
+      "bindings": [
+        {
+          "channel": "byok",
+          "provider_id": "openrouter",
+          "model_id": "amazon/ergo-1.0",
+          "selectable": true,
+          "context_window_tokens": 1048576,
+          "supports_tools": true,
+          "supports_vision": false,
+          "supports_embeddings": false
+        }
+      ]
+    },
+    {
+      "id": "amazon/nova-2-lite-v1",
+      "object": "model",
+      "display_name": "Amazon Nova 2 Lite",
+      "family": "nova",
+      "owned_by": "amazon",
+      "selectable": true,
+      "aliases": [],
+      "context_window_tokens": 1000000,
+      "supports_tools": true,
+      "supports_vision": true,
+      "supports_embeddings": false,
+      "provider_id": "openrouter",
+      "backend_model": "amazon/nova-2-lite-v1",
+      "bindings": [
+        {
+          "channel": "byok",
+          "provider_id": "openrouter",
+          "model_id": "amazon/nova-2-lite-v1",
+          "selectable": true,
+          "context_window_tokens": 1000000,
+          "supports_tools": true,
+          "supports_vision": true,
+          "supports_embeddings": false
+        }
+      ]
+    },
+    {
+      "id": "amazon/nova-lite-v1",
+      "object": "model",
+      "display_name": "Amazon Nova Lite",
+      "family": "nova",
+      "owned_by": "amazon",
+      "selectable": true,
+      "aliases": [],
+      "context_window_tokens": 300000,
+      "supports_tools": true,
+      "supports_vision": true,
+      "supports_embeddings": false,
+      "provider_id": "openrouter",
+      "backend_model": "amazon/nova-lite-v1",
+      "bindings": [
+        {
+          "channel": "byok",
+          "provider_id": "openrouter",
+          "model_id": "amazon/nova-lite-v1",
+          "selectable": true,
+          "context_window_tokens": 300000,
+          "supports_tools": true,
+          "supports_vision": true,
+          "supports_embeddings": false
+        }
+      ]
+    },
+    {
+      "id": "amazon/nova-micro-v1",
+      "object": "model",
+      "display_name": "Amazon Nova Micro",
+      "family": "nova",
+      "owned_by": "amazon",
+      "selectable": true,
+      "aliases": [],
+      "context_window_tokens": 128000,
+      "supports_tools": true,
+      "supports_vision": false,
+      "supports_embeddings": false,
+      "provider_id": "openrouter",
+      "backend_model": "amazon/nova-micro-v1",
+      "bindings": [
+        {
+          "channel": "byok",
+          "provider_id": "openrouter",
+          "model_id": "amazon/nova-micro-v1",
+          "selectable": true,
+          "context_window_tokens": 128000,
+          "supports_tools": true,
+          "supports_vision": false,
+          "supports_embeddings": false
+        }
+      ]
+    },
+    {
+      "id": "amazon/nova-pro-v1",
+      "object": "model",
+      "display_name": "Amazon Nova Pro",
+      "family": "nova",
+      "owned_by": "amazon",
+      "selectable": true,
+      "aliases": [],
+      "context_window_tokens": 300000,
+      "supports_tools": true,
+      "supports_vision": true,
+      "supports_embeddings": false,
+      "provider_id": "openrouter",
+      "backend_model": "amazon/nova-pro-v1",
+      "bindings": [
+        {
+          "channel": "byok",
+          "provider_id": "openrouter",
+          "model_id": "amazon/nova-pro-v1",
+          "selectable": true,
+          "context_window_tokens": 300000,
+          "supports_tools": true,
+          "supports_vision": true,
+          "supports_embeddings": false
+        }
+      ]
+    },
+    {
       "id": "anthropic/claude-fable-5-1",
       "object": "model",
       "display_name": "Claude Fable 5.1",
@@ -7812,5 +7947,5 @@
       }
     ]
   },
-  "revision": "sha256:759aea3349d995af09d607d0923d83613417b04d794a34e2ff56c3a10278546f"
+  "revision": "sha256:9dfe160b3b4f1e9e3a73f4946e4c017f9a7f5dd1e5cd1bc721582068a7527aa3"
 }
