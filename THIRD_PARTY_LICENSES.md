@@ -1143,8 +1143,8 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | xmlwriter | 0.1.0 | MIT | https://crates.io/crates/xmlwriter/0.1.0 | [478](#text-478) |
 | yoke | 0.8.2 | Unicode-3.0 | https://crates.io/crates/yoke/0.8.2 | [182](#text-182) |
 | yoke-derive | 0.8.2 | Unicode-3.0 | https://crates.io/crates/yoke-derive/0.8.2 | [182](#text-182) |
-| zbus | 5.19.1 | MIT | https://crates.io/crates/zbus/5.19.1 | [479](#text-479) |
-| zbus_macros | 5.19.1 | MIT | https://crates.io/crates/zbus_macros/5.19.1 | [479](#text-479) |
+| zbus | 5.19.2 | MIT | https://crates.io/crates/zbus/5.19.2 | [479](#text-479) |
+| zbus_macros | 5.19.2 | MIT | https://crates.io/crates/zbus_macros/5.19.2 | [479](#text-479) |
 | zbus_names | 4.3.5 | MIT | https://crates.io/crates/zbus_names/4.3.5 | [479](#text-479) |
 | zcheapstr | 1.4.0 | MIT | https://crates.io/crates/zcheapstr/1.4.0 | [480](#text-480) |
 | zerocopy | 0.8.48 | BSD-2-Clause OR Apache-2.0 OR MIT | https://crates.io/crates/zerocopy/0.8.48 | [481](#text-481), [482](#text-482), [483](#text-483) |
@@ -1164,9 +1164,9 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | zstd-sys | 2.1.2+zstd.1.5.7 | BSD-3-Clause | https://crates.io/crates/zstd-sys/2.1.2+zstd.1.5.7 | [487](#text-487), [488](#text-488), [489](#text-489) |
 | zune-core | 0.5.1 | MIT OR Apache-2.0 OR Zlib | https://crates.io/crates/zune-core/0.5.1 | [20](#text-20), [490](#text-490), [491](#text-491) |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | https://crates.io/crates/zune-jpeg/0.5.15 | [20](#text-20), [490](#text-490), [491](#text-491) |
-| zvariant | 5.15.1 | MIT | https://crates.io/crates/zvariant/5.15.1 | [479](#text-479) |
+| zvariant | 5.15.2 | MIT | https://crates.io/crates/zvariant/5.15.2 | [479](#text-479) |
 | zvariant_derive | 5.15.1 | MIT | https://crates.io/crates/zvariant_derive/5.15.1 | [479](#text-479) |
-| zvariant_utils | 4.2.0 | MIT | https://crates.io/crates/zvariant_utils/4.2.0 | [3](#text-3) |
+| zvariant_utils | 4.2.1 | MIT | https://crates.io/crates/zvariant_utils/4.2.1 | [3](#text-3) |
 
 ## npm packages (205)
 

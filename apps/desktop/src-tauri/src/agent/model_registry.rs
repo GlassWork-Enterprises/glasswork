@@ -52,14 +52,7 @@ pub struct ModelCard {
 /// run's own model. Callers must fall back to the run model if the cheap
 /// one errors — the key may not have access to it.
 pub fn summarizer_model(provider_type: &str, model: &str) -> Option<&'static str> {
-    let cheaper = match provider_type {
-        "anthropic" => "claude-haiku-4-5-20251001",
-        "openai" => "gpt-5.4-mini",
-        "google" => "gemini-2.5-flash-lite",
-        "groq" => "openai/gpt-oss-20b",
-        _ => return None,
-    };
-    (cheaper != model).then_some(cheaper)
+    crate::model_catalog::summarizer_model(provider_type).filter(|cheaper| *cheaper != model)
 }
 
 /// Per-million-token cost for a given (provider, model). Returns
@@ -71,70 +64,29 @@ pub fn summarizer_model(provider_type: &str, model: &str) -> Option<&'static str
 /// GlassRouter owns rate metadata in the generated catalog. OpenRouter
 /// bindings intentionally omit rates because its backend choice can vary.
 pub fn known_costs(provider_type: &str, model: &str) -> Option<(f64, f64)> {
-    let facts = crate::model_catalog::model_facts(provider_type, model)?;
-    Some((
-        facts.input_cost_per_million_tokens?,
-        facts.output_cost_per_million_tokens?,
-    ))
-}
-
-/// Anthropic prices prompt-cache traffic off the input rate. A write is
-/// 1.25× for the 5-minute entries
-/// `CacheControl::ephemeral` asks for (1-hour entries would be 2×).
-const ANTHROPIC_CACHE_WRITE_RATE: f64 = 1.25;
-
-// Explicit model families: unknown future models retain the conservative 0.1 rate.
-// https://platform.claude.com/docs/en/about-claude/pricing
-fn anthropic_cache_read_rate(model: &str) -> f64 {
-    let model = model.strip_prefix("anthropic/").unwrap_or(model);
-    for (family, rate) in [
-        ("claude-fable-5-1", 0.025),
-        ("claude-mythos-5-1", 0.025),
-        ("claude-opus-5-5", 0.05),
-        ("claude-sonnet-5-5", 0.05),
-    ] {
-        if model == family
-            || model
-                .strip_prefix(family)
-                .is_some_and(|suffix| suffix.starts_with('-'))
-        {
-            return rate;
-        }
-    }
-    0.1
+    let pricing = crate::model_catalog::model_facts(provider_type, model)?.pricing?;
+    Some(pricing.rates(0))
 }
 
 /// Compute per-call cost from a response's token usage.
 /// Returns `None` for unknown models so the caller can sum without
 /// double-counting unrecognised providers.
 ///
-/// Other providers' cached tokens stay at the full input rate: their
-/// discounts vary by model, and full rate can only overstate spend.
+/// Long-prompt and cached-token rates come from the catalog. Where it gives
+/// no cache rate, cached tokens stay at the full input rate, which can only
+/// overstate spend.
 pub fn compute_cost_usd(provider_type: &str, model: &str, usage: &Usage) -> Option<f64> {
-    let (mut input_per_m, mut output_per_m) = known_costs(provider_type, model)?;
-    // The direct OpenAI Standard tier prices the full request, not just
-    // tokens over the threshold. Do not apply it to OpenRouter or managed routes.
-    if provider_type == "openai"
-        && matches!(model, "gpt-5.6-sol" | "openai/gpt-5.6-sol")
-        && crate::llm::sol_is_long_context(u64::from(usage.prompt_tokens))
-    {
-        input_per_m *= 2.0;
-        output_per_m *= 1.5;
-    }
-    let (read, write) = match provider_type {
-        "anthropic" => (
-            usage.cached_prompt_tokens.unwrap_or(0),
-            usage.cache_write_prompt_tokens.unwrap_or(0),
-        ),
-        _ => (0, 0),
-    };
+    let pricing = crate::model_catalog::model_facts(provider_type, model)?.pricing?;
+    let (input_per_m, output_per_m) = pricing.rates(u64::from(usage.prompt_tokens));
+    let read = usage.cached_prompt_tokens.unwrap_or(0);
+    let write = usage.cache_write_prompt_tokens.unwrap_or(0);
     let uncached = usage
         .prompt_tokens
         .saturating_sub(read)
         .saturating_sub(write);
     let input_tokens = uncached as f64
-        + read as f64 * anthropic_cache_read_rate(model)
-        + write as f64 * ANTHROPIC_CACHE_WRITE_RATE;
+        + read as f64 * pricing.cache_read_multiplier.unwrap_or(1.0)
+        + write as f64 * pricing.cache_write_multiplier.unwrap_or(1.0);
     let input = (input_tokens / 1_000_000.0) * input_per_m;
     let output = (usage.completion_tokens as f64 / 1_000_000.0) * output_per_m;
     Some(input + output)
@@ -226,25 +178,35 @@ mod tests {
     }
 
     #[test]
-    fn newer_anthropic_cache_rates_are_model_specific() {
+    fn anthropic_cache_rates_are_model_specific() {
+        // A million cached tokens cost the model's own cache-read rate.
         for (model, expected) in [
-            ("claude-fable-5-1", 0.025),
-            ("claude-mythos-5-1", 0.025),
-            ("claude-opus-5-5", 0.05),
-            ("anthropic/claude-sonnet-5-5", 0.05),
-            ("claude-sonnet-5-5-20261001", 0.05),
-            ("claude-sonnet-5-50", 0.1),
-            ("claude-sonnet-4-6", 0.1),
+            ("claude-fable-5-2", 0.2),
+            ("claude-opus-5-6", 0.2),
+            ("claude-sonnet-5-5", 0.1),
+            ("claude-sonnet-4-6", 0.3),
         ] {
-            assert_eq!(anthropic_cache_read_rate(model), expected, "{model}");
+            let cost = compute_cost_usd(
+                "anthropic",
+                model,
+                &usage(1_000_000, 0, Some(1_000_000), None),
+            )
+            .unwrap();
+            assert!((cost - expected).abs() < 1e-9, "{model} cost {cost}");
         }
-        let cost = compute_cost_usd(
-            "anthropic",
-            "claude-sonnet-5-5",
-            &usage(1_000_000, 0, Some(1_000_000), None),
-        )
-        .unwrap();
-        assert!((cost - 0.1).abs() < 1e-9);
+    }
+
+    /// Every priced Anthropic model says what its cached tokens cost; a
+    /// missing write rate would understate spend.
+    #[test]
+    fn every_priced_anthropic_model_has_cache_rates() {
+        for model in crate::model_catalog::models_for_provider("anthropic") {
+            let pricing = crate::model_catalog::model_facts("anthropic", &model.id)
+                .and_then(|facts| facts.pricing)
+                .unwrap_or_else(|| panic!("{} has no price", model.id));
+            assert!(pricing.cache_read_multiplier.is_some(), "{}", model.id);
+            assert!(pricing.cache_write_multiplier.is_some(), "{}", model.id);
+        }
     }
 
     #[test]

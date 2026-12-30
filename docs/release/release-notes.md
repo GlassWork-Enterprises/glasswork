@@ -7,6 +7,11 @@ release.
 
 ## v0.0.2-beta.1 — unreleased
 
+- **Current models for every provider.** The list adds this year's releases,
+  including Claude Fable 5.2 and Opus 5.6 and OpenAI's Astra 6.2, and drops
+  models their providers have retired. Prices, limits and defaults now all
+  come from GlassRouter's list, so a new model works without an app change
+  to recognize its name.
 - A damaged `.xls`, `.xlsb` or `.ods` file is less likely to crash the app.
   Old `.xls` workbooks with shared formulas now import. Editable imports of
   `.xls` or `.xlsb` workbooks with unsupported array or unresolved shared
