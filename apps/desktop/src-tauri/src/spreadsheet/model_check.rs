@@ -35,41 +35,65 @@ use duckdb::{params as duck_params, Connection as DuckConnection};
 
 use super::session::{projection_session_for, DomainResult};
 
-/// Canonical rule order; the ordinal is part of the pagination sort key.
-pub const MODEL_CHECK_RULES: &[&str] = &[
-    "error_value",
-    "circular_reference",
-    "hardcoded_constant_in_formula_band",
-    "inconsistent_formula_in_band",
-    "plug_constant_in_formula",
-    "semantic_number_format",
-    "reference_to_empty_cell",
-];
+type SheetScan = fn(&SheetScope, &SheetCells, &mut Vec<ModelCheckFinding>);
 
-/// Rules that read what the engine projected, not the sheet's cells.
-const PROJECTION_RULES: [&str; 3] = [
-    "error_value",
-    "circular_reference",
-    "reference_to_empty_cell",
-];
-
-/// diagnostic_kind per rule — namespaced `check_*` so audit rows can never
-/// collide with `formula_error` or `assertion_*` rows in the shared
-/// diagnostics table.
-fn kind_for_rule(rule: &str) -> &'static str {
-    match rule {
-        "error_value" => "check_error_value",
-        "circular_reference" => "check_circular_reference",
-        "hardcoded_constant_in_formula_band" => "check_hardcoded_constant",
-        "inconsistent_formula_in_band" => "check_inconsistent_formula",
-        "plug_constant_in_formula" => "check_plug",
-        "semantic_number_format" => "check_semantic_number_format",
-        "reference_to_empty_cell" => "check_empty_reference",
-        other => unreachable!("unknown model-check rule {other}"),
-    }
+#[derive(Clone, Copy)]
+enum Detector {
+    ErrorValue,
+    CircularReference,
+    EmptyReference,
+    Scan(SheetScan),
 }
 
-/// Per-sheet populated-cell budget for the three scanning rules. A sheet
+/// Public name, persisted diagnostic kind and the detector that runs it.
+/// Order is part of the pagination key. Keep check_* apart from formula
+/// errors and assertion diagnostics in the shared table.
+const RULES: [(&str, &str, Detector); 7] = [
+    ("error_value", "check_error_value", Detector::ErrorValue),
+    (
+        "circular_reference",
+        "check_circular_reference",
+        Detector::CircularReference,
+    ),
+    (
+        "hardcoded_constant_in_formula_band",
+        "check_hardcoded_constant",
+        Detector::Scan(hardcoded_constant_findings),
+    ),
+    (
+        "inconsistent_formula_in_band",
+        "check_inconsistent_formula",
+        Detector::Scan(inconsistent_band_findings),
+    ),
+    (
+        "plug_constant_in_formula",
+        "check_plug",
+        Detector::Scan(plug_findings),
+    ),
+    (
+        "semantic_number_format",
+        "check_semantic_number_format",
+        Detector::Scan(semantic_number_format_findings),
+    ),
+    (
+        "reference_to_empty_cell",
+        "check_empty_reference",
+        Detector::EmptyReference,
+    ),
+];
+
+pub static MODEL_CHECK_RULES: std::sync::LazyLock<[&str; RULES.len()]> =
+    std::sync::LazyLock::new(|| RULES.map(|(name, _, _)| name));
+
+fn kind_for_rule(rule: &str) -> &'static str {
+    RULES
+        .iter()
+        .find(|(name, _, _)| *name == rule)
+        .expect("known rule")
+        .1
+}
+
+/// Per-sheet populated-cell budget for sheet scans. A sheet
 /// beyond it marks those rules truncated instead of making a 1M-cell model
 /// feel slow — the audit reports the gap rather than lying about coverage.
 const DEFAULT_SHEET_SCAN_BUDGET: usize = 200_000;
@@ -248,7 +272,7 @@ pub fn run_model_check_with_context(
         .map(|(_, sequence)| sequence)
         .unwrap_or(0);
     let cursor_key = parse_cursor(options.cursor.as_deref(), ledger_seq)?;
-    // `PROJECTION_RULES` read the diagnostics and dependencies projections,
+    // Projection rules read the diagnostics and dependencies projections,
     // which only the engine populates. A model too large for eager
     // calculation opens lazily, so those rows do not exist yet — and
     // reporting "no errors found, complete" for a workbook full of #REF!
@@ -265,46 +289,45 @@ pub fn run_model_check_with_context(
 
     // The projection-read rules are near-free and run regardless of the
     // per-sheet scan budget.
-    if projection_unpopulated {
-        for rule in PROJECTION_RULES {
-            if selected_rules.contains(&rule) {
-                truncated_rules.insert(rule);
+    let mut projection_rules = Vec::new();
+    let mut scan_rules = Vec::new();
+    let mut errors = false;
+    let mut circular = false;
+    for (name, _, detector) in RULES {
+        if !selected_rules.contains(&name) {
+            continue;
+        }
+        match detector {
+            Detector::Scan(scan) => {
+                scan_rules.push((name, scan));
+                continue;
+            }
+            _ if projection_unpopulated => {
+                truncated_rules.insert(name);
+                continue;
+            }
+            Detector::ErrorValue => errors = true,
+            Detector::CircularReference => circular = true,
+            Detector::EmptyReference => {
+                empty_reference_findings(&conn, &record.model_id, &sheets, &mut findings)?;
+                if !dependencies_cover_every_formula(&conn, &record.model_id)? {
+                    truncated_rules.insert(name);
+                }
             }
         }
+        projection_rules.push(name);
     }
-    if !projection_unpopulated && selected_rules.contains(&"reference_to_empty_cell") {
-        empty_reference_findings(&conn, &record.model_id, &sheets, &mut findings)?;
-        if !dependencies_cover_every_formula(&conn, &record.model_id)? {
-            truncated_rules.insert("reference_to_empty_cell");
-        }
-    }
-    if !projection_unpopulated
-        && (selected_rules.contains(&"error_value")
-            || selected_rules.contains(&"circular_reference"))
-    {
+    if errors || circular {
         error_and_circular_findings(
             &conn,
             &record.model_id,
             &sheets,
-            &selected_rules,
+            (errors, circular),
             &mut truncated_rules,
             &mut findings,
         )?;
     }
 
-    let scan_rules: Vec<&'static str> = selected_rules
-        .iter()
-        .copied()
-        .filter(|rule| {
-            matches!(
-                *rule,
-                "hardcoded_constant_in_formula_band"
-                    | "inconsistent_formula_in_band"
-                    | "plug_constant_in_formula"
-                    | "semantic_number_format"
-            )
-        })
-        .collect();
     // (rule, sheet_id) units that completed their scan — the only units
     // whose stale rows may be removed below.
     let mut scanned_units: HashSet<(&'static str, String)> = HashSet::new();
@@ -324,31 +347,19 @@ pub fn run_model_check_with_context(
             |row| row.get(0),
         )?;
         if populated.max(0) as usize > options.sheet_scan_budget {
-            truncated_rules.extend(scan_rules.iter().copied());
+            truncated_rules.extend(scan_rules.iter().map(|(name, _)| *name));
             continue;
         }
         let cells = load_sheet_cells(&conn, &record.model_id, sheet)?;
-        for rule in &scan_rules {
-            scanned_units.insert((rule, sheet.id.clone()));
-        }
-        if scan_rules.contains(&"hardcoded_constant_in_formula_band") {
-            hardcoded_constant_findings(sheet, &cells, &mut findings);
-        }
-        if scan_rules.contains(&"inconsistent_formula_in_band") {
-            inconsistent_band_findings(sheet, &cells, &mut findings);
-        }
-        if scan_rules.contains(&"plug_constant_in_formula") {
-            plug_findings(sheet, &cells, &mut findings);
-        }
-        if scan_rules.contains(&"semantic_number_format") {
-            semantic_number_format_findings(sheet, &cells, &mut findings);
+        for &(name, scan) in &scan_rules {
+            scan(sheet, &cells, &mut findings);
+            scanned_units.insert((name, sheet.id.clone()));
         }
     }
-    // Projection units are scanned whenever selected (no cell budget).
     for sheet in &sheets {
-        for rule in PROJECTION_RULES {
-            if selected_rules.contains(&rule) && !truncated_rules.contains(rule) {
-                scanned_units.insert((kind_to_static(rule), sheet.id.clone()));
+        for &rule in &projection_rules {
+            if !truncated_rules.contains(rule) {
+                scanned_units.insert((rule, sheet.id.clone()));
             }
         }
     }
@@ -404,14 +415,6 @@ pub fn run_model_check_with_context(
         "Workbook check complete",
     );
     Ok(report)
-}
-
-fn kind_to_static(rule: &str) -> &'static str {
-    MODEL_CHECK_RULES
-        .iter()
-        .find(|candidate| **candidate == rule)
-        .copied()
-        .expect("known rule")
 }
 
 fn resolve_rules(requested: Option<&[String]>) -> DomainResult<Vec<&'static str>> {
@@ -961,7 +964,7 @@ fn error_and_circular_findings(
     conn: &DuckConnection,
     model_id: &str,
     sheets: &[SheetScope],
-    selected: &[&'static str],
+    (want_errors, want_circular): (bool, bool),
     truncated: &mut HashSet<&'static str>,
     findings: &mut Vec<ModelCheckFinding>,
 ) -> DomainResult<()> {
@@ -969,8 +972,6 @@ fn error_and_circular_findings(
         .iter()
         .map(|sheet| (sheet.id.as_str(), sheet))
         .collect();
-    let want_errors = selected.contains(&"error_value");
-    let want_circular = selected.contains(&"circular_reference");
 
     let mut circular_cells: HashSet<(String, String)> = HashSet::new();
     let mut stmt = conn.prepare(
@@ -2027,6 +2028,17 @@ mod tests {
     }
 
     #[test]
+    fn each_rule_has_a_unique_name_and_diagnostic_kind() {
+        let mut names = HashSet::new();
+        let mut kinds = HashSet::new();
+        for (name, kind, _) in RULES {
+            assert!(names.insert(name), "{name}");
+            assert!(kind.starts_with("check_") && kinds.insert(kind), "{kind}");
+            assert_eq!(resolve_rules(Some(&[name.to_string()])).unwrap(), [name]);
+        }
+    }
+
+    #[test]
     fn a_stale_dependency_cannot_cover_a_missing_formula() {
         let _ = init_with_connection(Connection::open_in_memory().unwrap());
         let dir = tempdir().unwrap();
@@ -2921,7 +2933,11 @@ mod tests {
             !report.complete,
             "an audit that could not read the projection must not claim completeness"
         );
-        for rule in PROJECTION_RULES {
+        for rule in [
+            "error_value",
+            "circular_reference",
+            "reference_to_empty_cell",
+        ] {
             assert!(
                 report.truncated_rule_ids.iter().any(|id| id == rule),
                 "{rule} must be reported truncated on a lazy session, got {:?}",
