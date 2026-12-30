@@ -330,7 +330,7 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
         <TabsContent value="models" className="mt-0 h-full space-y-6 overflow-y-auto p-1">
           <SectionHeader
             title="Provider API keys"
-            description="GlassWork stores keys in your OS keychain when available and uses encrypted local storage otherwise. Requests go directly to each provider."
+            description="GlassWork securely stores your API keys on this device. Model requests are sent to your selected provider, which may use third-party inference services."
           />
           {keyProviders.map(({ id, name }) => {
             const stored = _apiKeyStored.get(id);
