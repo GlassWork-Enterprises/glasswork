@@ -146,7 +146,7 @@ def paired_calls(trial):
 
 case("ids-duplicate", [many(("text_edit", {"path": "a.txt", "content": "A"}), ("text_edit", {"path": "b.txt", "content": "B"}), id="same"), text("Wrote both.")],
      status="complete", files={"a.txt": "A", "b.txt": "B"},
-     check=paired_calls)
+     critical=True, check=paired_calls)
 case("repeat-forever", [READ], code="no_progress", says=["incomplete"], iters=40, calls=40, critical=True)
 case("repeat-failing", [call("inspect", {"target": "missing.txt"})], code="no_progress", says=["incomplete"], iters=40, calls=40)
 case("dependent-same-turn", [many(("text_edit", {"path": "out.txt", "content": "v1\n"}), ("text_edit", {"path": "out.txt", "replace": {"old_text": "v1", "new_text": "v2"}}), ("inspect", {"target": "out.txt"})), text("Saved v2.")],

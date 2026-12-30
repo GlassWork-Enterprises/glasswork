@@ -515,6 +515,20 @@ jobs:
           fi
           cargo test --locked --jobs 2
 
+      - name: Critical scripted provider faults
+        working-directory: apps/desktop/src-tauri
+        env:
+          CARGO_BUILD_JOBS: "1"
+          RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
+          GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: |
+          set -euo pipefail
+          (cd evals/doc-tasks && python3 -m unittest test_desktop_faults)
+          cargo build --locked --features eval-runner --bin glasswork-eval
+          python3 evals/doc-tasks/desktop_faults.py --critical --jobs 2 \
+            --binary target/debug/glasswork-eval --out "$RUNNER_TEMP/provider-faults.json"
+
       # run.py needs Python 3.11+ (tomllib); ubuntu-22.04 ships 3.10.
       # update-environment: false keeps PKG_CONFIG_PATH and friends as the
       # build saw them, so pkg-config build scripts do not rerun.

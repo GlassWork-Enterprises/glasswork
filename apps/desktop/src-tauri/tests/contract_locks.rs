@@ -385,6 +385,16 @@ fn workflows_run_the_gates_nothing_else_does() {
         "the goldens no longer fail under CI when openpyxl is missing"
     );
 
+    let provider_gate = "Critical scripted provider faults";
+    let ci_tests = steps("ci.yml", "cargo-test");
+    let faults = workflow_step(&ci_tests, provider_gate);
+    assert!(faults.contains("desktop_faults.py --critical"));
+    assert!(faults.contains("unittest test_desktop_faults"));
+    assert_eq!(
+        faults,
+        workflow_step(&steps("release.yml", "preflight-rust-tests"), provider_gate)
+    );
+
     let release_tests = steps("release.yml", "preflight-rust-tests");
     let tariffs = workflow_step(&release_tests, "Tariffs outlive the release window");
     let gate = "every_tariff_outlives_a_release_built_today";

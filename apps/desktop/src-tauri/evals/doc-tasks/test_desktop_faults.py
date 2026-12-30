@@ -18,4 +18,4 @@ class ProviderFaultChecks(unittest.TestCase):
 
     def test_provider_suite_keeps_its_coverage(self):
         self.assertGreaterEqual(len(CASES), 65)
-        self.assertGreaterEqual(sum(c["critical"] for c in CASES.values()), 28)
+        self.assertGreaterEqual(sum(c["critical"] for c in CASES.values()), 29)
