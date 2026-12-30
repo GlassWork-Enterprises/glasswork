@@ -1,3 +1,4 @@
+import bundledCatalog from '@/catalog/model-catalog.v1.json';
 import type { SlidesAnchor, SlidesAssertionResult, SlidesDescriptor, SlidesRevision, SlidesTransaction, SlidesApplyResponse, SlidesHistoryResponse, SlidesSaveMode, SlidesRenderResponse, SlidesResolvedAnchor, SlidesOracleReport, SlidesPdfExport } from '@/lib/ipc/glassSlides';
 import type { ChartExportPngRequest, ChartExportPngResponse } from '@/lib/ipc/chartExport';
 import type { DocumentConversionResult, PdfToDocxRequest, DocxToPdfRequest } from '@/lib/ipc/documentConversion';
@@ -198,24 +199,32 @@ export type ProviderInfo = {
   source?: string;
 };
 
+/** GlassRouter's catalog names each provider's default model. */
+function catalogDefaultModel(providerType: string): string {
+  const provider = bundledCatalog.catalog_providers.find(
+    (entry) => entry.id === providerType || entry.client_aliases.some((alias) => alias === providerType),
+  );
+  return provider?.default_model_id ?? '';
+}
+
 // Fallback provider metadata for UI display. Prefer `loadProviderInfo()` in
 // code paths that can resolve the Rust provider catalog asynchronously.
 export const PROVIDER_INFO: Record<string, ProviderInfo> = {
-  glasswork_pro: { name: 'GlassRouter', description: 'GlassRouter routing through a GlassWork account; this release has no accounts', requiresKey: true, defaultModel: 'glassrouter/auto' },
-  glasswork_cloud: { name: 'GlassRouter (legacy)', description: 'Legacy stored provider id for GlassRouter routing', requiresKey: true, defaultModel: 'glassrouter/auto' },
-  openrouter: { name: 'OpenRouter', description: 'One key for hosted open and frontier models', requiresKey: true, defaultModel: 'anthropic/claude-opus-5' },
-  google: { name: 'Google AI', description: 'Gemini 3.x and Gemini 2.5 models', requiresKey: true, defaultModel: 'gemini-3.7-flash' },
-  anthropic: { name: 'Anthropic', description: 'Claude Opus 5, Fable 5, Sonnet 5, and Haiku', requiresKey: true, defaultModel: 'claude-opus-5' },
-  openai: { name: 'OpenAI', description: 'GPT-5.5 and the GPT-5.6 family', requiresKey: true, defaultModel: 'gpt-5.5' },
-  groq: { name: 'GroqCloud', description: 'Ultra-fast hosted open-model inference', requiresKey: true, defaultModel: 'openai/gpt-oss-120b' },
-  xai: { name: 'xAI', description: 'Grok models from xAI', requiresKey: true, defaultModel: 'grok-4.5' },
-  meta: { name: 'Llama / Meta Model API', description: 'Meta-hosted Muse Spark and Llama models', requiresKey: true, defaultModel: 'muse-spark-1.1' },
-  deepseek: { name: 'DeepSeek', description: 'DeepSeek V3.2', requiresKey: true, defaultModel: 'deepseek-chat' },
-  mistral: { name: 'Mistral AI', description: 'Mistral Large, Codestral', requiresKey: true, defaultModel: 'mistral-large-latest' },
-  nvidia: { name: 'NVIDIA', description: 'NVIDIA-hosted OpenAI-compatible models', requiresKey: true, defaultModel: 'nvidia/nemotron-3-super-120b-a12b' },
-  zai: { name: 'Z.ai', description: 'Z.ai GLM open models', requiresKey: true, defaultModel: 'glm-5.2' },
-  kimi: { name: 'Kimi', description: 'Moonshot Kimi models', requiresKey: true, defaultModel: 'kimi-k2.7-code' },
-  qwen: { name: 'Qwen', description: 'Alibaba Model Studio Qwen and DeepSeek models (US endpoint; activate Model Studio for that region)', requiresKey: true, defaultModel: 'qwen3.8-max' },
+  glasswork_pro: { name: 'GlassRouter', description: 'GlassRouter routing through a GlassWork account; this release has no accounts', requiresKey: true, defaultModel: catalogDefaultModel('glasswork_pro') },
+  glasswork_cloud: { name: 'GlassRouter (legacy)', description: 'Legacy stored provider id for GlassRouter routing', requiresKey: true, defaultModel: catalogDefaultModel('glasswork_cloud') },
+  openrouter: { name: 'OpenRouter', description: 'One key for hosted open and frontier models', requiresKey: true, defaultModel: catalogDefaultModel('openrouter') },
+  google: { name: 'Google AI', description: 'Gemini models from Google', requiresKey: true, defaultModel: catalogDefaultModel('google') },
+  anthropic: { name: 'Anthropic', description: 'Claude models from Anthropic', requiresKey: true, defaultModel: catalogDefaultModel('anthropic') },
+  openai: { name: 'OpenAI', description: 'GPT models from OpenAI', requiresKey: true, defaultModel: catalogDefaultModel('openai') },
+  groq: { name: 'GroqCloud', description: 'Ultra-fast hosted open-model inference', requiresKey: true, defaultModel: catalogDefaultModel('groq') },
+  xai: { name: 'xAI', description: 'Grok models from xAI', requiresKey: true, defaultModel: catalogDefaultModel('xai') },
+  meta: { name: 'Llama / Meta Model API', description: 'Muse models hosted by Meta', requiresKey: true, defaultModel: catalogDefaultModel('meta') },
+  deepseek: { name: 'DeepSeek', description: 'DeepSeek models', requiresKey: true, defaultModel: catalogDefaultModel('deepseek') },
+  mistral: { name: 'Mistral AI', description: 'Mistral models', requiresKey: true, defaultModel: catalogDefaultModel('mistral') },
+  nvidia: { name: 'NVIDIA', description: 'NVIDIA-hosted OpenAI-compatible models', requiresKey: true, defaultModel: catalogDefaultModel('nvidia') },
+  zai: { name: 'Z.ai', description: 'Z.ai GLM open models', requiresKey: true, defaultModel: catalogDefaultModel('zai') },
+  kimi: { name: 'Kimi', description: 'Moonshot Kimi models', requiresKey: true, defaultModel: catalogDefaultModel('kimi') },
+  qwen: { name: 'Qwen', description: 'Alibaba Model Studio Qwen and DeepSeek models (US endpoint; activate Model Studio for that region)', requiresKey: true, defaultModel: catalogDefaultModel('qwen') },
   ollama: { name: 'Ollama', description: 'Models served by your Ollama app', requiresKey: false, defaultModel: 'llama3.1' },
 };
 

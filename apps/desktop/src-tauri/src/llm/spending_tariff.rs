@@ -1,93 +1,86 @@
-//! Verified standard Responses pricing. No catalog estimate grants admission.
-//! Sources checked 2026-12-01: the Standard pricing table, model pages and caching guide.
-//! https://developers.openai.com/api/docs/pricing
-//! https://developers.openai.com/api/docs/models/gpt-5.6-sol
-//! https://developers.openai.com/api/docs/models/gpt-5.4-mini
-//! https://developers.openai.com/api/docs/models/gpt-4o
-//! https://developers.openai.com/api/docs/guides/prompt-caching
-//! https://developers.openai.com/api/reference/ruby/resources/responses/methods/create
-//! GPT-5.6 Sol uses explicit-only caching with zero breakpoints: no cache writes,
-//! no assumed cache hits. Its >272K tier applies to the full request.
+//! Strict spending limits over the catalog's verified prices.
 //!
-//! Each row is good until its expiry date (UTC, `yyyymmdd`, exclusive). To
-//! refresh: re-read the pages above, correct the prices, and move the date.
+//! An ordinary catalog price never grants admission. GlassRouter marks a
+//! binding `strict_pricing` after reading the provider's pricing and caching
+//! pages, and dates how long that reading holds; a model without the mark,
+//! or past its date, is refused. To refresh one, follow "What the Catalog
+//! Tells GlassWork" in GlassRouter's `docs/MODELS.md`.
+//!
+//! `explicit_cache_only` models charge for automatic cache writes, so their
+//! requests use explicit-only caching with zero breakpoints: no cache writes,
+//! no assumed cache hits. A long-context tier applies to the full request.
+//!
 //! Release preflight runs `every_tariff_outlives_a_release_built_today`, so
-//! a build cannot ship a row about to lapse.
+//! a build cannot ship a price about to lapse.
+use crate::model_catalog::{model_facts, Pricing};
 use serde_json::{json, Value};
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Tariff {
+    /// The verified short-context rates, in nano-USD per token.
     pub base_input: i64,
     pub base_output: i64,
+    pricing: Pricing,
     context: u64,
     output: u32,
-    sol: bool,
+    explicit_cache_only: bool,
 }
-/// Models, input and output price (micro-USD per 1M tokens / 1000), context
-/// window, output cap, the Sol long-context tier, and the expiry date.
-type Row = (&'static [&'static str], i64, i64, u64, u32, bool, u32);
-const VERIFIED_FROM_UTC: u32 = 20261201;
-const TARIFFS: &[Row] = &[
-    (
-        &["gpt-4o", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20"],
-        2500,
-        10000,
-        128000,
-        16384,
-        false,
-        20261231,
-    ),
-    (
-        &["gpt-5.4-mini", "gpt-5.4-mini-2026-03-17"],
-        750,
-        4500,
-        400000,
-        128000,
-        false,
-        20261231,
-    ),
-    // Standard rates after the November promotion; reserve at uncached rates.
-    (
-        &["gpt-5.6-sol"],
-        5000,
-        30000,
-        1050000,
-        128000,
-        true,
-        20261231,
-    ),
-];
+
+/// USD per million tokens as nano-USD per token, never rounded down.
+pub(super) fn nano_per_token(usd_per_million: f64) -> i64 {
+    (usd_per_million * 1000.0).ceil() as i64
+}
+
+/// `YYYY-MM-DD` as `yyyymmdd`.
+fn day(date: &str) -> Option<u32> {
+    date.replace('-', "").parse().ok()
+}
 
 pub(super) fn verified(model: &str, today_utc: u32) -> Result<Tariff, &'static str> {
-    let Some(&(_, input, output, context, cap, sol, expires)) =
-        TARIFFS.iter().find(|row| row.0.contains(&model))
+    const UNVERIFIED: &str =
+        "The selected model has no verified strict spending tariff; no request was sent.";
+    // The exact id only: the catalog also resolves aliases, which may price
+    // differently.
+    let facts = model_facts("openai", model)
+        .filter(|facts| facts.model_id == model)
+        .ok_or(UNVERIFIED)?;
+    let (Some(strict), Some(pricing), Some(output)) =
+        (facts.strict_pricing, facts.pricing, facts.max_output_tokens)
     else {
-        return Err(
-            "The selected model has no verified strict spending tariff; no request was sent.",
-        );
+        return Err(UNVERIFIED);
     };
-    if today_utc < VERIFIED_FROM_UTC || today_utc >= expires {
+    let current = day(&strict.verified_from)
+        .zip(day(&strict.verified_until))
+        .is_some_and(|(from, until)| (from..until).contains(&today_utc));
+    if !current {
         return Err("Verified product pricing needs refresh before another budgeted request.");
     }
     Ok(Tariff {
-        base_input: input,
-        base_output: output,
-        context,
-        output: cap,
-        sol,
+        base_input: nano_per_token(strict.input_usd_per_million_tokens),
+        base_output: nano_per_token(strict.output_usd_per_million_tokens),
+        pricing,
+        context: u64::from(facts.context_window_tokens),
+        output,
+        explicit_cache_only: strict.explicit_cache_only,
     })
 }
-/// The higher Standard tier prices the entire direct Sol request.
-pub(crate) fn sol_is_long_context(input: u64) -> bool {
-    input > 272_000
+
+/// A day on which every verified price is current, so tests of the wire and
+/// the ledger do not depend on the date they run.
+#[cfg(test)]
+pub(super) fn verified_day() -> u32 {
+    crate::model_catalog::strictly_priced_openai_models()
+        .iter()
+        .filter_map(|(_, strict)| day(&strict.verified_from))
+        .max()
+        .expect("the catalog verifies at least one price")
 }
 
 impl Tariff {
+    /// Nano-USD per input and output token for a request of this size.
     pub fn rates(self, input: u64) -> (i64, i64) {
-        if self.sol && sol_is_long_context(input) {
-            (self.base_input * 2, self.base_output * 3 / 2)
-        } else {
-            (self.base_input, self.base_output)
-        }
+        let (input_rate, output_rate) = self.pricing.rates(input);
+        (nano_per_token(input_rate), nano_per_token(output_rate))
     }
     pub fn output_cap(self, input: u64, requested: u32) -> Result<u32, &'static str> {
         let remaining = self
@@ -165,7 +158,7 @@ impl Tariff {
                 "Cache breakpoints are not admitted by this no-cache-write spending contract.",
             );
         }
-        if self.sol {
+        if self.explicit_cache_only {
             let explicit = json!({"mode":"explicit"});
             if body
                 .get("prompt_cache_options")
@@ -196,7 +189,7 @@ fn has_breakpoint(v: &Value) -> bool {
 mod tests {
     use super::*;
     fn sol() -> Tariff {
-        verified("gpt-5.6-sol", VERIFIED_FROM_UTC).unwrap()
+        verified("gpt-5.6-sol", verified_day()).unwrap()
     }
     fn body() -> Value {
         json!({"model":"gpt-5.6-sol","input":[{"role":"user","content":[{"type":"input_text","text":"synthetic"}]}],"max_output_tokens":128000})
@@ -212,12 +205,15 @@ mod tests {
         assert_eq!(300000 * i + 128000 * o, 8_760_000_000);
     }
     #[test]
-    fn conservative_expiry() {
-        for model in ["gpt-5.6-sol", "gpt-4o", "gpt-5.4-mini"] {
-            assert!(verified(model, 20261130).is_err(), "{model}");
-            assert!(verified(model, 20261201).is_ok(), "{model}");
-            assert!(verified(model, 20261230).is_ok(), "{model}");
-            assert!(verified(model, 20261231).is_err(), "{model}");
+    fn a_price_is_refused_outside_its_verified_dates() {
+        let models = crate::model_catalog::strictly_priced_openai_models();
+        assert!(!models.is_empty());
+        for (model, strict) in models {
+            let from = day(&strict.verified_from).unwrap();
+            let until = day(&strict.verified_until).unwrap();
+            assert!(verified(&model, from - 1).is_err(), "{model}");
+            assert!(verified(&model, from).is_ok(), "{model}");
+            assert!(verified(&model, until).is_err(), "{model}");
         }
     }
     /// The release gate, not a unit test: it reads the real date, so
@@ -232,16 +228,16 @@ mod tests {
             .to_string()
             .parse::<u32>()
             .unwrap();
-        let lapsing: Vec<_> = TARIFFS
-            .iter()
-            .filter(|row| row.6 <= through)
-            .map(|row| format!("{} (expires {})", row.0[0], row.6))
+        let lapsing: Vec<_> = crate::model_catalog::strictly_priced_openai_models()
+            .into_iter()
+            .filter(|(_, strict)| day(&strict.verified_until).unwrap() <= through)
+            .map(|(model, strict)| format!("{model} (expires {})", strict.verified_until))
             .collect();
         assert!(
             lapsing.is_empty(),
             "these verified tariffs lapse within {RELEASE_WINDOW_DAYS} days of this build; \
-             re-read the pricing pages named at the top of spending_tariff.rs and refresh \
-             them: {lapsing:?}"
+             refresh them in GlassRouter (docs/MODELS.md, What the Catalog Tells GlassWork) \
+             and import its catalog: {lapsing:?}"
         );
     }
     #[test]
@@ -250,9 +246,11 @@ mod tests {
             "gpt-5.6",
             "gpt-5.6-sol-pro",
             "gpt-5.6-sol-unknown",
+            "openai/gpt-5.6-sol",
+            "gpt-5.5",
             "kimi-k2.6",
         ] {
-            assert!(verified(m, VERIFIED_FROM_UTC).is_err());
+            assert!(verified(m, verified_day()).is_err());
         }
     }
     #[test]
@@ -334,9 +332,9 @@ mod tests {
         assert_eq!(b["tools"], original);
     }
     #[test]
-    fn earlier_rates_preserved() {
-        let t = verified("gpt-4o", VERIFIED_FROM_UTC).unwrap();
-        assert_eq!(t.rates(100), (2500, 10000));
+    fn a_model_without_paid_cache_writes_keeps_its_cache_options_unset() {
+        let t = verified("gpt-5.4-mini", verified_day()).unwrap();
+        assert_eq!(t.rates(100), (750, 4500));
         let mut b = body();
         t.prepare(&mut b).unwrap();
         assert!(b.get("prompt_cache_options").is_none());

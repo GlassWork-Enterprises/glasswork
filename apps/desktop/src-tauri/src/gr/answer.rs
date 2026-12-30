@@ -885,7 +885,7 @@ mod tests {
         )];
         let provider = GrProvider {
             provider_type: "google".to_string(),
-            model: "gemini-2.5-pro-1m".to_string(),
+            model: "gemini-3.8-flash".to_string(),
             api_key: None,
             base_url: None,
         };
@@ -898,7 +898,11 @@ mod tests {
         );
         let user_message = &messages[1].content;
 
-        assert!(user_message.contains("Provider context: 1000000 tokens"));
+        let window = crate::model_catalog::model_facts("google", "gemini-3.8-flash")
+            .unwrap()
+            .context_window_tokens;
+        assert!(window >= 1_000_000);
+        assert!(user_message.contains(&format!("Provider context: {window} tokens")));
         assert!(user_message.contains("Critical evidence recap"));
         assert!(user_message.contains("[1]"));
         assert!(!user_message.contains("kc_one"));

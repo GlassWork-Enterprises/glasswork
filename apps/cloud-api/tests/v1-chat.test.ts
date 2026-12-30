@@ -244,6 +244,19 @@ describe('GlassWork Pro app', () => {
     assert.ok(Array.isArray(body.models));
   });
 
+  it('reports an unreachable GlassRouter instead of serving a stale catalog', async () => {
+    const gateway = new FakeGateway();
+    gateway.listCatalog = async () => {
+      throw new Error('GlassRouter is offline');
+    };
+    const app = createApp({ database: new FakeDatabase(), gateway, enableLogger: false });
+
+    const response = await app.request('/v1/catalog');
+
+    assert.equal(response.status, 502);
+    assert.equal((await jsonObject(response)).models, undefined);
+  });
+
   it('returns 503 readiness when the database is unavailable', async () => {
     const database = new FakeDatabase();
     database.readyError = new Error('database offline');
