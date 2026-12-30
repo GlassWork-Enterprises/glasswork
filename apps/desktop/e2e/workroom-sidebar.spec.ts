@@ -1285,6 +1285,35 @@ test.describe('Workroom sidebar', () => {
       .toBe(true);
   });
 
+  test('Settings offers to keep working with the window closed only where it can', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const openSettings = () =>
+      page.locator('header').getByRole('button', { name: /^Settings$/ }).click();
+    await openSettings();
+    await expect(page.getByRole('button', { name: 'Third-party licenses' })).toBeVisible();
+    await expect(page.getByTestId('window-settings')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close settings' }).click();
+
+    await mockTauriCommand(page, 'keep_working_supported', () => true);
+    await openSettings();
+    const toggle = page.getByRole('switch', { name: 'Keep working when I close the window' });
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect
+      .poll(async () =>
+        (await getTauriCalls(page)).some(
+          (call) =>
+            call.cmd === 'update_settings' &&
+            (call.args as { settings?: { keepWorkingWhenClosed?: boolean } }).settings
+              ?.keepWorkingWhenClosed === false
+        )
+      )
+      .toBe(true);
+  });
+
   test('Settings opens the bundled third-party license list', async ({ page }) => {
     await page.goto('/');
     await page.locator('header').getByRole('button', { name: /^Settings$/ }).click();

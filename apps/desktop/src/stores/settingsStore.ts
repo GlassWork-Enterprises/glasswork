@@ -88,6 +88,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     surfaceWorkbench: true,
     comms: true,
   },
+  keepWorkingWhenClosed: true,
 };
 
 function keyStatus(state: SettingsState, provider: string, stored: boolean) {

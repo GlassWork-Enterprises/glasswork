@@ -180,6 +180,29 @@ fn alive(pid: u32) -> bool {
 }
 
 #[test]
+#[cfg(unix)]
+fn live_program_without_identity_is_stopped() {
+    let fixture = Fixture::new();
+    let mut pid = 0;
+    let result = fixture.manager.start_with_identity(
+        StartProgram {
+            thread_id: "thread".into(),
+            label: "sleep".into(),
+            run: None,
+            command: host_command("sleep 30", None, true),
+            folder: None,
+        },
+        |child| {
+            pid = child;
+            None
+        },
+    );
+    assert!(result.is_err());
+    assert!(!alive(pid));
+    assert!(fixture.manager.list("thread").is_empty());
+}
+
+#[test]
 fn a_server_answers_until_it_is_stopped_and_its_child_goes_with_it() {
     let fixture = Fixture::new();
     let server = fixture.server("thread", None);
@@ -231,7 +254,9 @@ fn deleting_a_thread_ends_its_programs_and_no_other_threads() {
 fn quitting_ends_everything_and_lets_nothing_start() {
     let fixture = Fixture::new();
     let servers = [fixture.server("one", None), fixture.server("two", None)];
+    assert_eq!(fixture.manager.running_count(), 2);
     fixture.manager.shutdown();
+    assert_eq!(fixture.manager.running_count(), 0);
     for server in servers {
         server.assert_gone();
     }

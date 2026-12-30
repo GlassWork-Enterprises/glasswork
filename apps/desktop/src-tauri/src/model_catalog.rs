@@ -127,6 +127,8 @@ pub struct StrictPricing {
     /// UTC `YYYY-MM-DD`; the start is inclusive, the end exclusive.
     pub verified_from: String,
     pub verified_until: String,
+    /// None verifies a flat tariff. Tiered prices must independently agree.
+    pub long_context: Option<LongContextPricing>,
     /// The price holds only while the request opts out of cache writes.
     pub explicit_cache_only: bool,
 }

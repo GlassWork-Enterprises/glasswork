@@ -162,6 +162,32 @@ fn ci_and_release_pin_the_same_rust_toolchains() {
             "a version, not a channel: {versions:?}"
         );
     }
+    // SDK, evaluation and benchmark jobs should reproduce the same toolchains.
+    for entry in fs::read_dir(crate_root().join("../../../.github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        if !matches!(
+            path.extension().and_then(|ext| ext.to_str()),
+            Some("yml" | "yaml")
+        ) {
+            continue;
+        }
+        let source = fs::read_to_string(&path).unwrap();
+        for (job, body) in workflow_jobs(&source) {
+            let expected = if body.contains("cargo clippy") {
+                &lint
+            } else {
+                &build
+            };
+            for found in action.captures_iter(&body) {
+                assert!(
+                    expected.contains(&found[1]),
+                    "{} {job} uses Rust {}",
+                    path.display(),
+                    &found[1]
+                );
+            }
+        }
+    }
     // A pinned version comes without the rustfmt and Clippy the runner's own
     // stable has. The host tests format generated Rust.
     for (source, job, components) in [
@@ -357,6 +383,18 @@ fn workflows_run_the_gates_nothing_else_does() {
     assert!(
         read("tests/roundtrip_goldens.rs").contains("std::env::var_os(\"CI\").is_none()"),
         "the goldens no longer fail under CI when openpyxl is missing"
+    );
+
+    let provider_gate = "Critical scripted provider faults";
+    let ci_tests = steps("ci.yml", "cargo-test");
+    let faults = workflow_step(&ci_tests, provider_gate);
+    assert!(faults.contains(
+        "xvfb-run -a dbus-run-session -- python3 evals/doc-tasks/desktop_faults.py --critical"
+    ));
+    assert!(faults.contains("unittest test_desktop_faults"));
+    assert_eq!(
+        faults,
+        workflow_step(&steps("release.yml", "preflight-rust-tests"), provider_gate)
     );
 
     let release_tests = steps("release.yml", "preflight-rust-tests");
@@ -1287,6 +1325,18 @@ fn release_publishes_only_a_verified_mac_draft() {
         release.matches(undraft).count(),
         1,
         "publish-release must be the only step that publishes"
+    );
+    // The updater endpoint follows GitHub's latest release, which is never a
+    // pre-release: published as one, a beta would reach no installed app.
+    let config: serde_json::Value = serde_json::from_str(&read("tauri.conf.json")).unwrap();
+    assert_eq!(
+        config["plugins"]["updater"]["endpoints"],
+        serde_json::json!(["https://github.com/GlassWork-Enterprises/glasswork/releases/latest/download/latest.json"])
+    );
+    assert!(
+        workflow_step(&publish, "Publish the verified draft")
+            .contains("--prerelease=false --latest --draft=false"),
+        "publish-release must make the release the one the updater endpoint serves"
     );
 
     let doc = read("../../../docs/release/signing-setup.md");
@@ -4188,6 +4238,126 @@ fn programs_end_with_the_app_the_thread_and_the_run() {
     );
 }
 
+/// The page opens the waiting thread on the event the host sends when the
+/// hidden window comes back; a renamed one would be heard by nobody.
+#[test]
+fn the_waiting_session_event_agrees_across_the_boundary() {
+    let event = "WAITING_SESSION_EVENT: &str = \"keep-working:waiting-session\";";
+    assert!(read("src/keep_working.rs").contains(event));
+    let page = read("../src/lib/waitingThread.ts");
+    assert!(page.contains("WAITING_SESSION_EVENT = 'keep-working:waiting-session';"));
+    assert!(page.contains("tauriListen<{ sessionId: string }>(WAITING_SESSION_EVENT"));
+}
+
+/// LIVE RUNS LOCK: the page draws its lanes and approval cards from the
+/// engine's record after a reload. A field only one side names would be a
+/// card that lacks its reason, or a lane nobody can place.
+#[test]
+fn the_live_run_record_agrees_across_the_boundary() {
+    let record = read("src/agent/live_runs.rs");
+    let page = read("../src/lib/ipc/liveRuns.ts");
+    for name in ["PendingApproval", "LiveRun", "LiveRunsSnapshot"] {
+        let rust: BTreeSet<String> = struct_fields(&record, name)
+            .iter()
+            .map(|field| camel_case(field))
+            .collect();
+        let typescript: BTreeSet<String> = ts_interface_fields(&page, name).into_iter().collect();
+        assert!(!rust.is_empty());
+        assert_eq!(rust, typescript, "{name} fields differ");
+    }
+
+    // The union on the line of `declared` holds exactly `values`.
+    let quoted = regex::Regex::new(r"'([a-z_]+)'").unwrap();
+    let union = |declared: &str| -> BTreeSet<String> {
+        let line = page
+            .lines()
+            .find(|line| line.trim_start().starts_with(declared))
+            .unwrap_or_else(|| panic!("liveRuns.ts declares `{declared}`"));
+        quoted
+            .captures_iter(line)
+            .map(|found| found[1].to_string())
+            .collect()
+    };
+    let variants = |source: &str, name: &str| -> BTreeSet<String> {
+        source
+            .split(&format!("pub enum {name} {{\n"))
+            .nth(1)
+            .and_then(|body| body.split("\n}").next())
+            .unwrap_or_else(|| panic!("{name} must exist"))
+            .lines()
+            .map(|line| snake_case(line.trim().trim_end_matches(',')))
+            .collect()
+    };
+    assert_eq!(
+        union("export type LiveRunState ="),
+        variants(&record, "LiveRunState")
+    );
+    assert_eq!(
+        union("category:"),
+        variants(&read("src/agent/types.rs"), "ToolCategory")
+    );
+    // Every (surface, mode) pair `LiveRun::starting` gives.
+    let pair = regex::Regex::new(r#"\("([a-z]+)", "([a-z_]+)"\)"#).unwrap();
+    let starting = record
+        .split("pub fn starting(")
+        .nth(1)
+        .and_then(|body| body.split("\n        Self {").next())
+        .expect("LiveRun::starting names each profile's surface and mode");
+    let (surfaces, modes): (BTreeSet<String>, BTreeSet<String>) = pair
+        .captures_iter(starting)
+        .map(|found| (found[1].to_string(), found[2].to_string()))
+        .unzip();
+    assert_eq!(union("surface:"), surfaces);
+    assert_eq!(union("mode:"), modes);
+
+    // The event that raises a card sends the record's own card.
+    assert!(read("src/agent/tauri_approval.rs")
+        .contains("#[serde(flatten)]\n    card: PendingApproval,"));
+    assert!(read("../src/stores/agent/events.ts")
+        .contains("tauriListen<PendingApproval & { sessionId: string }>("));
+    let changed = "tauriListen<{ number: number }>('agent:live_runs_changed'";
+    assert!(read("../src/lib/services/liveRuns.ts").contains(changed));
+    assert!(read("src/app_runtime.rs").contains(r#"json!({ "number": number })"#));
+}
+
+/// A tool's input can hold secrets, so the record of live runs keeps it in
+/// memory alone: no log, no file, no database, and no `Debug` through which a
+/// log line elsewhere could print it.
+#[test]
+fn the_live_run_record_never_writes_a_tools_input() {
+    let record = production_source::production_source(
+        &read("src/agent/live_runs.rs"),
+        "src/agent/live_runs.rs",
+    );
+    for writer in [
+        "tracing",
+        "println!",
+        "std::fs",
+        "crate::storage",
+        "crate::conversation",
+    ] {
+        assert!(
+            !record.contains(writer),
+            "live_runs.rs must not use {writer}"
+        );
+    }
+    let event = read("src/agent/tauri_approval.rs");
+    for (source, name) in [
+        (record.as_str(), "pub struct PendingApproval"),
+        (record.as_str(), "pub struct LiveRun "),
+        (record.as_str(), "pub struct LiveRunsSnapshot"),
+        (event.as_str(), "struct ApprovalNeededPayload"),
+    ] {
+        let before = source
+            .split(name)
+            .next()
+            .filter(|before| before.len() < source.len())
+            .unwrap_or_else(|| panic!("{name} must exist"));
+        let derives = before.rsplit("#[derive(").next().unwrap();
+        assert!(!derives.contains("Debug"), "{name} must not derive Debug");
+    }
+}
+
 /// EXIT LOCK: a failed shell command's run row says how it ended only when
 /// `COMMAND_EXIT_PATTERN` in `runEventPresentation.ts` matches what
 /// `failed_command_ending` in `shell_tools.rs` writes; otherwise the row falls
@@ -5570,4 +5740,19 @@ fn shipped_code_names_no_catalog_model() {
          through model_catalog.rs or glassrouterCatalog.ts:\n{}",
         found.join("\n")
     );
+}
+
+/// The evaluator uses shared setup without installing the deep-link plugin.
+/// Looking up missing plugin state panics on Linux and Windows. Installing it
+/// in the evaluator could redirect the user's glasswork:// URLs.
+#[test]
+fn only_the_desktop_app_registers_deep_links() {
+    let desktop = read("src/lib.rs");
+    assert!(desktop.contains(".plugin(tauri_plugin_deep_link::init())"));
+    assert!(desktop.contains(".deep_link().register_all()"));
+    for path in ["src/app_runtime.rs", "src/desktop_eval.rs"] {
+        let source = read(path);
+        assert!(!source.contains(".deep_link()"), "{path}");
+        assert!(!source.contains("tauri_plugin_deep_link::init()"), "{path}");
+    }
 }

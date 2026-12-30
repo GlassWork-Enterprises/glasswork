@@ -15,7 +15,7 @@ export function reportSpreadsheetWarmFailure(error: unknown): void {
 }
 
 
-/** Tauri event emitted once per apply/undo/redo batch (spreadsheet/mod.rs). */
+/** Tauri event emitted once per apply/undo/redo batch (glass_sheet/events.rs). */
 export { SPREADSHEET_CELLS_UPDATED_EVENT };
 
 /** Per-fetch window size. Must stay within the backend clamp (512x128). */

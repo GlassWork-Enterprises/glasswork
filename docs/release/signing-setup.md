@@ -100,7 +100,11 @@ the job output and notice. A failed Mac build blocks publication. Then
    then checks all downloaded asset SHA-256 values against the exact Mac
    job output. A same-name replacement, even a different archive validly
    signed by the same updater key, cannot pass this check;
-4. renames the draft `GlassWork v<version>` and publishes it.
+4. renames the draft `GlassWork v<version>` and publishes it as the
+   repository's **latest** release, betas included. Installed apps ask
+   `releases/latest/download/latest.json`, and GitHub never counts a
+   pre-release as latest. So approving this job starts installing the
+   version on every copy that checks for updates, v0.0.1-beta.2 included.
 
 Both manifest and exact-byte checks matter because tauri-action never
 replaces a macOS entry the draft's `latest.json` already holds, while it
@@ -185,7 +189,8 @@ another actor concurrently changing a draft.
 Update the draft **body only**, with the matching version's text from
 `docs/release/release-notes.md` at the exact tag commit (not an older draft
 or uncommitted working copy). Keep the draft and prerelease settings and
-the UNVERIFIED title; save the draft, do not press Publish. Read back the
+the UNVERIFIED title (`publish-release` changes all three); save the draft,
+do not press Publish. Read back the
 notes and confirm they describe the tested build. Then approve
 `publish-release` in Actions. GitHub fails a job not approved within 30 days
 ([GitHub: Controlling deployments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments)).

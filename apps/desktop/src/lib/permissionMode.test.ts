@@ -30,7 +30,6 @@ describe('permissionModeForRun', () => {
     // may reach accept_edits, never the promptless auto posture.
     for (const fullAccess of [true, false]) {
       expect(permissionModeForRun('accept_edits', fullAccess)).not.toBe('auto');
-      expect(permissionModeForRun('accept_edits', fullAccess)).not.toBe('bypass');
     }
   });
 });

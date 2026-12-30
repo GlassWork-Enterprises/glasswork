@@ -49,6 +49,7 @@ pub mod gr_book_tools;
 pub mod grounding;
 pub mod history_repair;
 pub mod hooks;
+pub(crate) mod live_runs;
 pub mod model_registry;
 mod numeric_cell_claim;
 #[cfg(test)]

@@ -23,6 +23,8 @@ import { needsFirstRun } from './lib/firstRun';
 import { runSmokeIpcChainIfRequested } from './lib/smokeIpc';
 import { showLastSessionCrashNotice } from './lib/crashReports';
 import { showLeftOverProgramsNotice } from './lib/leftOverPrograms';
+import { initWaitingThreadListener } from './lib/waitingThread';
+import { initLiveRuns } from '@/lib/services/liveRuns';
 
 function AppContent() {
   const { initialized, initialize } = useNavigationStore();
@@ -70,7 +72,10 @@ function AppContent() {
 
   useEffect(() => initGeneralChatRunListeners(), []);
   useEffect(() => initWorkbenchRunListeners(), []);
+  useEffect(() => initWaitingThreadListener(), []);
   useWorkroomAgentLifecycle();
+  // After every listener above: they carry and finish what this restores.
+  useEffect(() => initLiveRuns(), []);
 
   // Packaged-smoke real-IPC round-trip; a no-op unless CI launched the
   // app with GLASSWORK_SMOKE_IPC=1 (scripts/windows-package-smoke.ps1).

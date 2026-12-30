@@ -1,5 +1,6 @@
 import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
+import { api } from '@/lib/tauri';
 
 /**
  * Background auto-updater.
@@ -7,22 +8,24 @@ import { check } from '@tauri-apps/plugin-updater';
  * On launch — and every four hours after — the app asks the GitHub
  * releases feed for a newer build. When one exists it downloads and
  * installs in the background with no user action, so a user who quits
- * and reopens the app comes back on the new version. The only UI is a
- * relaunch affordance the title bar shows once the install finishes.
+ * and reopens the app comes back on the new version. The title bar shows
+ * an Update button once the install finishes, and Settings shows the
+ * outcome of the last check beside the version, with a manual check.
  *
  * Failures (offline, dev builds without update artifacts, signature
- * mismatch) are silent no-ops: state returns to idle and the next
- * interval retries. Outside the Tauri shell (browser dev, Playwright)
- * the plugin is never called.
+ * mismatch) never interrupt: Settings says the check failed and
+ * the next interval retries. Outside the Tauri shell (browser dev) the
+ * plugin is never called.
  */
 
 export const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
-export type AppUpdateState = 'idle' | 'downloading' | 'ready';
+/** `current` and `failed` are the outcomes of the last check; both may check again. */
+export type AppUpdateState = 'idle' | 'checking' | 'current' | 'failed' | 'downloading' | 'ready';
 
 let state: AppUpdateState = 'idle';
+let updateVersion: string | null = null;
 let lastCheckedAt: string | null = null;
-let checkInFlight = false;
 const listeners = new Set<() => void>();
 
 function isTauriShell(): boolean {
@@ -37,6 +40,11 @@ function setState(next: AppUpdateState) {
 
 export function getAppUpdateState(): AppUpdateState {
   return state;
+}
+
+/** The version being downloaded, or installed and waiting for a relaunch. */
+export function getAppUpdateVersion(): string | null {
+  return updateVersion;
 }
 
 /** Subscribe to state changes. Compatible with useSyncExternalStore. */
@@ -63,22 +71,26 @@ export function shouldCheckForUpdates(
  * immediately. Resolves to the state after the attempt.
  */
 export async function runAppUpdateCheck(): Promise<AppUpdateState> {
-  if (!isTauriShell() || checkInFlight || state !== 'idle') return state;
-  checkInFlight = true;
+  if (!isTauriShell() || state === 'checking' || state === 'downloading' || state === 'ready') {
+    return state;
+  }
+  setState('checking');
   lastCheckedAt = new Date().toISOString();
   try {
     const update = await check({ timeout: 30_000 });
     if (update) {
+      updateVersion = update.version;
       setState('downloading');
       await update.downloadAndInstall();
       setState('ready');
+    } else {
+      setState('current');
     }
   } catch {
-    // Offline, unsigned dev build, endpoint hiccup: stay quiet and let
-    // the next interval retry.
-    setState('idle');
-  } finally {
-    checkInFlight = false;
+    // Offline, unsigned dev build, endpoint hiccup: Settings shows it and
+    // the next interval retries.
+    updateVersion = null;
+    setState('failed');
   }
   return state;
 }
@@ -95,6 +107,9 @@ export function startAppUpdateChecks(nowMs = Date.now()): () => void {
   return () => clearInterval(timer);
 }
 
+/** Relaunch, once the user agrees when that stops work. */
 export async function relaunchToApplyUpdate(): Promise<void> {
+  // An update must never get stuck behind a question that cannot be asked.
+  if (!(await api.keepWorkingMayRestart().catch(() => true))) return;
   await relaunch();
 }

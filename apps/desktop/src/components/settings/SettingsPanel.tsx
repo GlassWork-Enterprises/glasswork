@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { Search, MessageSquarePlus, Check, HardDrive, Key, X, Cable, LogOut, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -10,6 +11,7 @@ import { confirmAction } from '@/lib/confirmAction';
 import { api, apiKeyProviders, loadProviderInfo, PROVIDER_INFO, type ProviderInfo } from '@/lib/tauri';
 import { showSuccess, showError } from '@/lib/toast';
 import { AccountSettings } from './AccountSettings';
+import { AppUpdateStatus } from './AppUpdateStatus';
 import { FeedbackSettings } from './FeedbackSettings';
 import { ConnectorsSettings } from './ConnectorsSettings';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
@@ -20,7 +22,7 @@ interface SettingsPanelProps {
 }
 
 const sections = [
-  { id: 'account', label: 'General', icon: SlidersHorizontal, keywords: 'about glasswork version third-party licenses' },
+  { id: 'account', label: 'General', icon: SlidersHorizontal, keywords: 'about glasswork version updates third-party licenses keep working close window' },
   { id: 'connectors', label: 'Connectors', icon: Cable, keywords: 'add disconnect mcp server tools services' },
   { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus, keywords: 'send feedback report a bug request a change crash reports github' },
   { id: 'models', label: 'Models', icon: Key, keywords: 'provider api keys keychain' },
@@ -98,6 +100,47 @@ function StorageSettings() {
           {compacting && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
           Compact database
         </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The switch that lets work go on with the window closed. Shown only where
+ *  that works: macOS 14.6 and later. */
+function WindowSettings({
+  checked,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const [supported, setSupported] = useState(false);
+  useEffect(() => {
+    api
+      .keepWorkingSupported()
+      .then(setSupported)
+      .catch(() => setSupported(false));
+  }, []);
+  if (!supported) return null;
+  return (
+    <div className="mt-6 space-y-3" data-testid="window-settings">
+      <SectionHeader title="Window" />
+      <div className="flex items-center justify-between gap-4 rounded-md border border-border px-3 py-2 text-sm">
+        <div>
+          <div>Keep working when I close the window</div>
+          <div className="text-xs text-muted-foreground">
+            While an agent or a program runs, closing hides the window. Click the Dock icon to
+            open it again.
+          </div>
+        </div>
+        <Switch
+          aria-label="Keep working when I close the window"
+          disabled={disabled}
+          checked={checked}
+          onCheckedChange={onChange}
+        />
       </div>
     </div>
   );
@@ -313,6 +356,9 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
         <TabsContent value="account" className="mt-0 h-full overflow-y-auto p-1">
           {PRODUCT_AVAILABILITY.cloudAccountUi && <AccountSettings />}
           <SectionHeader title="About GlassWork" description={`GlassWork v${appVersion}`} />
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-foreground-secondary">
+            <AppUpdateStatus />
+          </div>
           <p className="mt-6 text-xs text-foreground-secondary">
             View the license terms for libraries included in GlassWork.{' '}
             <button
@@ -325,6 +371,16 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
               Third-party licenses
             </button>
           </p>
+          <WindowSettings
+            checked={settings.keepWorkingWhenClosed ?? true}
+            disabled={saving}
+            onChange={(keepWorkingWhenClosed) => {
+              setSaving(true);
+              void useSettingsStore.getState().updateSettings({ ...settings, keepWorkingWhenClosed })
+                .catch((error) => showError(error, 'Could not save window settings', { force: true }))
+                .finally(() => setSaving(false));
+            }}
+          />
         </TabsContent>
         <TabsContent value="connectors" className="mt-0 h-full overflow-y-auto p-1">
           <ConnectorsSettings />

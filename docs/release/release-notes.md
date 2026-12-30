@@ -49,6 +49,16 @@ release.
   program such as a preview server. The thread shows its output and offers
   a Stop action. When GlassWork opens after an unexpected exit, it names
   recovered programs still running and lets you choose whether to stop them.
+- **Work goes on when you close the window (macOS 14.6 and later).** While an
+  agent run or a program is going, closing the window hides it, after asking
+  the first time. The Dock icon shows how many runs wait for your approval,
+  a dot while work goes on and a tick when it is done; click it to open the
+  window. An approval waits until you are back, and is never given for you.
+  Cmd+Q now asks before it stops work. The Mac does not go to sleep on its
+  own while a run works. Turn it off in Settings > General.
+- **A reload no longer loses a run.** When the window reloads, or opens late,
+  the runs that are going show again with their activity so far, and so does
+  an approval that waits. You can answer it, and the first answer counts.
 - **Terminal output and history.** The updated terminal renderer and
   bounded flow control keep output responsive without dropping bytes when
   the renderer falls behind.
@@ -68,8 +78,12 @@ release.
   and keep a drafted answer if a follow-up returns nothing.
 - Three published `serde_json` security advisories are addressed by the
   dependency update to 1.0.157.
-- **Install and update by hand.** Download the signed Mac DMG and replace
-  the app in Applications. This is a Mac beta; Intel and Ventura runtime
+- **An Update button when a new version is ready.** GlassWork downloads new
+  versions in the background, then shows **Update** in the title bar; click it
+  to relaunch into the new one. **Settings** shows whether you are up to date
+  and can check now.
+- **Mac beta.** To install it by hand, download the signed DMG and replace the
+  app in Applications. Intel and Ventura runtime
   acceptance remains outstanding, and Windows and Linux will follow later.
 
 ## v0.0.1-beta.2 — December 21, 2026

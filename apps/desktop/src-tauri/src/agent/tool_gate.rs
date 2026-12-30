@@ -73,7 +73,7 @@ impl AdmittedCall {
 /// saves again and the user is asked about the new name. A judged path that
 /// needs approval publishes: execute carries no consent receipt, and that
 /// approval was already answered upstream. DontAsk turns NeedsApproval into
-/// a denial, as the gate does; Auto and Bypass never ask. A call that
+/// a denial, as the gate does; Auto never asks. A call that
 /// declared no write path cannot tell its default name from a fallback, so
 /// only a denial refuses it.
 pub struct PublicationRefusalCheck {
@@ -624,25 +624,18 @@ impl ToolGate {
             );
         }
 
-        // Before bash allow rules and in every mode, Bypass included: the
-        // same hard boundary a file tool's sandbox denial is.
+        // Before bash allow rules and in every mode: the same hard
+        // boundary a file tool's sandbox denial is.
         if let Some(reason) = self.command_text_denial(intent) {
             return ToolGateDecision::Denied(reason);
         }
 
-        // A user's bash deny rule is a hard denial in every mode, Bypass
-        // included: it refuses the command before any mode can skip or
-        // promote the junctures below.
+        // A user's bash deny rule is a hard denial in every mode: it
+        // refuses the command before any mode can skip or promote the
+        // junctures below.
         let shell = self.shell_decision(intent);
         if let Some((BashDecision::Denied, reason)) = &shell {
             return ToolGateDecision::Denied(reason.clone());
-        }
-
-        if matches!(mode, PermissionMode::Bypass) {
-            return match self.sandbox_decision(intent) {
-                Some((AccessDecision::Denied, reason)) => ToolGateDecision::Denied(reason),
-                _ => ToolGateDecision::Allowed,
-            };
         }
 
         // Bounded-tool Auto promotion (raw execution is narrowed by decision):
@@ -716,8 +709,8 @@ impl ToolGate {
             match decision {
                 AccessDecision::Allowed => {}
                 AccessDecision::Denied => return ToolGateDecision::Denied(reason),
-                // Auto keeps bypass's promptless file access; the hard
-                // denials above still hold, and spreadsheet-model paths
+                // Auto keeps promptless file access; the hard denials
+                // above still hold, and spreadsheet-model paths
                 // are separately guarded by the run-scope binding below.
                 // AcceptEdits is absent on purpose: NeedsApproval here
                 // means the target sits OUTSIDE the run's workspace, which
@@ -777,8 +770,10 @@ impl ToolGate {
             // and the text that asked for it may come from a document the
             // agent read. Raw execution asks for the same reason. An explicit
             // trust policy that allows connector_call still holds.
-            let connector_write =
-                tool_name == "connector_call" && !matches!(intent.category, ToolCategory::Read);
+            // Older recorded calls predate typed connector intent.
+            let connector_write = matches!(intent.resource, ToolResourceIntent::ConnectorWrite)
+                || (tool_name == "connector_call"
+                    && !matches!(intent.category, ToolCategory::Read));
             let promoted = exact_call_approved || ((auto || accept_edits) && !connector_write);
             let trust_allows = matches!(trust_decision, TrustDecision::Allowed)
                 || (promoted && matches!(trust_decision, TrustDecision::NeedsApproval))
@@ -1501,46 +1496,6 @@ mod tests {
         }
     }
 
-    /// Legacy Bypass allows everything — including a foreign-workbook edit
-    /// the Auto scope guard would demote — except the hard denials: sandbox
-    /// denials and bash deny rules (`a_deny_rule_refuses_under_bypass`).
-    #[test]
-    fn bypass_skips_the_scope_guard_but_keeps_sandbox_denials() {
-        let trust = Arc::new(Mutex::new(TrustManager::new()));
-        let sandbox = Arc::new(Mutex::new(FileSandbox::new()));
-        let bypass_gate = ToolGate::for_test(
-            AgentConfig {
-                permission_mode: Some(PermissionMode::Bypass),
-                spreadsheet_model_scope: Some("sheet_model_a".to_string()),
-                ..AgentConfig::default()
-            },
-            "test-session".to_string(),
-            Vec::new(),
-            Some(trust),
-            Some(sandbox),
-        );
-        let tool = |name: &'static str, category: ToolCategory| TestTool { name, category };
-
-        // The same input the Auto test demotes stays Allowed under Bypass.
-        let foreign_edit = bypass_gate.decision(
-            &tool("spreadsheet_edit", ToolCategory::Write),
-            &serde_json::json!({ "target": "sheet_model_b", "operations": [] }),
-            ToolCategory::Write,
-        );
-        assert!(matches!(foreign_edit, ToolGateDecision::Allowed));
-
-        // Sandbox hard denials survive even Bypass.
-        if let Some(home) = dirs::home_dir() {
-            let blocked = home.join(".ssh/creds.docx");
-            let denied = bypass_gate.decision(
-                &tool("docx_edit", ToolCategory::Write),
-                &serde_json::json!({ "path": blocked.to_string_lossy(), "replacements": [] }),
-                ToolCategory::Write,
-            );
-            assert!(matches!(denied, ToolGateDecision::Denied(_)));
-        }
-    }
-
     /// Auto mode with a real sandbox: a write outside the allowlist is
     /// promoted past the sandbox prompt but must FALL THROUGH to the
     /// scope guard, not return Allowed — a spreadsheet_edit on a path
@@ -1766,19 +1721,18 @@ mod tests {
 
         // A connector call that may send or change something asks; one the
         // tool declares read-only runs.
-        let connector = |category: ToolCategory| {
-            auto_gate(None, Vec::new()).decision(
-                &tool("connector_call", category),
-                &serde_json::json!({ "server": "gmail", "tool": "send" }),
-                category,
-            )
+        let tool_impl = crate::agent::connector_tool::ConnectorCallTool::new(Arc::new(
+            crate::mcp::ConnectorManager::connected_for_test("gmail", vec![]),
+        ));
+        let connector = |input: serde_json::Value| {
+            auto_gate(None, Vec::new()).decision(&tool_impl, &input, &tool_impl.intent(&input))
         };
         assert!(matches!(
-            connector(ToolCategory::Write),
+            connector(serde_json::json!({"server": "gmail", "tool": "send"})),
             ToolGateDecision::NeedsApproval(reason) if reason.contains("connector")
         ));
         assert!(matches!(
-            connector(ToolCategory::Read),
+            connector(serde_json::json!({"action": "status"})),
             ToolGateDecision::Allowed
         ));
 
@@ -1887,7 +1841,7 @@ mod tests {
         );
 
         // Every promoted call above went through trust.evaluate, so the
-        // audit trail — dead under bypass — is live again in auto.
+        // audit trail is live in auto.
         assert!(
             !trust.lock().get_audit_log().is_empty(),
             "auto mode must write the trust audit log"
@@ -2642,7 +2596,6 @@ mod tests {
             PermissionMode::Default,
             PermissionMode::AcceptEdits,
             PermissionMode::Auto,
-            PermissionMode::Bypass,
             PermissionMode::DontAsk,
             PermissionMode::Plan,
         ] {
@@ -2807,7 +2760,7 @@ mod tests {
 
     /// A hard denial on any declared path wins, whatever order the tool
     /// declared its paths in: an earlier path that only needs approval
-    /// used to hide a later blocked one, which Bypass then allowed.
+    /// must not hide a later blocked one.
     #[test]
     fn a_blocked_path_is_denied_even_after_a_path_that_needs_approval() {
         let Some(home) = dirs::home_dir() else {
@@ -2828,7 +2781,7 @@ mod tests {
             name: "exporter",
             category: ToolCategory::Write,
         };
-        for mode in [PermissionMode::Default, PermissionMode::Bypass] {
+        for mode in [PermissionMode::Default, PermissionMode::Auto] {
             let gate = ToolGate::for_test(
                 AgentConfig {
                     permission_mode: Some(mode),
@@ -2851,11 +2804,10 @@ mod tests {
         }
     }
 
-    /// A user deny rule is a hard denial in every mode, Bypass included, as
-    /// sandbox denials are. Bypass used to return before the bash juncture,
-    /// so it ran a command a deny rule names.
+    /// A user deny rule is a hard denial in every mode, as sandbox
+    /// denials are.
     #[test]
-    fn a_deny_rule_refuses_under_bypass() {
+    fn a_deny_rule_refuses_in_every_mode() {
         let deny_curl = vec![BashRule {
             pattern: "curl *".to_string(),
             decision: BashDecision::Denied,
@@ -2918,11 +2870,7 @@ mod tests {
             name: "inspect",
             category: ToolCategory::Read,
         };
-        for mode in [
-            PermissionMode::Auto,
-            PermissionMode::DontAsk,
-            PermissionMode::Bypass,
-        ] {
+        for mode in [PermissionMode::Auto, PermissionMode::DontAsk] {
             let gate = ToolGate::for_test(
                 AgentConfig {
                     permission_mode: Some(mode),
@@ -3795,11 +3743,10 @@ mod tests {
     }
 
     /// Every mode in which shell and python may run (Plan refuses both).
-    const EVERY_EXECUTING_MODE: [PermissionMode; 5] = [
+    const EVERY_EXECUTING_MODE: [PermissionMode; 4] = [
         PermissionMode::Default,
         PermissionMode::AcceptEdits,
         PermissionMode::Auto,
-        PermissionMode::Bypass,
         PermissionMode::DontAsk,
     ];
 
@@ -4075,8 +4022,8 @@ mod tests {
     }
 
     /// TOOL-02 (owner decision 2026-10-16): sends ask first where a bash
-    /// rule's NeedsApproval asks — Default and AcceptEdits ask, Auto and
-    /// Bypass run, dont_ask refuses — for Python mail in the python tool as
+    /// rule's NeedsApproval asks — Default, AcceptEdits and Auto ask,
+    /// dont_ask refuses — for Python mail in the python tool as
     /// in the shell, and for curl uploads and gh api writes.
     #[test]
     fn sends_ask_first_in_the_shell_and_the_python_tool() {
@@ -4106,8 +4053,7 @@ mod tests {
                 let expected = match mode {
                     PermissionMode::Default
                     | PermissionMode::AcceptEdits
-                    | PermissionMode::Auto
-                    | PermissionMode::Bypass => {
+                    | PermissionMode::Auto => {
                         matches!(decision, ToolGateDecision::NeedsApproval(_))
                     }
                     PermissionMode::DontAsk => matches!(decision, ToolGateDecision::Denied(_)),
@@ -4257,7 +4203,6 @@ mod tests {
             PermissionMode::Default,
             PermissionMode::AcceptEdits,
             PermissionMode::Auto,
-            PermissionMode::Bypass,
             PermissionMode::DontAsk,
             PermissionMode::Plan,
         ] {
@@ -4316,7 +4261,6 @@ mod tests {
             PermissionMode::Default,
             PermissionMode::AcceptEdits,
             PermissionMode::Auto,
-            PermissionMode::Bypass,
             PermissionMode::DontAsk,
             PermissionMode::Plan,
         ] {

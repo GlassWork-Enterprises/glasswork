@@ -46,6 +46,7 @@ export function createTerminal(options: TerminalOptions = {}): Terminal {
     scrollback: opts.scrollback,
     theme: terminalTheme,
     allowProposedApi: true,
+    screenReaderMode: true,
   });
 
   // Unicode 11 widths before any output: emoji take two columns, as CLI programs count them.

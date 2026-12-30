@@ -70,9 +70,7 @@ pub struct AgentConfig {
     #[serde(default)]
     pub max_tool_calls: Option<u32>,
     pub tools: Vec<String>,
-    /// Legacy `permissionLevel` payloads deserialize directly into the
-    /// typed mode. `full_access` is an alias for `Bypass`.
-    #[serde(default, alias = "permissionLevel", alias = "permission_level")]
+    #[serde(default)]
     pub permission_mode: Option<PermissionMode>,
     #[serde(default)]
     pub working_directory: Option<String>,
@@ -204,7 +202,7 @@ impl Default for AgentConfig {
 impl AgentConfig {
     /// The permission mode the gate, the manifest and the prompt all read,
     /// defaulting to `Default` when unset. A Code run never runs
-    /// promptless: `Auto` and `Bypass` narrow to `AcceptEdits` whatever the
+    /// promptless: `Auto` narrows to `AcceptEdits` whatever the
     /// caller sent, so deletes and the git commands that discard work keep
     /// asking. `Plan` and `DontAsk` are narrower still and pass through.
     pub fn effective_permission_mode(&self) -> PermissionMode {
@@ -213,7 +211,7 @@ impl AgentConfig {
             return requested;
         }
         match requested {
-            PermissionMode::Auto | PermissionMode::Bypass => PermissionMode::AcceptEdits,
+            PermissionMode::Auto => PermissionMode::AcceptEdits,
             PermissionMode::Default
             | PermissionMode::AcceptEdits
             | PermissionMode::Plan
@@ -233,7 +231,7 @@ impl AgentConfig {
         }
         if matches!(
             self.permission_mode,
-            Some(PermissionMode::Auto | PermissionMode::Bypass | PermissionMode::AcceptEdits)
+            Some(PermissionMode::Auto | PermissionMode::AcceptEdits)
         ) {
             self.permission_mode = None;
         }
@@ -358,7 +356,6 @@ mod tests {
         let code = Some(AgentRunProfile::Code);
         for (requested, expected) in [
             (Auto, AcceptEdits),
-            (Bypass, AcceptEdits),
             (Default, Default),
             (AcceptEdits, AcceptEdits),
             (Plan, Plan),
@@ -367,7 +364,7 @@ mod tests {
             assert_eq!(effective(code, requested), expected, "Code {requested:?}");
         }
         assert_eq!(effective(Some(AgentRunProfile::Workroom), Auto), Auto);
-        assert_eq!(effective(None, Bypass), Bypass);
+        assert_eq!(effective(None, Auto), Auto);
     }
 
     #[test]
@@ -430,11 +427,7 @@ mod tests {
             config.apply_ask_before_acting(ask, full);
             config.effective_permission_mode()
         };
-        for promptless in [
-            PermissionMode::Auto,
-            PermissionMode::Bypass,
-            PermissionMode::AcceptEdits,
-        ] {
+        for promptless in [PermissionMode::Auto, PermissionMode::AcceptEdits] {
             assert_eq!(
                 launched(Some(promptless), true, false),
                 PermissionMode::Default
@@ -449,27 +442,34 @@ mod tests {
     }
 
     #[test]
-    fn legacy_full_access_deserializes_as_bypass() {
-        let json = serde_json::json!({
-            "providerType": "anthropic",
-            "model": "claude-sonnet-4-6",
-            "apiKey": null,
-            "baseUrl": null,
-            "maxIterations": 25,
-            "tools": ["shell"],
-            "permissionLevel": "full_access",
-        });
+    fn legacy_permission_level_payloads_are_ignored_and_fail_closed() {
+        for level in ["full_access", "standard"] {
+            let json = serde_json::json!({
+                "providerType": "anthropic",
+                "model": "claude-sonnet-4-6",
+                "apiKey": null,
+                "baseUrl": null,
+                "maxIterations": 25,
+                "tools": ["shell"],
+                "permissionLevel": level,
+            });
 
-        let config: AgentConfig = serde_json::from_value(json).expect("legacy JSON deserializes");
+            let config: AgentConfig =
+                serde_json::from_value(json).expect("legacy JSON deserializes");
 
-        assert_eq!(config.permission_mode, Some(PermissionMode::Bypass));
-        let serialized = serde_json::to_value(config).expect("config serializes");
-        assert_eq!(serialized["permissionMode"], "bypass");
-        assert!(serialized.get("permissionLevel").is_none());
+            assert_eq!(config.permission_mode, None, "{level}");
+            assert_eq!(
+                config.effective_permission_mode(),
+                PermissionMode::Default,
+                "{level}"
+            );
+            let serialized = serde_json::to_value(config).expect("config serializes");
+            assert!(serialized.get("permissionLevel").is_none(), "{level}");
+        }
     }
 
     #[test]
-    fn legacy_standard_permission_deserializes_as_default() {
+    fn explicit_bypass_permission_mode_is_refused() {
         let json = serde_json::json!({
             "providerType": "anthropic",
             "model": "claude-sonnet-4-6",
@@ -477,12 +477,10 @@ mod tests {
             "baseUrl": null,
             "maxIterations": 25,
             "tools": ["shell"],
-            "permissionLevel": "standard",
+            "permissionMode": "bypass",
         });
 
-        let config: AgentConfig = serde_json::from_value(json).expect("legacy JSON deserializes");
-
-        assert_eq!(config.permission_mode, Some(PermissionMode::Default));
+        assert!(serde_json::from_value::<AgentConfig>(json).is_err());
     }
 
     #[test]

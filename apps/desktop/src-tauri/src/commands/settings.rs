@@ -17,7 +17,9 @@ pub async fn get_settings(app: AppHandle) -> Result<AppSettings, String> {
 pub async fn update_settings(app: AppHandle, settings: AppSettings) -> Result<(), String> {
     storage::settings::save_settings(&app, &settings)
         .await
-        .map_err(|e| format!("Failed to save settings: {}", e))
+        .map_err(|e| format!("Failed to save settings: {}", e))?;
+    crate::keep_working::set_enabled(&app, settings.keep_working_when_closed);
+    Ok(())
 }
 
 /// The credential a call to `provider` authenticates with. A managed

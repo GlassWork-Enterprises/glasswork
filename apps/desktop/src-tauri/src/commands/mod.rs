@@ -19,6 +19,7 @@ pub(crate) mod gr_jobs;
 pub(crate) mod gr_project_documents;
 pub mod headless;
 pub mod image_preview;
+pub mod keep_working;
 pub mod llm;
 pub mod local_models;
 pub mod mcp;

@@ -5,7 +5,7 @@ import { agentAttachmentsFromComposer } from '@/lib/workroom/attachments';
 import type { AgentConfig } from '@/lib/ipc/agent';
 import type { Project, Session } from '@/lib/ipc/core';
 import type { FileChange, RunCopyCleanup } from '@/lib/ipc/git';
-import type { ConversationCitation } from '@/lib/ipc/research';
+import type { ConversationCitation, GrAnalysis } from '@/lib/ipc/research';
 import type { AppSettings } from '@/lib/ipc/settings';
 import { api } from '@/lib/tauri';
 import { useContextUsageStore } from '@/stores/contextUsageStore';
@@ -18,6 +18,7 @@ import { isAgentCompletionHandledExternally } from '@/lib/services/agentCompleti
 import { summarizeAttachment, type Attachment } from '@/lib/workroom/attachments';
 import { buildVisualPlanPrompt, parseProposedPlan } from '@/lib/visualPlan';
 import { parseStudyArtifact } from '@/lib/studyArtifacts';
+import { outputSuggestsUnsupported } from '@/lib/grAnswerGuards';
 import { permissionModeForRun } from '@/lib/permissionMode';
 import { launchForRunMode, type WorkroomRunProfile } from '@/lib/workroom/runModes';
 import {
@@ -664,6 +665,42 @@ function claimTerminalHandling(
   return true;
 }
 
+/** The answer of a Grounded Research run that went on while the page
+ * reloaded. Its own flow (grRunService) finishes every other one and was lost
+ * with the page, so the engine's own citations are recorded here instead. */
+function restoredGroundedAnalysis(
+  lane: WorkroomRunLane | undefined,
+  answer: string,
+  agent: AgentSession | undefined,
+): GrAnalysis | null {
+  if (lane?.runMode !== 'grounded_research') return null;
+  const question = useSurfaceSessionStore
+    .getState()
+    .turns.find((turn) => turn.id === lane.ledgerUserMessageId);
+  return {
+    query: question?.content ?? '',
+    mode: 'ask',
+    answer,
+    citations: agent?.resolvedCitations ?? [],
+    claims: [],
+    contradictions: [],
+    unsupported: outputSuggestsUnsupported(answer),
+  };
+}
+
+/** Record the user's Stop of such a run. The page keeps a Grounded Research
+ * run's ledger; the engine finishes every other stopped run itself. */
+export async function finishStoppedRestoredResearch(lane: WorkroomRunLane): Promise<void> {
+  if (lane.runMode !== 'grounded_research' || !lane.ledgerRunId) return;
+  if (isAgentCompletionHandledExternally(lane.sessionId)) return;
+  await finalizeRun({
+    runId: lane.ledgerRunId,
+    status: 'cancelled',
+    errorCode: 'user_stop',
+    errorMessage: 'Run stopped by user.',
+  });
+}
+
 export async function handleWorkroomAgentDone(
   payload: { sessionId: string; content: string; assistantMessageId?: string | null },
   deps: WorkroomAgentCompletionDeps
@@ -720,15 +757,15 @@ export async function handleWorkroomAgentDone(
   playCompletionChime();
   const visualPlan = lane?.runMode === 'plan' ? parseProposedPlan(responseContent) : null;
   const isVisualPlan = visualPlan !== null;
+  const agent = useAgentStore.getState().sessions[payload.sessionId];
+  const grounded = restoredGroundedAnalysis(lane, responseContent, agent);
   // Exactly one valid glasswork:study fence upgrades the answer to a
   // structured artifact card; anything else stays a plain text turn.
-  const studyArtifact = visualPlan ? null : parseStudyArtifact(responseContent);
+  const studyArtifact = visualPlan || grounded ? null : parseStudyArtifact(responseContent);
   const tabProjectId = session.projectId ?? deps.activeProjectId ?? null;
   let completedTurnId: string | null = null;
   let persistedAssistantMessageId: string | null = null;
-  const runCitationDrafts = runCitationsFromAgentSteps(
-    useAgentStore.getState().sessions[payload.sessionId]?.steps ?? []
-  );
+  const runCitationDrafts = grounded?.citations ?? runCitationsFromAgentSteps(agent?.steps ?? []);
 
   if (responseContent.length > 0 || visualPlan) {
     // Agent-loop completions are already durable. Externally driven runs use
@@ -745,7 +782,13 @@ export async function handleWorkroomAgentDone(
             outputKind: 'study_artifact',
             title: studyArtifact.title,
           }
-        : {};
+        : grounded
+          ? {
+              outputKind: 'grounded_answer',
+              citationCount: grounded.citations.length,
+              analysis: grounded,
+            }
+          : {};
     const finalized = backendMessageId
       ? {
           message: { id: backendMessageId },
@@ -757,7 +800,7 @@ export async function handleWorkroomAgentDone(
             status: 'complete',
             message: { content: responseContent, metadata: messageMetadata },
             citations: runCitationDrafts,
-            citationSourceType: 'web',
+            citationSourceType: grounded ? 'knowledge' : 'web',
           }).catch((error) => {
             console.warn('failed to finalize completed run', error);
             return null;
@@ -780,6 +823,7 @@ export async function handleWorkroomAgentDone(
       threadKey,
       citations: completedCitations,
       anchors: completedAnchors,
+      grAnalysis: grounded ?? undefined,
       result: visualPlan
         ? {
             kind: 'visual_plan',
@@ -796,7 +840,9 @@ export async function handleWorkroomAgentDone(
               artifact: studyArtifact,
               citations: completedCitations,
             }
-          : undefined,
+          : grounded
+            ? { kind: 'gr', projectId: tabProjectId, analysis: grounded }
+            : undefined,
     });
   }
 

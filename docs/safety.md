@@ -15,7 +15,7 @@ Before a tool call runs, GlassWork sorts it into one of three outcomes:
 
 ### Asks first
 
-Every shell command and Python script requires approval for that exact call in Default, AcceptEdits, Auto and Bypass, including reads, builds and tests. DontAsk refuses raw execution; Plan does not expose it. Tool-name grants and command allowlists cannot skip this requirement.
+Every shell command and Python script requires approval for that exact call in Default, AcceptEdits and Auto, including reads, builds and tests. DontAsk refuses raw execution; Plan does not expose it. Tool-name grants and command allowlists cannot skip this requirement.
 
 In Code mode the agent can also start a program that keeps running, such as a preview server. Starting one asks exactly as running a command does, and the card adds "This keeps running until you stop it." Checking or stopping a program does not ask: neither runs a new command, each reaches only programs started in the same thread, and GlassWork refuses either one if the call carries a command.
 
@@ -79,6 +79,18 @@ A program the Code agent starts stays up after the run ends, so you can look at 
 - It stops when you press Stop on its line, stop the run that started it, delete or archive its thread, or quit GlassWork. Everything it started stops with it.
 - GlassWork keeps the last 256 KB of what it printed, in memory only.
 - After a crash on macOS or Linux, the next launch names any program still running and offers to stop it. It recognizes a program by its process id together with its start time, so it never stops another program that was given the same id. On Windows the programs end with GlassWork, even in a crash.
+
+## With the window closed
+
+On macOS 14.6 and later, closing the window while GlassWork works hides it, and the work goes on. Work is a live agent run, a program the Code agent left running, or a terminal with a program in the foreground. GlassWork asks the first time. With no work going on, closing the window quits, as it does on an older macOS, on Windows and on Linux.
+
+- **Nothing is approved for you.** A step that needs approval waits. Its five minutes do not run while the window is hidden, and start again in full when you open it. If you do not answer then, the step is refused.
+- **A card survives its window.** If the window reloads, the run goes on and the same approval card comes back. The first answer to a card counts, a second changes nothing, and a reload never answers one.
+- **The Dock icon shows what goes on**: the number of runs waiting for your approval, a dot while work goes on, or a tick when all of it has ended. Click the icon to open the window, on the thread that waits if there is one.
+- **Cmd+Q asks before it stops work**, and so does the restart that finishes an update. GlassWork cannot hold Quit in the Dock menu, logging out, or shutting down or restarting the Mac: those stop the work without asking, and the next launch marks its runs as failed.
+- **The Mac stays awake while a run works**, with the window open or closed, but not while every run waits for you. Closing the lid still puts it to sleep, and the work stops until it wakes.
+
+Settings > General > Keep working when I close the window turns all of this off.
 
 ## How GlassWork checks
 

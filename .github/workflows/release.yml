@@ -159,8 +159,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
-        with:
-          version: 10.28.1
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
@@ -258,8 +256,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
-        with:
-          version: 10.28.1
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -361,8 +357,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
-        with:
-          version: 10.28.1
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -432,8 +426,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
-        with:
-          version: 10.28.1
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -457,6 +449,9 @@ jobs:
             libappindicator3-dev \
             librsvg2-dev \
             speech-dispatcher \
+            xvfb \
+            xauth \
+            dbus \
             patchelf
 
       - name: Setup Rust
@@ -522,6 +517,20 @@ jobs:
             exit 1
           fi
           cargo test --locked --jobs 2
+
+      - name: Critical scripted provider faults
+        working-directory: apps/desktop/src-tauri
+        env:
+          CARGO_BUILD_JOBS: "1"
+          RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
+          GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+          GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
+        run: |
+          set -euo pipefail
+          (cd evals/doc-tasks && python3 -m unittest test_desktop_faults)
+          cargo build --locked --features eval-runner --bin glasswork-eval
+          xvfb-run -a dbus-run-session -- python3 evals/doc-tasks/desktop_faults.py --critical --jobs 2 \
+            --binary target/debug/glasswork-eval --out "$RUNNER_TEMP/provider-faults.json"
 
       # run.py needs Python 3.11+ (tomllib); ubuntu-22.04 ships 3.10.
       # update-environment: false keeps PKG_CONFIG_PATH and friends as the
@@ -627,8 +636,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
-        with:
-          version: 10.28.1
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@1.99.1
@@ -909,7 +916,10 @@ jobs:
             apps/desktop/src-tauri/tauri.conf.json "$dir/assets/latest.json" "$dir/assets" "$prefix"
           node .github/scripts/verify-release-assets.mjs match "$dir/assets" "$ASSET_DIGESTS"
 
+      # Installed apps ask releases/latest/download/latest.json, and GitHub
+      # never counts a pre-release as latest: a beta published as one would
+      # reach nobody. So publishing also makes this the latest release.
       - name: Publish the verified draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "GlassWork $RELEASE_TAG" --draft=false
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "GlassWork $RELEASE_TAG" --prerelease=false --latest --draft=false

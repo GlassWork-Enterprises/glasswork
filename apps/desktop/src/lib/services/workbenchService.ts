@@ -434,6 +434,19 @@ interface ActiveWorkbenchRun {
 // a fast completion can arrive before its IPC acknowledgement returns.
 const activeWorkbenchRuns = new Map<string, ActiveWorkbenchRun>();
 
+/** The document whose chat runs as `runtimeId`, if it still exists. */
+export async function workbenchSessionForRuntime(
+  runtimeId: string
+): Promise<WorkbenchSession | undefined> {
+  const sessions = await listWorkbenchSessions({});
+  return sessions.find((session) => workbenchRuntimeIdFor(session) === runtimeId);
+}
+
+/** Own a run that was already live when the page loaded. */
+export function trackWorkbenchRun(run: ActiveWorkbenchRun): void {
+  activeWorkbenchRuns.set(run.lane.sessionId, run);
+}
+
 async function finishWorkbenchRun(active: ActiveWorkbenchRun, agent: AgentSession): Promise<void> {
   const { session, threadKey, lane } = active;
   const store = useSurfaceSessionStore.getState();
