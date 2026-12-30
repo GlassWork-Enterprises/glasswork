@@ -1288,6 +1288,18 @@ fn release_publishes_only_a_verified_mac_draft() {
         1,
         "publish-release must be the only step that publishes"
     );
+    // The updater endpoint follows GitHub's latest release, which is never a
+    // pre-release: published as one, a beta would reach no installed app.
+    let config: serde_json::Value = serde_json::from_str(&read("tauri.conf.json")).unwrap();
+    assert_eq!(
+        config["plugins"]["updater"]["endpoints"],
+        serde_json::json!(["https://github.com/GlassWork-Enterprises/glasswork/releases/latest/download/latest.json"])
+    );
+    assert!(
+        workflow_step(&publish, "Publish the verified draft")
+            .contains("--prerelease=false --latest --draft=false"),
+        "publish-release must make the release the one the updater endpoint serves"
+    );
 
     let doc = read("../../../docs/release/signing-setup.md");
     assert!(doc.contains("`publish-release`") && doc.contains("(UNVERIFIED)"));

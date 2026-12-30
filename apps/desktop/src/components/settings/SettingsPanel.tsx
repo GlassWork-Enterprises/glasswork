@@ -11,6 +11,7 @@ import { confirmAction } from '@/lib/confirmAction';
 import { api, apiKeyProviders, loadProviderInfo, PROVIDER_INFO, type ProviderInfo } from '@/lib/tauri';
 import { showSuccess, showError } from '@/lib/toast';
 import { AccountSettings } from './AccountSettings';
+import { AppUpdateStatus } from './AppUpdateStatus';
 import { FeedbackSettings } from './FeedbackSettings';
 import { ConnectorsSettings } from './ConnectorsSettings';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
@@ -21,7 +22,7 @@ interface SettingsPanelProps {
 }
 
 const sections = [
-  { id: 'account', label: 'General', icon: SlidersHorizontal, keywords: 'about glasswork version third-party licenses keep working close window' },
+  { id: 'account', label: 'General', icon: SlidersHorizontal, keywords: 'about glasswork version updates third-party licenses keep working close window' },
   { id: 'connectors', label: 'Connectors', icon: Cable, keywords: 'add disconnect mcp server tools services' },
   { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus, keywords: 'send feedback report a bug request a change crash reports github' },
   { id: 'models', label: 'Models', icon: Key, keywords: 'provider api keys keychain' },
@@ -355,6 +356,9 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
         <TabsContent value="account" className="mt-0 h-full overflow-y-auto p-1">
           {PRODUCT_AVAILABILITY.cloudAccountUi && <AccountSettings />}
           <SectionHeader title="About GlassWork" description={`GlassWork v${appVersion}`} />
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-foreground-secondary">
+            <AppUpdateStatus />
+          </div>
           <p className="mt-6 text-xs text-foreground-secondary">
             View the license terms for libraries included in GlassWork.{' '}
             <button
