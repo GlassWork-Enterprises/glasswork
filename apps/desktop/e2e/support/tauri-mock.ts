@@ -107,7 +107,7 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   has_api_key: ({ provider }) => provider !== 'glasswork_pro' && provider !== 'glasswork_cloud',
   set_api_key: () => null,
   delete_api_key: () => null,
-  // Defaults are commands/llm.rs provider_default_model's: the first-run
+  // Defaults are the bundled catalog's default_model_id: the first-run
   // screen tests and saves exactly this model.
   llm_provider_catalog: () =>
     Object.entries({

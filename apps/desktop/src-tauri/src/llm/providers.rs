@@ -62,7 +62,7 @@ pub fn kimi_config() -> ProviderConfig {
 }
 
 pub fn qwen_config() -> ProviderConfig {
-    // Model ids in the catalog target this US endpoint; some carry `-us`.
+    // The catalog's model ids target this US endpoint.
     provider_config(
         "qwen",
         "Qwen (Alibaba)",
@@ -112,25 +112,14 @@ pub fn glasswork_cloud_config() -> ProviderConfig {
 }
 
 /// The tool-schema dialect for one request. Moonshot's validator rejects raw
-/// `oneOf` whichever route reaches it, so a Kimi model selects the lowering
-/// through a gateway too (OpenRouter `moonshotai/kimi-k3`, GlassRouter
-/// `kimi-k3`). The lowering preserves the schema's meaning, so a host that
-/// serves Kimi without that validator loses nothing.
+/// `oneOf` whichever route reaches it, so the catalog marks each Kimi model
+/// on every provider. The lowering preserves the schema's meaning, so a host
+/// that serves Kimi without that validator loses nothing.
 pub(super) fn tool_schema_format(config: &ProviderConfig, model: &str) -> ToolSchemaFormat {
-    if is_kimi_model(model) {
-        ToolSchemaFormat::Moonshot
-    } else {
-        config.tool_schema_format
+    match crate::model_catalog::tool_schema_format(&config.id, model) {
+        Some(crate::model_catalog::ToolSchemaDialect::Moonshot) => ToolSchemaFormat::Moonshot,
+        None => config.tool_schema_format,
     }
-}
-
-/// Kimi model ids, bare or gateway-qualified: `kimi-k3`, `moonshotai/kimi-k3`,
-/// `kimi/kimi-k2.7-code-highspeed`.
-fn is_kimi_model(model: &str) -> bool {
-    model
-        .rsplit('/')
-        .next()
-        .is_some_and(|name| name.to_ascii_lowercase().starts_with("kimi-"))
 }
 
 /// Binding-specific vision capability, or `None` for unknown/custom models.
