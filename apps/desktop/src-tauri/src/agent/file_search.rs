@@ -839,6 +839,35 @@ mod tests {
         assert!(literal.is_match("a,b}.txt"));
     }
 
+    #[test]
+    fn a_later_sandbox_cannot_read_previous_search_results() {
+        use crate::glass_docx::{DocxCreateSpec, DocxDocument, DocxNewParagraph};
+        use crate::security::sandbox::FileSandbox;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let protected = root.join(".ssh");
+        std::fs::create_dir(&protected).unwrap();
+        let phrase = "Synthetic search marker";
+        let doc = DocxDocument::create(&DocxCreateSpec {
+            paragraphs: vec![DocxNewParagraph {
+                text: phrase.into(),
+                style: None,
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+        std::fs::write(protected.join("prior.docx"), doc.source_bytes()).unwrap();
+        std::fs::write(protected.join("prior.txt"), phrase).unwrap();
+        // Warm any document cache before restricting access to the same paths.
+        let first = search(&SandboxedFs::unrestricted(), &root, phrase, None).unwrap();
+        assert!(first.contains("prior.txt"), "{first}");
+        let sandbox = FileSandbox::with_home(root.clone());
+        let restricted =
+            SandboxedFs::new(std::sync::Arc::new(parking_lot::Mutex::new(sandbox)), None);
+        let next = search(&restricted, &root, phrase, None).unwrap();
+        assert!(!next.contains(phrase) && !next.contains("prior."), "{next}");
+    }
+
     /// Environment, build and worktree trees are skipped; the rest of
     /// `.claude` (commands, skills, settings) is still searched.
     #[test]
