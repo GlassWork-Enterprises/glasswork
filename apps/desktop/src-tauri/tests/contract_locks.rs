@@ -5609,3 +5609,18 @@ fn shipped_code_names_no_catalog_model() {
         found.join("\n")
     );
 }
+
+/// The evaluator uses shared setup without installing the deep-link plugin.
+/// Looking up missing plugin state panics on Linux and Windows. Installing it
+/// in the evaluator could redirect the user's glasswork:// URLs.
+#[test]
+fn only_the_desktop_app_registers_deep_links() {
+    let desktop = read("src/lib.rs");
+    assert!(desktop.contains(".plugin(tauri_plugin_deep_link::init())"));
+    assert!(desktop.contains(".deep_link().register_all()"));
+    for path in ["src/app_runtime.rs", "src/desktop_eval.rs"] {
+        let source = read(path);
+        assert!(!source.contains(".deep_link()"), "{path}");
+        assert!(!source.contains("tauri_plugin_deep_link::init()"), "{path}");
+    }
+}
