@@ -74,6 +74,9 @@ const LOCAL_IPC = new Set([
   // commands/programs.rs: ProgramManager.left_over reads only the recovered
   // in-process program inventory, not the network.
   'programs_left_over',
+  // chatgpt/session.rs: `status` reads the sign-in row and the credential
+  // store. Tokens are refreshed only when a chat or a model list needs one.
+  'chatgpt_status',
   'workroom_tools_for_product',
   'voice_status',
 ]);
