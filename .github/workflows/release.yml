@@ -909,7 +909,10 @@ jobs:
             apps/desktop/src-tauri/tauri.conf.json "$dir/assets/latest.json" "$dir/assets" "$prefix"
           node .github/scripts/verify-release-assets.mjs match "$dir/assets" "$ASSET_DIGESTS"
 
+      # Installed apps ask releases/latest/download/latest.json, and GitHub
+      # never counts a pre-release as latest: a beta published as one would
+      # reach nobody. So publishing also makes this the latest release.
       - name: Publish the verified draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "GlassWork $RELEASE_TAG" --draft=false
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "GlassWork $RELEASE_TAG" --prerelease=false --latest --draft=false
