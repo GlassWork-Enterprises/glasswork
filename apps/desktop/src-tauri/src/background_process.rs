@@ -412,12 +412,13 @@ pub(crate) struct ProcessTree {
 }
 
 impl ProcessTree {
-    /// Spawn `command`, which must already have its own process group.
+    /// Make the child the leader of the group that this tree stops.
     #[cfg(unix)]
     pub(crate) fn spawn(
         mut command: std::process::Command,
     ) -> std::io::Result<(std::process::Child, Self)> {
-        let child = command.spawn()?;
+        use std::os::unix::process::CommandExt;
+        let child = command.process_group(0).spawn()?;
         let tree = Self { pid: child.id() };
         Ok((child, tree))
     }
