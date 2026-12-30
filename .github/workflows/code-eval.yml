@@ -86,7 +86,7 @@ jobs:
             libspeechd-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             libappindicator3-dev librsvg2-dev speech-dispatcher patchelf
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.1
 
       - uses: Swatinem/rust-cache@v2
         with:
