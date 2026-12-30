@@ -802,10 +802,10 @@ test.describe('Workroom sidebar', () => {
     await expect(byokOpus48).toBeVisible();
     await expect(byokOpus48).toBeEnabled();
     await page.getByText('OpenRouter', { exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'MiniMax M3' })).toHaveCount(1);
+    await expect(page.getByRole('menuitem', { name: /^MiniMax M3(?!\.)/ })).toHaveCount(1);
     await expect(page.getByRole('menuitem', { name: 'MiniMax M2.7' })).toHaveCount(0);
     await page.getByText('DeepSeek', { exact: true }).click();
-    const deepSeekChat = page.getByTitle('Connect DeepSeek API key first');
+    const deepSeekChat = page.getByTitle('Connect DeepSeek API key first').first();
     await expect(deepSeekChat).toBeVisible();
     await expect(deepSeekChat).toBeDisabled();
 
