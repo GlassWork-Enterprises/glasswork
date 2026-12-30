@@ -103,7 +103,13 @@ test.describe('Saving a spreadsheet', () => {
     await openBudget(page);
     await expect(mark(page)).toHaveCount(0);
     await type(page, 'B2', '777', false);
-    await page.keyboard.press('ControlOrMeta+s');
+    // Playwright resolves ControlOrMeta on the host, which can differ
+    // from the platform the emulated browser reports to GlassWork.
+    const mac = await page.evaluate(async () => {
+      const keyboard = '/src/lib/keyboard.ts';
+      return (await import(/* @vite-ignore */ keyboard)).isMac;
+    });
+    await page.keyboard.press(mac ? 'Meta+s' : 'Control+s');
 
     await expect(page.getByText(`Saved ${NAME}`, { exact: true })).toBeVisible();
     expect(await saves(page)).toMatchObject([
