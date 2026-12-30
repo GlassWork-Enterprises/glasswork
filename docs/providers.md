@@ -34,7 +34,7 @@ What to know:
 - The plan answers chat and agent runs only. OpenAI embeddings for Grounded
   Research still need an OpenAI API key.
 - GlassWork keeps one sign-in on each device: a refresh token in the OS
-  credential vault (encrypted local fallback), and your email address, plan
+  credential vault, and your email address, plan
   permission and model list in `~/.glasswork/chatgpt.json`.
 - **Sign out** in Settings > Models stops runs that use the plan, asks OpenAI
   to cancel the sign-in, and removes it from this device. You can also
