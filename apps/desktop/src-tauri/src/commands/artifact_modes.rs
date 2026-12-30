@@ -191,8 +191,8 @@ fn spreadsheet_apply_response(
     );
     // If this call hydrated the session, hydration may have reconciled a
     // stale projection; its event must precede the batch event.
-    crate::spreadsheet::emit_pending_reconcile(app, &outcome.model_id);
-    crate::spreadsheet::emit_cells_updated(app, &outcome);
+    crate::glass_sheet::emit_pending_reconcile(app, &outcome.model_id);
+    crate::glass_sheet::emit_cells_updated(app, &outcome);
     SpreadsheetApplyResponse {
         snapshot_id: outcome.snapshot_id,
         sequence: outcome.sequence,
@@ -208,7 +208,7 @@ fn spreadsheet_apply_response(
 /// file's cached values until an engine evaluates them). The grid calls
 /// this fire-and-forget when it binds a model, so just OPENING a stale
 /// model corrects it — no edit required. Body lives in
-/// `spreadsheet::warm_session_and_emit`, shared with the import paths.
+/// `glass_sheet::warm_session_and_emit`, shared with the import paths.
 #[tauri::command]
 #[tracing::instrument(target = "latency", level = "debug", skip_all)]
 pub async fn spreadsheet_session_warm(
@@ -216,7 +216,7 @@ pub async fn spreadsheet_session_warm(
     request: SpreadsheetModelIdRequest,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        crate::spreadsheet::warm_session_and_emit(&app, &request.model_id)
+        crate::glass_sheet::warm_session_and_emit(&app, &request.model_id)
     })
     .await
     .map_err(|error| format!("Spreadsheet warm worker failed: {error}"))?
@@ -565,7 +565,7 @@ pub struct SpreadsheetScriptRunResponse {
 }
 
 /// Run a Workmate code-panel Python script against the model's active sheet
-/// (domain logic in `spreadsheet::script`): dump -> PythonTool ->
+/// (domain logic in `glass_sheet::script`): dump -> PythonTool ->
 /// sentinel -> ONE `SetCells` batch as actor "script". Emits the same
 /// `cells_updated` event as every other apply, so the grid repaints live
 /// and undo works for free.
@@ -575,7 +575,7 @@ pub async fn spreadsheet_script_run(
     app: AppHandle,
     request: SpreadsheetScriptRunRequest,
 ) -> Result<SpreadsheetScriptRunResponse, String> {
-    let outcome = crate::spreadsheet::run_script(
+    let outcome = crate::glass_sheet::run_script(
         &request.model_id,
         request.sheet_name.as_deref(),
         &request.code,
@@ -585,8 +585,8 @@ pub async fn spreadsheet_script_run(
         Some(apply) => {
             // The script's apply may have hydrated the session; a stashed
             // hydration reconcile must precede the batch event.
-            crate::spreadsheet::emit_pending_reconcile(&app, &request.model_id);
-            crate::spreadsheet::emit_cells_updated(&app, apply);
+            crate::glass_sheet::emit_pending_reconcile(&app, &request.model_id);
+            crate::glass_sheet::emit_cells_updated(&app, apply);
             (true, Some(apply.sequence), apply.changed_cell_count)
         }
         None => (false, None, 0),

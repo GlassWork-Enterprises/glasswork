@@ -4,6 +4,7 @@ import { api, tauriListen } from '@/lib/tauri';
 import type { AgentRuntimeQueueMode } from '@/lib/ipc/agent';
 import {
   appendArtifactVersionTurn,
+  finishStoppedRestoredResearch,
   handleWorkroomAgentDone,
   handleWorkroomAgentError,
   runLogsEqual,
@@ -84,7 +85,9 @@ export function initWorkroomRunListeners(): () => void {
         // race, not a backstop — `persist_run_terminal` is first-writer-wins,
         // so a Stop pressed just after the final model turn used to land
         // 'cancelled' BEFORE the backend persisted the answer, and the
-        // finished answer was then discarded in silence.
+        // finished answer was then discarded in silence. The engine keeps no
+        // ledger run for Grounded Research, so that one is the page's to end.
+        void finishStoppedRestoredResearch(lane).catch(report);
       } else if (last?.type === 'error') {
         void handleWorkroomAgentError({ sessionId: lane.sessionId, error: last.content ?? 'Run failed.', errorCode: last.errorCode }, deps).catch(report);
       }

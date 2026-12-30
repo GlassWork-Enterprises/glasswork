@@ -24,6 +24,7 @@ pub mod spending;
 // keep their paths, and owns every file the core never names (path facades,
 // file revisions).
 pub mod glass_pdf;
+mod glass_sheet;
 pub mod glass_slides;
 mod glass_slides_oracle;
 mod glass_slides_pdf;
@@ -31,6 +32,7 @@ mod glass_tabular;
 mod gr;
 pub mod headless;
 mod image_preview;
+mod keep_working;
 mod llm;
 mod managed_programs;
 pub mod mcp;
@@ -83,6 +85,7 @@ pub fn run() {
         // as `deep-link://new-url` events.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             use tauri::Manager;
+            keep_working::bring_back(app);
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_focus();
             }
@@ -229,6 +232,8 @@ pub(crate) fn invoke_handler(
         commands::settings::db_compact_stats,
         commands::settings::db_compact,
         commands::settings::open_third_party_licenses,
+        commands::keep_working::keep_working_supported,
+        commands::keep_working::keep_working_may_restart,
         // Local crash reports (Settings -> Feedback -> Crash reports)
         commands::crash_reports::crash_report_list,
         commands::crash_reports::crash_report_read,
@@ -272,6 +277,7 @@ pub(crate) fn invoke_handler(
         // Agent commands
         commands::agent::agent_start,
         commands::agent::agent_approve,
+        commands::agent::agent_live_runs,
         commands::agent::agent_stop,
         // Programs the Code agent left running
         commands::programs::programs_list,

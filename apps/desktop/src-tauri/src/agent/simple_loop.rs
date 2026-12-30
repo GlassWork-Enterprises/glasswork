@@ -7684,7 +7684,7 @@ mod tests {
         }
     }
 
-    /// A Code run sent Auto or Bypass runs under AcceptEdits
+    /// A Code run sent Auto runs under AcceptEdits
     /// (`AgentConfig::effective_permission_mode`), so its prompt states
     /// AcceptEdits' approvals rather than none. Building the block from the
     /// requested mode instead of the effective one turns this red.
@@ -7695,22 +7695,20 @@ mod tests {
             PermissionMode::AcceptEdits,
         )
         .expect("Code states its AcceptEdits approvals");
-        for mode in [PermissionMode::Auto, PermissionMode::Bypass] {
-            let prompt = SimpleLoop::builder_for_test()
-                .llm(Arc::new(ScriptedChatClient::new(Vec::new())) as Arc<dyn ChatClient>)
-                .config(AgentConfig {
-                    profile: Some(AgentRunProfile::Code),
-                    permission_mode: Some(mode),
-                    working_directory: Some("/tmp/project".to_string()),
-                    ..AgentConfig::default()
-                })
-                .profile(AgentRunProfile::Code)
-                .session_id("code-prompt".to_string())
-                .build()
-                .expect("loop should build")
-                .build_system_prompt();
-            assert!(prompt.contains(accept_edits), "{mode:?}");
-        }
+        let prompt = SimpleLoop::builder_for_test()
+            .llm(Arc::new(ScriptedChatClient::new(Vec::new())) as Arc<dyn ChatClient>)
+            .config(AgentConfig {
+                profile: Some(AgentRunProfile::Code),
+                permission_mode: Some(PermissionMode::Auto),
+                working_directory: Some("/tmp/project".to_string()),
+                ..AgentConfig::default()
+            })
+            .profile(AgentRunProfile::Code)
+            .session_id("code-prompt".to_string())
+            .build()
+            .expect("loop should build")
+            .build_system_prompt();
+        assert!(prompt.contains(accept_edits));
     }
 
     #[test]
@@ -8246,30 +8244,6 @@ mod tests {
         assert_eq!(notes.len(), 1);
         assert!(notes[0].contains("huge.png"));
         assert!(notes[0].contains("skipped"));
-    }
-
-    #[tokio::test]
-    async fn bypass_mode_keeps_legacy_full_access_runs_startable() {
-        let chat = Arc::new(ScriptedChatClient::new(vec![make_response("Done.", None)]));
-        let config = AgentConfig {
-            permission_mode: Some(PermissionMode::Bypass),
-            ..AgentConfig::default()
-        };
-        let mut loop_ = SimpleLoop::builder_for_test()
-            .llm(chat as Arc<dyn ChatClient>)
-            .config(config)
-            .session_id("test-session".to_string())
-            .tools(Vec::new())
-            .build()
-            .expect("loop should build");
-
-        let answer = loop_
-            .run("Finish this task".to_string())
-            .await
-            .into_result()
-            .unwrap();
-
-        assert_eq!(answer, "Done.");
     }
 
     #[tokio::test]
@@ -15202,14 +15176,13 @@ mod tests {
 
     /// A user deny rule refuses the command end to end in every mode, and
     /// the gate's bash juncture is its only owner: no hook is registered
-    /// here. Bypass returned before that juncture, so this ran the command
-    /// under Bypass.
+    /// here.
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_bash_deny_rule_blocks_the_shell_under_default_and_bypass() {
+    async fn a_bash_deny_rule_blocks_the_shell_under_default_and_auto() {
         use super::super::bash_allowlist::{BashDecision, BashRule};
         use super::super::types::PermissionMode;
-        for mode in [PermissionMode::Default, PermissionMode::Bypass] {
+        for mode in [PermissionMode::Default, PermissionMode::Auto] {
             let dir = tempfile::tempdir().unwrap();
             let cwd = dir.path().to_string_lossy().into_owned();
             let config = AgentConfig {

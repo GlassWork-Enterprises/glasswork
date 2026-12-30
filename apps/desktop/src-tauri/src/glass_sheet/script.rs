@@ -24,10 +24,9 @@ use crate::agent::python_tool::PythonTool;
 use crate::agent::tools::Tool;
 use crate::spreadsheet::a1::{column_label_one_based, parse_cell_ref};
 use crate::spreadsheet::ops::{SpreadsheetCellEdit, SpreadsheetModelOperation};
+use crate::spreadsheet::{apply_operations, SpreadsheetApplyOutcome};
 use crate::storage::spreadsheet_model::{get_model_record, open_duckdb};
 use duckdb::params as duck_params;
-
-use super::{apply_operations, SpreadsheetApplyOutcome};
 
 /// Ledger actor for script-originated batches; asserted in tests so panel
 /// edits stay attributable next to "user" and "agent".
@@ -292,7 +291,7 @@ pub async fn run_script(
     sheet_name: Option<&str>,
     code: &str,
 ) -> Result<ScriptRunOutcome, String> {
-    super::date_system::require_model(model_id).map_err(|e| e.to_string())?;
+    crate::spreadsheet::date_system::require_model(model_id).map_err(|e| e.to_string())?;
     let dump = {
         let model_id = model_id.to_string();
         let sheet_name = sheet_name.map(str::to_string);

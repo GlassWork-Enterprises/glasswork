@@ -87,6 +87,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     surfaceWorkbench: true,
     comms: true,
   },
+  keepWorkingWhenClosed: true,
 };
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({

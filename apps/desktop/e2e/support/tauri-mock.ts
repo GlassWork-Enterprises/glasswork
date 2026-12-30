@@ -329,6 +329,8 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
     },
     workspaceDirectory: `/tmp/glasswork-scratchpad/${date}`,
   }),
+  keep_working_supported: () => false,
+  keep_working_may_restart: () => true,
   db_compact_stats: () => ({ fileBytes: 291504128, reclaimableBytes: 161021952 }),
   db_compact: () => ({ freedBytes: 161021952, fileBytes: 130482176 }),
   open_third_party_licenses: () => null,
@@ -971,6 +973,8 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   programs_list: () => [],
   programs_left_over: () => [],
   agent_approve: () => null,
+  // The engine's record of live runs (agent/live_runs.rs): none.
+  agent_live_runs: () => ({ number: 0, runs: [] }),
   agent_runtime_queue_message: () => null,
   agent_runtime_queue_remove: () => true,
   agent_runtime_steer_now: () => true,

@@ -1,6 +1,6 @@
 use crate::{
-    commands, crash_report, git, headless, llm, managed_programs, mcp, memory, pty, routines,
-    security, storage, voice,
+    agent::live_runs::LIVE_RUNS_CHANGED_EVENT, commands, crash_report, git, headless, keep_working,
+    llm, managed_programs, mcp, memory, pty, routines, security, storage, voice,
 };
 use tauri::{Emitter, Manager};
 
@@ -28,11 +28,13 @@ fn quit_during_run_message(active: usize) -> String {
 }
 
 /// Closing the main window quits GlassWork, and a quit ends every live run:
-/// the next launch sweeps each one to `failed/app_quit`. Ask once first.
+/// the next launch sweeps each one to `failed/app_quit`. Ask once first, or
+/// on macOS 14.6 and later hide the window and go on (`keep_working.rs`).
 ///
-/// Only the window close is guarded. On macOS, Cmd+Q and the app menu's Quit
-/// call `[NSApp terminate:]`, and tao's app delegate implements no
-/// `applicationShouldTerminate:`, so Tauri 2 cannot hold that quit.
+/// Quit in the Dock menu, logging out and restarting the Mac call
+/// `[NSApp terminate:]`, and tao's app delegate implements no
+/// `applicationShouldTerminate:`, so Tauri 2 cannot hold those. The same goes
+/// for Cmd+Q where `keep_working.rs` does not put its own item in the menu.
 pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
@@ -44,17 +46,25 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         window.app_handle().exit(1);
         return;
     }
-    let active = window
-        .try_state::<std::sync::Arc<commands::agent::AgentState>>()
-        .map_or(0, |state| state.active_run_count());
-    if window.label() != "main" || active == 0 {
+    if window.label() != "main" {
+        return;
+    }
+    let (decision, work) = keep_working::on_close(window.app_handle());
+    if decision == keep_working::Decision::Leave {
         return;
     }
     api.prevent_close();
+    match decision {
+        keep_working::Decision::Hide => return keep_working::hide(window.app_handle()),
+        keep_working::Decision::AskToKeepWorking => {
+            return keep_working::ask_to_keep_working(window)
+        }
+        _ => {}
+    }
     let closing = window.clone();
     window
         .dialog()
-        .message(quit_during_run_message(active))
+        .message(quit_during_run_message(work.runs()))
         .title("Quit GlassWork?")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
@@ -261,8 +271,21 @@ pub fn setup(
     });
 
     // Initialize Agent state
-    let agent_state = commands::agent::AgentState::new();
-    app.manage(std::sync::Arc::new(agent_state));
+    let agent_state = std::sync::Arc::new(commands::agent::AgentState::new());
+    let page = app.handle().clone();
+    agent_state.live_runs.announce_with(move |number| {
+        let changed = serde_json::json!({ "number": number });
+        if let Err(error) = page.emit(LIVE_RUNS_CHANGED_EVENT, changed) {
+            tracing::warn!("Could not tell the page that live runs changed: {error}");
+        }
+    });
+    app.manage(agent_state.clone());
+
+    // Settings that cannot be read leave closing and quitting as they were.
+    let keep_working =
+        tauri::async_runtime::block_on(storage::settings::get_settings(app.handle()))
+            .is_ok_and(|settings| settings.keep_working_when_closed);
+    keep_working::install(app, agent_state, keep_working);
 
     tracing::info!("GlassWork initialized successfully");
     Ok(())
@@ -306,6 +329,14 @@ pub fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
         if let Some(reporter) = app.try_state::<std::sync::Arc<crash_report::CrashReporter>>() {
             reporter.end_session();
         }
+    }
+    // A click on the Dock icon, or a glasswork:// link.
+    #[cfg(target_os = "macos")]
+    if matches!(
+        event,
+        tauri::RunEvent::Reopen { .. } | tauri::RunEvent::Opened { .. }
+    ) {
+        keep_working::bring_back(app);
     }
 }
 

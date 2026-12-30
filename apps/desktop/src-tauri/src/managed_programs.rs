@@ -489,6 +489,14 @@ impl ProgramManager {
             .collect()
     }
 
+    /// Programs running in any thread. Quitting stops each one.
+    pub fn running_count(&self) -> usize {
+        self.matching(|_| true)
+            .iter()
+            .filter(|program| program.running())
+            .count()
+    }
+
     /// The program now, with what it printed since the last check.
     pub(crate) fn check(&self, thread_id: &str, id: &str) -> Result<(ProgramView, String), String> {
         let program = self.find(thread_id, id)?;

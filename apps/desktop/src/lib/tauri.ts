@@ -9,6 +9,7 @@ import type {
   FrontendCrashReportRequest,
 } from '@/lib/ipc/crashReports';
 import type { ProgramRequest, ProgramView } from '@/lib/ipc/programs';
+import type { LiveRunsSnapshot } from '@/lib/ipc/liveRuns';
 import type {
   AgentConfig,
   AgentRuntimeQueueMode,
@@ -350,6 +351,12 @@ export const api = {
 
   updateSettings: (settings: AppSettings) => tauriInvoke<void>('update_settings', { settings }),
 
+  /** Whether this computer can keep working with the window closed (macOS 14.6+). */
+  keepWorkingSupported: () => tauriInvoke<boolean>('keep_working_supported'),
+
+  /** Ask before a restart stops work. True when the app may restart. */
+  keepWorkingMayRestart: () => tauriInvoke<boolean>('keep_working_may_restart'),
+
   spreadsheetGridFetchRange: (request: SpreadsheetGridFetchRangeRequest) =>
     tauriInvoke<SpreadsheetGridRange>('spreadsheet_grid_fetch_range', { request }),
 
@@ -621,6 +628,9 @@ export const api = {
       approved,
       editedInput: editedInput ?? null,
     }),
+
+  /** Every run the engine has live, with the approval it waits for. */
+  agentLiveRuns: () => tauriInvoke<LiveRunsSnapshot>('agent_live_runs'),
 
   agentStop: (sessionId: string) =>
     tauriInvoke<void>('agent_stop', { sessionId }),

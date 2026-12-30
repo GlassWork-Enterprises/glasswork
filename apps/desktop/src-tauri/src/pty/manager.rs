@@ -106,6 +106,25 @@ impl PtySession {
         matches!(self.child.lock().try_wait(), Ok(None))
     }
 
+    /// Whether something the shell started holds the terminal: the group in
+    /// the foreground is then not the shell's own.
+    #[cfg(unix)]
+    fn runs_a_program(&self) -> bool {
+        let foreground = self
+            .master
+            .lock()
+            .as_ref()
+            .and_then(|master| master.process_group_leader())
+            .and_then(|group| u32::try_from(group).ok());
+        foreground.is_some() && foreground != self.child.lock().process_id()
+    }
+
+    /// Windows cannot tell.
+    #[cfg(not(unix))]
+    fn runs_a_program(&self) -> bool {
+        false
+    }
+
     fn write(&self, data: &[u8]) -> PtyResult<()> {
         let mut writer = self.writer.lock();
         // Chunk large writes to avoid overflowing the OS PTY input buffer (~4096 bytes on macOS).
@@ -262,6 +281,16 @@ impl PtyManager {
     pub fn has_live_session(&self, session_id: &str) -> bool {
         self.session(session_id)
             .is_some_and(|session| session.is_live())
+    }
+
+    /// Terminals where a program is in the foreground.
+    pub fn running_program_count(&self) -> usize {
+        // Out of the lock first: see `sessions`.
+        let sessions: Vec<_> = self.sessions.lock().values().cloned().collect();
+        sessions
+            .iter()
+            .filter(|session| session.runs_a_program())
+            .count()
     }
 
     pub fn acknowledge(&self, session_id: &str, view_id: &str, bytes: usize) {

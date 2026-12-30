@@ -389,7 +389,7 @@ fn build_tools(cwd: &Path, restricted: bool, session_id: &str) -> ToolSet {
         model: MODEL.to_string(),
         working_directory: Some(cwd.to_string_lossy().into_owned()),
         profile: Some(AgentRunProfile::Workroom),
-        permission_mode: Some(PermissionMode::Bypass),
+        permission_mode: Some(PermissionMode::Auto),
         ..AgentConfig::default()
     };
     let publications = Arc::new(PublicationRefusalCheck::new(
@@ -586,7 +586,7 @@ async fn run_variant(
         max_iterations: TURN_ALLOWANCE,
         max_tool_calls: Some(TOOL_CALL_ALLOWANCE),
         tools: tools.iter().map(|tool| tool.name().to_string()).collect(),
-        permission_mode: Some(PermissionMode::Bypass),
+        permission_mode: Some(PermissionMode::Auto),
         working_directory: Some(cwd.to_string_lossy().into_owned()),
         profile: Some(AgentRunProfile::Workroom),
         ..AgentConfig::default()
@@ -630,7 +630,7 @@ async fn run_variant(
         route: ROUTE,
         reasoning_field_on_wire: None,
         profile: "work",
-        permission_mode: "full_access",
+        permission_mode: "auto",
         max_iterations: TURN_ALLOWANCE,
         max_tool_calls: TOOL_CALL_ALLOWANCE,
         starting_history_messages: 0,

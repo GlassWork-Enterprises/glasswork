@@ -1,7 +1,7 @@
 import type { AgentSettings } from './agent';
 
 // Settings types
-export type PermissionMode = 'default' | 'auto' | 'accept_edits' | 'plan' | 'dont_ask' | 'bypass';
+export type PermissionMode = 'default' | 'auto' | 'accept_edits' | 'plan' | 'dont_ask';
 
 export type BashRuleDecision = 'allowed' | 'denied' | 'needs_approval' | 'fall_through';
 
@@ -71,6 +71,8 @@ export interface AppSettings {
   cloudApiBase?: string;
   /** Extension enablement overrides. Manifest defaults apply when a key is absent. */
   extensions?: ExtensionToggles;
+  /** Closing the window hides it while work goes on (macOS 14.6+). Absent means on. */
+  keepWorkingWhenClosed?: boolean;
 }
 
 export type ExtensionToggles = Record<string, boolean | undefined> & {
