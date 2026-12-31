@@ -364,15 +364,14 @@ Model weights obtained at runtime, not distributed:
     Use Policy (https://ai.google.dev/gemma/prohibited_use_policy). The
     picker links the model card, which states both, beside the Download
     button.
-  - Whisper base.en by OpenAI, for local dictation. The app fetches
-    ggml-base.en-q5_1.bin from https://huggingface.co/ggerganov/whisper.cpp
-    at revision c521a4b02f422512d734391fdf08bb08c0862f68 (declared MIT) in
-    the background the first time the app initializes local voice, which
-    a composer's dictation button or a conversation response's read-aloud
-    button does when it first renders, or from the voice dialog's Download
-    button. MIT License, Copyright (c)
-    2022 OpenAI (https://github.com/openai/whisper/blob/main/LICENSE). The
-    voice dialog links the license.
+  - Whisper small.en by OpenAI, for local dictation. On request the app
+    downloads ggml-small.en-q5_1.bin from https://huggingface.co/ggerganov/whisper.cpp
+    at revision 5359861c739e955e79d9a303bcbc70fb988958b1. Existing installs
+    can keep using Whisper base.en (ggml-base.en-q5_1.bin, revision
+    c521a4b02f422512d734391fdf08bb08c0862f68) until they update.
+    Both models are distributed under the MIT License, Copyright (c)
+    2022 OpenAI (https://github.com/openai/whisper/blob/main/LICENSE).
+    The voice dialog links the license.
   - Ollama models. GlassWork downloads none itself: its Pull buttons ask the
     user's own Ollama to pull a tag from the Ollama library, which ships a
     license with every tag below except qwen3-embedding:0.6b (its upstream,

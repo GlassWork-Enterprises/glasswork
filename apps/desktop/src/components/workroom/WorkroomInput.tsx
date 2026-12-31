@@ -599,6 +599,7 @@ export function WorkroomInput() {
             </div>
           )}
           <ConversationComposer
+            voice={voiceComposer}
             numberedLists
             textareaRef={textareaRef}
             focusMemoryKey={composerDraftKey}

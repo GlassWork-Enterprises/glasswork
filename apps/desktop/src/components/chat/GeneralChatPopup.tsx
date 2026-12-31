@@ -742,6 +742,7 @@ export function GeneralChatPopup() {
                 testIdPrefix="general-chat"
               />
             <ConversationComposer
+                voice={voiceComposer}
                 textareaRef={messageTextareaRef}
                 value={message}
                 onValueChange={setMessage}

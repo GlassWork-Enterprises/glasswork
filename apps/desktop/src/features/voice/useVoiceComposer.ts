@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEventHandler, type RefObject } from 'react';
 import { showError } from '@/lib/toast';
 import { insertTranscript } from './voiceText';
 import { useVoiceStore } from './voiceStore';
+import { useHoldToTalk } from './useHoldToTalk';
 import { voiceError } from './voiceService';
 
 export interface VoiceComposerController {
@@ -9,6 +10,12 @@ export interface VoiceComposerController {
   isRecording: boolean;
   isTranscribing: boolean;
   isOwnedElsewhere: boolean;
+  onKeyDown: KeyboardEventHandler<HTMLTextAreaElement>;
+  heldSessionId: string | null;
+  cancelHold: () => void;
+  setup: 'hold' | 'click' | null;
+  closeSetup: () => void;
+  focusComposer: () => void;
   toggleRecording: () => Promise<void>;
   cancelRecording: () => Promise<void>;
 }
@@ -29,7 +36,8 @@ export function useVoiceComposer({
   const instanceId = useId();
   const ownerId = `${ownerKey}:${instanceId}`;
   const valueRef = useRef(value);
-  const mountedRef = useRef(true);
+  const [setup, setSetup] = useState<VoiceComposerController['setup']>(null);
+  const currentOwner = useRef<string | null>(ownerId);
   valueRef.current = value;
 
   const activity = useVoiceStore((state) => state.activity);
@@ -41,7 +49,7 @@ export function useVoiceComposer({
   const cancelOwnerRecording = useVoiceStore((state) => state.cancelRecording);
 
   const insert = useCallback((text: string) => {
-    if (!mountedRef.current) return;
+    if (currentOwner.current !== ownerId) return;
     const textarea = textareaRef.current;
     const start = textarea?.selectionStart ?? valueRef.current.length;
     const end = textarea?.selectionEnd ?? start;
@@ -49,20 +57,22 @@ export function useVoiceComposer({
     valueRef.current = next.value;
     onChange(next.value);
     window.requestAnimationFrame(() => {
-      if (!mountedRef.current) return;
+      if (currentOwner.current !== ownerId) return;
       textarea?.focus();
       textarea?.setSelectionRange(next.caret, next.caret);
     });
-  }, [onChange, textareaRef]);
+  }, [onChange, ownerId, textareaRef]);
 
   const finish = useCallback(async () => {
     try {
+      const state = useVoiceStore.getState();
+      if (state.activeOwnerId !== ownerId || state.activity !== 'recording') return;
       const transcript = await stopRecording(ownerId);
       insert(transcript.text);
     } catch (cause) {
       const error = voiceError(cause);
       if (error.code !== 'no_speech' && !/cancel/i.test(error.message)) {
-        showError(error, 'Voice input failed');
+        showError(error, 'Voice input failed', { force: true });
       }
     }
   }, [insert, ownerId, stopRecording]);
@@ -72,33 +82,59 @@ export function useVoiceComposer({
       await cancelOwnerRecording(ownerId);
     } catch (cause) {
       const error = voiceError(cause);
-      if (!/no longer active/i.test(error.message)) showError(error, 'Could not stop voice input');
+      if (!/no longer active/i.test(error.message)) showError(error, 'Could not stop voice input', { force: true });
     }
   }, [cancelOwnerRecording, ownerId]);
 
-  const toggleRecording = useCallback(async () => {
-    if (activeOwnerId === ownerId && activity === 'recording') {
-      await finish();
-      return;
-    }
+  const start = async (signal?: AbortSignal) => {
     try {
+      const store = useVoiceStore.getState();
+      const { model } = store.status ?? await store.refreshStatus();
+      if (signal?.aborted || currentOwner.current !== ownerId) return false;
+      if (model.state !== 'ready' && !(
+        model.state === 'update_available' && store.deferredModelRevision === model.revision
+      )) {
+        setSetup(signal ? 'hold' : 'click');
+        return false;
+      }
       await startRecording(ownerId);
+      // A native permission prompt can outlive the keypress or the composer.
+      if (currentOwner.current !== ownerId || signal?.aborted) {
+        await cancelRecording();
+        return false;
+      }
+      return true;
     } catch (cause) {
-      showError(voiceError(cause), 'Voice input could not start');
+      const error = voiceError(cause);
+      const message = error.code === 'microphone_denied'
+        ? new Error('Allow GlassWork to use the microphone in your system privacy settings.')
+        : error;
+      showError(message, 'Voice input could not start', { force: true });
+      return false;
     }
-  }, [activeOwnerId, activity, finish, ownerId, startRecording]);
+  };
+
+  const { onKeyDown, holding, cancelHold } = useHoldToTalk({
+    available: enabled && !activeOwnerId && activity !== 'recording' && activity !== 'transcribing',
+    onChange,
+    start,
+    finish,
+    cancel: cancelRecording,
+  });
+
+  const toggleRecording = async () => {
+    if (activeOwnerId === ownerId && activity === 'recording') await finish();
+    else await start();
+  };
 
   useEffect(() => {
-    mountedRef.current = true;
+    currentOwner.current = enabled ? ownerId : null;
+    setSetup(null);
     return () => {
-      mountedRef.current = false;
-      void useVoiceStore.getState().cancelRecording(ownerId);
+      currentOwner.current = null;
+      if (!cancelHold()) void cancelRecording();
     };
-  }, [ownerId]);
-
-  useEffect(() => {
-    if (!enabled && activeOwnerId === ownerId) void cancelRecording();
-  }, [activeOwnerId, cancelRecording, enabled, ownerId]);
+  }, [cancelHold, cancelRecording, enabled, ownerId]);
 
   useEffect(() => {
     if (
@@ -116,6 +152,12 @@ export function useVoiceComposer({
     isRecording: activeOwnerId === ownerId && activity === 'recording',
     isTranscribing: activeOwnerId === ownerId && activity === 'transcribing',
     isOwnedElsewhere: Boolean(activeOwnerId && activeOwnerId !== ownerId),
+    onKeyDown,
+    heldSessionId: holding && activeOwnerId === ownerId && activity === 'recording' ? activeSessionId : null,
+    cancelHold,
+    setup,
+    closeSetup: () => setSetup(null),
+    focusComposer: () => textareaRef.current?.focus({ preventScroll: true }),
     toggleRecording,
     cancelRecording,
   };
