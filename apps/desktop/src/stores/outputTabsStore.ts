@@ -8,6 +8,7 @@ import type { SurfaceId } from '@/lib/surfaces';
 
 export type OutputTabKind =
   | 'file'
+  | 'text_file'
   | 'source'
   | 'document'
   | 'pdf'
@@ -31,6 +32,7 @@ interface OutputTabBase {
 }
 
 export type OutputTab =
+  | (OutputTabBase & { kind: 'text_file'; path: string; sessionId: string | null })
   | (OutputTabBase & { kind: 'file'; path: string; modelId: string | null; threadId: string | null })
   | (OutputTabBase & { kind: 'docx_draft'; draftPath: string; sourcePath?: string | null; threadId: string; outputId: string; sha256: string; copyAttempt?: { path: string; status: 'pending' | 'saved' | 'failed'; sha256: string } | null })
   | (OutputTabBase & {

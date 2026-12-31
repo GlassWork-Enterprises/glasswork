@@ -12,7 +12,8 @@ import {
 import { cn } from '@/lib/utils';
 import { ArtifactBody } from './ArtifactBody';
 import type { ArtifactContent } from './types';
-import { fileExtension, fileTypeLabel } from '@/lib/fileOpen';
+import { isDeliverableDocumentOutputPath } from '@/lib/workroom/outputClassification';
+import { fileTypeLabel } from '@/lib/fileOpen';
 
 /** Header icon + label for an artifact kind. */
 function artifactMeta(content: ArtifactContent): { icon: React.ReactNode; kindLabel: string } {
@@ -58,7 +59,7 @@ export function ArtifactDisplay({
   // A saved source/config file is a text preview, not an authored document
   // to convert to Word. Keep its exact whitespace and omit export controls.
   if (content.kind === 'document' && content.target
-    && !['md', 'markdown', 'txt', 'rst'].includes(fileExtension(content.target))) {
+    && !isDeliverableDocumentOutputPath(content.target)) {
     return <div className={cn('rounded-md border border-border bg-card', className)}>
       <div className="border-b border-border/70 px-3 py-2">
         <div className="text-[10px] font-semibold uppercase text-muted-foreground">{fileTypeLabel(content.target)} file</div>
@@ -80,7 +81,7 @@ export function ArtifactDisplay({
         </div>
       </div>
       <div className="px-3 py-2 text-xs">
-        <ArtifactBody content={content} />
+        <ArtifactBody key={content.kind === 'document' ? content.target ?? content.title : undefined} content={content} />
       </div>
     </div>
   );

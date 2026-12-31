@@ -17,6 +17,7 @@ import { SourceCitationView } from '@/components/output/SourceCitationView';
 import { DocxDraftRecoveryCard } from '@/components/output/DocxDraftRecoveryCard';
 import { WorkbookRecoveryCard } from '@/components/output/WorkbookRecoveryCard';
 import { TerminalViewLazy } from '@/components/dev/TerminalViewLazy';
+import { TextFilePreview } from './TextFilePreview';
 import type { ArtifactContent } from '@/components/artifacts/types';
 import type { OutputTab, OutputTabKind } from '@/stores/outputTabsStore';
 
@@ -53,6 +54,13 @@ function artifactRenderer(label: string, icon: ReactNode): OutputTabRenderer {
 const NativeFilePreview = lazy(() => import('./NativeFilePreview'));
 
 const OUTPUT_TAB_RENDERERS: Record<OutputTabKind, OutputTabRenderer> = {
+  text_file: {
+    label: 'Document',
+    icon: <FileText className="h-3.5 w-3.5" />,
+    render: (tab) => tab.kind === 'text_file'
+      ? <TextFilePreview key={`${tab.id}:${tab.updatedAt}`} tab={tab} />
+      : null,
+  },
   file: {
     label: 'File preview',
     icon: <FileText className="h-3.5 w-3.5" />,

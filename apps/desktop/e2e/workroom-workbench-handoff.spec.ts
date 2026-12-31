@@ -363,6 +363,37 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
     ).toBeNull();
   });
 
+  test('Markdown and TXT show the last line by default without storing their bodies in output tabs', async ({ page }) => {
+    await installTauriMock(page, { defaults: {
+      ...mockDefaults(),
+      agent_start: ({ sessionId }: { sessionId: string }) => {
+        setTimeout(() => (window as any).__TAURI_MOCK_EMIT__('agent:done', {
+          sessionId, content: '[Notes](notes.md) and [Transcript](transcript.txt)',
+        }), 10);
+        return null;
+      },
+      workroom_read_text_file: ({ path }: { path: string }) => ({
+        path, content: 'Paragraph. '.repeat(60) + '\n\nFinal line of ' + path, truncated: false,
+      }),
+    } });
+    await page.goto('/');
+    await page.locator('aside').first().getByRole('button', { name: /Handoff project/i }).click();
+    const composer = page.getByRole('textbox', { name: /Ask anything/i });
+    await composer.fill('Write up the meeting');
+    await composer.press('Enter');
+    const panel = page.getByTestId('output-sidebar');
+    for (const path of ['notes.md', 'transcript.txt']) {
+      await page.getByRole('button', { name: 'Open ' + path, exact: true }).click();
+      await expect(panel.getByText('Final line of ' + path)).toBeVisible();
+      await panel.getByRole('button', { name: 'Collapse', exact: true }).click();
+      await expect(panel.getByText('Final line of ' + path)).toHaveCount(0);
+      await panel.getByRole('button', { name: 'Show full body' }).click();
+    }
+    const stored = await page.evaluate(() => localStorage.getItem('glasswork:output-tabs:v1'));
+    expect(stored).toContain('notes.md');
+    expect(stored).not.toContain('Final line of');
+  });
+
   test('an HTML link stays in Workroom with a floating composer, history and thread selection', async ({ page }) => {
     await installTauriMock(page, { defaults: {
       ...mockDefaults(),

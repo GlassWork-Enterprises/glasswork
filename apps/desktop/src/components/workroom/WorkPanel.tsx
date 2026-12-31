@@ -48,7 +48,7 @@ import { ArtifactChat } from '@/components/chat/ArtifactChat';
 import { WorkroomThreadPicker } from './WorkroomThreadPicker';
 import { MessageSquare } from 'lucide-react';
 import { docxDraftTab, docxDraftNeedsRecovery } from '@/lib/workroom/docxDraftOutput';
-import { isDeliverableDocumentOutputPath } from '@/lib/workroom/outputClassification';
+import { isDeliverableDocumentOutputPath, isFullTextDocument } from '@/lib/workroom/outputClassification';
 import { outputSuggestsPendingImport } from '@/lib/grAnswerGuards';
 import { citationOutputTabForCitation } from '@/lib/citationPresentation';
 import {
@@ -210,6 +210,19 @@ export function WorkPanel({ floating = false }: { floating?: boolean }) {
     await openFile(path, {
       projectId: activeProjectId,
       openTextPreview: async (textPath) => {
+        // Persist the file reference only. A full document can exceed localStorage.
+        if (isFullTextDocument(textPath)) {
+          openOutputTab(outputProjectKey('workroom', activeProjectId), {
+            id: outputTabId('document', `file:${resolveProjectFilePath(textPath, activeProjectId)}`),
+            surfaceId: 'workroom',
+            projectId: activeProjectId,
+            sessionId: activeSessionId,
+            kind: 'text_file',
+            path: textPath,
+            title: fileBasename(textPath),
+          });
+          return;
+        }
         try {
           const file = await api.workroomReadTextFile(textPath, activeProjectId ?? null, activeSessionId ?? null);
           const title = fileBasename(file.path);
