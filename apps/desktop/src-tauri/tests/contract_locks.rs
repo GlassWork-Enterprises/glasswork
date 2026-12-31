@@ -771,6 +771,24 @@ fn ci_compile_diagnostics_reuse_the_full_test_gate() {
     assert!(retention.contains("${{ runner.temp }}/rust-host-gate/"));
 }
 
+#[test]
+fn required_windows_check_counts_every_parallel_job() {
+    let ci = workflow("ci.yml");
+    let gate = workflow_job(&ci, "windows-packaged-smoke");
+    assert!(gate.contains("    name: Windows installer + packaged smoke\n"));
+    assert!(gate.contains("    needs: [windows-web, windows-rust, windows-installer]\n"));
+    let steps = workflow_steps(&gate);
+    let check = workflow_step(&steps, "Require all Windows checks");
+    for job in ["windows-web", "windows-rust", "windows-installer"] {
+        let body = workflow_job(&ci, job);
+        assert!(body.contains("    runs-on: windows-latest\n"));
+        assert!(!body.contains("    needs:"));
+        assert!(check.lines().any(
+            |line| line.trim() == format!(r#"test "${{{{ needs.{job}.result }}}}" = success"#)
+        ));
+    }
+}
+
 /// The other release locks compare what a gate runs; this one keeps it
 /// running and counting. A step switched off by `if: false`, a failure
 /// swallowed by `continue-on-error`, or a preflight dropped from `needs:`
@@ -867,15 +885,16 @@ fn no_release_or_ci_gate_is_switched_off() {
             ),
             ("e2e", "Upload Playwright artifacts", "always()"),
             (
-                "windows-packaged-smoke",
+                "windows-web",
                 "Retain Windows Playwright attempt evidence",
                 "always()"
             ),
             (
-                "windows-packaged-smoke",
+                "windows-installer",
                 "Upload Windows installer on failure",
                 "failure()"
             ),
+            ("windows-packaged-smoke", "", "always()"),
             ("macos-packaged-smoke", "", packaging),
             (
                 "macos-packaged-smoke",

@@ -143,7 +143,7 @@ jobs:
     # Tauri builds require platform-specific toolchains (Xcode on mac, MSVC on
     # Windows, webkit2gtk on Linux) and take 10+ minutes. Keep this fast,
     # platform-neutral frontend gate separate; the Windows package job below
-    # builds and launches the real installer after the shared gates pass, and
+    # builds and launches the real installer alongside the shared gates, and
     # release.yml still owns signed cross-platform release artifacts.
     name: Build (frontend)
     runs-on: ubuntu-latest
@@ -756,16 +756,49 @@ jobs:
             apps/desktop/playwright-report/
           retention-days: 7
 
-  windows-packaged-smoke:
-    name: Windows installer + packaged smoke
+  windows-web:
+    name: Windows frontend + Playwright
     runs-on: windows-latest
-    needs:
-      - lint-and-typecheck
-      - test
-      - build
-      - cargo-check
-      - cargo-test
-      - e2e
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Exercise the Windows host rather than treating the Linux gates as a
+      # proxy for platform behavior.
+      - name: Run frontend tests on Windows
+        run: pnpm --dir apps/desktop test
+
+      - name: Install Playwright Chromium
+        run: pnpm --dir apps/desktop exec playwright install chromium
+
+      - name: Run Playwright suite on Windows
+        run: pnpm --dir apps/desktop e2e
+
+      - name: Retain Windows Playwright attempt evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-playwright-results
+          path: |
+            apps/desktop/test-results/
+            apps/desktop/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  windows-rust:
+    name: Windows Rust compile + regressions
+    runs-on: windows-latest
     env:
       CARGO_BUILD_JOBS: '2'
       # Full debuginfo OOMs the 7GB Windows runner on the lib test compile
@@ -796,28 +829,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      # Exercise the Windows host rather than treating the Linux gates as a
-      # proxy for platform behavior.
-      - name: Run frontend tests on Windows
-        run: pnpm --dir apps/desktop test
-
-      - name: Install Playwright Chromium
-        run: pnpm --dir apps/desktop exec playwright install chromium
-
-      - name: Run Playwright suite on Windows
-        run: pnpm --dir apps/desktop e2e
-
-      - name: Retain Windows Playwright attempt evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-playwright-results
-          path: |
-            apps/desktop/test-results/
-            apps/desktop/playwright-report/
-          if-no-files-found: ignore
-          retention-days: 7
 
       - name: Build frontend assets for Tauri context
         run: pnpm --dir apps/desktop build
@@ -869,6 +880,35 @@ jobs:
           cargo test --lib --jobs 2 commands::agent::tests::stop_run_cancels_the_registered_run_and_waits_for_its_release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  windows-installer:
+    name: Windows NSIS build + smoke
+    runs-on: windows-latest
+    env:
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@1.99.1
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          cache-targets: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Vendor Windows PDFium
         shell: bash
         run: |
@@ -909,8 +949,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Cost gate for the parity smokes (macOS bills at 10x, Windows 2x): the
-  # Windows packaged smoke runs on EVERY push and pull request — it is the
+  # Keep the required check name. A skipped job can satisfy branch protection,
+  # so evaluate all three results even when a dependency failed or skipped.
+  windows-packaged-smoke:
+    name: Windows installer + packaged smoke
+    needs: [windows-web, windows-rust, windows-installer]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all Windows checks
+        run: |
+          test "${{ needs.windows-web.result }}" = success
+          test "${{ needs.windows-rust.result }}" = success
+          test "${{ needs.windows-installer.result }}" = success
+
+  # Windows runs on every push and pull request. It is the
   # lead-platform gate, SL3's live-IPC verifier, and the clean-machine
   # artifact source — while the macOS/Linux parity smokes run only when
   # packaging-relevant files changed (a push against its parent, a pull
@@ -977,14 +1030,7 @@ jobs:
   macos-packaged-smoke:
     name: macOS app + packaged smoke
     runs-on: macos-latest
-    needs:
-      - lint-and-typecheck
-      - test
-      - build
-      - cargo-check
-      - cargo-test
-      - e2e
-      - packaging-changes
+    needs: packaging-changes
     if: needs.packaging-changes.outputs.relevant == 'true'
     steps:
       - name: Checkout
@@ -1063,14 +1109,7 @@ jobs:
   linux-packaged-smoke:
     name: Linux deb/AppImage + packaged smoke
     runs-on: ubuntu-22.04
-    needs:
-      - lint-and-typecheck
-      - test
-      - build
-      - cargo-check
-      - cargo-test
-      - e2e
-      - packaging-changes
+    needs: packaging-changes
     if: needs.packaging-changes.outputs.relevant == 'true'
     steps:
       - name: Checkout
