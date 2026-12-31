@@ -64,6 +64,32 @@ pub fn write_new_file_atomically(path: &Path, bytes: &[u8]) -> Result<(), String
     Ok(())
 }
 
+/// [`write_file_atomically`], but only while `path` still holds `expected`
+/// (`None`: while nothing is there). The comparison is the last step before
+/// the swap, so another program's change made since `expected` was read is
+/// kept. `Ok(false)` means the file differs and nothing was written.
+pub(crate) fn write_file_if_unchanged(
+    path: &Path,
+    expected: Option<&[u8]>,
+    bytes: &[u8],
+) -> Result<bool, String> {
+    let destination = absolute_destination(path).map_err(|error| error.to_string())?;
+    let temp = prepare_file(&destination, bytes)
+        .map_err(|error| format!("Could not write file: {error}"))?
+        .into_temp_path();
+    let current = match std::fs::read(&destination) {
+        Ok(current) => Some(current),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("Could not check the current file: {error}")),
+    };
+    if current.as_deref() != expected {
+        return Ok(false);
+    }
+    commit_sibling_temp_file(&temp, &destination)
+        .map_err(|error| format!("Could not place output: {error}"))?;
+    Ok(true)
+}
+
 fn absolute_destination(path: &Path) -> io::Result<std::path::PathBuf> {
     if path.is_absolute() {
         Ok(path.to_path_buf())
@@ -376,6 +402,26 @@ mod tests {
         assert!(error.contains("Refusing to overwrite"), "{error}");
         assert_eq!(std::fs::read(&destination).unwrap(), b"first");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_file_that_no_longer_holds_the_expected_bytes_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.md");
+        assert!(write_file_if_unchanged(&path, None, b"first").unwrap());
+        assert!(write_file_if_unchanged(&path, Some(b"first"), b"second").unwrap());
+        // Another program changed it, created it, or removed it.
+        assert!(!write_file_if_unchanged(&path, Some(b"first"), b"third").unwrap());
+        assert!(!write_file_if_unchanged(&path, None, b"third").unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"second");
+        let removed = dir.path().join("removed.md");
+        assert!(!write_file_if_unchanged(&removed, Some(b"first"), b"third").unwrap());
+        assert!(!removed.exists());
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            1,
+            "a refused write leaves no staging file"
+        );
     }
 
     #[test]

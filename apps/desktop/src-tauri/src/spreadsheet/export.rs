@@ -6,9 +6,7 @@
 use crate::spreadsheet::a1::parse_cell_ref;
 use crate::spreadsheet::operation::{SpreadsheetOperationContext, SpreadsheetOperationPhase};
 use crate::spreadsheet::ops::{SheetVisibility, SpreadsheetChartPlacement};
-use crate::storage::artifact_versions::{
-    publish_artifact_with, publish_artifact_with_validation, ArtifactPublication,
-};
+use crate::storage::artifact_versions::{publish_artifact_with_validation, ArtifactPublication};
 use crate::storage::spreadsheet_model::{self, SpreadsheetModelRecord};
 use chrono::Utc;
 use rust_xlsxwriter::{
@@ -1294,29 +1292,8 @@ fn backup_before_overwrite(
     path: &Path,
 ) -> Result<PathBuf, String> {
     let dir = export_backup_dir(record)?;
-    std::fs::create_dir_all(&dir).map_err(|error| {
-        format!(
-            "Export aborted: could not create the backup directory {}: {error}. The existing \
-             file was not overwritten.",
-            dir.display()
-        )
-    })?;
-    let filename = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or("export");
-    let timestamp = Utc::now().format("%Y%m%dT%H%M%SZ");
-    let candidate = dir.join(format!(
-        "{timestamp}_{}_{filename}",
-        uuid::Uuid::new_v4().simple()
-    ));
-    let (backup_path, ()) = publish_artifact_with(&candidate, ArtifactPublication::NewVersion, |staging| {
-        std::fs::copy(path, staging).map(|_| ()).map_err(|error| error.to_string())
-    }).map_err(|error| {
-        format!("Export aborted: could not back up '{}' to {}: {error}. The existing file was not overwritten.", path.display(), candidate.display())
-    })?;
-    prune_export_backups(&dir, EXPORT_BACKUPS_PER_MODEL);
-    Ok(backup_path)
+    crate::storage::file_backups::keep_copy(path, &dir, EXPORT_BACKUPS_PER_MODEL)
+        .map_err(|error| format!("Export aborted: {error}. The existing file was not overwritten."))
 }
 
 /// `app_data/artifacts/spreadsheet-backups/<model_id>`. Derived from the
@@ -1338,38 +1315,6 @@ fn export_backup_dir(record: &SpreadsheetModelRecord) -> Result<PathBuf, String>
                 record.duckdb_path
             )
         })
-}
-
-/// Drop backups beyond `keep`: the newest stay, and so does the very first,
-/// which holds the file as it was before GlassWork wrote to it. Saving often
-/// must not push that one out. Newest-first by modified time (name as
-/// tie-break); removal failures only warn, like the database backup pruner.
-fn prune_export_backups(dir: &Path, keep: usize) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut backups: Vec<(std::time::SystemTime, String, PathBuf)> = entries
-        .filter_map(Result::ok)
-        // Other concurrent exporters may still own staging files here.
-        .filter(|entry| {
-            !entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with(".glasswork-")
-        })
-        .filter_map(|entry| {
-            let modified = entry.metadata().ok()?.modified().ok()?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            Some((modified, name, entry.path()))
-        })
-        .collect();
-    backups.sort_by(|a, b| (b.0, &b.1).cmp(&(a.0, &a.1)));
-    backups.pop();
-    for (_, _, path) in backups.into_iter().skip(keep.saturating_sub(1)) {
-        if let Err(error) = std::fs::remove_file(&path) {
-            tracing::warn!("Failed to prune spreadsheet export backup {path:?}: {error}");
-        }
-    }
 }
 
 /// Bookkeeping after a successful write: the produced file's content hash

@@ -979,6 +979,9 @@ async fn paid_docx_context_stage_1_control_then_treatment() {
     let control_workspace = workspaces.join("control");
     let treatment_workspace = workspaces.join("restricted-docx-treatment");
     let collected = output_root.join("collected");
+    // Where `text_edit` keeps a copy of each file it replaces.
+    let _app_data =
+        crate::storage::run_results::test_app_data_dir::set(&output_root.join("app-data"));
     prepare_workspace(&control_workspace, &seed, &instructions);
     prepare_workspace(&treatment_workspace, &seed, &instructions);
     assert_eq!(
