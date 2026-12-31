@@ -36,6 +36,8 @@
 use super::traits::Message;
 use parking_lot::RwLock;
 use regex::Regex;
+use ring::hmac;
+use std::hash::{BuildHasher, RandomState};
 use std::sync::OnceLock;
 
 pub const REDACTED: &str = "[REDACTED]";
@@ -44,11 +46,24 @@ pub const REDACTED: &str = "[REDACTED]";
 /// short, and replacing a short word everywhere would garble a report.
 const MIN_STORED_SECRET_CHARS: usize = 8;
 
-/// Every value the credential store (`storage::keychain`) read or wrote in
-/// this process, longest first, so a value that contains another goes whole.
-/// Kept in memory so no export reads the OS keychain. A const-initialized
-/// lock: the panic hook takes it and must never initialize anything.
-static STORED_SECRETS: RwLock<Vec<String>> = RwLock::new(Vec::new());
+// Keep matching rotated/deleted values until exit, without retaining the
+// plaintext. A randomized prefix hash skips HMAC work on ordinary log text.
+// A prefix collision never decides a match. Only the full HMAC does.
+struct Fingerprint {
+    prefix: u64,
+    bytes: usize,
+    tag: hmac::Tag,
+}
+
+struct RedactionIndex {
+    prefixes: RandomState,
+    key: hmac::Key,
+    entries: RwLock<Vec<Fingerprint>>,
+}
+
+// Only registration initializes this. Panic reporting must never initialize
+// a key, block on OnceLock initialization or query the vault.
+static STORED_SECRETS: OnceLock<Option<RedactionIndex>> = OnceLock::new();
 
 /// Vendor key shapes and bearer-credential formats replaced wholesale.
 /// Every pattern requires a long random tail so short prose tokens
@@ -252,24 +267,68 @@ pub fn remember_stored_secret(value: &str) {
     if value.chars().count() < MIN_STORED_SECRET_CHARS {
         return;
     }
-    let mut secrets = STORED_SECRETS.write();
-    if !secrets.iter().any(|known| known == value) {
-        secrets.push(value.to_string());
-        secrets.sort_by_key(|known| std::cmp::Reverse(known.len()));
+    let Some(index) = STORED_SECRETS.get_or_init(|| {
+        let key = hmac::Key::generate(hmac::HMAC_SHA256, &ring::rand::SystemRandom::new()).ok()?;
+        Some(RedactionIndex {
+            prefixes: RandomState::new(),
+            key,
+            entries: RwLock::new(Vec::new()),
+        })
+    }) else {
+        return; // Entropy failure suppresses all export text below.
+    };
+    let bytes = value.as_bytes();
+    let tag = hmac::sign(&index.key, bytes);
+    let mut entries = index.entries.write();
+    if !entries
+        .iter()
+        .any(|entry| entry.tag.as_ref() == tag.as_ref())
+    {
+        entries.push(Fingerprint {
+            prefix: index.prefixes.hash_one(&bytes[..MIN_STORED_SECRET_CHARS]),
+            bytes: bytes.len(),
+            tag,
+        });
     }
 }
 
-/// Replace every remembered stored secret by exact value. `read_recursive`:
-/// a panic on a thread already reading here must not wait on a queued writer.
+/// Scan the original text so overlapping values cannot expose one another's
+/// tails. Merge matched ranges before emitting their replacement.
 fn redact_stored_secrets(text: &str) -> std::borrow::Cow<'_, str> {
-    let secrets = STORED_SECRETS.read_recursive();
-    let mut result = std::borrow::Cow::Borrowed(text);
-    for secret in secrets.iter() {
-        if result.contains(secret.as_str()) {
-            result = std::borrow::Cow::Owned(result.replace(secret.as_str(), REDACTED));
+    use std::borrow::Cow;
+    let index = match STORED_SECRETS.get() {
+        None => return Cow::Borrowed(text),
+        Some(None) => return Cow::Borrowed(REDACTED),
+        Some(Some(index)) => index,
+    };
+    // A panic on a thread already reading must not wait on a queued writer.
+    let entries = index.entries.read_recursive();
+    let mut result = String::new();
+    let mut end = 0;
+    for (start, _) in text.char_indices() {
+        let rest = &text[start..];
+        let Some(prefix) = rest.as_bytes().get(..MIN_STORED_SECRET_CHARS) else {
+            break;
+        };
+        let hash = index.prefixes.hash_one(prefix);
+        for entry in entries.iter().filter(|entry| entry.prefix == hash) {
+            let Some(candidate) = rest.get(..entry.bytes) else {
+                continue;
+            };
+            if hmac::verify(&index.key, candidate.as_bytes(), entry.tag.as_ref()).is_ok() {
+                if start >= end {
+                    result.push_str(&text[end..start]);
+                    result.push_str(REDACTED);
+                }
+                end = end.max(start + entry.bytes);
+            }
         }
     }
-    result
+    if end == 0 {
+        return Cow::Borrowed(text);
+    }
+    result.push_str(&text[end..]);
+    Cow::Owned(result)
 }
 
 /// Scrub text bound for a file that can leave the machine: a crash report,
@@ -645,7 +704,17 @@ mod tests {
         );
         assert_eq!(redact_text(&text), text, "the model wire keeps shape rules");
         assert_eq!(
-            STORED_SECRETS.read().iter().filter(|s| *s == key).count(),
+            {
+                let index = STORED_SECRETS.get().unwrap().as_ref().unwrap();
+                index
+                    .entries
+                    .read()
+                    .iter()
+                    .filter(|entry| {
+                        hmac::verify(&index.key, key.as_bytes(), entry.tag.as_ref()).is_ok()
+                    })
+                    .count()
+            },
             1
         );
 
@@ -657,6 +726,17 @@ mod tests {
         // Too short to be a credential: never redacted by value.
         remember_stored_secret("Ab3d5f7");
         assert_eq!(redact_export_text("Ab3d5f7"), "Ab3d5f7");
+    }
+
+    #[test]
+    fn fingerprints_cover_overlaps_unicode_and_repeated_values() {
+        remember_stored_secret("αβγδ123456");
+        remember_stored_secret("123456🦀xyz");
+        let text = "前αβγδ123456🦀xyz後 αβγδ123457 αβγδ123456αβγδ123456";
+        assert_eq!(
+            redact_stored_secrets(text),
+            "前[REDACTED]後 αβγδ123457 [REDACTED][REDACTED]"
+        );
     }
 
     #[test]

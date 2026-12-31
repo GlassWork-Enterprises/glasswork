@@ -204,6 +204,12 @@ fn panic_child(dir: &str, payload: String) {
     crate::storage::keychain::TEST_SECRETS
         .lock()
         .insert(STORED_PROVIDER.into(), unshaped_key());
+    assert!(crate::storage::keychain::has_api_key(STORED_PROVIDER).unwrap());
+    assert_eq!(
+        crate::llm::redact::redact_export_text(&unshaped_key()),
+        unshaped_key(),
+        "presence alone must not load the key into the redactor"
+    );
     let stored = crate::storage::keychain::get_api_key(STORED_PROVIDER).unwrap();
     assert_eq!(stored, Some(unshaped_key()), "the stored key did not load");
     let reporter = CrashReporter::start(dir.into(), "9.9.9", None, &LogFile::default()).unwrap();
