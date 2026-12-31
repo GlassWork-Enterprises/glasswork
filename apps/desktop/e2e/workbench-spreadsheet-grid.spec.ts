@@ -1331,7 +1331,7 @@ test.describe('Workbench spreadsheet live grid', () => {
       .toBeTruthy();
 
     // The grid repaints from spreadsheet_model:cells_updated, which the mock
-    // fires after the apply resolves.
+    // fires as the apply resolves.
     await expect(cell(main, 'B2')).toHaveText('4242');
   });
 
