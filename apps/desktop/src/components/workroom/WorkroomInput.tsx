@@ -66,7 +66,7 @@ import { DEFAULT_GR_EMBEDDING_MODEL } from '@/lib/grEmbedders';
 const WORKROOM_CONTROL_IDS = ['mode', 'more'] as const;
 type WorkroomControlId = (typeof WORKROOM_CONTROL_IDS)[number];
 
-export function WorkroomInput() {
+export function WorkroomInput({ compact = false }: { compact?: boolean }) {
   const [controlNavActive, setControlNavActive] = useState(false);
   const [controlNavIndex, setControlNavIndex] = useState(0);
   const [routinesOpen, setRoutinesOpen] = useState(false);
@@ -568,7 +568,7 @@ export function WorkroomInput() {
     <>
       <div>
         {/* Input */}
-        <div className="mx-auto w-full max-w-6xl px-4 min-[1152px]:px-12 py-3">
+        <div className={compact ? 'px-3 pb-3' : 'mx-auto w-full max-w-6xl px-4 min-[1152px]:px-12 py-3'}>
           <ThreadComposerControls
             composer={composer}
             running={runActive}
@@ -621,7 +621,7 @@ export function WorkroomInput() {
             sendLabel={runActive ? 'Steer run' : 'Send'}
             stopLabel="Stop"
             rows={runMode === 'plan' ? 2 : 4}
-            textareaClassName={runMode === 'plan' ? "min-h-[64px]" : "min-h-[64px] min-[1152px]:min-h-[140px]"}
+            textareaClassName={compact || runMode === 'plan' ? "min-h-[64px]" : "min-h-[64px] min-[1152px]:min-h-[140px]"}
             primaryActionClassName="bg-accent text-background shadow-sm hover:bg-accent/90 hover:text-background disabled:bg-control disabled:text-muted-foreground"
             actions={(
               <VoiceInputButton

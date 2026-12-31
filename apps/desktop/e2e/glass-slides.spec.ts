@@ -300,6 +300,7 @@ test('GlassSlides finds a table cell by search, edits it and applies the cell ed
 
 test('GlassSlides picks a table cell on the slide and keeps the frame itself read-only', async ({ page }) => {
   await openDeck(page);
+  await page.getByRole('button', { name: 'Minimize conversation' }).click();
   const reader = page.getByTestId('glass-slides-reader');
   await reader.getByTestId('workbench-slide-thumbnail').nth(1).click();
   await reader.getByRole('button', { name: 'Select Margin table' }).click();
@@ -530,6 +531,7 @@ test('GlassSlides shows where an inherited box comes from and gives the object i
 
 test('GlassSlides names a group by its read-only members and moves it whole', async ({ page }) => {
   await openDeck(page);
+  await page.getByRole('button', { name: 'Minimize conversation' }).click();
   const reader = page.getByTestId('glass-slides-reader');
   await reader.getByTestId('workbench-slide-thumbnail').nth(2).click();
   // Members are drawn by the core's render, never offered for selection.
@@ -1001,6 +1003,7 @@ test('GlassSlides dismissal never reports failed latest typing as durable', asyn
 
 test('slide previews, arrow navigation and position survive Workroom', async ({ page }) => {
   await openDeck(page);
+  await page.getByRole('button', { name: 'Minimize conversation' }).click();
   const rail = page.getByTestId('workbench-slide-thumbnail');
   await expect(rail.first().locator('canvas')).toHaveAttribute('width', '256');
   await rail.first().click();
@@ -1019,26 +1022,34 @@ test('slide previews, arrow navigation and position survive Workroom', async ({ 
   await expect(page.getByText('Insert below row 1, sharing its height.')).toBeVisible();
 });
 
-test('Workmate keeps its draft while switching and resizing both views', async ({ page }) => {
+test('Workmate floats over the deck and keeps its draft across drag, resize and minimize', async ({ page }) => {
   await openDeck(page);
   const orb = page.getByTestId('workmate-chat-launcher');
   if (await orb.getAttribute('aria-label') === 'Expand Workmate') await orb.click();
   const draft = page.getByTestId('workmate-composer').locator('textarea');
   await draft.fill('Keep this draft');
-  for (const side of [false, true]) {
-    if (side) await page.getByRole('button', { name: 'Side Panel View' }).click();
-    const pane = page.getByTestId(side ? 'workbench-side-workspace' : 'workbench-bottom-workspace');
-    const size = side ? 'width' : 'height';
-    const before = (await pane.boundingBox())![size];
-    const grip = page.getByRole('separator', { name: 'Resize Workmate' });
-    await grip.hover();
-    await page.mouse.down();
-    const box = (await grip.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2 - (side ? 50 : 0), box.y + box.height / 2 - (side ? 0 : 80));
-    await page.mouse.up();
-    expect((await pane.boundingBox())![size]).toBeGreaterThan(before);
-    await expect(draft).toHaveValue('Keep this draft');
-  }
-  await page.getByRole('button', { name: 'Bottom Panel View' }).click();
+  const pane = page.getByTestId('workmate-chat-popup');
+  const region = page.getByTestId('workbench-artifact-region');
+  const bounds = await region.boundingBox();
+  const before = (await pane.boundingBox())!;
+  const grip = page.getByTestId('workmate-chat-drag-handle');
+  await grip.hover({ position: { x: 16, y: 20 } });
+  await page.mouse.down();
+  await page.mouse.move(before.x + 90, before.y - 90, { steps: 5 });
+  await page.mouse.up();
+  expect((await pane.boundingBox())!.y).toBeLessThan(before.y - 50);
+  await page.getByRole('button', { name: 'Show conversation history' }).click();
+  const expanded = (await pane.boundingBox())!;
+  expect(expanded.height).toBeGreaterThan(before.height);
+  await page.getByTestId('workmate-chat-resize-e').hover();
+  await page.mouse.down();
+  await page.mouse.move(expanded.x + expanded.width - 60, expanded.y + 100);
+  await page.mouse.up();
+  expect((await pane.boundingBox())!.width).toBeLessThan(expanded.width);
+  await page.getByRole('button', { name: 'Minimize conversation' }).click();
+  await expect(pane).toBeHidden();
+  await orb.click();
   await expect(draft).toHaveValue('Keep this draft');
+  await expect(page.getByTestId('workmate-thread-picker')).toBeVisible();
+  expect(await region.boundingBox()).toEqual(bounds);
 });

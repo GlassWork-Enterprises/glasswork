@@ -50,6 +50,7 @@ async function openWorkbenchWorkbook(page: Page) {
   await expect(main.locator('[data-spreadsheet-cell="A1"]')).toHaveText(
     seededSpreadsheetCellValue(1, 1)
   );
+  await main.getByRole('button', { name: 'Show conversation history' }).click();
   return main;
 }
 
@@ -296,6 +297,7 @@ test.describe('Workbench chat agent run', () => {
     await composer.fill('Update cell B2');
     await main.getByRole('button', { name: 'Send to Workbench' }).click();
 
+    await main.getByRole('button', { name: 'Show conversation history' }).click();
     await expect(
       main.getByText('Updated the workbook while Workroom continued.')
     ).toBeVisible();
@@ -482,6 +484,7 @@ test.describe('Workbench chat agent run', () => {
     await main.getByRole('button', { name: 'Send to Workbench' }).click();
 
     await expect(main.getByTestId('answer-steps')).toBeVisible();
+    await main.getByRole('button', { name: 'Hide conversation history' }).click();
     await main.getByTestId('spreadsheet-grid-lens-toggle').click();
     await expect(
       main.locator('[data-testid="spreadsheet-grid-lens-highlight"][data-role="input"]')
@@ -586,6 +589,13 @@ test.describe('Workbench chat agent run', () => {
     await expect(transcript.getByRole('button', { name: 'Sheet1!C9' })).toBeVisible();
     await expect(transcript.getByRole('button', { name: '903' })).toBeVisible();
     await expect(transcript.getByRole('button', { name: '902' })).toHaveCount(0);
+    // Move the conversation clear of column C and keep the answer in view.
+    const handle = main.getByTestId('workmate-chat-drag-handle');
+    const box = (await handle.boundingBox())!;
+    await handle.hover({ position: { x: 15, y: 20 } });
+    await page.mouse.down();
+    await page.mouse.move(box.x + 280, box.y + 20, { steps: 5 });
+    await page.mouse.up();
     // Later human edits update the workbook, never the historical answer.
     await main.locator('[data-spreadsheet-cell="C9"]').first().dblclick();
     const editor = main.locator('input[data-spreadsheet-cell="C9"]');
@@ -612,8 +622,8 @@ test.describe('Workbench chat agent run', () => {
     }]);
     await page.getByRole('button', { name: /^Workroom$/i }).click();
     await page.getByRole('button', { name: /^Workbench$/i }).click();
+    await main.getByRole('button', { name: 'Show conversation history' }).click();
     await expect(transcript.getByRole('button', { name: '903', exact: true })).toBeVisible();
-
 
   });
 
@@ -1043,6 +1053,7 @@ test.describe('Workbench chat agent run', () => {
     // workbook or change the global cursor. This is the browser-level
     // regression for the Windows report where pointer location appeared to
     // disappear until the agent finished.
+    await main.getByRole('button', { name: 'Hide conversation history' }).click();
     const targetCell = main.locator('[data-spreadsheet-cell="C3"]').first();
     await targetCell.hover();
     const hitTarget = await targetCell.evaluate((element) => {
@@ -1057,6 +1068,7 @@ test.describe('Workbench chat agent run', () => {
     await targetCell.click();
     await expect(main.getByTestId('spreadsheet-selection-label')).toHaveText('C3');
     await stopButton.click();
+    await main.getByRole('button', { name: 'Show conversation history' }).click();
 
     // The backend loop unwinds a stopped run through agent:error moments
     // later ("SimpleLoop run failed: Run stopped by user"). The dock must
@@ -1127,6 +1139,7 @@ test.describe('Workbench chat agent run', () => {
       seededSpreadsheetCellValue(1, 1)
     );
 
+    await main.getByRole('button', { name: 'Show conversation history' }).click();
     const transcript = main.getByTestId('workmate-chat-transcript');
     await expect(
       transcript.getByText('Run interrupted — the app quit before it finished.')
@@ -1135,7 +1148,7 @@ test.describe('Workbench chat agent run', () => {
     await expect(transcript.getByText(/Run failed/)).toHaveCount(0);
   });
 
-  test('a growing transcript scrolls inside the bounded dock and never overlaps the grid', async ({
+  test('a growing transcript scrolls over the grid without resizing it', async ({
     page,
   }) => {
     const main = await openWorkbenchWorkbook(page);
@@ -1148,7 +1161,7 @@ test.describe('Workbench chat agent run', () => {
       setTimeout(() => {
         (window as any).__TAURI_MOCK_EMIT__?.('agent:done', {
           sessionId,
-          content: `Answer ${n}: ` + 'the workbook recalculated cleanly. '.repeat(30),
+          content: `Answer ${n}: ` + 'the workbook recalculated cleanly. '.repeat(70),
         });
       }, 0);
       return null;
@@ -1183,12 +1196,8 @@ test.describe('Workbench chat agent run', () => {
 
     // The grid toolbar is one compact row — it must not eat grid space.
     expect(toolbarBox!.height).toBeLessThanOrEqual(48);
-    // The transcript sits fully below the grid region — no overlap.
-    expect(transcriptBox!.y).toBeGreaterThanOrEqual(gridBox!.y + gridBox!.height - 1);
-    // At rest (no run active) the dock caps at ~28% of the viewport; the
-    // grid keeps the rest.
-    const viewport = page.viewportSize();
-    expect(dockBox!.height).toBeLessThanOrEqual(viewport!.height * 0.3);
+    expect(transcriptBox!.y).toBeLessThan(gridBox!.y + gridBox!.height);
+    expect(dockBox!.height).toBeLessThanOrEqual(gridBox!.height);
     expect(gridBox!.height).toBeGreaterThan(0);
     // The expandable activity summary spans the same width rail as the composer
     // (the transcript's scrollbar may shave a few pixels off the inside).

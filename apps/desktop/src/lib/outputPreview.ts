@@ -1,8 +1,7 @@
 import { fileExtension } from '@/lib/fileOpen';
 import { isWorkbenchImageFormat } from '@/lib/workbench';
 
-/** How a run's output file shows in the transcript. An image opens a
- *  full-size viewer; the others open the file itself (Workbench). */
+/** Thumbnail to show in the transcript. The surface owns its click action. */
 export type OutputPreviewKind = 'image' | 'pdf' | 'docx' | 'spreadsheet';
 
 /** Workbooks the version ledger records and the import parser reads. */

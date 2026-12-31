@@ -214,6 +214,7 @@ test.describe('Workbench dock saved-file chips', () => {
     await page.locator('aside').first().getByRole('button', { name: /Model project/i }).click();
     await page.getByRole('button', { name: /^Workbench$/i }).click();
     await expect(page.locator('main [data-spreadsheet-cell="A1"]')).toHaveText(seededSpreadsheetCellValue(1, 1));
+    await page.getByRole('button', { name: 'Show conversation history' }).click();
   }
 
   async function send(page: Page, text: string, outcome: Outcome) {
@@ -243,6 +244,7 @@ test.describe('Workbench dock saved-file chips', () => {
       // The app reopens on the Workbench surface it was showing.
       await reload(page);
       await expect(page.locator('main [data-spreadsheet-cell="A1"]')).toHaveText(seededSpreadsheetCellValue(1, 1));
+    await page.getByRole('button', { name: 'Show conversation history' }).click();
       await expect(transcript.getByText('Write the memo', { exact: true })).toBeVisible();
       await expect(chip).toBeVisible();
       await expect(chip).toHaveCount(1);
@@ -266,6 +268,7 @@ test.describe('Workbench dock saved-file chips', () => {
 
     await reload(page);
     await expect(page.locator('main [data-spreadsheet-cell="A1"]')).toHaveText(seededSpreadsheetCellValue(1, 1));
+    await page.getByRole('button', { name: 'Show conversation history' }).click();
     await expect(transcript.getByText('Continue', { exact: true })).toBeVisible();
     await expect(first).toHaveCount(1);
     await expect(second).toHaveCount(1);

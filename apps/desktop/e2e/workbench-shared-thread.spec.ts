@@ -130,6 +130,7 @@ test('the Workbench dock continues a Workroom thread and the Workroom sees the r
   // 3. Adopt the Workroom conversation. Its history appears in the dock.
   await main.getByTestId('workmate-thread-picker').click();
   await page.getByRole('menuitemradio', { name: /Summarise Q3 revenue/ }).click();
+  await main.getByRole('button', { name: 'Show conversation history' }).click();
   const dockTranscript = main.getByTestId('workmate-chat-transcript');
   await expect(dockTranscript.getByText('Summarise Q3 revenue')).toBeVisible();
   await expect(dockTranscript.getByText('Q3 revenue grew 12% on services.')).toBeVisible();
@@ -187,6 +188,7 @@ test('switching back to the document’s own chat keeps the Workroom thread inta
   );
   await main.getByTestId('workmate-thread-picker').click();
   await page.getByRole('menuitemradio', { name: /Keep this thread/ }).click();
+  await main.getByRole('button', { name: 'Show conversation history' }).click();
   await expect(main.getByTestId('workmate-chat-transcript').getByText('Keep this thread')).toBeVisible();
 
   await main.getByTestId('workmate-thread-picker').click();
@@ -234,6 +236,7 @@ test('both surfaces finish hidden runs and Workbench promotes the exported workb
     call.cmd === 'workbench_upsert_session' && (call.args.request as any)?.eventType === 'workbench.artifact_exported'
   )).toBe(true);
   await page.getByRole('button', { name: /^Workbench$/i }).click();
+  await main.getByRole('button', { name: 'Show conversation history' }).click();
   await expect(main.getByTestId('workmate-chat-transcript').getByText('Workbench finished while hidden.', { exact: true })).toBeVisible();
   await expect(main.getByRole('button', { name: /^Stop$/i })).toHaveCount(0);
 });
@@ -312,6 +315,7 @@ test('the picker is a Project › Chat tree: own project inline, others as subme
   // The trigger names the foreign project first.
   await expect(picker).toContainText('Research notes ›');
   await expect(picker).toContainText('Munger checklist');
+  await main.getByRole('button', { name: 'Show conversation history' }).click();
   await expect(main.getByTestId('workmate-chat-transcript').getByText('Munger checklist for the SaaS screen')).toBeVisible();
 
   // A send lands on the adopted thread but keeps this document's project

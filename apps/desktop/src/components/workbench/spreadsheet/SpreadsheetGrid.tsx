@@ -4879,7 +4879,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
         )}
         </div>
       </div>
-      <div className="flex min-w-0 shrink-0 items-center justify-between gap-3">
+      {/* Keep the footer's zoom controls clear of the floating Workmate button. */}
+      <div className="flex min-w-0 shrink-0 items-center justify-between gap-3 pr-16">
         {sheetTabs.length > 0 ? (
           <SpreadsheetSheetTabs
             sheets={sheetTabs}

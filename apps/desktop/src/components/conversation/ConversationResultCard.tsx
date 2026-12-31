@@ -54,9 +54,8 @@ import type { ResolvedAnchor, WorkroomTurn, WorkroomTurnResult } from '@/stores/
 interface ConversationResultProps {
   turn: WorkroomTurn;
   onOpenCitation?: (citation: ConversationCitation, claim?: string | null) => void;
-  /** Surface's file opener for TEXT checkpoint files (in-app preview);
-   * binary/office chips open via the OS route regardless. */
-  onOpenFile?: (path: string) => void | Promise<void>;
+  /** The surface may preview a saved file before the Workbench handoff. */
+  onOpenFile?: (path: string, modelId?: string | null) => void | Promise<void>;
   onOpenInWorkbench?: (path: string, modelId?: string | null) => void | Promise<void>;
   workbenchHandoffText?: WorkbenchHandoffText;
   onOpenAnchor?: (anchor: ResolvedAnchor) => void;
@@ -342,11 +341,8 @@ function ArtifactResultPart({
   );
 }
 
-interface ArtifactVersionActions {
-  onOpenFile?: (path: string) => void | Promise<void>;
-  onOpenInWorkbench?: (path: string, modelId?: string | null) => void | Promise<void>;
-  workbenchHandoffText?: WorkbenchHandoffText;
-}
+type ArtifactVersionActions = Pick<ConversationResultProps,
+  'onOpenFile' | 'onOpenInWorkbench' | 'workbenchHandoffText'>;
 
 function ArtifactVersionsResultPart({
   result,
@@ -356,13 +352,12 @@ function ArtifactVersionsResultPart({
   const projectId = result.projectId ?? activeProjectId;
   const previewed = result.versions.filter((version) => outputPreviewKind(version.path));
   const files = result.versions.filter((version) => !outputPreviewKind(version.path));
-  // The chip's own rule: Workbench for a run-recorded output it can open,
-  // otherwise the OS (or the surface's text preview).
+  // Only pass a model identity verified by the run checkpoint.
   const openVersion = (version: ArtifactVersionRecord) => {
     const handoff = artifactWorkbenchHandoff(version);
-    return handoff && actions.onOpenInWorkbench
-      ? actions.onOpenInWorkbench(version.path, handoff.modelId)
-      : openFile(version.path, { projectId, openTextPreview: actions.onOpenFile });
+    if (handoff && actions.onOpenInWorkbench) return actions.onOpenInWorkbench(version.path, handoff.modelId);
+    if (actions.onOpenFile) return actions.onOpenFile(version.path, handoff?.modelId);
+    return openFile(version.path, { projectId });
   };
   return (
     <div
@@ -391,6 +386,7 @@ function ArtifactVersionsResultPart({
                     size="lg"
                     className="w-full"
                     testId="artifact-output-image"
+                    onView={actions.onOpenFile && !actions.onOpenInWorkbench ? () => void openVersion(version) : undefined}
                   />
                 ) : kind ? (
                   <OutputFilePreview
@@ -402,14 +398,14 @@ function ArtifactVersionsResultPart({
                     openTitle={inWorkbench ? `Open ${version.title} in Workbench` : `Open ${version.title}`}
                   />
                 ) : null}
-                <ArtifactVersionChipRow version={version} projectId={projectId} {...actions} />
+                <ArtifactVersionChipRow version={version} projectId={projectId} onOpen={openVersion} {...actions} />
               </div>
             );
           })}
         </div>
       )}
       {files.map((version) => (
-        <ArtifactVersionChipRow key={version.id} version={version} projectId={projectId} {...actions} />
+        <ArtifactVersionChipRow key={version.id} version={version} projectId={projectId} onOpen={openVersion} {...actions} />
       ))}
     </div>
   );
@@ -418,10 +414,14 @@ function ArtifactVersionsResultPart({
 function ArtifactVersionChipRow({
   version,
   projectId,
-  onOpenFile,
+  onOpen,
   onOpenInWorkbench,
   workbenchHandoffText,
-}: ArtifactVersionActions & { version: ArtifactVersionRecord; projectId: string | null }) {
+}: ArtifactVersionActions & {
+  version: ArtifactVersionRecord;
+  projectId: string | null;
+  onOpen: (version: ArtifactVersionRecord) => void | Promise<void>;
+}) {
   const item = buildVersionedArtifactCheckpoint(version);
   const handoff = artifactWorkbenchHandoff(version);
   const handoffText = workbenchHandoffText?.(item.path);
@@ -431,14 +431,11 @@ function ArtifactVersionChipRow({
         path={item.path}
         label={item.title}
         projectId={projectId}
-        onOpen={handoff && onOpenInWorkbench
-          ? (path) => onOpenInWorkbench(path, handoff.modelId)
-          : undefined}
+        onOpen={() => onOpen(version)}
         openLabel={handoff && onOpenInWorkbench ? handoffText?.label : undefined}
         openTitle={handoff && onOpenInWorkbench
           ? handoffText?.title ?? `Open ${item.path} in Workbench`
           : undefined}
-        onOpenTextPreview={onOpenFile}
       />
       {item.versionNumber != null && (
         <span className="text-[10px] text-muted-foreground">

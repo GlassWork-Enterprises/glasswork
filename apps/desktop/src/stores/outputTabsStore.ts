@@ -7,6 +7,7 @@ import type { VisualPlanFeedback, VisualPlanStatus } from '@/lib/visualPlan';
 import type { SurfaceId } from '@/lib/surfaces';
 
 export type OutputTabKind =
+  | 'file'
   | 'source'
   | 'document'
   | 'pdf'
@@ -30,6 +31,7 @@ interface OutputTabBase {
 }
 
 export type OutputTab =
+  | (OutputTabBase & { kind: 'file'; path: string; modelId: string | null; threadId: string | null })
   | (OutputTabBase & { kind: 'docx_draft'; draftPath: string; sourcePath?: string | null; threadId: string; outputId: string; sha256: string; copyAttempt?: { path: string; status: 'pending' | 'saved' | 'failed'; sha256: string } | null })
   | (OutputTabBase & {
       kind: 'source';
@@ -180,7 +182,13 @@ export const useOutputTabsStore = create<OutputTabsState>()(
 
           return {
             tabsByProject: { ...state.tabsByProject, [projectKey]: tabs },
-            activeTabByProject: { ...state.activeTabByProject, [projectKey]: tab.id },
+            // Ledger hydration must not steal a preview while switching conversations.
+            activeTabByProject: {
+              ...state.activeTabByProject,
+              [projectKey]: !openPanel && state.panelOpenByProject[projectKey]
+                ? state.activeTabByProject[projectKey] ?? tab.id
+                : tab.id,
+            },
             panelOpenByProject: {
               ...state.panelOpenByProject,
               [projectKey]: openPanel ? true : state.panelOpenByProject[projectKey] ?? false,

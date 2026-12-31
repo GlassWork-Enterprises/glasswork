@@ -263,9 +263,11 @@ export interface ArtifactVersionRecord {
 }
 
 /** `commands::spreadsheet_preview`: the top-left cells of a workbook's
- *  first sheet, formatted as the Workbench grid shows them. */
+ *  selected sheet, formatted as the Workbench grid shows them. */
 export interface WorkbenchSpreadsheetPreview {
   sheetName: string;
+  sheetNames: string[];
+  truncated: boolean;
   /** One-based sheet row and column of `rows[0][0]`. */
   startRow: number;
   startColumn: number;

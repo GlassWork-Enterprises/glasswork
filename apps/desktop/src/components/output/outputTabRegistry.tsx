@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import {
   BookOpen,
   ClipboardList,
@@ -49,7 +49,21 @@ function artifactRenderer(label: string, icon: ReactNode): OutputTabRenderer {
   };
 }
 
+// Keep the document renderers off Workroom's initial load path.
+const NativeFilePreview = lazy(() => import('./NativeFilePreview'));
+
 const OUTPUT_TAB_RENDERERS: Record<OutputTabKind, OutputTabRenderer> = {
+  file: {
+    label: 'File preview',
+    icon: <FileText className="h-3.5 w-3.5" />,
+    render: (tab) => tab.kind === 'file'
+      ? (
+        <Suspense fallback={<span className="m-auto text-xs text-muted-foreground">Loading preview…</span>}>
+          <NativeFilePreview key={`${tab.id}:${tab.updatedAt}`} tab={tab} />
+        </Suspense>
+      )
+      : null,
+  },
   source: {
     label: 'Source',
     icon: <MapPin className="h-3.5 w-3.5" />,

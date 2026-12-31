@@ -1,16 +1,16 @@
 import { test, expect } from '@playwright/test';
 import { bypassOnboarding, getTauriCalls, installTauriMock } from './support/tauri-mock';
-import { byTooltip } from './support/titled';
 
-// Workroom -> Workbench handoff: a Work-mode run that records a produced
-// .xlsx artifact version renders a transcript file chip with an "Open in
-// Workbench" affordance. One click imports the file as a Workbench spreadsheet
-// document session (artifact_mode_import + workbench_upsert_session at the
-// mock level) and switches the app to the Workbench surface, which renders
-// the imported grid.
+// Output chips and inline links preview the saved file in Workroom. Only
+// full view opens the Workbench tab and continues the originating thread.
 
 function mockDefaults() {
   return {
+    workbench_spreadsheet_preview: ({ request }: { request: { sheetIndex?: number } }) => ({
+      sheetNames: ['Returns', 'Revenue'], sheetName: request.sheetIndex ? 'Revenue' : 'Returns',
+      startRow: 1, startColumn: 1, truncated: false,
+      rows: request.sheetIndex ? [['Q1', '100']] : [['Ticker', 'Return'], ['AAPL', '12.3%']],
+    }),
     list_projects: () => [
       {
         id: 'hp1',
@@ -71,7 +71,19 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
       const main = page.locator('main');
       await main.getByRole('textbox', { name: /Ask anything/i }).fill('Build the flyer');
       await main.getByRole('button', { name: /^Send$/i }).click();
-      await main.getByTitle(`Open /tmp/handoff/flyer.${format} in Workbench`, { exact: true }).click();
+      await main.getByTitle(`Open /tmp/handoff/flyer.${format}`, { exact: true }).click();
+      const panel = page.getByTestId('output-sidebar');
+      const unit = format === 'pdf' ? 'Page' : 'Slide';
+      const first = panel.getByRole('img', { name: unit + ' 1' });
+      await expect(first).toBeVisible();
+      const previous = panel.getByRole('button', { name: 'Previous ' + unit.toLowerCase() });
+      await expect(previous).toBeDisabled();
+      await panel.getByRole('button', { name: 'Next ' + unit.toLowerCase() }).click();
+      await expect(panel.getByRole('img', { name: unit + ' 2' })).toBeVisible();
+      await previous.click();
+      await expect(first).toBeVisible();
+      expect((await getTauriCalls(page)).some((call) => call.cmd === 'workbench_upsert_session')).toBe(false);
+      await panel.getByRole('button', { name: `Open flyer.${format} in Workbench` }).click();
       await expect(page.getByTestId('workbench-title-tab').filter({ hasText: `flyer.${format}` })).toBeVisible();
       await expect.poll(async () => (await getTauriCalls(page))
         .filter((call) => call.cmd === 'artifact_mode_import').map((call) => call.args.request))
@@ -80,7 +92,7 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
     });
   }
 
-  test('png outputs show as thumbnails that open full size; other files stay chips', async ({ page }) => {
+  test('image output thumbnails open the Workbench image preview in the sidebar', async ({ page }) => {
     await installTauriMock(page, {
       defaults: {
         ...mockDefaults(),
@@ -115,17 +127,15 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
       .filter((call) => call.cmd === 'workbench_image_read').map((call) => call.args.request))
       .toContainEqual({ path: '/tmp/handoff/room-heaven.png' });
     // Each picture keeps its chip: Workbench handoff and reveal still work.
-    await expect(main.getByTitle('Open /tmp/handoff/room-oyster.png in Workbench', { exact: true })).toBeVisible();
+    await expect(main.getByTitle('Open /tmp/handoff/room-oyster.png', { exact: true })).toBeVisible();
     await expect(main.getByTestId('file-chip')).toHaveCount(3);
 
     await main.getByRole('button', { name: 'View room-heaven.png' }).click();
-    const viewer = page.getByTestId('attachment-image-viewer');
+    const viewer = page.getByTestId('output-sidebar').getByTestId('workbench-image-preview');
     await expect(viewer.getByRole('img', { name: 'room-heaven.png' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(viewer).toHaveCount(0);
   });
 
-  test('pdf, docx and xlsx outputs show previews; a click opens Workbench', async ({ page }) => {
+  test('output thumbnails preview in place and full view follows the selected tab', async ({ page }) => {
     await installTauriMock(page, {
       defaults: {
         ...mockDefaults(),
@@ -145,7 +155,7 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
             createdAt: 1767225600,
           }))),
         workbench_spreadsheet_preview: () => ({
-          sheetName: 'Returns', startRow: 1, startColumn: 1,
+          sheetName: 'Returns', sheetNames: ['Returns'], truncated: false, startRow: 1, startColumn: 1,
           rows: [['Ticker', 'Return'], ['AAPL', '12.3%']],
         }),
       },
@@ -168,6 +178,16 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
       .toBeGreaterThan(0);
 
     await main.getByRole('button', { name: 'Open preview of report.pdf' }).click();
+    const panel = main.getByTestId('output-sidebar');
+    await expect(panel.getByRole('img', { name: 'Page 1' })).toBeVisible();
+    await main.getByRole('button', { name: 'Open preview of memo.docx' }).click();
+    const memo = panel.getByTestId('output-docx');
+    await expect(memo.locator('.glass-docx-page').first()).toBeVisible();
+    await expect.poll(() => memo.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await main.getByRole('button', { name: 'Open preview of model.xlsx' }).click();
+    await expect(panel.getByTestId('output-sheet')).toContainText('12.3%');
+    await panel.getByTitle('report.pdf', { exact: true }).click();
+    await panel.getByRole('button', { name: 'Open report.pdf in Workbench' }).click();
     await expect(page.getByTestId('workbench-title-tab').filter({ hasText: 'report.pdf' })).toBeVisible();
     await expect.poll(async () => (await getTauriCalls(page))
       .filter((call) => call.cmd === 'artifact_mode_import').map((call) => call.args.request))
@@ -230,18 +250,13 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
       .fill('Build the portfolio workbook');
     await main.getByRole('button', { name: /^Send$/i }).click();
 
-    // The saved artifact chip's primary action owns the Workbench handoff;
-    // it does not route the versioned workbook to the OS opener.
-    const workbenchButton = main.getByTitle(
-      'Open /tmp/handoff/portfolio-model.xlsx in Workbench',
-      { exact: true }
-    );
-    await expect(workbenchButton).toBeVisible();
-    await expect(
-      main.getByTitle('Open /tmp/handoff/portfolio-model.xlsx', { exact: true })
-    ).toHaveCount(0);
-
-    await workbenchButton.click();
+    await main.getByTestId('file-chip').getByTitle('Open /tmp/handoff/portfolio-model.xlsx', { exact: true }).click();
+    const panel = page.getByTestId('output-sidebar');
+    await expect(panel.getByTestId('output-sheet')).toContainText('12.3%');
+    await panel.getByLabel('Preview sheet').selectOption('1');
+    await expect(panel.getByTestId('output-sheet')).toContainText('Q1');
+    const full = panel.getByRole('button', { name: 'Open portfolio-model.xlsx in Workbench' });
+    await full.click();
 
     // The app switched to Workbench: the title tab owns document identity and
     // the grid shows the imported rows.
@@ -265,6 +280,16 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
     expect(
       (upserts[0].args as { request?: { eventType?: string } }).request?.eventType
     ).toBe('workbench.session_imported');
+
+    await expect(main.getByTestId('workmate-composer')).toBeVisible();
+    await expect(main.getByTestId('workmate-chat-transcript')).toHaveCount(0);
+    await main.getByRole('button', { name: 'Show conversation history' }).click();
+    await expect(main.getByTestId('workmate-chat-transcript')).toContainText('Build the portfolio workbook');
+    await page.getByRole('button', { name: 'Workroom', exact: true }).click();
+    await full.click();
+    await expect(page.getByTestId('workbench-title-tab')).toHaveCount(1);
+    await expect(main.locator('[data-spreadsheet-cell="A1"]')).toHaveText('Quarter');
+    expect((await getTauriCalls(page)).filter((call) => call.cmd === 'artifact_mode_import')).toHaveLength(1);
   });
 
   test('projectless Workroom output still offers the Workbench handoff', async ({ page }) => {
@@ -322,11 +347,12 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
     await main.getByRole('button', { name: /^Send$/i }).click();
 
     const workbenchButton = main.getByTitle(
-      'Open /tmp/projectless-model.xlsx in Workbench',
+      'Open /tmp/projectless-model.xlsx',
       { exact: true }
     );
     await expect(workbenchButton).toBeVisible();
     await workbenchButton.click();
+    await page.getByRole('button', { name: 'Open projectless-model.xlsx in Workbench' }).click();
 
     await expect(main.locator('[data-spreadsheet-cell="A1"]')).toHaveText('Quarter');
     const calls = await getTauriCalls(page);
@@ -337,11 +363,54 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
     ).toBeNull();
   });
 
-  // The PRIMARY xlsx chip routes to the OS opener: the in-app text preview
-  // reads UTF-8 only, so an office/binary chip could never render there —
-  // it used to fail silently (workroom_read_text_file rejecting the file
-  // with the toast suppressed).
-  test('clicking the xlsx file chip opens the file via the OS opener', async ({ page }) => {
+  test('an HTML link stays in Workroom with a floating composer, history and thread selection', async ({ page }) => {
+    await installTauriMock(page, { defaults: {
+      ...mockDefaults(),
+      agent_start: ({ sessionId }: { sessionId: string }) => {
+        setTimeout(() => (window as any).__TAURI_MOCK_EMIT__('agent:done', {
+          sessionId, content: 'Read [the report](outputs/report.html).',
+        }), 10);
+        return null;
+      },
+    } });
+    await page.goto('/');
+    await page.locator('aside').first().getByRole('button', { name: /Handoff project/i }).click();
+    const main = page.locator('main');
+    const composer = main.getByRole('textbox', { name: /Ask anything/i });
+    await composer.fill('Write a summary');
+    await composer.press('Enter');
+    await main.getByRole('button', { name: 'Open outputs/report.html' }).click();
+    const panel = page.getByTestId('output-sidebar');
+    const report = panel.getByText('Contents of outputs/report.html.');
+    await expect(report).toBeVisible();
+    await composer.fill('Draft before opening');
+    await panel.getByRole('button', { name: 'Enter full screen output sidebar' }).click();
+    await expect(composer).toHaveValue('Draft before opening');
+    await expect(main.getByTestId('workroom-transcript')).toHaveCount(0);
+    const fullSize = await panel.boundingBox();
+    const popup = main.getByTestId('workroom-chat-popup');
+    await popup.getByRole('button', { name: 'Show conversation history' }).click();
+    await expect(popup.getByTestId('workroom-transcript')).toContainText('Write a summary');
+    const picker = popup.getByRole('button', { name: /^Conversation:/ });
+    await picker.click();
+    await page.getByRole('menuitem', { name: 'New chat', exact: true }).click();
+    await expect(composer).toHaveValue('');
+    await picker.click();
+    await page.getByRole('menuitem', { name: /Write a summary/ }).click();
+    await expect(composer).toHaveValue('Draft before opening');
+    await popup.getByRole('button', { name: 'Minimize conversation' }).click();
+    await expect(popup).toBeHidden();
+    await expect(report).toBeVisible();
+    expect(await panel.boundingBox()).toEqual(fullSize);
+    await main.getByRole('button', { name: 'Restore conversation' }).click();
+    await expect(composer).toHaveValue('Draft before opening');
+    await panel.getByRole('button', { name: 'Exit full screen output sidebar' }).click();
+    await expect(popup).toHaveCount(0);
+    await expect(composer).toHaveValue('Draft before opening');
+    expect((await getTauriCalls(page)).filter((call) => call.cmd === 'artifact_mode_import')).toHaveLength(0);
+  });
+
+  test('an inline xlsx path opens the native preview without an import or OS launch', async ({ page }) => {
     await page.goto('/');
     const main = page.locator('main');
     await page
@@ -358,17 +427,9 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
       .getByTitle('Open /tmp/handoff/portfolio-model.xlsx', { exact: true })
       .click();
 
-    await expect
-      .poll(async () => {
-        const calls = await getTauriCalls(page);
-        return calls.filter((call) => call.cmd === 'artifact_export_open').length;
-      })
-      .toBe(1);
+    await expect(page.getByTestId('output-sheet')).toContainText('12.3%');
     const calls = await getTauriCalls(page);
-    const opens = calls.filter((call) => call.cmd === 'artifact_export_open');
-    expect((opens[0].args as { request?: unknown }).request).toEqual({
-      path: '/tmp/handoff/portfolio-model.xlsx',
-    });
+    expect(calls.filter((call) => call.cmd === 'artifact_export_open' || call.cmd === 'artifact_mode_import')).toHaveLength(0);
     // No text-preview read is attempted for a binary chip.
     expect(calls.filter((call) => call.cmd === 'workroom_read_text_file')).toHaveLength(0);
   });
@@ -427,7 +488,7 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
   // csv is TEXT: the chip routes to the in-app text preview (the rule in
   // WorkPanel's OS_OPEN_CHIP_EXTENSIONS — binary/office => OS opener,
   // text => in-app preview), never to the OS opener.
-  test('a csv file chip opens the in-app text preview, not the OS opener', async ({ page }) => {
+  test('a csv file chip opens a scrollable sheet preview', async ({ page }) => {
     await installTauriMock(page, {
       defaults: {
         ...mockDefaults(),
@@ -456,11 +517,8 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
 
     await main.getByTitle('Open /tmp/handoff/data.csv', { exact: true }).click();
 
-    // The mock's workroom_read_text_file serves the preview body.
-    await expect(main.getByText('Contents of /tmp/handoff/data.csv.')).toBeVisible();
+    await expect(main.getByTestId('output-sheet')).toContainText('12.3%');
     const calls = await getTauriCalls(page);
-    const reads = calls.filter((call) => call.cmd === 'workroom_read_text_file');
-    expect(reads.length).toBeGreaterThan(0);
     expect(calls.filter((call) => call.cmd === 'artifact_export_open')).toHaveLength(0);
     expect(calls.filter((call) => call.cmd === 'artifact_export_reveal')).toHaveLength(0);
   });
@@ -475,6 +533,7 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
     await installTauriMock(page, {
       defaults: {
         ...mockDefaults(),
+        workbench_spreadsheet_preview: () => { throw new Error('Invalid sheet'); },
         artifact_export_open: () => {
           throw new Error('Export file does not exist: /tmp/handoff/portfolio-model.xlsx');
         },
@@ -499,6 +558,8 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
       .getByTitle('Open /tmp/handoff/portfolio-model.xlsx', { exact: true })
       .click();
 
+    await expect(page.getByRole('alert')).toContainText('Invalid sheet');
+    await page.getByRole('button', { name: 'Open externally' }).click();
     await expect(
       page.getByText('Could not open /tmp/handoff/portfolio-model.xlsx', { exact: true })
     ).toBeVisible();
@@ -615,12 +676,7 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
     await expect(page.getByText('Artifact checkpoints')).toHaveCount(0);
 
     await chip.click();
-    await expect
-      .poll(async () => {
-        const calls = await getTauriCalls(page);
-        return calls.filter((call) => call.cmd === 'artifact_export_open').length;
-      })
-      .toBe(1);
+    await expect(page.getByTestId('output-docx').locator('.glass-docx-page').first()).toBeVisible();
 
     await main.getByTitle(`Reveal ${versionPath} in folder`, { exact: true }).click();
     await expect
@@ -632,7 +688,7 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
 
     const calls = await getTauriCalls(page);
     const opens = calls.filter((call) => call.cmd === 'artifact_export_open');
-    expect((opens[0].args as { request?: unknown }).request).toEqual({ path: versionPath });
+    expect(opens).toHaveLength(0);
     const reveals = calls.filter((call) => call.cmd === 'artifact_export_reveal');
     expect((reveals[0].args as { request?: unknown }).request).toEqual({ path: versionPath });
     // The chip row was populated from a run-scoped lookup. Workroom may also
@@ -705,14 +761,8 @@ test.describe('Workroom to Workbench spreadsheet handoff', () => {
       .fill('Build the portfolio workbook');
     await main.getByRole('button', { name: /^Send$/i }).click();
 
-    // Not `getByTitle`: clicking this chip leaves the pointer over it, and the
-    // app's tooltip moves `title` into `data-instant-tooltip-title` while
-    // hovered, so the re-check at the end of this test found nothing for a
-    // full five seconds. See e2e/support/titled.ts.
-    const workbenchButton = byTooltip(
-      main,
-      'Open /tmp/handoff/portfolio-model.xlsx in Workbench'
-    );
+    await main.getByTestId('file-chip').getByTitle('Open /tmp/handoff/portfolio-model.xlsx', { exact: true }).click();
+    const workbenchButton = main.getByRole('button', { name: 'Open portfolio-model.xlsx in Workbench' });
     await expect(workbenchButton).toBeVisible();
     await workbenchButton.click();
 
