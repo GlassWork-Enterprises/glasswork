@@ -13907,6 +13907,8 @@ mod tests {
     /// with nothing else on the wire.
     enum SlowStreamClient {
         ActiveToolCall,
+        /// The same pace, but the provider reports thinking without its text.
+        ActiveThinking,
         StalledAnswer,
     }
 
@@ -13933,10 +13935,15 @@ mod tests {
                 on_delta(StreamDelta::Answer("Visible draft"));
                 return std::future::pending().await;
             }
-            on_delta(StreamDelta::ToolCallPending("spreadsheet_edit"));
+            let fragment = if matches!(self, Self::ActiveThinking) {
+                StreamDelta::Reasoning("")
+            } else {
+                on_delta(StreamDelta::ToolCallPending("spreadsheet_edit"));
+                StreamDelta::ToolCallArguments(r#"{"cells":["#)
+            };
             for _ in 0..10 {
                 tokio::time::sleep(std::time::Duration::from_secs(120)).await;
-                on_delta(StreamDelta::ToolCallArguments(r#"{"cells":["#));
+                on_delta(fragment);
             }
             Ok(make_response("Done.", None))
         }
@@ -13993,6 +14000,38 @@ mod tests {
             .into_result()
             .expect("an argument stream that keeps arriving is not a stall");
         assert_eq!(answer, "Done.");
+    }
+
+    /// Claude streams empty thinking fragments while it thinks: they keep the
+    /// turn alive and reach no UI row.
+    #[tokio::test(start_paused = true)]
+    async fn silent_thinking_longer_than_the_stall_limit_survives() {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let mut agent = SimpleLoop::builder_for_test()
+            .llm(Arc::new(SlowStreamClient::ActiveThinking) as Arc<dyn ChatClient>)
+            .config(AgentConfig {
+                max_iterations: 2,
+                provider_type: "anthropic".to_string(),
+                ..AgentConfig::default()
+            })
+            .session_id("silent-thinking".to_string())
+            .tools(Vec::new())
+            .event_sink(Arc::new(RecordingPayloadEventSink {
+                events: events.clone(),
+            }))
+            .build()
+            .expect("loop should build");
+
+        let answer = agent
+            .run("think it through".to_string())
+            .await
+            .into_result()
+            .expect("a model that is still thinking is not stalled");
+        assert_eq!(answer, "Done.");
+        assert!(!events
+            .lock()
+            .iter()
+            .any(|event| matches!(event, AgentEvent::ReasoningDelta { .. })));
     }
 
     #[tokio::test]

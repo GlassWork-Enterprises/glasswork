@@ -379,6 +379,16 @@ pub(crate) fn claims_for_citations(
         .collect()
 }
 
+/// What became of a model-written rescue.
+#[derive(Debug, PartialEq)]
+pub(crate) enum CandidateCheck<'a> {
+    Supported(&'a str),
+    Rejected,
+    /// The answer check failed or returned no verdict, so nothing is known
+    /// about the candidate. The user is told.
+    NotChecked,
+}
+
 /// A model-written rescue can replace the evidence-derived answer only when a
 /// complete candidate passes both the citation check and an affirmative verdict.
 pub(crate) async fn verified_candidate<'a>(
@@ -387,17 +397,22 @@ pub(crate) async fn verified_candidate<'a>(
     question: &str,
     response: &'a ChatResponse,
     citations: &[ConversationCitation],
-) -> Result<Option<&'a str>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<CandidateCheck<'a>, Box<dyn std::error::Error + Send + Sync>> {
     let Some(answer) = response
         .complete_text()
         .filter(|answer| is_valid_grounded_answer(answer, citations))
     else {
-        return Ok(None);
+        return Ok(CandidateCheck::Rejected);
     };
     let verdict = verify_grounded_answer(manager, provider, question, answer, citations).await?;
-    Ok((verdict == Some(true)).then_some(answer))
+    Ok(match verdict {
+        Some(true) => CandidateCheck::Supported(answer),
+        Some(false) => CandidateCheck::Rejected,
+        None => CandidateCheck::NotChecked,
+    })
 }
 
+/// `None` when the check failed or its reply holds no verdict.
 pub(crate) async fn verify_grounded_answer(
     manager: &dyn ChatClient,
     provider: &GrProvider,
@@ -427,7 +442,10 @@ pub(crate) async fn verify_grounded_answer(
         {
             return Err(error)
         }
-        Err(_) => return Ok(None),
+        Err(error) => {
+            tracing::warn!("Grounded Research answer check failed: {error}");
+            return Ok(None);
+        }
     };
     Ok(response.complete_text().and_then(parse_answer_verification))
 }
@@ -738,6 +756,7 @@ mod tests {
     #[tokio::test]
     async fn only_a_complete_affirmative_verdict_promotes_a_rescue_candidate() {
         use crate::agent::transcript::ReplayChatClient;
+        use CandidateCheck::{NotChecked, Rejected, Supported};
         let provider = GrProvider {
             provider_type: "ollama".into(),
             model: "fixture".into(),
@@ -752,42 +771,44 @@ mod tests {
             .unwrap()
         };
 
-        for (candidate, verdict, accepted, remaining) in [
-            (reply("Not found in sources.", false), None, false, 0),
+        // A check that fails (no scripted reply), is cut short or returns no
+        // verdict is not a rejection: the user hears that it gave no result.
+        for (candidate, verdict, expected, remaining) in [
+            (reply("Not found in sources.", false), None, NotChecked, 0),
             (
                 reply("The invoice total is 125 [1].", false),
                 Some(reply(r#"{"supported":true}"#, false)),
-                true,
+                Supported("The invoice total is 125 [1]."),
                 0,
             ),
             (
                 reply("The invoice total is 999 [1].", false),
                 Some(reply(r#"{"supported":false}"#, false)),
-                false,
+                Rejected,
                 0,
             ),
             (
                 reply("The invoice total is 999 [1].", false),
                 Some(reply("malformed", false)),
-                false,
+                NotChecked,
                 0,
             ),
             (
                 reply("The invoice total is 999 [1].", false),
                 None,
-                false,
+                NotChecked,
                 0,
             ),
             (
                 reply("The invoice total is 999 [1].", false),
                 Some(reply(r#"{"supported":true}"#, true)),
-                false,
+                NotChecked,
                 0,
             ),
             (
                 reply("The invoice total is 999 [1].", true),
                 Some(reply(r#"{"supported":true}"#, false)),
-                false,
+                Rejected,
                 1,
             ),
         ] {
@@ -801,7 +822,7 @@ mod tests {
             )
             .await
             .unwrap();
-            assert_eq!(answer.is_some(), accepted);
+            assert_eq!(answer, expected);
             assert_eq!(client.unserved(), remaining);
         }
     }
