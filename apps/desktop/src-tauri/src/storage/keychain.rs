@@ -1,9 +1,7 @@
-use crate::utils::atomic_file::write_private_file_atomically;
 use aes_gcm::{
-    aead::{rand_core::RngCore, Aead, KeyInit, OsRng},
+    aead::{Aead, KeyInit},
     Aes256Gcm, Nonce,
 };
-use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
@@ -15,7 +13,7 @@ type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 /// sandbox refuses agent commands that name it (`security::sandbox`).
 pub const SERVICE_NAME: &str = "com.glasswork.api_keys";
 
-/// Packaged smoke tests use a private encrypted store for their entire
+/// Packaged smoke tests disable credential access for their entire
 /// process lifetime, including crash recovery. HOME does not isolate the
 /// logged-in user's OS credential vault.
 const SMOKE_STATE_DIR_ENV: &str = "GLASSWORK_SMOKE_STATE_DIR";
@@ -292,40 +290,13 @@ fn delete_os_keychain_secret(
 #[cfg(any(target_os = "linux", test))]
 fn secret_tool_item_not_found(stderr: &[u8]) -> bool {
     let stderr = String::from_utf8_lossy(stderr);
-    stderr.trim().is_empty() || stderr.to_lowercase().contains("not found")
-}
-
-/// A Secret Service this session cannot reach (no D-Bus session, no
-/// `org.freedesktop.secrets` provider). It is as absent as a missing
-/// `secret-tool`: `set_api_key` stores into the encrypted fallback
-/// instead, so a delete there has nothing to remove from the vault.
-#[cfg(any(target_os = "linux", test))]
-fn secret_service_unreachable(stderr: &[u8]) -> bool {
-    let stderr = String::from_utf8_lossy(stderr).to_lowercase();
-    stderr.contains("cannot autolaunch d-bus")
-        || stderr.contains("org.freedesktop.secrets")
-        || stderr.contains("was not provided by any .service files")
-}
-
-#[cfg(target_os = "linux")]
-fn secret_tool_available() -> bool {
-    std::process::Command::new("secret-tool")
-        .arg("--version")
-        .output()
-        .map(|output| {
-            output.status.success() || !output.stdout.is_empty() || !output.stderr.is_empty()
-        })
-        .unwrap_or(false)
+    stderr.trim().is_empty() || stderr.to_lowercase().contains("no such secret item")
 }
 
 #[cfg(target_os = "linux")]
 fn get_os_keychain_secret(
     provider: &str,
 ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-    if !secret_tool_available() {
-        return Ok(None);
-    }
-
     let account = account_name(provider);
     let output = std::process::Command::new("secret-tool")
         .args(["lookup", "service", SERVICE_NAME, "account", &account])
@@ -338,7 +309,7 @@ fn get_os_keychain_secret(
         return Ok((!secret.is_empty()).then_some(secret));
     }
 
-    if secret_tool_item_not_found(&output.stderr) {
+    if output.status.code() == Some(1) && secret_tool_item_not_found(&output.stderr) {
         return Ok(None);
     }
 
@@ -354,10 +325,6 @@ fn set_os_keychain_secret(
     provider: &str,
     api_key: &str,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if !secret_tool_available() {
-        return Err("Linux Secret Service command `secret-tool` is not available".into());
-    }
-
     let account = account_name(provider);
     let label = format!("GlassWork API key ({provider})");
     let mut child = std::process::Command::new("secret-tool")
@@ -394,18 +361,13 @@ fn set_os_keychain_secret(
 fn delete_os_keychain_secret(
     provider: &str,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if !secret_tool_available() {
-        return Ok(());
-    }
-
     let account = account_name(provider);
     let output = std::process::Command::new("secret-tool")
         .args(["clear", "service", SERVICE_NAME, "account", &account])
         .output()?;
 
     if output.status.success()
-        || secret_tool_item_not_found(&output.stderr)
-        || secret_service_unreachable(&output.stderr)
+        || (output.status.code() == Some(1) && secret_tool_item_not_found(&output.stderr))
     {
         Ok(())
     } else {
@@ -542,111 +504,125 @@ fn delete_os_keychain_secret(
     .into())
 }
 
-fn storage_dir() -> Result<PathBuf, Box<dyn std::error::Error + Send + Sync>> {
-    let dir = match smoke_storage_dir()? {
-        Some(dir) => dir,
-        None => dirs::home_dir()
-            .ok_or("Could not determine home directory")?
-            .join(".glasswork"),
-    };
-    if !dir.exists() {
-        fs::create_dir_all(&dir)?;
-    }
-    Ok(dir)
-}
-
-/// Serializes every read-modify-write of the fallback store. Without it two
-/// saves read the same map and the second write drops the first one's key.
-static FALLBACK_STORE: Mutex<()> = Mutex::new(());
-
 type Secrets = HashMap<String, String>;
 
-/// Runs `body` on the decrypted fallback store and writes it back if the
-/// store changed, all under one lock.
-fn with_fallback_store<T>(body: impl FnOnce(&mut Secrets) -> T) -> StoreResult<T> {
-    with_fallback_store_in(&storage_dir()?, body)
+const VAULT_ERROR: &str = if cfg!(target_os = "linux") {
+    "GlassWork couldn't access your system's credential vault. Install secret-tool if needed, start a Secret Service keyring, unlock it and try again."
+} else if cfg!(target_os = "macos") {
+    "GlassWork couldn't access your system's credential vault. Unlock your login keychain in Keychain Access, allow GlassWork access when prompted and try again."
+} else {
+    "GlassWork couldn't access your system's credential vault. Check Windows Credential Manager, then sign out of Windows and sign back in before trying again."
+};
+
+// Never expose stderr from a credential utility to callers.
+fn vault<T>(result: StoreResult<T>) -> StoreResult<T> {
+    result.map_err(|_| VAULT_ERROR.into())
 }
 
-fn with_fallback_store_in<T>(dir: &Path, body: impl FnOnce(&mut Secrets) -> T) -> StoreResult<T> {
-    let _guard = FALLBACK_STORE.lock();
-    let before = read_encrypted_store(dir)?;
-    let mut store = before.clone();
-    let value = body(&mut store);
-    if store != before {
-        write_encrypted_store(dir, &store)?;
+// The legacy files are migration input only. Never return credentials from
+// them, overwrite a newer vault value or delete either file on import failure.
+fn migrate_legacy(
+    dir: &Path,
+    read: impl Fn(&str) -> StoreResult<Option<String>>,
+    save: impl Fn(&str, &str) -> StoreResult<()>,
+) -> StoreResult<()> {
+    let store = dir.join("api_keys.enc");
+    let key_path = dir.join(".encryption_key");
+    if !store.try_exists()? {
+        return Ok(());
     }
-    Ok(value)
-}
-
-fn key_file_path(dir: &Path) -> PathBuf {
-    dir.join(".encryption_key")
-}
-
-fn store_file_path(dir: &Path) -> PathBuf {
-    dir.join("api_keys.enc")
-}
-
-/// Moves an unreadable file aside so the next write cannot destroy what may
-/// still be recoverable (with a backup of the other file, for instance).
-/// Fails rather than let the caller overwrite it.
-fn quarantine(path: &Path, reason: &str) -> StoreResult<()> {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".corrupt-{}", uuid::Uuid::new_v4()));
-    let kept = path.with_file_name(name);
-    fs::rename(path, &kept)
-        .map_err(|error| format!("{reason}, and it could not be moved aside: {error}"))?;
-    tracing::error!("{reason}. Kept it at {}", kept.display());
+    if store.is_symlink() || key_path.is_symlink() {
+        return Err("Refusing to import credentials through a symbolic link".into());
+    }
+    let key: [u8; 32] = fs::read(&key_path)?
+        .try_into()
+        .map_err(|_| "Invalid legacy key")?;
+    let entries = decrypt_store(&key, &fs::read(&store)?)?;
+    for (slot, secret) in entries {
+        if vault(read(&slot))?.is_none() {
+            vault(save(&slot, &secret))?;
+            if vault(read(&slot))?.as_ref() != Some(&secret) {
+                return Err(VAULT_ERROR.into());
+            }
+        }
+    }
+    fs::remove_file(store)?;
+    fs::remove_file(key_path)?;
     Ok(())
 }
 
-fn read_encryption_key(dir: &Path) -> StoreResult<Option<[u8; 32]>> {
-    let path = key_file_path(dir);
-    if !path.exists() {
-        return Ok(None);
+// Serialize migration before reads, replacements and deletes. A failed
+// migration blocks changes until restart, so a stale key cannot reappear.
+fn prepare_vault() -> StoreResult<()> {
+    static MIGRATION: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    if cfg!(test) {
+        return Ok(());
     }
-    match fs::read(&path)?.try_into() {
-        Ok(key) => Ok(Some(key)),
-        Err(_) => {
-            quarantine(&path, "The credential encryption key has the wrong length")?;
-            Ok(None)
-        }
-    }
+    MIGRATION.get_or_init(|| {
+        let home = dirs::home_dir().ok_or("Cannot locate the home directory")?;
+        migrate_legacy(&home.join(".glasswork"), get_os_keychain_secret, set_os_keychain_secret)
+            .map_err(|error| format!("Could not migrate previous GlassWork credentials. {error} Check access to ~/.glasswork and restart GlassWork."))
+    }).clone().map_err(Into::into)
 }
 
-fn get_or_create_encryption_key(dir: &Path) -> StoreResult<[u8; 32]> {
-    if let Some(key) = read_encryption_key(dir)? {
-        return Ok(key);
+// Only synthetic unit-test credentials can use the in-process test double.
+// Packaged smoke runs cannot read or write the developer's OS vault.
+#[cfg(test)]
+pub(crate) static TEST_SECRETS: std::sync::LazyLock<parking_lot::Mutex<Secrets>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn isolated(provider: &str) -> StoreResult<bool> {
+    Ok(smoke_storage_dir()?.is_some() || (cfg!(test) && provider.starts_with("connector::")))
+}
+
+pub fn get_api_key(provider: &str) -> StoreResult<Option<String>> {
+    let key = if isolated(provider)? {
+        #[cfg(test)]
+        {
+            TEST_SECRETS.lock().get(provider).cloned()
+        }
+        #[cfg(not(test))]
+        {
+            None
+        }
+    } else {
+        prepare_vault()?;
+        vault(get_os_keychain_secret(provider))?
+    };
+    if let Some(key) = key.as_deref() {
+        crate::llm::redact::remember_stored_secret(key);
     }
-    let mut key = [0u8; 32];
-    OsRng.fill_bytes(&mut key);
-    write_private_file_atomically(&key_file_path(dir), &key)?;
-    tracing::info!("Generated new encryption key");
     Ok(key)
 }
 
-/// A store that cannot be decrypted is quarantined and read as empty: the
-/// user can save keys again, and the old file is still there. A failed read
-/// is an error, since the file itself may be fine.
-fn read_encrypted_store(dir: &Path) -> StoreResult<Secrets> {
-    let path = store_file_path(dir);
-    if !path.exists() {
-        return Ok(Secrets::new());
-    }
-    let data = fs::read(&path)?;
-    let opened = match read_encryption_key(dir)? {
-        Some(key) => decrypt_store(&key, &data),
-        None => Err("its encryption key is missing or damaged"),
-    };
-    match opened {
-        Ok(store) => Ok(store),
-        Err(reason) => {
-            quarantine(
-                &path,
-                &format!("The encrypted API key store is unreadable: {reason}"),
-            )?;
-            Ok(Secrets::new())
+pub fn set_api_key(provider: &str, api_key: &str) -> StoreResult<()> {
+    if isolated(provider)? {
+        #[cfg(test)]
+        {
+            TEST_SECRETS.lock().insert(provider.into(), api_key.into());
         }
+        #[cfg(not(test))]
+        return Err(VAULT_ERROR.into());
+    } else {
+        prepare_vault()?;
+        vault(set_os_keychain_secret(provider, api_key))?;
     }
+    crate::llm::redact::remember_stored_secret(api_key);
+    Ok(())
+}
+
+pub fn delete_api_key(provider: &str) -> StoreResult<()> {
+    if isolated(provider)? {
+        #[cfg(test)]
+        {
+            TEST_SECRETS.lock().remove(provider);
+            return Ok(());
+        }
+        #[cfg(not(test))]
+        return Err(VAULT_ERROR.into());
+    }
+    prepare_vault()?;
+    vault(delete_os_keychain_secret(provider))
 }
 
 fn decrypt_store(key: &[u8; 32], data: &[u8]) -> Result<Secrets, &'static str> {
@@ -661,156 +637,7 @@ fn decrypt_store(key: &[u8; 32], data: &[u8]) -> Result<Secrets, &'static str> {
     serde_json::from_slice(&plaintext).map_err(|_| "its contents are not valid")
 }
 
-fn write_encrypted_store(dir: &Path, store: &Secrets) -> StoreResult<()> {
-    let key = get_or_create_encryption_key(dir)?;
-    let mut nonce = [0u8; 12];
-    OsRng.fill_bytes(&mut nonce);
-    let ciphertext = Aes256Gcm::new(&key.into())
-        .encrypt(
-            Nonce::from_slice(&nonce),
-            serde_json::to_string(store)?.as_bytes(),
-        )
-        .map_err(|e| format!("Failed to encrypt API key store: {}", e))?;
-    let output = [nonce.as_slice(), &ciphertext].concat();
-    write_private_file_atomically(&store_file_path(dir), &output)?;
-    Ok(())
-}
-
-/// Every value this store reads or writes, provider keys and connector
-/// secrets alike, is remembered for redaction by value in files that can
-/// leave the machine (`llm::redact::redact_export_text`).
-pub fn get_api_key(
-    provider: &str,
-) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-    let key = read_api_key(provider)?;
-    if let Some(key) = key.as_deref() {
-        crate::llm::redact::remember_stored_secret(key);
-    }
-    Ok(key)
-}
-
-fn read_api_key(
-    provider: &str,
-) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-    if smoke_storage_dir()?.is_some() {
-        return with_fallback_store(|store| store.get(provider).cloned());
-    }
-    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-    match get_os_keychain_secret(provider) {
-        Ok(Some(secret)) => return Ok(Some(secret)),
-        Ok(None) => {}
-        Err(error) => {
-            tracing::warn!("Failed to read OS keychain for provider {provider}: {error}");
-        }
-    }
-
-    let fallback = with_fallback_store(|store| store.get(provider).cloned())?;
-
-    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-    if let Some(secret) = fallback.as_deref() {
-        match set_os_keychain_secret(provider, secret) {
-            Ok(()) => {
-                // A save may have replaced the value since it was read; only
-                // the copy that reached the vault may go.
-                let pruned = with_fallback_store(|store| {
-                    if store.get(provider).is_some_and(|kept| kept == secret) {
-                        store.remove(provider);
-                    }
-                });
-                if let Err(error) = pruned {
-                    tracing::warn!(
-                        "Migrated API key for {provider} to OS keychain but failed to prune fallback store: {error}"
-                    );
-                }
-            }
-            Err(error) => {
-                tracing::warn!(
-                    "Failed to migrate API key for {provider} into the OS keychain: {error}"
-                );
-            }
-        }
-    }
-
-    Ok(fallback)
-}
-
-pub fn set_api_key(
-    provider: &str,
-    api_key: &str,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    crate::llm::redact::remember_stored_secret(api_key);
-    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-    if smoke_storage_dir()?.is_none() {
-        match set_os_keychain_secret(provider, api_key) {
-            Ok(()) => {
-                let _ = with_fallback_store(|store| store.remove(provider));
-                tracing::info!("Stored API key for provider in OS keychain: {}", provider);
-                return Ok(());
-            }
-            Err(error) => {
-                tracing::warn!(
-                "Failed to store API key for provider {provider} in OS keychain; using encrypted fallback: {error}"
-            );
-                // get_api_key reads the vault first, so an older key left
-                // there would shadow the one the fallback is about to hold.
-                delete_os_keychain_secret(provider).map_err(|delete_error| {
-                    format!(
-                        "the OS credential vault refused the key for {provider} ({error}) and could not clear an older copy that would shadow it: {delete_error}"
-                    )
-                })?;
-            }
-        }
-    }
-
-    with_fallback_store(|store| store.insert(provider.to_string(), api_key.to_string()))?;
-    tracing::info!(
-        "Stored API key for provider in encrypted local fallback: {}",
-        provider
-    );
-    Ok(())
-}
-
-pub fn delete_api_key(provider: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-    let vault = match smoke_storage_dir()? {
-        None => delete_os_keychain_secret(provider),
-        Some(_) => Ok(()),
-    };
-    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-    let vault = Ok(());
-
-    // The fallback is pruned even when the vault failed, so a failed delete
-    // never leaves a second copy behind.
-    let fallback = with_fallback_store(|store| {
-        if store.remove(provider).is_some() {
-            tracing::info!("Deleting API key for provider: {}", provider);
-        }
-    });
-    deletion_outcome(provider, vault, fallback)
-}
-
-/// A key is deleted only when neither store still holds it. Each vault
-/// backend already answers Ok for an item that is not there, so a vault
-/// error here means the key survived and the caller must say so.
-fn deletion_outcome(
-    provider: &str,
-    vault: Result<(), Box<dyn std::error::Error + Send + Sync>>,
-    fallback: Result<(), Box<dyn std::error::Error + Send + Sync>>,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    fallback?;
-    vault.map_err(|error| {
-        format!("the OS credential vault still holds the key for {provider}: {error}").into()
-    })
-}
-
-// ── Connector credential secrets ───────────────────────────────────
-//
-// Connector instances (Gmail, Slack bots, GitHub PATs, etc.) hold OAuth
-// tokens, bot tokens, and API keys that used to be persisted in plaintext
-// inside `connector_instances.config_json`. Block 3 of the tech-debt
-// push moves them to the OS keychain (with the same encrypted-file
-// fallback as `set_api_key`/`get_api_key`).
-//
+// Connector credentials use the same vault in a separate namespace.
 // Slot key format: `connector::{instance_id}::{field_name}`. The key
 // space is namespaced separately from `provider` API keys so neither
 // can clobber the other.
@@ -878,160 +705,89 @@ mod connector_secret_tests {
 }
 
 #[cfg(test)]
-mod fallback_store_tests {
+mod migration_tests {
     use super::*;
+    use std::cell::RefCell;
 
-    fn save(dir: &Path, provider: &str, key: &str) {
-        with_fallback_store_in(dir, |store| store.insert(provider.into(), key.into())).unwrap();
+    fn legacy(dir: &Path) {
+        let key = [42u8; 32];
+        let nonce = [1u8; 12];
+        let json = br#"{"openai":"old","connector::abc::bearer_token":"token"}"#;
+        let data = Aes256Gcm::new(&key.into())
+            .encrypt(Nonce::from_slice(&nonce), json.as_slice())
+            .unwrap();
+        fs::write(dir.join(".encryption_key"), key).unwrap();
+        fs::write(dir.join("api_keys.enc"), [nonce.as_slice(), &data].concat()).unwrap();
     }
 
-    fn stored(dir: &Path, provider: &str) -> Option<String> {
-        with_fallback_store_in(dir, |store| store.get(provider).cloned()).unwrap()
-    }
-
-    /// The one file in `dir` set aside for `name`.
-    fn quarantined(dir: &Path, name: &str) -> Vec<u8> {
-        let kept: Vec<PathBuf> = fs::read_dir(dir)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| {
-                let file = path.file_name().unwrap().to_string_lossy();
-                file.starts_with(&format!("{name}.corrupt-"))
-            })
-            .collect();
-        assert_eq!(kept.len(), 1, "{kept:?}");
-        fs::read(&kept[0]).unwrap()
-    }
-
-    /// A reader holding the old file must never observe a partial rewrite.
-    #[cfg(unix)]
     #[test]
-    fn replacing_the_store_keeps_an_open_reader_on_the_whole_old_file() {
-        use std::io::Read;
+    fn vault_failures_surface_recovery_guidance_without_returning_a_secret() {
+        let error = vault::<Option<String>>(Err("private diagnostic".into())).unwrap_err();
+        assert!(error
+            .to_string()
+            .starts_with("GlassWork couldn't access your system's credential vault. "));
+        assert!(!error.to_string().contains("private diagnostic"));
+        assert!(vault::<()>(Err("write denied".into())).is_err());
+        assert_eq!(vault(Ok(None::<String>)).unwrap(), None);
+    }
+
+    #[test]
+    fn migration_preserves_vault_values_and_verifies_connector_secrets() {
         let dir = tempfile::tempdir().unwrap();
-        save(dir.path(), "openai", "first");
-        let path = store_file_path(dir.path());
-        let whole = fs::read(&path).unwrap();
-        let mut reader = fs::File::open(&path).unwrap();
-        save(dir.path(), "openai", "replacement");
-        let mut previous = Vec::new();
-        reader.read_to_end(&mut previous).unwrap();
-        assert_eq!(previous, whole);
-        assert_ne!(fs::read(path).unwrap(), whole);
-        assert_eq!(stored(dir.path(), "openai").as_deref(), Some("replacement"));
+        legacy(dir.path());
+        let store = RefCell::new(Secrets::from([("openai".into(), "new".into())]));
+        migrate_legacy(
+            dir.path(),
+            |id| Ok(store.borrow().get(id).cloned()),
+            |id, secret| {
+                store.borrow_mut().insert(id.into(), secret.into());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(store.borrow()["openai"], "new");
+        assert_eq!(store.borrow()["connector::abc::bearer_token"], "token");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
-    #[cfg(unix)]
     #[test]
-    fn a_write_that_never_finishes_leaves_the_saved_keys_readable() {
-        use std::os::unix::fs::PermissionsExt;
+    fn denied_or_unverified_imports_keep_both_files_and_hide_backend_details() {
         let dir = tempfile::tempdir().unwrap();
-        save(dir.path(), "openai", "first");
-        let whole = fs::read(store_file_path(dir.path())).unwrap();
-
-        // The failure: the write cannot complete, and says so.
-        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
-        let failed = with_fallback_store_in(dir.path(), |store| {
-            store.insert("anthropic".into(), "second".into())
-        });
-        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(failed.is_err());
-        assert_eq!(stored(dir.path(), "openai").as_deref(), Some("first"));
-        assert_eq!(fs::read(store_file_path(dir.path())).unwrap(), whole);
-    }
-
-    /// A damaged store used to be read as empty, then overwritten.
-    #[test]
-    fn a_corrupt_store_is_set_aside_and_new_keys_can_be_saved() {
-        for damage in ["truncated", "flipped"] {
-            let dir = tempfile::tempdir().unwrap();
-            save(dir.path(), "openai", "first");
-            let mut bytes = fs::read(store_file_path(dir.path())).unwrap();
-            match damage {
-                "truncated" => bytes.truncate(10),
-                _ => bytes[20] ^= 1,
-            }
-            fs::write(store_file_path(dir.path()), &bytes).unwrap();
-
-            assert_eq!(stored(dir.path(), "openai"), None);
-            save(dir.path(), "openai", "second");
-            assert_eq!(stored(dir.path(), "openai").as_deref(), Some("second"));
-            assert_eq!(quarantined(dir.path(), "api_keys.enc"), bytes);
+        legacy(dir.path());
+        for deny in [true, false] {
+            let error = migrate_legacy(
+                dir.path(),
+                |_| Ok(None),
+                |_, _| {
+                    if deny {
+                        Err("sensitive diagnostic".into())
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
+            .unwrap_err();
+            assert_eq!(error.to_string(), VAULT_ERROR);
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
         }
     }
 
-    /// A damaged key used to be regenerated over, losing every secret. Both
-    /// files are kept, so restoring the key restores the store.
     #[test]
-    fn a_corrupt_encryption_key_never_costs_the_store_it_opens() {
+    fn missing_or_corrupt_files_never_create_a_new_store() {
         let dir = tempfile::tempdir().unwrap();
-        save(dir.path(), "openai", "first");
-        let key = fs::read(key_file_path(dir.path())).unwrap();
-        fs::write(key_file_path(dir.path()), &key[..7]).unwrap();
-
-        save(dir.path(), "openai", "second");
-        assert_eq!(stored(dir.path(), "openai").as_deref(), Some("second"));
-
-        assert_eq!(quarantined(dir.path(), ".encryption_key"), &key[..7]);
-        let recovered = quarantined(dir.path(), "api_keys.enc");
-        let recovered = decrypt_store(&key.try_into().unwrap(), &recovered).unwrap();
-        assert_eq!(recovered["openai"], "first");
-    }
-
-    #[test]
-    fn concurrent_saves_all_survive() {
-        let dir = tempfile::tempdir().unwrap();
-        std::thread::scope(|scope| {
-            for index in 0..16 {
-                let dir = dir.path();
-                scope.spawn(move || save(dir, &format!("provider-{index}"), "key"));
-            }
-        });
-        let count = with_fallback_store_in(dir.path(), |store| store.len()).unwrap();
-        assert_eq!(count, 16);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_store_and_its_key_are_owner_only_even_over_a_looser_file() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        save(dir.path(), "openai", "first");
-        let paths = [store_file_path(dir.path()), key_file_path(dir.path())];
-        fs::set_permissions(&paths[0], fs::Permissions::from_mode(0o644)).unwrap();
-        save(dir.path(), "openai", "second");
-        for path in paths {
-            assert_eq!(
-                fs::metadata(path).unwrap().permissions().mode() & 0o777,
-                0o600
-            );
-        }
+        let migrate = || migrate_legacy(dir.path(), |_| unreachable!(), |_, _| unreachable!());
+        migrate().unwrap();
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        legacy(dir.path());
+        fs::write(dir.path().join("api_keys.enc"), b"broken").unwrap();
+        assert!(migrate().is_err());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 }
 
 #[cfg(test)]
 mod deletion_tests {
     use super::*;
-
-    /// Settings reported a key deleted while the vault kept it: the vault
-    /// error was logged and dropped.
-    #[test]
-    fn a_vault_delete_failure_is_reported_after_the_fallback_is_pruned() {
-        let error = deletion_outcome(
-            "openai",
-            Err("User interaction is not allowed.".into()),
-            Ok(()),
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains("still holds the key for openai"), "{error}");
-        assert!(
-            error.contains("User interaction is not allowed."),
-            "{error}"
-        );
-        assert!(deletion_outcome("openai", Ok(()), Err("disk full".into())).is_err());
-        assert!(deletion_outcome("openai", Ok(()), Ok(())).is_ok());
-    }
 
     /// A missing item is already deleted; every other failure is real.
     #[test]
@@ -1054,16 +810,11 @@ mod deletion_tests {
             b"secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY"
         ));
 
-        // No reachable Secret Service: nothing was stored there, so a
-        // delete is done. A refusal from a running service is not.
-        assert!(secret_service_unreachable(
-            b"secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY"
+        assert!(!secret_tool_item_not_found(
+            b"secret-tool: service not found"
         ));
-        assert!(secret_service_unreachable(
-            b"secret-tool: The name org.freedesktop.secrets was not provided by any .service files"
-        ));
-        assert!(!secret_service_unreachable(
-            b"secret-tool: Cannot delete item: Prompt dismissed"
+        assert!(!secret_tool_item_not_found(
+            b"secret-tool: Prompt dismissed"
         ));
     }
 }

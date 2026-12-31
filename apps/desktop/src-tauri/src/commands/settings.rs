@@ -28,10 +28,13 @@ pub async fn update_settings(app: AppHandle, settings: AppSettings) -> Result<()
 /// API key. Backend only: the webview learns whether one is stored
 /// (`has_api_key`), never its value (SEC-02).
 pub(crate) fn stored_provider_key(provider: &str) -> Result<Option<String>, String> {
+    if provider == "ollama" {
+        return Ok(None);
+    }
     if crate::llm::is_managed_provider(provider) {
         return crate::commands::cloud::stored_account_token();
     }
-    storage::keychain::get_api_key(provider).map_err(|e| format!("Failed to get API key: {}", e))
+    storage::keychain::get_api_key(provider).map_err(|e| e.to_string())
 }
 
 /// Whether a non-blank credential for `provider` is stored.
@@ -46,14 +49,12 @@ pub async fn has_api_key(provider: String) -> Result<bool, String> {
 
 #[tauri::command]
 pub async fn set_api_key(provider: String, api_key: String) -> Result<(), String> {
-    storage::keychain::set_api_key(&provider, &api_key)
-        .map_err(|e| format!("Failed to set API key: {}", e))
+    storage::keychain::set_api_key(&provider, &api_key).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn delete_api_key(provider: String) -> Result<(), String> {
-    storage::keychain::delete_api_key(&provider)
-        .map_err(|e| format!("Failed to delete API key: {}", e))
+    storage::keychain::delete_api_key(&provider).map_err(|e| e.to_string())
 }
 
 #[derive(serde::Serialize)]

@@ -13,7 +13,7 @@ if ($env:CI -ne 'true' -and -not $AllowLocal) {
 }
 
 $installer = (Resolve-Path -LiteralPath $InstallerPath).Path
-# A private encrypted credential store for every launch below, as
+# Disable credential storage for every launch below, as
 # unix-package-smoke.sh exports: the app reads this name
 # (storage/keychain.rs) instead of the signed-in user's Windows Credential
 # Manager. Independent of GLASSWORK_SMOKE_IPC, which only enables the first

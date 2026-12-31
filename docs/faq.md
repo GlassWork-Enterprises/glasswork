@@ -20,7 +20,7 @@ With connected provider keys, the desktop app calls your selected provider direc
 
 ## Where are API keys stored?
 
-API keys are stored in the OS credential vault where available. If the vault is unavailable, GlassWork uses an encrypted device fallback. Settings shows whether a key is stored, never the key itself.
+GlassWork saves API keys only in the OS credential vault. If it is unavailable, [restore vault access](configuration.md#data-storage) or use a local Ollama model. Settings shows whether a key is stored, never the key itself.
 
 ## Can GlassWork access files I did not allow?
 

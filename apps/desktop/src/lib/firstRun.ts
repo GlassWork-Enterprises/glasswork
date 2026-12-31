@@ -85,6 +85,8 @@ export interface AdoptedDefault {
 export async function adoptSavedKeyAsDefault(providerIds: string[]): Promise<AdoptedDefault | null> {
   const { settings, setDefaultProvider } = useSettingsStore.getState();
   if (!settings || (await savedDefaultRuns(settings))) return null;
+  // A locked vault does not mean the user's chosen key is gone.
+  if (useSettingsStore.getState().keyReadErrors.has(settings.defaultProvider?.providerType ?? '')) return null;
   const providers = apiKeyProviders(await loadProviderInfo());
   const provider = providerIds
     .map((providerId) => providers.find(({ id, defaultModel }) => id === providerId && defaultModel))
@@ -124,6 +126,7 @@ export async function needsFirstRun(settingsLoaded: Promise<void>): Promise<bool
   // Unread settings: save nothing over them here; the screen offers Skip.
   if (error || !settings) return true;
   if (!(await savedDefaultRuns(settings))) {
+    if (useSettingsStore.getState().keyReadErrors.has(settings.defaultProvider?.providerType ?? '')) return true;
     const detected = await detectUsableModel();
     if (!detected) return true;
     try {

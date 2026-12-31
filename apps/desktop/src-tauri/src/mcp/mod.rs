@@ -60,15 +60,16 @@ pub fn store_stdio_env(
     }
 }
 
-/// Load a stdio connector's environment map (empty when none/unreadable).
-pub fn stdio_env(server_id: &str) -> HashMap<String, String> {
-    let env = keychain::get_connector_secret(server_id, SECRET_FIELD_STDIO_ENV)
-        .ok()
-        .flatten()
-        .and_then(|json| serde_json::from_str(&json).ok())
+/// Load a stdio connector's environment map. A vault error must not launch a server without its credentials.
+pub fn stdio_env(
+    server_id: &str,
+) -> Result<HashMap<String, String>, Box<dyn std::error::Error + Send + Sync>> {
+    let env = keychain::get_connector_secret(server_id, SECRET_FIELD_STDIO_ENV)?
+        .map(|json| serde_json::from_str(&json))
+        .transpose()?
         .unwrap_or_default();
     remember_env_values(&env);
-    env
+    Ok(env)
 }
 
 /// The credential store remembers the map as one JSON value, which no export
@@ -140,32 +141,22 @@ async fn refresh_if_needed(
     server_id: &str,
     resource: &str,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let expires_at = keychain::get_connector_secret(server_id, SECRET_FIELD_EXPIRES_AT)
-        .ok()
-        .flatten()
+    let expires_at = keychain::get_connector_secret(server_id, SECRET_FIELD_EXPIRES_AT)?
         .and_then(|s| s.parse::<i64>().ok());
     if !oauth::is_expired(expires_at, chrono::Utc::now().timestamp()) {
         return Ok(());
     }
     let (Some(refresh), Some(token_endpoint), Some(client_id)) = (
-        keychain::get_connector_secret(server_id, SECRET_FIELD_REFRESH)
-            .ok()
-            .flatten(),
-        keychain::get_connector_secret(server_id, SECRET_FIELD_TOKEN_ENDPOINT)
-            .ok()
-            .flatten(),
-        keychain::get_connector_secret(server_id, SECRET_FIELD_CLIENT_ID)
-            .ok()
-            .flatten(),
+        keychain::get_connector_secret(server_id, SECRET_FIELD_REFRESH)?,
+        keychain::get_connector_secret(server_id, SECRET_FIELD_TOKEN_ENDPOINT)?,
+        keychain::get_connector_secret(server_id, SECRET_FIELD_CLIENT_ID)?,
     ) else {
         return Ok(());
     };
     // A BYO client secret lives in the keychain; the built-in Google
     // client's secret lives only in the binary. Google rejects a refresh
     // for a Desktop-app client that omits its secret.
-    let client_secret = keychain::get_connector_secret(server_id, SECRET_FIELD_CLIENT_SECRET)
-        .ok()
-        .flatten()
+    let client_secret = keychain::get_connector_secret(server_id, SECRET_FIELD_CLIENT_SECRET)?
         .or_else(|| {
             oauth::builtin_client_secret_for(&client_id, &token_endpoint).map(str::to_string)
         });
@@ -256,11 +247,10 @@ impl ConnectorManager {
                     // Renew an expired OAuth access token before using it.
                     refresh_if_needed(&reqwest::Client::new(), &record.id, &record.endpoint)
                         .await?;
-                    let bearer = keychain::get_connector_secret(&record.id, SECRET_FIELD_BEARER)
-                        .unwrap_or_default();
+                    let bearer = keychain::get_connector_secret(&record.id, SECRET_FIELD_BEARER)?;
                     McpClient::http(record.endpoint.clone(), bearer)
                 }
-                McpTransport::Stdio => McpClient::stdio(&record.endpoint, &stdio_env(&record.id))?,
+                McpTransport::Stdio => McpClient::stdio(&record.endpoint, &stdio_env(&record.id)?)?,
             };
             let server_name = client.initialize().await?;
             let tools = client.list_tools().await?;

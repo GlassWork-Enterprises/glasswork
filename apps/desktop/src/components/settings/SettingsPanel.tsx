@@ -160,7 +160,7 @@ function removedDefaultNote(providerId: string): string | undefined {
 }
 
 export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) {
-  const { settings, fetchSettings, _apiKeyStored, hasApiKey, setApiKey, deleteApiKey } =
+  const { settings, fetchSettings, _apiKeyStored, keyReadErrors, hasApiKey, setApiKey, deleteApiKey } =
     useSettingsStore();
 
   const [appVersion, setAppVersion] = useState('development');
@@ -391,8 +391,18 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
         <TabsContent value="models" className="mt-0 h-full space-y-6 overflow-y-auto p-1">
           <SectionHeader
             title="Provider API keys"
-            description="GlassWork securely stores your API keys on this device. Model requests are sent to your selected provider, which may use third-party inference services."
+            description="GlassWork saves API keys only in your system’s credential vault. Model requests are sent to your selected provider, which may use third-party inference services."
           />
+          {keyReadErrors.size > 0 && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-status-yellow">
+              <p className="min-w-48 flex-1">{keyReadErrors.values().next().value}</p>
+              <Button size="sm" variant="outline" onClick={async () => {
+                for (const id of keyReadErrors.keys()) await hasApiKey(id);
+              }}>
+                Retry
+              </Button>
+            </div>
+          )}
           {keyProviders.map(({ id, name }) => {
             const stored = _apiKeyStored.get(id);
             const edited = !!apiKeys[id]?.trim();

@@ -47,7 +47,7 @@ use tauri::AppHandle;
 pub async fn init(app: &AppHandle) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     db::init(app).await?;
     // Legacy Twilio credential cleanup. Each delete is a blocking OS
-    // keychain round-trip plus an encrypted-store file read; nothing at
+    // keychain round-trip. Nothing at
     // boot depends on it, so it must stay off the setup path (setup
     // block_on's this init before the window shows).
     tauri::async_runtime::spawn_blocking(|| {
