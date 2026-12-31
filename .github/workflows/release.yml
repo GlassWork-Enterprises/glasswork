@@ -4,24 +4,10 @@ on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to release, matching apps/desktop/src-tauri/tauri.conf.json and apps/desktop/package.json'
-        required: true
-        type: string
-      unsigned_test_build:
-        description: 'Internal test build: skip Apple signing and notarization. Its draft is named UNSIGNED and must never be published.'
-        required: false
-        default: false
-        type: boolean
 
-# One group per release tag (RELEASE_TAG below), and runs in it queue: a
-# cancel during tauri-action's upload leaves a partial draft. Each unsigned
-# test build has a tag of its own, so it gets a group of its own and never
-# cancels or holds up a signed build.
+# Serialize retries to avoid interrupting a draft upload.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && inputs.unsigned_test_build && format('unsigned-{0}', github.run_id) || github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.ref_name }}
   cancel-in-progress: false
 
 # Preflight runs third-party code (pnpm install scripts, cargo build
@@ -32,15 +18,7 @@ permissions:
 
 env:
   NODE_VERSION: '22.11.0'
-  # Every tag build is signed and notarized. Only a manual run that sets
-  # unsigned_test_build may skip that.
-  UNSIGNED_TEST_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.unsigned_test_build }}
-  # The pushed tag; on a manual run v<version>, or
-  # v<version>-unsigned.<run number> for an unsigned test build. That one
-  # gets its own tag because tauri-action reuses any draft with the same tag
-  # and replaces same-named assets: a shared tag could swap unsigned files
-  # into a signed draft.
-  RELEASE_TAG: ${{ github.event_name != 'workflow_dispatch' && github.ref_name || inputs.unsigned_test_build && format('v{0}-unsigned.{1}', inputs.version, github.run_number) || format('v{0}', inputs.version) }}
+  RELEASE_TAG: ${{ github.ref_name }}
 
 jobs:
   # GitHub creates an unprotected environment if its name does not exist.
@@ -63,15 +41,13 @@ jobs:
         run: |
           set -euo pipefail
           bash .github/scripts/release-environment-guard.sh signing
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            bash .github/scripts/release-environment-guard.sh release
-          fi
+          bash .github/scripts/release-environment-guard.sh release
 
   # Fails in seconds, before any build or upload, when a credential the
   # release needs is missing or the tag belongs to another commit's release.
-  # docs/release/signing-setup.md says what each secret is and how to get it.
   release-secrets:
     needs: release-policy
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && github.ref_protected && !github.event.deleted
     runs-on: ubuntu-latest
     environment: signing
     # Write only so `gh release view` sees drafts; this job runs no
@@ -91,8 +67,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/release-environment-guard.sh signing
 
-      # The updater key has a password (signing-setup.md), which the
-      # bundler needs as well.
       - name: Require signing, notarization and updater secrets
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -106,11 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           required=(TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
-          if [ "$UNSIGNED_TEST_BUILD" = true ]; then
-            echo "::warning::UNSIGNED TEST BUILD: macOS signing and notarization are skipped. Gatekeeper blocks this build; never publish its draft."
-          else
-            required+=(APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID)
-          fi
+          required+=(APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID)
           missing=()
           for var in "${required[@]}"; do
             [ -n "$(printenv "$var" || true)" ] || missing+=("$var")
@@ -169,15 +139,7 @@ jobs:
         run: node scripts/check-npm-licenses.mjs
 
       - name: Verify desktop release version contract
-        env:
-          RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = 'workflow_dispatch' ]; then
-            expected_version="$RELEASE_VERSION"
-          else
-            expected_version="${RELEASE_VERSION#v}"
-          fi
-          node scripts/check-desktop-version.mjs --expected "$expected_version"
+        run: node scripts/check-desktop-version.mjs --expected "${RELEASE_TAG#v}"
 
       - name: Desktop typecheck
         run: pnpm --dir apps/desktop typecheck
@@ -569,6 +531,7 @@ jobs:
 
   tauri-release:
     needs: [preflight-web, preflight-rust-checks, preflight-cloud-and-graders, preflight-rust-licenses, preflight-rust-tests]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && github.ref_protected && !github.event.deleted
     # The first public preview ships one universal Mac build. Broader
     # platform CI still runs separately; it does not publish installers.
     runs-on: macos-latest
@@ -607,8 +570,7 @@ jobs:
       # tauri-action never replaces a macOS entry latest.json already holds
       # ("Don't overwrite native builds", its src/upload-version-json.ts),
       # yet it does replace the archive that entry names. A rebuild into
-      # this draft (a re-run, or a tag push after a manual run of the same
-      # commit) would pair the old signature with the new archive, which
+      # this draft on a rerun would pair the old signature with the new archive, which
       # every Mac refuses. So drop the darwin entries; this leg writes fresh
       # ones, and publish-release verifies every entry against its file.
       - name: Drop the draft's macOS updater entries
@@ -685,7 +647,6 @@ jobs:
       # executables/dylibs, so sign native resources before bundling. Sign
       # actual files once; library aliases retain the target's signature.
       - name: Sign native resource binaries
-        if: env.UNSIGNED_TEST_BUILD != 'true'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -721,20 +682,11 @@ jobs:
             --sign "$APPLE_SIGNING_IDENTITY" --keychain "$KEYCHAIN_PATH" "$server"
           codesign --verify --verbose=2 "$server"
 
-      # The build step comes in two copies so the Apple secrets reach only
-      # the one that signs, never a later step such as the packaged-app
-      # smoke. The unsigned copy must not name them at all: the Tauri
-      # bundler treats a PRESENT-but-empty APPLE_CERTIFICATE as "signing
-      # configured" and dies importing an empty certificate. Without
-      # APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID, Tauri only warns and
-      # skips notarization; release-secrets proved every one is set.
-      #
-      # tauri-action uploads the Mac files and merges latest.json into
-      # the draft before the checks below run. So the draft is named
+      # Keep signing credentials scoped to the steps that require them.
+      # tauri-action uploads files before verification. The draft is named
       # UNVERIFIED, and only publish-release, which needs the Mac build green,
       # publishes it and drops that word.
       - name: Build Tauri release (Apple signed)
-        if: env.UNSIGNED_TEST_BUILD != 'true'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -754,13 +706,13 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        with: &tauri-build
+        with:
           tagName: ${{ env.RELEASE_TAG }}
-          releaseName: GlassWork ${{ env.RELEASE_TAG }}${{ env.UNSIGNED_TEST_BUILD == 'true' && ' (UNSIGNED TEST BUILD)' || ' (UNVERIFIED)' }}
+          releaseName: GlassWork ${{ env.RELEASE_TAG }} (UNVERIFIED)
           releaseBody: |
-            ${{ env.UNSIGNED_TEST_BUILD == 'true' && '**UNSIGNED TEST BUILD.** Internal testing only: macOS Gatekeeper blocks this build. Never publish this draft.' || 'GlassWork desktop release.' }}
+            GlassWork desktop release.
 
-            - **macOS** (universal, Apple silicon and Intel): ${{ env.UNSIGNED_TEST_BUILD == 'true' && 'UNSIGNED, not notarized.' || 'signed with Developer ID and notarized by Apple.' }}
+            - **macOS** (universal, Apple silicon and Intel): signed with Developer ID and notarized by Apple.
             Windows and Linux are not part of this preview.
 
             The Tauri updater consumes the attached `latest.json` manifest and signed updater archives.
@@ -769,18 +721,6 @@ jobs:
           projectPath: apps/desktop
           args: '--config src-tauri/tauri.release.conf.json --target universal-apple-darwin'
 
-      - name: Build Tauri release
-        if: env.UNSIGNED_TEST_BUILD == 'true'
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          GLASSWORK_GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GLASSWORK_GOOGLE_OAUTH_CLIENT_ID }}
-          GLASSWORK_GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GLASSWORK_GOOGLE_OAUTH_CLIENT_SECRET }}
-        with: *tauri-build
-
-      # ── Signature verification gates ──────────────────────────────
       # A failed check fails the job, and publish-release then never runs.
       # The checks below use the same unique DMG and local updater files.
       # Fingerprint them before the checks, then prove they stayed unchanged.
@@ -796,7 +736,6 @@ jobs:
       # spctl must name the notarization: with Gatekeeper off it accepts
       # anything.
       - name: Verify macOS signing and notarization
-        if: env.UNSIGNED_TEST_BUILD != 'true'
         env:
           DMG_NAME: ${{ steps.local_assets.outputs.dmg_name }}
         run: |
@@ -841,21 +780,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           LOCAL_RECEIPT: ${{ steps.local_assets.outputs.receipt }}
-          RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            expected_version="$RELEASE_VERSION"
-          else
-            expected_version="${RELEASE_VERSION#v}"
-          fi
           dir="$(mktemp -d "$RUNNER_TEMP/verified-assets.XXXXXX")"
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets > "$dir/draft.json"
           node .github/scripts/verify-release-assets.mjs draft "$dir/draft.json"
           mkdir "$dir/assets"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --pattern '*.dmg' --pattern '*.app.tar.gz' --pattern '*.app.tar.gz.sig' --dir "$dir/assets"
           prefix="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/"
-          node .github/scripts/verify-mac-preview.mjs "$dir/assets/latest.json" "$dir/draft.json" "$expected_version" "$prefix"
+          node .github/scripts/verify-mac-preview.mjs "$dir/assets/latest.json" "$dir/draft.json" "${RELEASE_TAG#v}" "$prefix"
           node .github/scripts/verify-updater-signatures.mjs --manifest \
             apps/desktop/src-tauri/tauri.conf.json "$dir/assets/latest.json" "$dir/assets" "$prefix"
           digests="$(node .github/scripts/verify-release-assets.mjs bind "$BUNDLE_DIR" "$dir/assets" "$LOCAL_RECEIPT")"
@@ -866,7 +799,7 @@ jobs:
   # The owner approves after testing the exact tag-built installer.
   publish-release:
     needs: tauri-release
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && github.ref_protected && !github.event.deleted
     runs-on: ubuntu-latest
     environment: release
     permissions:
