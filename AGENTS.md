@@ -33,7 +33,7 @@ Keep answers short and evidenced. Record round history in a changelog, never the
 - Code is a mode, not a surface: `AgentRunProfile::Code`, a five-tool ceiling (`result_slice`, `shell`, `inspect`, `search`, `text_edit`) with no task-list tool on purpose, and the `accept_edits` posture when Auto-apply is on — never `auto`, even under a project's `full_access`.
 - Project and coding depth live inside Workroom: no top-level coding tab, in the app or launch docs.
 - Composing in Workroom with NO project provisions the visible "Scratchpad" project (`ensure_scratchpad_project`, workspaces at `~/Desktop/GlassWork/Scratchpad/<date>`); the hidden per-session app-data workspace is only the provisioning-failure fallback. "Other threads" rows delete via a ledger purge in the session deletion transaction; project threads archive in that transaction.
-- Settings covers model-provider API keys, connectors (add, enable, disable MCP servers; an enabled one serves every project), and storage under General. Launch is BYOK/local only: no account sign-in, credits or purchase UI. Add no other section without an explicit product decision.
+- Settings has General (version, licenses), Connectors (add or toggle MCP servers globally), Feedback (GitHub forms, local crash reports), Models (API keys) and Storage. BYOK/local launch only. No sign-in, credits, purchases or extra sections without product approval.
 - Onboarding must not ask users to pick folders or projects.
 - Never claim durable Workroom task inboxes or restart-safe artifact galleries unless wired and tested.
 - Agent DOCX/PPTX/PDF edits use each format's five canonical tools; retired `docx_edit`/`pptx_edit`/`pdf_edit` only migrate saved configs (`tool_registry::RETIRED_TOOLS`) and trust policies (`security/trust.rs`, migration 76): never register or teach them.
@@ -41,7 +41,7 @@ Keep answers short and evidenced. Record round history in a changelog, never the
 
 ## Design Rules
 
-Desktop UI rules (Midnight Glass palette and tokens, translucency, title-bar session tabs and grouping, control sizing) live in `.github/instructions/design-rules.instructions.md`. Read it before any UI, styling, or layout change, even when it did not load itself.
+Read `.github/instructions/design-rules.instructions.md` before any UI, styling or layout change, even if it did not load automatically.
 
 ## Commands
 

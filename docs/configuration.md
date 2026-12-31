@@ -4,11 +4,13 @@ Open Settings with the Settings button in the title bar.
 
 ## Models and provider keys
 
-Add provider API keys under Settings > Models. Provider keys stay in the OS keychain when available, with encrypted local fallback. Choose the active model from the model picker in the Workroom or Workbench composer; the current Settings UI does not expose temperature or token-limit controls. When the default model cannot run (after Skip for now on the first-run screen, or once its key is gone), Save Changes switches the app default to the default model of a provider with a stored key, preferring a key you just saved, and Settings says so. A default that runs never changes, nor does one whose key that save removed. The trash button beside a stored key removes it from the keychain and the fallback, after you confirm.
+In Settings > Models, enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork uses the OS keychain when available, with encrypted local fallback. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
+
+Choose the active model in the Workroom or Workbench composer. When the default model cannot run, saving a key switches the default to that provider’s default model and tells you what changed. Removing a key leaves your model choice in place.
 
 GlassWork calls OpenAI, Anthropic, Google, Ollama, Groq, xAI, Meta, DeepSeek, Mistral, NVIDIA, Z.ai, Kimi, Qwen, and OpenRouter directly over HTTP. Settings > Models takes a key for each of them except Ollama, which needs none. It has no field for a custom endpoint URL or model id: the model picker offers the models GlassWork's catalog lists for each hosted provider.
 
-The other Settings tabs are General, which holds local database storage and compaction, and Connectors. Connectors are global: a connected connector works in every project, and Disconnect turns it off until you connect it again.
+Search settings by section, task, or provider. General shows the app version and third-party licenses. Feedback opens GitHub issue forms and local crash reports. Storage shows local database size and lets you compact it. Use Connectors to manage MCP servers. Connectors are global: a connected connector works in every project, and Disconnect turns it off until you connect it again.
 
 ## Run limits
 

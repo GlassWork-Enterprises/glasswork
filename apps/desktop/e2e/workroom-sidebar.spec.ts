@@ -184,7 +184,7 @@ test.describe('Workroom sidebar', () => {
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /Sign in with GlassWork/i })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /GlassWork Pro/i })).toHaveCount(0);
-    await expect(page.getByTestId('storage-settings')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'About GlassWork' })).toBeVisible();
   });
 
   test('project rows own source actions', async ({ page }) => {
@@ -1254,9 +1254,29 @@ test.describe('Workroom sidebar', () => {
       .toBe(true);
   });
 
+  test('Settings search jumps between sections and focuses matching provider fields', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('header').getByRole('button', { name: /^Settings$/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await expect(dialog.getByRole('tab')).toHaveText(['General', 'Connectors', 'Feedback', 'Models', 'Storage']);
+    const search = dialog.getByRole('searchbox', { name: 'Search settings' });
+    await search.fill('anthropic');
+    await search.press('Enter');
+    await expect(dialog.getByLabel('Anthropic API key')).toBeFocused();
+    const names = await dialog.locator('label').allTextContents();
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })));
+    await search.fill('no match');
+    await expect(dialog.getByText('No matching settings')).toBeVisible();
+    await search.fill('compact');
+    await dialog.getByRole('button', { name: 'Storage' }).click();
+    await expect(dialog.getByTestId('storage-settings')).toBeVisible();
+    await expect(search).toHaveValue('');
+  });
+
   test('Settings shows database storage and compacts on demand', async ({ page }) => {
     await page.goto('/');
     await page.locator('header').getByRole('button', { name: /^Settings$/ }).click();
+    await page.getByRole('tab', { name: 'Storage' }).click();
     const storage = page.getByTestId('storage-settings');
     await expect(storage).toContainText('Database 278 MB · Reclaimable 154 MB');
     await storage.getByRole('button', { name: 'Compact database' }).click();
@@ -1272,7 +1292,7 @@ test.describe('Workroom sidebar', () => {
     const openSettings = () =>
       page.locator('header').getByRole('button', { name: /^Settings$/ }).click();
     await openSettings();
-    await expect(page.getByTestId('storage-settings')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Third-party licenses' })).toBeVisible();
     await expect(page.getByTestId('window-settings')).toHaveCount(0);
     await page.getByRole('button', { name: 'Close settings' }).click();
 
@@ -1281,7 +1301,7 @@ test.describe('Workroom sidebar', () => {
     const toggle = page.getByRole('switch', { name: 'Keep working when I close the window' });
     await expect(toggle).toBeChecked();
     await toggle.click();
-    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(toggle).not.toBeChecked();
     await expect
       .poll(async () =>
         (await getTauriCalls(page)).some(

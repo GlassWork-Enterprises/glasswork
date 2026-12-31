@@ -65,8 +65,8 @@ export function ConnectorsSettings() {
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-medium">Connectors</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
+        <h3 className="text-lg font-medium">Connectors</h3>
+        <p className="mt-1 text-sm text-foreground-secondary">
           Connect external services (email, calendars, repositories) through MCP servers.
           A connected connector works in every project; a disconnected one stays off until
           you connect it again. If a server needs sign-in, a browser opens when you connect.

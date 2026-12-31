@@ -53,7 +53,7 @@ Include your OS, app version, what you expected, what happened, and relevant log
 
 ## Where are crash reports?
 
-When GlassWork crashes or quits unexpectedly, it saves a crash report on your computer and says so the next time it opens. Nothing is uploaded automatically. Do not attach the full report to a public issue. Send feedback > Crash reports lists them, shows each one, and opens their folder.
+When GlassWork crashes or quits unexpectedly, it saves a crash report on your computer and says so the next time it opens. Nothing is uploaded automatically. Do not attach the full report to a public issue. Settings > Feedback > Crash reports lists them, shows each one, and opens their folder.
 
 - macOS: `~/Library/Logs/com.glasswork.app/crash-reports`
 - Windows: `%LOCALAPPDATA%\com.glasswork.app\logs\crash-reports`

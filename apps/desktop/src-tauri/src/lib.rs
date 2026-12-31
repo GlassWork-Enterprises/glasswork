@@ -245,7 +245,7 @@ pub(crate) fn invoke_handler(
         commands::settings::open_third_party_licenses,
         commands::keep_working::keep_working_supported,
         commands::keep_working::keep_working_may_restart,
-        // Local crash reports (Send feedback -> Crash reports)
+        // Local crash reports (Settings -> Feedback -> Crash reports)
         commands::crash_reports::crash_report_list,
         commands::crash_reports::crash_report_read,
         commands::crash_reports::crash_report_reveal,

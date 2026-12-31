@@ -700,7 +700,7 @@ export const api = {
   dbCompact: () => tauriInvoke<{ freedBytes: number; fileBytes: number }>('db_compact'),
 
   openThirdPartyLicenses: () => tauriInvoke<void>('open_third_party_licenses'),
-  // Local crash reports (Send feedback -> Crash reports). Nothing is uploaded.
+  // Local crash reports (Settings -> Feedback -> Crash reports). Nothing is uploaded.
   crashReportList: () => tauriInvoke<CrashReportListing>('crash_report_list'),
   crashReportRead: (request: CrashReportRequest) =>
     tauriInvoke<string>('crash_report_read', { request }),
