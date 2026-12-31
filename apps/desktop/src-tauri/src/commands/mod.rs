@@ -38,6 +38,7 @@ pub mod spreadsheet_clipboard;
 pub mod spreadsheet_preview;
 pub mod table_capture;
 pub mod trusted_sources;
+pub mod unsent;
 pub mod voice;
 pub mod work_tree;
 pub mod workbench;

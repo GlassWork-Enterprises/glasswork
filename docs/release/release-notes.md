@@ -5,6 +5,15 @@ are cut by `.github/workflows/release.yml`, which ships a fixed `releaseBody`,
 so the entry for the version being cut is the text to paste into the GitHub
 release.
 
+## v0.0.2-beta.2 — unreleased
+
+- **Updating no longer cuts off running work without asking.** If an agent or
+  a program is still running, **Update** asks whether to update when it has
+  finished, update now, or cancel.
+- **Unsent messages survive an update.** Text in a message box is there again
+  after the restart. Messages queued for a run come back above the message box
+  for you to send or remove; none is sent on its own. Attachments are not kept.
+
 ## v0.0.2-beta.1 — unreleased
 
 - **File search reads documents.** It searches the text of Word, Excel,

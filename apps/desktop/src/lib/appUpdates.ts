@@ -1,6 +1,8 @@
 import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
-import { api } from '@/lib/tauri';
+import { api, type WorkGoingOn } from '@/lib/tauri';
+import { showError } from '@/lib/toast';
+import { saveUnsent } from '@/lib/unsentAfterUpdate';
 
 /**
  * Background auto-updater.
@@ -35,6 +37,10 @@ function isTauriShell(): boolean {
 function setState(next: AppUpdateState) {
   if (state === next) return;
   state = next;
+  notify();
+}
+
+function notify() {
   for (const listener of listeners) listener();
 }
 
@@ -107,9 +113,111 @@ export function startAppUpdateChecks(nowMs = Date.now()): () => void {
   return () => clearInterval(timer);
 }
 
-/** Relaunch, once the user agrees when that stops work. */
+/** How often a waiting update looks at what still goes on. */
+export const WORK_POLL_MS = 2_000;
+/**
+ * How long GlassWork must have been quiet before a waiting update restarts
+ * it: no work, no typing and no clicks. The page saves an answer and a
+ * document edit within seconds of the last one.
+ */
+export const QUIET_BEFORE_RELAUNCH_MS = 10_000;
+
+/** The work the user is being asked about, while the question is open. */
+let question: WorkGoingOn | null = null;
+/** Ends the wait for the work to finish, while there is one. */
+let stopWaiting: (() => void) | null = null;
+let relaunching = false;
+
+export function getRelaunchQuestion(): WorkGoingOn | null {
+  return question;
+}
+
+/** The user chose to update once the work has finished. */
+export function isWaitingToRelaunch(): boolean {
+  return stopWaiting !== null;
+}
+
+/** What updating now would stop, in one or two sentences. */
+export function whatUpdatingStops({ runs, programs }: WorkGoingOn): string {
+  const agents = runs === 1 ? 'An agent' : `${runs} agents`;
+  const others = programs === 1 ? 'a program' : `${programs} programs`;
+  if (runs === 0) {
+    return programs === 1
+      ? 'A program is still running. Updating now stops it.'
+      : `${programs} programs are still running. Updating now stops them.`;
+  }
+  const working = programs > 0 ? `${agents} and ${others} are` : `${agents} ${runs === 1 ? 'is' : 'are'}`;
+  const stopped = runs + programs === 1 ? 'it' : 'them';
+  const again = programs === 0 ? stopped : runs === 1 ? 'the agent' : 'the agents';
+  return `${working} still working. Updating now stops ${stopped}, and you'd need to ask ${again} to continue afterward.`;
+}
+
+/** Finish the update: at once when nothing goes on, else as the user says. */
 export async function relaunchToApplyUpdate(): Promise<void> {
+  if (question || stopWaiting) return;
   // An update must never get stuck behind a question that cannot be asked.
-  if (!(await api.keepWorkingMayRestart().catch(() => true))) return;
-  await relaunch();
+  const work = await api.keepWorkingNow().catch(() => null);
+  if (work && work.runs + work.programs > 0) {
+    question = work;
+    notify();
+    return;
+  }
+  await relaunchNow();
+}
+
+export function answerRelaunchQuestion(answer: 'when-finished' | 'now' | 'cancel'): void {
+  if (!question) return;
+  question = null;
+  if (answer === 'when-finished') stopWaiting = waitForQuiet();
+  notify();
+  if (answer === 'now') void relaunchNow();
+}
+
+export function cancelWaitingRelaunch(): void {
+  stopWaiting?.();
+  stopWaiting = null;
+  notify();
+}
+
+/** Relaunch once GlassWork has been quiet long enough. Returns the way out. */
+function waitForQuiet(): () => void {
+  let stopped = false;
+  let lastBusy = Date.now();
+  const busy = () => {
+    lastBusy = Date.now();
+  };
+  const timer = setInterval(() => {
+    void api.keepWorkingNow().then(
+      ({ runs, programs }) => {
+        if (stopped) return;
+        if (runs + programs > 0) return busy();
+        if (Date.now() - lastBusy < QUIET_BEFORE_RELAUNCH_MS) return;
+        cancelWaitingRelaunch();
+        void relaunchNow();
+      },
+      // Not known to be over: go on waiting.
+      busy
+    );
+  }, WORK_POLL_MS);
+  window.addEventListener('keydown', busy, true);
+  window.addEventListener('pointerdown', busy, true);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    window.removeEventListener('keydown', busy, true);
+    window.removeEventListener('pointerdown', busy, true);
+  };
+}
+
+async function relaunchNow(): Promise<void> {
+  if (relaunching) return;
+  relaunching = true;
+  try {
+    await saveUnsent();
+    await relaunch();
+  } catch (error) {
+    showError(error, 'GlassWork could not restart to update', { force: true });
+  } finally {
+    relaunching = false;
+  }
 }

@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { TopTabs } from './TopTabs';
+import { UpdateRelaunchDialog } from './UpdateRelaunchDialog';
 import { GeneralChatPopup } from '@/components/chat/GeneralChatPopup';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { mod } from '@/lib/keyboard';
@@ -90,6 +91,7 @@ export function MainLayout() {
         </main>
         <GeneralChatPopup />
       </div>
+      <UpdateRelaunchDialog />
 
       {/* Settings Overlay. The dialog role is load-bearing beyond a11y: the
           Workbench surface stays mounted beneath this overlay, its

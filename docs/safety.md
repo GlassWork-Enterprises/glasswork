@@ -87,10 +87,18 @@ On macOS 14.6 and later, closing the window while GlassWork works hides it, and 
 - **Nothing is approved for you.** A step that needs approval waits. Its five minutes do not run while the window is hidden, and start again in full when you open it. If you do not answer then, the step is refused.
 - **A card survives its window.** If the window reloads, the run goes on and the same approval card comes back. The first answer to a card counts, a second changes nothing, and a reload never answers one.
 - **The Dock icon shows what goes on**: the number of runs waiting for your approval, a dot while work goes on, or a tick when all of it has ended. Click the icon to open the window, on the thread that waits if there is one.
-- **Cmd+Q asks before it stops work**, and so does the restart that finishes an update. GlassWork cannot hold Quit in the Dock menu, logging out, or shutting down or restarting the Mac: those stop the work without asking, and the next launch marks its runs as failed.
+- **Cmd+Q asks before it stops work.** GlassWork cannot hold Quit in the Dock menu, logging out, or shutting down or restarting the Mac: those stop the work without asking, and the next launch marks its runs as failed.
 - **The Mac stays awake while a run works**, with the window open or closed, but not while every run waits for you. Closing the lid still puts it to sleep, and the work stops until it wakes.
 
 Settings > General > Keep working when I close the window turns all of this off.
+
+### Updating while GlassWork works
+
+On every platform, **Update** restarts GlassWork at once when nothing goes on. With work going on it asks first: update when the work has finished, update now and stop it, or cancel.
+
+- **Update when finished** waits until no work has gone on, and you have not typed or clicked, for ten seconds. A run waiting for your approval still counts as work. Click the button again to cancel.
+- **Unsent text comes back.** What was in a message box is there again. Messages queued for a run come back above the message box, marked as saved from before the update, and are sent only when you send them. Attachments do not come back.
+- That text is kept in one file in GlassWork's data folder, `unsent-after-update.json`, which is removed when GlassWork next opens and takes it back.
 
 ## How GlassWork checks
 

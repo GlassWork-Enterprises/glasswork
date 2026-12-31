@@ -3,12 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   relaunch: vi.fn(),
-  keepWorkingMayRestart: vi.fn(),
+  keepWorkingNow: vi.fn(),
+  saveUnsent: vi.fn(),
+  showError: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/plugin-updater', () => ({ check: mocks.check }));
 vi.mock('@tauri-apps/plugin-process', () => ({ relaunch: mocks.relaunch }));
-vi.mock('@/lib/tauri', () => ({ api: { keepWorkingMayRestart: mocks.keepWorkingMayRestart } }));
+vi.mock('@/lib/tauri', () => ({ api: { keepWorkingNow: mocks.keepWorkingNow } }));
+vi.mock('@/lib/toast', () => ({ showError: mocks.showError }));
+vi.mock('@/lib/unsentAfterUpdate', () => ({ saveUnsent: mocks.saveUnsent }));
 
 type AppUpdates = typeof import('./appUpdates');
 
@@ -37,7 +41,9 @@ function mockUpdate(downloadAndInstall: () => Promise<void>) {
 beforeEach(() => {
   mocks.check.mockReset();
   mocks.relaunch.mockReset();
-  mocks.keepWorkingMayRestart.mockReset().mockResolvedValue(true);
+  mocks.keepWorkingNow.mockReset().mockResolvedValue({ runs: 0, programs: 0 });
+  mocks.saveUnsent.mockReset().mockResolvedValue(undefined);
+  mocks.showError.mockReset();
   // Vitest runs in a node environment; the updater only talks to the
   // plugin when the Tauri shell marker is present on window.
   vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
@@ -209,27 +215,128 @@ describe('startAppUpdateChecks', () => {
 });
 
 describe('relaunchToApplyUpdate', () => {
-  it('relaunches via the process plugin', async () => {
+  const RUN = { runs: 1, programs: 0 };
+  const IDLE = { runs: 0, programs: 0 };
+
+  /** With one run going on and the question open. */
+  async function asked() {
+    vi.useFakeTimers();
+    const page = new EventTarget();
+    vi.stubGlobal('window', Object.assign(page, { __TAURI_INTERNALS__: {} }));
+    const updates = await freshModule();
+    mocks.keepWorkingNow.mockResolvedValue(RUN);
+    await updates.relaunchToApplyUpdate();
+    expect(updates.getRelaunchQuestion()).toEqual(RUN);
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+    return { ...updates, page };
+  }
+
+  it('relaunches at once when nothing goes on, with unsent text saved first', async () => {
+    const { relaunchToApplyUpdate, getRelaunchQuestion } = await freshModule();
+    mocks.relaunch.mockImplementation(async () => {
+      expect(mocks.saveUnsent).toHaveBeenCalledTimes(1);
+    });
+
+    await relaunchToApplyUpdate();
+    expect(getRelaunchQuestion()).toBeNull();
+    expect(mocks.relaunch).toHaveBeenCalledTimes(1);
+    expect(mocks.showError).not.toHaveBeenCalled();
+  });
+
+  it('relaunches when it cannot tell what goes on', async () => {
     const { relaunchToApplyUpdate } = await freshModule();
-    mocks.relaunch.mockResolvedValue(undefined);
+    mocks.keepWorkingNow.mockRejectedValue(new Error('no such command'));
 
     await relaunchToApplyUpdate();
     expect(mocks.relaunch).toHaveBeenCalledTimes(1);
   });
 
-  it('stays open when the user keeps the work going', async () => {
+  it('stays open and says so when unsent text cannot be saved', async () => {
     const { relaunchToApplyUpdate } = await freshModule();
-    mocks.keepWorkingMayRestart.mockResolvedValue(false);
+    mocks.saveUnsent.mockRejectedValue(new Error('disk full'));
 
     await relaunchToApplyUpdate();
     expect(mocks.relaunch).not.toHaveBeenCalled();
+    expect(mocks.showError).toHaveBeenCalledTimes(1);
   });
 
-  it('relaunches when the question cannot be asked', async () => {
-    const { relaunchToApplyUpdate } = await freshModule();
-    mocks.keepWorkingMayRestart.mockRejectedValue(new Error('no such command'));
+  it('asks while a program runs with no agent', async () => {
+    const { relaunchToApplyUpdate, getRelaunchQuestion } = await freshModule();
+    mocks.keepWorkingNow.mockResolvedValue({ runs: 0, programs: 1 });
 
     await relaunchToApplyUpdate();
+    expect(getRelaunchQuestion()).toEqual({ runs: 0, programs: 1 });
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+
+  it('Cancel leaves everything as it was', async () => {
+    const { answerRelaunchQuestion, getRelaunchQuestion, isWaitingToRelaunch } = await asked();
+    answerRelaunchQuestion('cancel');
+    mocks.keepWorkingNow.mockResolvedValue(IDLE);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(getRelaunchQuestion()).toBeNull();
+    expect(isWaitingToRelaunch()).toBe(false);
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+
+  it('Update now relaunches with the work still going on', async () => {
+    const { answerRelaunchQuestion } = await asked();
+    answerRelaunchQuestion('now');
+    await vi.advanceTimersByTimeAsync(0);
     expect(mocks.relaunch).toHaveBeenCalledTimes(1);
+  });
+
+  it('Update when finished waits for the work, then for quiet, and relaunches once', async () => {
+    const { answerRelaunchQuestion, isWaitingToRelaunch, QUIET_BEFORE_RELAUNCH_MS } = await asked();
+    answerRelaunchQuestion('when-finished');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(isWaitingToRelaunch()).toBe(true);
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+
+    mocks.keepWorkingNow.mockResolvedValue(IDLE);
+    await vi.advanceTimersByTimeAsync(QUIET_BEFORE_RELAUNCH_MS - 1);
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.relaunch).toHaveBeenCalledTimes(1);
+    expect(isWaitingToRelaunch()).toBe(false);
+  });
+
+  it('a waiting update does not interrupt the user or a failed look at the work', async () => {
+    const { answerRelaunchQuestion, page } = await asked();
+    answerRelaunchQuestion('when-finished');
+    mocks.keepWorkingNow.mockResolvedValue(IDLE);
+    for (const type of ['keydown', 'pointerdown', 'keydown']) {
+      await vi.advanceTimersByTimeAsync(8_000);
+      page.dispatchEvent(new Event(type));
+    }
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+
+    mocks.keepWorkingNow.mockRejectedValue(new Error('busy'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+
+  it('a cancelled wait never relaunches', async () => {
+    const { answerRelaunchQuestion, cancelWaitingRelaunch, isWaitingToRelaunch } = await asked();
+    answerRelaunchQuestion('when-finished');
+    cancelWaitingRelaunch();
+    mocks.keepWorkingNow.mockResolvedValue(IDLE);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(isWaitingToRelaunch()).toBe(false);
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+});
+
+describe('whatUpdatingStops', () => {
+  it.each([
+    [1, 0, "An agent is still working. Updating now stops it, and you'd need to ask it to continue afterward."],
+    [3, 0, "3 agents are still working. Updating now stops them, and you'd need to ask them to continue afterward."],
+    [0, 1, 'A program is still running. Updating now stops it.'],
+    [0, 2, '2 programs are still running. Updating now stops them.'],
+    [1, 1, "An agent and a program are still working. Updating now stops them, and you'd need to ask the agent to continue afterward."],
+    [2, 3, "2 agents and 3 programs are still working. Updating now stops them, and you'd need to ask the agents to continue afterward."],
+  ])('%i runs and %i programs', async (runs, programs, text) => {
+    const { whatUpdatingStops } = await freshModule();
+    expect(whatUpdatingStops({ runs, programs })).toBe(text);
   });
 });

@@ -192,6 +192,14 @@ export async function tauriListen<T>(
   return listen<T>(event, (e) => handler(e.payload));
 }
 
+/** What a restart would stop (`commands/keep_working.rs`). */
+export interface WorkGoingOn {
+  /** Live agent runs, those waiting for approval included. */
+  runs: number;
+  /** Programs the Code agent left running, and those in a terminal. */
+  programs: number;
+}
+
 export type ProviderInfo = {
   name: string;
   description: string;
@@ -354,8 +362,14 @@ export const api = {
   /** Whether this computer can keep working with the window closed (macOS 14.6+). */
   keepWorkingSupported: () => tauriInvoke<boolean>('keep_working_supported'),
 
-  /** Ask before a restart stops work. True when the app may restart. */
-  keepWorkingMayRestart: () => tauriInvoke<boolean>('keep_working_may_restart'),
+  /** What a restart would stop. */
+  keepWorkingNow: () => tauriInvoke<WorkGoingOn>('keep_working_now'),
+
+  /** Keep unsent text across the restart that finishes an update. */
+  unsentSave: (content: string) => tauriInvoke<void>('unsent_save', { content }),
+
+  /** The text kept by `unsentSave`, once. */
+  unsentTake: () => tauriInvoke<string | null>('unsent_take'),
 
   spreadsheetGridFetchRange: (request: SpreadsheetGridFetchRangeRequest) =>
     tauriInvoke<SpreadsheetGridRange>('spreadsheet_grid_fetch_range', { request }),

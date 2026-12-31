@@ -79,7 +79,7 @@ import {
 import { useAgentStore, type AgentSession } from '@/stores/agentStore';
 import { useGeneralChatStore } from '@/stores/generalChatStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import type { WorkroomRunLane, WorkroomTurn } from '@/stores/surfaceSessionStore';
+import { useSurfaceSessionStore, type WorkroomRunLane, type WorkroomTurn } from '@/stores/surfaceSessionStore';
 
 function scopedAgentSession(session: AgentSession | undefined, startedAt: number): AgentSession | undefined {
   if (!session) return undefined;
@@ -113,6 +113,9 @@ const RESIZE_HANDLES: Array<{
   { edge: 'nw', className: 'left-0 top-0 h-3 w-3 cursor-nw-resize' },
 ];
 
+/** One draft for the popup, whichever thread it shows. */
+const CHAT_DRAFT_KEY = 'general-chat';
+
 export function GeneralChatPopup() {
   const open = useGeneralChatStore((state) => state.open);
   const activeThreadId = useGeneralChatStore((state) => state.activeThreadId);
@@ -137,7 +140,10 @@ export function GeneralChatPopup() {
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [turns, setTurns] = useState<WorkroomTurn[]>([]);
-  const [message, setMessage] = useState('');
+  const message = useSurfaceSessionStore((state) => state.composerDrafts[CHAT_DRAFT_KEY] ?? '');
+  const setMessage = useCallback((text: string) => {
+    useSurfaceSessionStore.getState().setComposerDraft(CHAT_DRAFT_KEY, text);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [deletingThreadId, setDeletingThreadId] = useState<string | null>(null);
