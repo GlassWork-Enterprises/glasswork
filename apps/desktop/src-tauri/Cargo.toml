@@ -13,6 +13,7 @@ name = "glasswork_lib"
 crate-type = ["lib", "cdylib"]
 
 [build-dependencies]
+serde_json = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]

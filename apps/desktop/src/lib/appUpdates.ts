@@ -13,10 +13,8 @@ import { api } from '@/lib/tauri';
  * an Update button once the install finishes, and Settings shows the
  * outcome of the last check beside the version, with a manual check.
  *
- * Failures (offline, signature
- * mismatch) never interrupt: Settings says the check failed and
- * the next interval retries. In development and outside the Tauri shell the
- * plugin is never called.
+ * Settings reports failed checks and the next interval retries.
+ * Development builds and browsers skip the plugin entirely.
  */
 
 export const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;

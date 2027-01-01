@@ -10,6 +10,9 @@ fn generated_context_matches_the_build_identity() {
     };
     assert_eq!(config.identifier, id);
     assert_eq!(context.package_info().name, name);
-    assert_eq!(config.plugins.0["deep-link"]["desktop"]["schemes"], serde_json::json!([scheme]));
+    assert_eq!(
+        config.plugins.0["deep-link"]["desktop"]["schemes"],
+        serde_json::json!([scheme])
+    );
     assert_eq!(config.plugins.0.contains_key("updater"), updates);
 }

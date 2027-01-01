@@ -416,7 +416,7 @@ fn ensure_glasswork_stdlib(dir: &std::path::Path) -> Result<(), String> {
 /// App-owned cache for the embedded helper module. The helper is GlassWork
 /// runtime state, not a user artifact, so it must never appear in a project.
 fn bundled_stdlib_dir() -> PathBuf {
-    std::env::temp_dir().join("glasswork").join("python-stdlib")
+    crate::utils::tool_temp_dir().join("python-stdlib")
 }
 
 /// Spawn `<python_binary> -c <code>`, optionally pipe `stdin`, enforce
