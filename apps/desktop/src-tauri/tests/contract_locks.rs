@@ -225,7 +225,7 @@ fn release_preflight_repeats_cis_e2e_and_license_gates() {
     ] {
         assert_eq!(
             workflow_step(&release_web, name),
-            workflow_step(&ci_e2e, name),
+            workflow_step(&ci_e2e, name).trim_end_matches(" --shard=${{ matrix.shard }}/2"),
             "release.yml preflight-web `{name}` must match ci.yml e2e"
         );
     }
@@ -741,7 +741,7 @@ fn ci_compile_diagnostics_reuse_the_full_test_gate() {
         .any(|(name, _)| name == "Compile Rust test binaries"));
     let execute = workflow_step(&steps, "Cargo test (lib + integration)");
     assert!(execute.contains("run: bash ../../../scripts/ci/run-rust-host-tests.sh"));
-    assert!(step_env(execute).contains(&r#"          CARGO_BUILD_JOBS: "1""#));
+    assert!(step_env(execute).contains(&r#"          CARGO_BUILD_JOBS: "2""#));
     let script = read("../../../scripts/ci/run-rust-host-tests.sh");
     let commands: Vec<_> = script
         .lines()
@@ -749,7 +749,7 @@ fn ci_compile_diagnostics_reuse_the_full_test_gate() {
         .collect();
     assert_eq!(
         commands,
-        ["cargo test --lib --tests --no-fail-fast --locked --jobs 1 --timings 9>&- || status=$?"]
+        ["cargo test --lib --tests --no-fail-fast --locked --jobs 2 --timings 9>&- || status=$?"]
     );
     assert!(script.contains(r#"exit "$status""#));
     assert!(script.contains("sample < 720"));
@@ -769,6 +769,28 @@ fn ci_compile_diagnostics_reuse_the_full_test_gate() {
     assert!(retention.contains("apps/desktop/src-tauri/target/cargo-timings/"));
     assert!(retention.contains("${{ runner.temp }}/pdf-reliability/"));
     assert!(retention.contains("${{ runner.temp }}/rust-host-gate/"));
+}
+
+#[test]
+fn ci_runs_both_playwright_shards_and_requires_platform_results() {
+    let ci = workflow("ci.yml");
+    for (job, step) in [
+        ("e2e", "Run Playwright suite"),
+        ("windows-web", "Run Playwright suite on Windows"),
+    ] {
+        let body = workflow_job(&ci, job);
+        assert!(body.contains("      fail-fast: false\n      matrix:\n        shard: [1, 2]\n"));
+        let steps = workflow_steps(&body);
+        assert!(workflow_step(&steps, step)
+            .ends_with("run: pnpm --dir apps/desktop e2e --shard=${{ matrix.shard }}/2"));
+    }
+    let linux = workflow_job(&ci, "e2e-required");
+    assert!(linux.contains("    name: Playwright E2E\n    needs: e2e\n"));
+    assert!(linux.contains(r#"run: test "${{ needs.e2e.result }}" = success"#));
+    let mac = workflow_job(&ci, "macos-packaged-smoke");
+    assert!(mac.contains("    name: macOS app + packaged smoke\n    needs: [packaging-changes, macos-regressions, macos-installer]\n"));
+    assert!(mac.contains(r#"test "${{ needs.macos-regressions.result }}" = success"#));
+    assert!(mac.contains(r#"test "${{ needs.macos-installer.result }}" = success"#));
 }
 
 #[test]
@@ -867,6 +889,12 @@ fn no_release_or_ci_gate_is_switched_off() {
                 "always()"
             ),
             ("e2e", "Upload Playwright artifacts", "always()"),
+            ("e2e-required", "", "always()"),
+            (
+                "windows-web",
+                "Run frontend tests on Windows",
+                "matrix.shard == 1"
+            ),
             (
                 "windows-web",
                 "Retain Windows Playwright attempt evidence",
@@ -878,11 +906,13 @@ fn no_release_or_ci_gate_is_switched_off() {
                 "failure()"
             ),
             ("windows-packaged-smoke", "", "always()"),
-            ("macos-packaged-smoke", "", packaging),
+            ("macos-regressions", "", packaging),
+            ("macos-installer", "", packaging),
+            ("macos-installer", "Upload bundles on failure", "failure()"),
             (
                 "macos-packaged-smoke",
-                "Upload bundles on failure",
-                "failure()"
+                "",
+                "always() && needs.packaging-changes.outputs.relevant == 'true'"
             ),
             ("linux-packaged-smoke", "", packaging),
             (
