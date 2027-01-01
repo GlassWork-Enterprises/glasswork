@@ -1319,6 +1319,7 @@ mod tests {
             "cat .env",
             "openssl x509 -in deploy/server.pem -noout",
             "cp ~/.glasswork/api_keys.enc /tmp/",
+            "cat ~/.glasswork-dev/MEMORY.md",
         ] {
             assert!(
                 matches!(
@@ -1348,6 +1349,7 @@ mod tests {
             "Get-StoredCredential -Target github",
             "keyring get some-service user",
             "echo com.glasswork.api_keys",
+            "echo com.glasswork.dev.api_keys",
             // A second line, a wrapper, a keyword and a nested shell each
             // still put the program in command position.
             "cd repo\nsecurity find-generic-password -a me -w",

@@ -233,3 +233,14 @@ describe('relaunchToApplyUpdate', () => {
     expect(mocks.relaunch).toHaveBeenCalledTimes(1);
   });
 });
+
+it('never schedules, downloads or installs public updates in GlassWork Dev', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', { __TAURI_INTERNALS__: {}, __GLASSWORK_DEV__: true });
+  const updates = await freshModule();
+  const stop = updates.startAppUpdateChecks();
+  await updates.runAppUpdateCheck();
+  expect(mocks.check).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+  stop();
+});

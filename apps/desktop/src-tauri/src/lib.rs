@@ -386,3 +386,19 @@ pub(crate) fn invoke_handler(
 
 #[cfg(test)]
 mod test_process;
+
+#[cfg(test)]
+mod identity_tests {
+    #[test]
+    fn managed_storage_and_vault_match_this_build() {
+        let (folder, temp, service) = if cfg!(any(debug_assertions, dev)) {
+            ("GlassWork Dev", "glasswork-dev", "com.glasswork.dev.api_keys")
+        } else {
+            ("GlassWork", "glasswork", "com.glasswork.api_keys")
+        };
+        assert_eq!(crate::storage::keychain::SERVICE_NAME, service);
+        assert!(crate::commands::simple_loop::session_workspace_path("example")
+            .unwrap().ends_with(std::path::Path::new(folder).join("sessions/example")));
+        assert_eq!(crate::utils::tool_temp_dir(), std::env::temp_dir().join(temp));
+    }
+}

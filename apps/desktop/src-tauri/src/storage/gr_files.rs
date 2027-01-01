@@ -291,7 +291,8 @@ mod tests {
         let with_folder = sources_dir_for("/tmp/my-project", "p1");
         assert_eq!(with_folder, Path::new("/tmp/my-project").join("sources"));
         let fallback = sources_dir_for("   ", "p1");
-        assert!(fallback.ends_with(Path::new("projects/p1/sources")));
+        let folder = if cfg!(any(debug_assertions, dev)) { "GlassWork Dev" } else { "GlassWork" };
+        assert!(fallback.ends_with(Path::new(folder).join("projects/p1/sources")));
     }
 
     #[test]
