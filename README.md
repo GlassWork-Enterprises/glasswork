@@ -6,11 +6,13 @@
 
 **Open source. Bring your own model keys or run models locally.**
 
+[![Latest Mac beta](https://img.shields.io/github/v/release/GlassWork-Enterprises/glasswork?display_name=tag&label=Mac%20beta&sort=date)](https://github.com/GlassWork-Enterprises/glasswork/releases/latest)
+
 [Getting Started](docs/getting-started.md) | [Docs](docs/) | [Releases](https://github.com/GlassWork-Enterprises/glasswork/releases) | [Contributing](CONTRIBUTING.md)
 
 </div>
 
-> **Research preview.** The current Mac beta is [v0.0.2-beta.2](https://github.com/GlassWork-Enterprises/glasswork/releases/tag/v0.0.2-beta.2). Expect rough edges and breaking changes; 1.0.0 is reserved for a stable product. Keep backups of files you let it edit, and [report what breaks](https://github.com/GlassWork-Enterprises/glasswork/issues).
+> **Research preview.** Expect rough edges and breaking changes; 1.0.0 is reserved for a stable product. Keep backups of files you let it edit, and [report what breaks](https://github.com/GlassWork-Enterprises/glasswork/issues).
 
 ## What Is GlassWork?
 
