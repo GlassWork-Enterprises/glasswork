@@ -456,6 +456,12 @@ export class GlassDocxEditing {
     // focus goes first, so a key typed there is still answered.
     const host = node.getAttribute('contenteditable') === 'plaintext-only' ? node : this.container;
     if (this.container.ownerDocument.activeElement !== host) host.focus({ preventScroll: true });
+    // The browser lays out no page that is off screen or not yet known to be
+    // on it (`content-visibility`), so text this editor has just moved there
+    // has no box. WebKit then types not at the caret but at the nearest text
+    // that has one, in another paragraph, while the selection still reads
+    // right. Measuring lays it out.
+    node.getBoundingClientRect();
     const start = locateDocxOffset(node, target.start);
     const end = target.end === target.start ? start : locateDocxOffset(node, target.end);
     const range = this.container.ownerDocument.createRange();
