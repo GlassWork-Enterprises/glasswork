@@ -225,7 +225,7 @@ fn release_preflight_repeats_cis_e2e_and_license_gates() {
     ] {
         assert_eq!(
             workflow_step(&release_web, name),
-            workflow_step(&ci_e2e, name),
+            workflow_step(&ci_e2e, name).trim_end_matches(" --shard=${{ matrix.shard }}/2"),
             "release.yml preflight-web `{name}` must match ci.yml e2e"
         );
     }
@@ -741,7 +741,7 @@ fn ci_compile_diagnostics_reuse_the_full_test_gate() {
         .any(|(name, _)| name == "Compile Rust test binaries"));
     let execute = workflow_step(&steps, "Cargo test (lib + integration)");
     assert!(execute.contains("run: bash ../../../scripts/ci/run-rust-host-tests.sh"));
-    assert!(step_env(execute).contains(&r#"          CARGO_BUILD_JOBS: "1""#));
+    assert!(step_env(execute).contains(&r#"          CARGO_BUILD_JOBS: "2""#));
     let script = read("../../../scripts/ci/run-rust-host-tests.sh");
     let commands: Vec<_> = script
         .lines()
@@ -749,7 +749,7 @@ fn ci_compile_diagnostics_reuse_the_full_test_gate() {
         .collect();
     assert_eq!(
         commands,
-        ["cargo test --lib --tests --no-fail-fast --locked --jobs 1 --timings 9>&- || status=$?"]
+        ["cargo test --lib --tests --no-fail-fast --locked --jobs 2 --timings 9>&- || status=$?"]
     );
     assert!(script.contains(r#"exit "$status""#));
     assert!(script.contains("sample < 720"));
@@ -769,6 +769,48 @@ fn ci_compile_diagnostics_reuse_the_full_test_gate() {
     assert!(retention.contains("apps/desktop/src-tauri/target/cargo-timings/"));
     assert!(retention.contains("${{ runner.temp }}/pdf-reliability/"));
     assert!(retention.contains("${{ runner.temp }}/rust-host-gate/"));
+}
+
+#[test]
+fn ci_runs_both_playwright_shards_and_requires_platform_results() {
+    let ci = workflow("ci.yml");
+    for (job, step) in [
+        ("e2e", "Run Playwright suite"),
+        ("windows-web", "Run Playwright suite on Windows"),
+    ] {
+        let body = workflow_job(&ci, job);
+        assert!(body.contains("      fail-fast: false\n      matrix:\n        shard: [1, 2]\n"));
+        let steps = workflow_steps(&body);
+        assert!(workflow_step(&steps, step)
+            .ends_with("run: pnpm --dir apps/desktop e2e --shard=${{ matrix.shard }}/2"));
+    }
+    let linux = workflow_job(&ci, "e2e-required");
+    assert!(linux.contains("    name: Playwright E2E\n    needs: [packaging-changes, e2e]\n"));
+    assert!(linux.contains(r#"run: test "${{ needs.e2e.result }}" = success"#));
+    let mac = workflow_job(&ci, "macos-packaged-smoke");
+    assert!(mac.contains("    name: macOS app + packaged smoke\n    needs: [packaging-changes, macos-regressions, macos-installer]\n"));
+    assert!(mac.contains(r#"test "${{ needs.macos-regressions.result }}" = success"#));
+    assert!(mac.contains(r#"test "${{ needs.macos-installer.result }}" = success"#));
+}
+
+#[test]
+fn required_windows_check_counts_every_parallel_job() {
+    let ci = workflow("ci.yml");
+    let gate = workflow_job(&ci, "windows-packaged-smoke");
+    assert!(gate.contains("    name: Windows installer + packaged smoke\n"));
+    assert!(gate.contains(
+        "    needs: [packaging-changes, windows-web, windows-rust, windows-installer]\n"
+    ));
+    let steps = workflow_steps(&gate);
+    let check = workflow_step(&steps, "Require all Windows checks");
+    for job in ["windows-web", "windows-rust", "windows-installer"] {
+        let body = workflow_job(&ci, job);
+        assert!(body.contains("    runs-on: windows-latest\n"));
+        assert!(body.contains("    needs: packaging-changes\n"));
+        assert!(check.lines().any(
+            |line| line.trim() == format!(r#"test "${{{{ needs.{job}.result }}}}" = success"#)
+        ));
+    }
 }
 
 /// The other release locks compare what a gate runs; this one keeps it
@@ -832,10 +874,19 @@ fn no_release_or_ci_gate_is_switched_off() {
         ]),
         "release.yml: a job or step gained, lost or changed an `if:`"
     );
+    let full = "needs.packaging-changes.outputs.readme != 'true'";
+    let aggregate = "always() && needs.packaging-changes.outputs.readme != 'true'";
     let packaging = "needs.packaging-changes.outputs.relevant == 'true'";
     assert_eq!(
         conditions(&ci),
         expected(&[
+            ("cloud-api", "", full),
+            ("lint-and-typecheck", "", full),
+            ("test", "", full),
+            ("eval-grader", "", full),
+            ("build", "", full),
+            ("cargo-check", "", full),
+            ("cargo-test", "", full),
             (
                 "cargo-test",
                 "Setup Python for the safety gate",
@@ -848,22 +899,35 @@ fn no_release_or_ci_gate_is_switched_off() {
                 "Retain native PDF gate logs and Rust build timings",
                 "always()"
             ),
+            ("e2e", "", full),
             ("e2e", "Upload Playwright artifacts", "always()"),
+            ("e2e-required", "", aggregate),
+            ("windows-web", "", full),
             (
-                "windows-packaged-smoke",
+                "windows-web",
+                "Run frontend tests on Windows",
+                "matrix.shard == 1"
+            ),
+            (
+                "windows-web",
                 "Retain Windows Playwright attempt evidence",
                 "always()"
             ),
+            ("windows-rust", "", full),
+            ("windows-installer", "", full),
             (
-                "windows-packaged-smoke",
+                "windows-installer",
                 "Upload Windows installer on failure",
                 "failure()"
             ),
-            ("macos-packaged-smoke", "", packaging),
+            ("windows-packaged-smoke", "", aggregate),
+            ("macos-regressions", "", packaging),
+            ("macos-installer", "", packaging),
+            ("macos-installer", "Upload bundles on failure", "failure()"),
             (
                 "macos-packaged-smoke",
-                "Upload bundles on failure",
-                "failure()"
+                "",
+                "always() && needs.packaging-changes.outputs.relevant == 'true'"
             ),
             ("linux-packaged-smoke", "", packaging),
             (
@@ -871,6 +935,10 @@ fn no_release_or_ci_gate_is_switched_off() {
                 "Upload bundles on failure",
                 "failure()"
             ),
+            ("rust-audit", "", full),
+            ("rust-licenses", "", full),
+            ("third-party-licenses", "", full),
+            ("npm-licenses", "", full),
         ]),
         "ci.yml: a job or step gained, lost or changed an `if:`"
     );
