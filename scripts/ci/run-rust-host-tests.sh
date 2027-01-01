@@ -2,8 +2,8 @@
 # One full host gate, with bounded resource metadata and its original exit status.
 set -euo pipefail
 
-if [[ "${CARGO_BUILD_JOBS:-}" != 1 ]]; then
-  echo 'CARGO_BUILD_JOBS must be 1 for this diagnostic host gate.' >&2
+if [[ "${CARGO_BUILD_JOBS:-}" != 2 ]]; then
+  echo 'CARGO_BUILD_JOBS must be 2 for this diagnostic host gate.' >&2
   exit 2
 fi
 mkdir -p "${RUNNER_TEMP:?RUNNER_TEMP is required}/rust-host-gate"
@@ -52,5 +52,5 @@ cleanup() {
 }
 trap cleanup EXIT
 status=0
-cargo test --lib --tests --no-fail-fast --locked --jobs 1 --timings 9>&- || status=$?
+cargo test --lib --tests --no-fail-fast --locked --jobs 2 --timings 9>&- || status=$?
 exit "$status"
