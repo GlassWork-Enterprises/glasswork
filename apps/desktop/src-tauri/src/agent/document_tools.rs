@@ -455,7 +455,7 @@ impl Tool for DocumentReadTool {
     }
 
     async fn execute(&self, input: serde_json::Value) -> ToolResult {
-        let raw_path = match input.get("path").and_then(|value| value.as_str()) {
+        let raw_path = match super::tools::path_argument(&input, "path") {
             Some(path) => path,
             None => return ToolResult::error("Missing 'path' parameter"),
         };
