@@ -2136,6 +2136,8 @@ fn paths_refer_to_same_file(left: &str, right: &str) -> bool {
     }
 }
 
+/// Every sheet's display values in memory. `max_rows` caps the rows of each
+/// sheet; `None` projects them all.
 pub fn project_model(
     model_id: &str,
     max_rows: Option<usize>,
@@ -2390,6 +2392,89 @@ pub(crate) fn stream_model_for_export(
         }
     }
     Ok(())
+}
+
+/// Stream one sheet's display values row by row, the first sheet when
+/// `sheet_name` is `None`. Blank rows and cells inside the sheet's extent are
+/// emitted as empty text, so memory is bounded by one row. Returns the sheet's
+/// name and the number of rows its extent holds.
+pub(crate) fn stream_sheet_rows(
+    model_id: &str,
+    sheet_name: Option<&str>,
+    mut emit: impl FnMut(&[String]) -> StorageResult<()>,
+) -> StorageResult<(String, usize)> {
+    let workbook_owner = super::spreadsheet_access::owner(model_id);
+    let _access = workbook_owner.lock();
+    let record = get_model_record(model_id)?;
+    let conn = open_duckdb(&record.duckdb_path)?;
+    let conn = conn.read_lock();
+    let mut sheets_stmt = conn.prepare(
+        "SELECT id, name, start_row, start_column FROM sheets
+         WHERE model_id = ?1 ORDER BY sheet_index",
+    )?;
+    let mut sheets = sheets_stmt
+        .query_map(duck_params![record.model_id.as_str()], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?.max(1),
+                row.get::<_, i64>(3)?.max(1),
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter();
+    let (sheet_id, name, start_row, start_column) = match sheet_name {
+        Some(wanted) => sheets
+            .find(|(_, name, _, _)| name == wanted)
+            .ok_or_else(|| format!("Sheet '{wanted}' was not found in the spreadsheet model."))?,
+        None => sheets
+            .next()
+            .ok_or("Spreadsheet model has no sheets to export.")?,
+    };
+    // An edit can land above or left of where the imported data started.
+    let (first_row, last_row, first_column, last_column) = conn.query_row(
+        "SELECT MIN(row_index), MAX(row_index), MIN(column_index), MAX(column_index)
+         FROM cells WHERE model_id = ?1 AND sheet_id = ?2",
+        duck_params![record.model_id.as_str(), sheet_id.as_str()],
+        |row| {
+            Ok((
+                row.get::<_, Option<i64>>(0)?
+                    .map_or(start_row, |first| first.clamp(1, start_row)),
+                row.get::<_, Option<i64>>(1)?
+                    .map_or(start_row, |last| last.max(start_row)),
+                row.get::<_, Option<i64>>(2)?
+                    .map_or(start_column, |first| first.clamp(1, start_column)),
+                row.get::<_, Option<i64>>(3)?
+                    .map_or(start_column, |last| last.max(start_column)),
+            ))
+        },
+    )?;
+
+    let mut cells_stmt = conn.prepare(
+        "SELECT row_index, column_index, COALESCE(display_value, '')
+         FROM cells
+         WHERE model_id = ?1 AND sheet_id = ?2
+         ORDER BY row_index, column_index",
+    )?;
+    let mut cells = cells_stmt.query(duck_params![record.model_id.as_str(), sheet_id.as_str()])?;
+    let mut values = vec![String::new(); (last_column - first_column + 1) as usize];
+    let mut current_row = first_row;
+    while let Some(cell) = cells.next()? {
+        let row_index = cell.get::<_, i64>(0)?.max(1);
+        let column_index = cell.get::<_, i64>(1)?.max(1);
+        while current_row < row_index {
+            emit(&values)?;
+            values.iter_mut().for_each(String::clear);
+            current_row += 1;
+        }
+        values[(column_index - first_column) as usize] = cell.get(2)?;
+    }
+    while current_row <= last_row {
+        emit(&values)?;
+        values.iter_mut().for_each(String::clear);
+        current_row += 1;
+    }
+    Ok((name, (last_row - first_row + 1) as usize))
 }
 
 /// Count populated/materialized cells without projecting their contents.
@@ -4573,8 +4658,10 @@ fn project_sheet(
         cells.push((row_index, column_index, value));
     }
 
-    let row_limit = request.max_rows.unwrap_or(2000).max(1);
-    let visible_max_row = max_row.min(request.start_row + row_limit.saturating_sub(1));
+    let visible_max_row = match request.max_rows {
+        Some(limit) => max_row.min(request.start_row + limit.saturating_sub(1)),
+        None => max_row,
+    };
     let row_count = visible_max_row.saturating_sub(request.start_row) + 1;
     let column_count = max_col.saturating_sub(request.start_column) + 1;
     let mut projected = vec![vec![String::new(); column_count]; row_count];
