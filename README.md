@@ -10,7 +10,7 @@
 
 </div>
 
-> **Research preview.** GlassWork is version 0.0.1. Expect rough edges and breaking changes; 1.0.0 is reserved for a stable product. Keep backups of files you let it edit, and [report what breaks](https://github.com/GlassWork-Enterprises/glasswork/issues).
+> **Research preview.** The current Mac beta is [v0.0.2-beta.2](https://github.com/GlassWork-Enterprises/glasswork/releases/tag/v0.0.2-beta.2). Expect rough edges and breaking changes; 1.0.0 is reserved for a stable product. Keep backups of files you let it edit, and [report what breaks](https://github.com/GlassWork-Enterprises/glasswork/issues).
 
 ## What Is GlassWork?
 
@@ -25,7 +25,7 @@ Provider keys and connector secrets are saved only in the OS credential vault. L
 
 ## Installation
 
-Download the public beta for Mac from [GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases): open the `.dmg` and drag GlassWork to Applications. You need no account. Connect your own provider key, or use local models through [Ollama](https://ollama.com/download). This is beta software, so keep backups of the files you work on.
+Download the public beta for Mac from [GitHub Releases](https://github.com/GlassWork-Enterprises/glasswork/releases/latest). Open the `.dmg` and drag GlassWork to Applications. You need no account. Connect your own provider key, or use local models through [Ollama](https://ollama.com/download). This is beta software, so keep backups of the files you work on.
 
 | Platform | Package | Status |
 | --- | --- | --- |
