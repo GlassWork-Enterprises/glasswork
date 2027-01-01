@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { mergeReadme } from './merge-readme.mjs';
 import { readmeOnly } from './readme-only.mjs';
 
 const repo = 'org/project';
@@ -56,10 +57,50 @@ test('checks and merge use the same trusted policy and only the verified head ca
     assert.ok(workflow(name).includes('BASE: ${{ github.event.pull_request.base.sha }}'));
   }
   const merge = workflow('readme-merge');
-  assert.ok(merge.includes('ref: ${{ github.event.pull_request.base.sha }}'));
-  assert.ok(merge.includes('node .github/scripts/readme-only.mjs'));
-  assert.ok(merge.includes("if: steps.policy.outputs.readme == 'true'"));
-  assert.ok(merge.includes('HEAD_SHA: ${{ github.event.pull_request.head.sha }}'));
-  assert.ok(merge.includes('-f sha="$HEAD_SHA"'));
-  assert.ok(merge.includes('.draft == false'));
+  assert.ok(merge.includes('workflows: [DCO]'));
+  assert.ok(workflow('dco').includes('ready_for_review'));
+  assert.ok(merge.includes("github.event.workflow_run.conclusion == 'success'"));
+  assert.ok(merge.includes('ref: ${{ github.sha }}'));
+  assert.ok(!merge.includes('pull_request_target'));
+  assert.ok(merge.includes('node .github/scripts/merge-readme.mjs'));
+});
+
+const run = {
+  event: 'pull_request', conclusion: 'success', head_repository: pr.head.repo,
+  head_sha: pr.head.sha, pull_requests: [{ ...pr, number: 87 }],
+};
+const ready = { ...pr, state: 'open', draft: false, changed_files: 1, mergeable_state: 'clean' };
+const blocked = { ...ready, mergeable_state: 'blocked' };
+
+async function simulate(revisions, event = run, author = () => 'write') {
+  const merges = [];
+  function get(path) {
+    if (path === 'pulls/87') return revisions.shift();
+    if (path.startsWith('compare/')) return { files: [file] };
+    if (path === 'git/trees/head') return { tree: [entry], truncated: false };
+    assert.equal(path, 'collaborators/author/permission');
+    return { user: pr.user, permission: author() };
+  }
+  await mergeReadme(event, repo, get, (path, sha) => merges.push([path, sha]), async () => {});
+  return merges;
+}
+
+test('wait for normal protection and merge only the verified head', async () => {
+  assert.deepEqual(await simulate([blocked, ready]), [['pulls/87/merge', 'head']]);
+  const roles = ['write', 'read'];
+  assert.deepEqual(await simulate([blocked, ready], run, () => roles.shift()), []);
+});
+
+test('a draft, extra file, closed PR or changed revision stops the merge', async () => {
+  for (const patch of [{ draft: true }, { state: 'closed' }, { changed_files: 2 },
+    { head: { sha: 'changed' } }, { base: { sha: 'new' } }]) {
+    assert.deepEqual(await simulate([blocked, { ...ready, ...patch }]), []);
+  }
+});
+
+test('reject failed, unrelated or ambiguous workflow runs', async () => {
+  for (const patch of [{ conclusion: 'failure' }, { event: 'push' }, { head_sha: 'stale' },
+    { head_repository: null }, { pull_requests: [] }, { pull_requests: [...run.pull_requests, ...run.pull_requests] }]) {
+    assert.deepEqual(await simulate([], { ...run, ...patch }), []);
+  }
 });
