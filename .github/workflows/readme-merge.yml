@@ -1,0 +1,59 @@
+name: Merge trusted README edits
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.event.pull_request.changed_files == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # The write token is confined to this job. Only use trusted base code.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Verify author and immutable diff
+        id: policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/readme-only.mjs
+      - name: Merge only this revision through normal branch protection
+        if: steps.policy.outputs.readme == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/pulls/$NUMBER"
+          # Do not leave auto-merge armed if someone pushes a different change.
+          for attempt in {1..60}; do
+            pr="$(gh api "$endpoint")"
+            if ! jq -e --arg head "$HEAD_SHA" --arg base "$BASE_SHA" '
+              .state == "open" and (.draft == false) and .base.ref == "main" and
+              .head.sha == $head and .base.sha == $base and .changed_files == 1
+            ' <<< "$pr" >/dev/null; then
+              echo 'PR changed or is no longer ready. Leaving it alone.'
+              exit 0
+            fi
+            if jq -e '.mergeable_state == "clean"' <<< "$pr" >/dev/null; then
+              gh api --method PUT "$endpoint/merge" -f sha="$HEAD_SHA" -f merge_method=squash
+              exit 0
+            fi
+            sleep 8
+          done
+          echo '::warning::Still blocked by branch protection. No merge attempted.'
