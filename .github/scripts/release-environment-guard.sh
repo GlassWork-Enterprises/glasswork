@@ -13,35 +13,36 @@ fail() {
 
 environment="${1:-}"
 case "$GITHUB_EVENT_NAME:$GITHUB_REF:$environment" in
-  workflow_dispatch:refs/heads/main:signing|push:refs/tags/v*:signing|push:refs/tags/v*:release) ;;
-  *) fail "Release protection only permits manual builds from main or v* tag pushes." ;;
+  push:refs/tags/v*:signing|push:refs/tags/v*:release) ;;
+  *) fail "Only v* release tag pushes are permitted." ;;
 esac
+[[ "${GITHUB_REF_PROTECTED:-}" == true ]] || fail "The release tag must be protected."
 
 endpoint="repos/$GITHUB_REPOSITORY/environments/$environment"
 if ! metadata="$(gh api "$endpoint")"; then
   fail "Cannot read the $environment environment."
 fi
-if ! jq -e '
+if ! jq -e --arg environment "$environment" '
   .deployment_branch_policy.custom_branch_policies == true and
   .deployment_branch_policy.protected_branches == false and
-  ([.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?]
-    | length == 1 and .[0].type == "User" and
-      (.[0].reviewer.login | type == "string" and length > 0))
+  (.protection_rules | map(.type) | sort) ==
+    (if $environment == "signing" then ["branch_policy"]
+     else ["branch_policy", "required_reviewers"] end) and
+  all(.protection_rules[] | select(.type == "required_reviewers");
+    .prevent_self_review == false and
+    (.reviewers | length == 1 and .[0].type == "User" and
+      .[0].reviewer.login == "JonathanCornishGlassWork"))
 ' <<< "$metadata" >/dev/null; then
-  fail "The $environment environment needs one named user reviewer and selected branch/tag policies."
+  fail "Expected automatic signing and one release owner approval for publication. Check $environment protection."
 fi
 
-# There should be at most two policies. Compare the count to the returned
-# entries so pagination cannot hide extra, broader refs. Require typed
-# branch/tag policies; a branch named v* is not a release tag policy.
+# Check both counts so pagination cannot hide additional allowed refs.
 if ! policies="$(gh api "$endpoint/deployment-branch-policies?per_page=100")"; then
   fail "Cannot read the $environment environment's deployment policies."
 fi
-if ! jq -e --arg environment "$environment" '
-  .total_count == (.branch_policies | length) and
-  ([.branch_policies[] | [.type, .name]] | sort) ==
-    (if $environment == "signing" then [["branch", "main"], ["tag", "v*"]]
-     else [["tag", "v*"]] end)
+if ! jq -e '
+  .total_count == 1 and
+  [.branch_policies[] | [.type, .name]] == [["tag", "v*"]]
 ' <<< "$policies" >/dev/null; then
   fail "The $environment environment does not have the exact permitted branch/tag policies."
 fi

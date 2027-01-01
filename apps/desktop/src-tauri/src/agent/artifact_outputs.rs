@@ -28,7 +28,7 @@ impl ArtifactOutputsTool {
         Ok(selection
             .paths
             .iter()
-            .map(|path| resolve_path(path, self.cwd.as_deref()))
+            .map(|path| resolve_path(path.trim(), self.cwd.as_deref()))
             .collect())
     }
 }
