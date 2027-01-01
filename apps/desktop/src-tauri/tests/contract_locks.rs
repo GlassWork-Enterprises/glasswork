@@ -785,7 +785,7 @@ fn ci_runs_both_playwright_shards_and_requires_platform_results() {
             .ends_with("run: pnpm --dir apps/desktop e2e --shard=${{ matrix.shard }}/2"));
     }
     let linux = workflow_job(&ci, "e2e-required");
-    assert!(linux.contains("    name: Playwright E2E\n    needs: e2e\n"));
+    assert!(linux.contains("    name: Playwright E2E\n    needs: [packaging-changes, e2e]\n"));
     assert!(linux.contains(r#"run: test "${{ needs.e2e.result }}" = success"#));
     let mac = workflow_job(&ci, "macos-packaged-smoke");
     assert!(mac.contains("    name: macOS app + packaged smoke\n    needs: [packaging-changes, macos-regressions, macos-installer]\n"));
@@ -798,13 +798,15 @@ fn required_windows_check_counts_every_parallel_job() {
     let ci = workflow("ci.yml");
     let gate = workflow_job(&ci, "windows-packaged-smoke");
     assert!(gate.contains("    name: Windows installer + packaged smoke\n"));
-    assert!(gate.contains("    needs: [windows-web, windows-rust, windows-installer]\n"));
+    assert!(gate.contains(
+        "    needs: [packaging-changes, windows-web, windows-rust, windows-installer]\n"
+    ));
     let steps = workflow_steps(&gate);
     let check = workflow_step(&steps, "Require all Windows checks");
     for job in ["windows-web", "windows-rust", "windows-installer"] {
         let body = workflow_job(&ci, job);
         assert!(body.contains("    runs-on: windows-latest\n"));
-        assert!(!body.contains("    needs:"));
+        assert!(body.contains("    needs: packaging-changes\n"));
         assert!(check.lines().any(
             |line| line.trim() == format!(r#"test "${{{{ needs.{job}.result }}}}" = success"#)
         ));
@@ -872,10 +874,19 @@ fn no_release_or_ci_gate_is_switched_off() {
         ]),
         "release.yml: a job or step gained, lost or changed an `if:`"
     );
+    let full = "needs.packaging-changes.outputs.readme != 'true'";
+    let aggregate = "always() && needs.packaging-changes.outputs.readme != 'true'";
     let packaging = "needs.packaging-changes.outputs.relevant == 'true'";
     assert_eq!(
         conditions(&ci),
         expected(&[
+            ("cloud-api", "", full),
+            ("lint-and-typecheck", "", full),
+            ("test", "", full),
+            ("eval-grader", "", full),
+            ("build", "", full),
+            ("cargo-check", "", full),
+            ("cargo-test", "", full),
             (
                 "cargo-test",
                 "Setup Python for the safety gate",
@@ -888,8 +899,10 @@ fn no_release_or_ci_gate_is_switched_off() {
                 "Retain native PDF gate logs and Rust build timings",
                 "always()"
             ),
+            ("e2e", "", full),
             ("e2e", "Upload Playwright artifacts", "always()"),
-            ("e2e-required", "", "always()"),
+            ("e2e-required", "", aggregate),
+            ("windows-web", "", full),
             (
                 "windows-web",
                 "Run frontend tests on Windows",
@@ -900,12 +913,14 @@ fn no_release_or_ci_gate_is_switched_off() {
                 "Retain Windows Playwright attempt evidence",
                 "always()"
             ),
+            ("windows-rust", "", full),
+            ("windows-installer", "", full),
             (
                 "windows-installer",
                 "Upload Windows installer on failure",
                 "failure()"
             ),
-            ("windows-packaged-smoke", "", "always()"),
+            ("windows-packaged-smoke", "", aggregate),
             ("macos-regressions", "", packaging),
             ("macos-installer", "", packaging),
             ("macos-installer", "Upload bundles on failure", "failure()"),
@@ -920,6 +935,10 @@ fn no_release_or_ci_gate_is_switched_off() {
                 "Upload bundles on failure",
                 "failure()"
             ),
+            ("rust-audit", "", full),
+            ("rust-licenses", "", full),
+            ("third-party-licenses", "", full),
+            ("npm-licenses", "", full),
         ]),
         "ci.yml: a job or step gained, lost or changed an `if:`"
     );

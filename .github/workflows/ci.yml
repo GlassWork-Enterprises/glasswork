@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['README.md']
   pull_request:
     branches: [main]
   # Manual runs force the full matrix, including the gated parity smokes.
@@ -20,6 +21,8 @@ env:
 
 jobs:
   cloud-api:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Cloud API typecheck + tests
     runs-on: ubuntu-22.04
     steps:
@@ -47,6 +50,8 @@ jobs:
         run: pnpm --dir apps/cloud-api test
 
   lint-and-typecheck:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Lint + typecheck
     runs-on: ubuntu-latest
     steps:
@@ -74,6 +79,8 @@ jobs:
         run: pnpm --dir apps/desktop lint
 
   test:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Unit tests
     runs-on: ubuntu-latest
     steps:
@@ -111,6 +118,9 @@ jobs:
       - name: Test Mac preview release scope
         run: node --test .github/scripts/verify-mac-preview.test.mjs
 
+      - name: Test README-only merge policy
+        run: node --test .github/scripts/readme-only.test.mjs
+
       # The eval task corpus is data, not code, so nothing else compiles it.
       # Without this a dangling seed path, a malformed spec, or a literal
       # formula pasted into a regex operator ships silently and only shows up
@@ -121,6 +131,8 @@ jobs:
           python3 apps/desktop/src-tauri/evals/doc-tasks/validate_corpus.py
 
   eval-grader:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     # Independent artifact readers grade every format without compiling
     # the same engines that produced the outputs.
     name: Eval grader self-test
@@ -140,6 +152,8 @@ jobs:
         run: python3 -m unittest discover -s evals/safety -v
 
   build:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     # Tauri builds require platform-specific toolchains (Xcode on mac, MSVC on
     # Windows, webkit2gtk on Linux) and take 10+ minutes. Keep this fast,
     # platform-neutral frontend gate separate; the Windows package job below
@@ -166,6 +180,8 @@ jobs:
         run: pnpm --dir apps/desktop build
 
   cargo-check:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Rust compile + clippy
     runs-on: ubuntu-22.04
     steps:
@@ -253,6 +269,8 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
   cargo-test:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Rust compile + tests
     env:
       # Keep assertions and overflow checks. No CI step consumes debug symbols.
@@ -693,6 +711,8 @@ jobs:
           retention-days: 7
 
   e2e:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Playwright Linux (${{ matrix.shard }}/2)
     strategy:
       fail-fast: false
@@ -769,14 +789,16 @@ jobs:
 
   e2e-required:
     name: Playwright E2E
-    needs: e2e
-    if: always()
+    needs: [packaging-changes, e2e]
+    if: always() && needs.packaging-changes.outputs.readme != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Require both Linux shards
         run: test "${{ needs.e2e.result }}" = success
 
   windows-web:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Windows frontend + Playwright (${{ matrix.shard }}/2)
     strategy:
       fail-fast: false
@@ -822,6 +844,8 @@ jobs:
           retention-days: 7
 
   windows-rust:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Windows Rust compile + regressions
     runs-on: windows-latest
     env:
@@ -907,6 +931,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   windows-installer:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Windows NSIS build + smoke
     runs-on: windows-latest
     env:
@@ -981,8 +1007,8 @@ jobs:
   # so evaluate all three results even when a dependency failed or skipped.
   windows-packaged-smoke:
     name: Windows installer + packaged smoke
-    needs: [windows-web, windows-rust, windows-installer]
-    if: always()
+    needs: [packaging-changes, windows-web, windows-rust, windows-installer]
+    if: always() && needs.packaging-changes.outputs.readme != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Require all Windows checks
@@ -991,7 +1017,7 @@ jobs:
           test "${{ needs.windows-rust.result }}" = success
           test "${{ needs.windows-installer.result }}" = success
 
-  # Windows runs on every push and pull request. It is the
+  # Windows runs on every normal build. It is the
   # lead-platform gate, SL3's live-IPC verifier, and the clean-machine
   # artifact source — while the macOS/Linux parity smokes run only when
   # packaging-relevant files changed (a push against its parent, a pull
@@ -1005,11 +1031,23 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       relevant: ${{ steps.diff.outputs.relevant }}
+      readme: ${{ steps.policy.outputs.readme }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - name: Check for a trusted README-only edit
+        id: policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+             git show "$BASE:.github/scripts/readme-only.mjs" > "$RUNNER_TEMP/readme-only.mjs"; then
+            node "$RUNNER_TEMP/readme-only.mjs"
+          fi
 
       - name: Diff against the push or pull-request base
         id: diff
@@ -1048,7 +1086,7 @@ jobs:
             echo "::notice::Packaging-relevant changes detected; parity smokes run."
           else
             echo "relevant=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::No packaging-relevant changes; macOS/Linux parity smokes skipped (Windows packaged smoke still runs)."
+            echo "::notice::No packaging-relevant changes; macOS/Linux parity smokes skipped."
           fi
 
   # Beta gate 2 (parity): the same packaged-smoke contract as Windows —
@@ -1289,6 +1327,8 @@ jobs:
           retention-days: 7
 
   rust-audit:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Rust dependency audit
     runs-on: ubuntu-22.04
     steps:
@@ -1335,6 +1375,8 @@ jobs:
           manifest-path: apps/desktop/src-tauri/Cargo.toml
 
   rust-licenses:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     # License gate for the Rust graph; allowlist and reviewed exceptions live
     # in apps/desktop/src-tauri/deny.toml. Needs no webkit/pnpm/zig setup:
     # `cargo deny check licenses` reads metadata and license files only.
@@ -1360,6 +1402,8 @@ jobs:
           manifest-path: apps/desktop/src-tauri/Cargo.toml
 
   third-party-licenses:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     # THIRD_PARTY_LICENSES.md ships in every installer. It must match
     # Cargo.lock, pnpm-lock.yaml and NOTICE; regenerate it with
     # `node scripts/third-party-licenses.mjs`.
@@ -1387,6 +1431,8 @@ jobs:
         run: node scripts/third-party-licenses.mjs --check
 
   npm-licenses:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     # License gate for the pnpm workspace; allowlist and reviewed exceptions
     # live in scripts/check-npm-licenses.mjs.
     name: npm dependency licenses
