@@ -1,5 +1,6 @@
 import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
+import { isDevelopmentBuild } from './buildIdentity';
 import { api } from '@/lib/tauri';
 
 /**
@@ -12,9 +13,9 @@ import { api } from '@/lib/tauri';
  * an Update button once the install finishes, and Settings shows the
  * outcome of the last check beside the version, with a manual check.
  *
- * Failures (offline, dev builds without update artifacts, signature
+ * Failures (offline, signature
  * mismatch) never interrupt: Settings says the check failed and
- * the next interval retries. Outside the Tauri shell (browser dev) the
+ * the next interval retries. In development and outside the Tauri shell the
  * plugin is never called.
  */
 
@@ -28,8 +29,8 @@ let updateVersion: string | null = null;
 let lastCheckedAt: string | null = null;
 const listeners = new Set<() => void>();
 
-function isTauriShell(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+function canUpdate(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && !isDevelopmentBuild();
 }
 
 function setState(next: AppUpdateState) {
@@ -71,7 +72,7 @@ export function shouldCheckForUpdates(
  * immediately. Resolves to the state after the attempt.
  */
 export async function runAppUpdateCheck(): Promise<AppUpdateState> {
-  if (!isTauriShell() || state === 'checking' || state === 'downloading' || state === 'ready') {
+  if (!canUpdate() || state === 'checking' || state === 'downloading' || state === 'ready') {
     return state;
   }
   setState('checking');
@@ -87,7 +88,7 @@ export async function runAppUpdateCheck(): Promise<AppUpdateState> {
       setState('current');
     }
   } catch {
-    // Offline, unsigned dev build, endpoint hiccup: Settings shows it and
+    // Offline or endpoint hiccup: Settings shows it and
     // the next interval retries.
     updateVersion = null;
     setState('failed');
@@ -101,7 +102,7 @@ export async function runAppUpdateCheck(): Promise<AppUpdateState> {
  * already ran within the interval (e.g. a StrictMode double mount).
  */
 export function startAppUpdateChecks(nowMs = Date.now()): () => void {
-  if (!isTauriShell()) return () => undefined;
+  if (!canUpdate()) return () => undefined;
   if (shouldCheckForUpdates(lastCheckedAt, nowMs)) void runAppUpdateCheck();
   const timer = setInterval(() => void runAppUpdateCheck(), UPDATE_CHECK_INTERVAL_MS);
   return () => clearInterval(timer);
