@@ -822,12 +822,14 @@ fn no_release_or_ci_gate_is_switched_off() {
             .map(|(job, step, value)| (job.to_string(), step.to_string(), value.to_string()))
             .collect()
     };
+    const PROTECTED_TAG: &str = "github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && github.ref_protected && !github.event.deleted";
     const RUN_AFTER_FAILURE: &str = "${{ !cancelled() }}";
     let ci = workflow("ci.yml");
     let release = workflow("release.yml");
     assert_eq!(
         conditions(&release),
         expected(&[
+            ("release-secrets", "", PROTECTED_TAG),
             (
                 "preflight-rust-tests",
                 "Setup Python for the safety gate",
@@ -843,27 +845,8 @@ fn no_release_or_ci_gate_is_switched_off() {
                 "Retain P0 safety results",
                 RUN_AFTER_FAILURE
             ),
-            (
-                "tauri-release",
-                "Sign native resource binaries",
-                "env.UNSIGNED_TEST_BUILD != 'true'"
-            ),
-            (
-                "tauri-release",
-                "Build Tauri release (Apple signed)",
-                "env.UNSIGNED_TEST_BUILD != 'true'"
-            ),
-            (
-                "tauri-release",
-                "Build Tauri release",
-                "env.UNSIGNED_TEST_BUILD == 'true'"
-            ),
-            (
-                "tauri-release",
-                "Verify macOS signing and notarization",
-                "env.UNSIGNED_TEST_BUILD != 'true'"
-            ),
-            ("publish-release", "", "github.event_name == 'push'"),
+            ("tauri-release", "", PROTECTED_TAG),
+            ("publish-release", "", PROTECTED_TAG),
         ]),
         "release.yml: a job or step gained, lost or changed an `if:`"
     );
@@ -1086,23 +1069,8 @@ fn release_requires_every_signing_secret_it_uses() {
             "release-secrets must require every updater secret `{name}` uses"
         );
     }
-    assert_eq!(
-        builds.len(),
-        2,
-        "one Apple-signed build step and one without"
-    );
-    for (name, body) in &builds {
-        let signed = body.contains("env.UNSIGNED_TEST_BUILD != 'true'");
-        assert_eq!(
-            secret_env(body, "APPLE_"),
-            if signed {
-                apple.clone()
-            } else {
-                HashSet::new()
-            },
-            "`{name}`: only the signed build gets the Apple secrets"
-        );
-    }
+    assert_eq!(builds.len(), 1, "only the Apple-signed build is permitted");
+    assert_eq!(secret_env(&builds[0].1, "APPLE_"), apple);
     let resources = "Sign native resource binaries";
     let resources_step = workflow_step(&build_steps, resources);
     assert!(secret_env(resources_step, "APPLE_").is_subset(&apple));
@@ -1206,29 +1174,9 @@ fn release_publishes_only_a_verified_mac_draft() {
         position(&build, guard_run) < position(&build, "uses: tauri-apps/tauri-action@"),
         "tauri-release must refuse a stale release before it uploads"
     );
-    let anchor = regex::Regex::new(r"(?m)^ +with: &([a-z-]+)$").unwrap();
-    let mut anchors = Vec::new();
-    for (name, body) in build
-        .iter()
-        .filter(|(_, body)| body.contains("uses: tauri-apps/tauri-action@"))
-    {
-        match anchor.captures(body) {
-            Some(capture) => {
-                assert!(body.contains("releaseDraft: true"), "{name}");
-                assert!(
-                    body.contains("(UNVERIFIED)"),
-                    "`{name}` must name its draft UNVERIFIED until publish-release"
-                );
-                anchors.push(capture[1].to_string());
-            }
-            None => assert!(
-                anchors.iter().any(|id| body
-                    .lines()
-                    .any(|line| line.trim() == format!("with: *{id}"))),
-                "`{name}` must reuse the anchored tauri-action inputs"
-            ),
-        }
-    }
+    let signed = workflow_step(&build, "Build Tauri release (Apple signed)");
+    assert!(signed.contains("releaseDraft: true"));
+    assert!(signed.contains("(UNVERIFIED)"));
     let strip = r#"select(.key | startswith("darwin-") | not)"#;
     let strip_step = &build[position(&build, strip)].1;
     assert!(
@@ -1244,10 +1192,11 @@ fn release_publishes_only_a_verified_mac_draft() {
     let publish_job = workflow_job(&release, "publish-release");
     let has_line = |wanted: &str| publish_job.lines().any(|line| line == wanted);
     assert!(has_line("    needs: tauri-release"));
-    assert!(
-        has_line("    if: github.event_name == 'push'"),
-        "only a tag push publishes; a manual run is a test build"
-    );
+    assert!(release.contains("on:\n  push:\n    tags:\n      - 'v*'\n"));
+    assert!(!release.contains("workflow_dispatch"));
+    assert!(!release.contains("UNSIGNED_TEST_BUILD"));
+    assert!(release.contains("RELEASE_TAG: ${{ github.ref_name }}"));
+    assert_eq!(release.matches("    environment: release\n").count(), 1);
     assert!(has_line("    environment: release"));
     let publish = workflow_steps(&publish_job);
     let undraft = "--draft=false";
@@ -1259,7 +1208,7 @@ fn release_publishes_only_a_verified_mac_draft() {
     let policy = workflow_step(&policy_steps, "Verify release environment protection");
     assert!(policy.contains("bash .github/scripts/release-environment-guard.sh signing"));
     assert!(policy.contains("bash .github/scripts/release-environment-guard.sh release"));
-    assert!(policy.contains("if [ \"$GITHUB_EVENT_NAME\" = push ]; then"));
+    assert!(!policy.contains("if ["));
     assert!(!policy_job.contains("    environment:"));
     assert!(!policy_job.contains("secrets.APPLE_"));
     assert!(!policy_job.contains("secrets.TAURI_SIGNING_"));
@@ -1305,9 +1254,7 @@ fn release_publishes_only_a_verified_mac_draft() {
     }
     let binding = workflow_step(&build, "Bind checked release assets to the draft");
     assert!(binding.contains("steps.local_assets.outputs.receipt"));
-    // Manual unsigned drafts carry a unique tag, but the manifest carries
-    // the actual version input, not the -unsigned.<run number> suffix.
-    assert!(binding.contains("expected_version=\"$RELEASE_VERSION\""));
+    assert!(binding.contains(r#""${RELEASE_TAG#v}""#));
     let draft = "node .github/scripts/verify-release-assets.mjs draft";
     assert!(binding.find(draft).unwrap() < binding.find(download_all).unwrap());
     assert!(binding.find(download_all).unwrap() < binding.find(scope).unwrap());
@@ -1397,8 +1344,7 @@ fn release_token_writes_only_where_a_release_is_made() {
 }
 
 /// Two runs that build the same tag queue; a cancel mid-upload would leave a
-/// partial draft. Each unsigned test build has its own tag and its own
-/// group, so it never cancels or queues a signed build.
+/// partial draft.
 #[test]
 fn release_runs_queue_instead_of_cancelling() {
     let release = workflow("release.yml");
@@ -1410,7 +1356,7 @@ fn release_runs_queue_instead_of_cancelling() {
         .next()
         .unwrap();
     assert!(concurrency.contains("cancel-in-progress: false"));
-    assert!(concurrency.contains("inputs.unsigned_test_build"));
+    assert!(concurrency.contains("group: ${{ github.workflow }}-${{ github.ref_name }}"));
 }
 
 /// GitHub's "Update branch" button makes merge commits without a sign-off.
