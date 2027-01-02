@@ -695,6 +695,13 @@ impl Tool for FileReadTool {
     }
 }
 
+/// Where a write kept the file it replaced, appended to its result.
+fn previous_version_note(written: &crate::security::sandbox::WrittenFile) -> String {
+    written.backup.as_ref().map_or_else(String::new, |backup| {
+        format!("\nThe previous version was kept at {}", backup.display())
+    })
+}
+
 // File Write Tool
 pub struct FileWriteTool {
     sandbox: Arc<Mutex<FileSandbox>>,
@@ -772,8 +779,15 @@ impl Tool for FileWriteTool {
             None => return ToolResult::error("Missing 'content' parameter"),
         };
 
-        match self.sandboxed_fs().write(raw_path, content.as_bytes()) {
-            Ok(resolved) => ToolResult::ok(format!("Successfully wrote to {}", resolved.display())),
+        match self
+            .sandboxed_fs()
+            .write(raw_path, content.as_bytes(), None)
+        {
+            Ok(written) => ToolResult::ok(format!(
+                "Successfully wrote to {}{}",
+                written.path.display(),
+                previous_version_note(&written)
+            )),
             Err(error) => ToolResult::error(error),
         }
     }
@@ -1589,12 +1603,17 @@ impl Tool for FileEditTool {
             content.replacen(old_text, new_text, 1)
         };
 
-        match fs.write(&resolved.to_string_lossy(), new_content.as_bytes()) {
+        match fs.write(
+            &resolved.to_string_lossy(),
+            new_content.as_bytes(),
+            Some(content.as_bytes()),
+        ) {
             Ok(written) => ToolResult::ok(format!(
-                "Edited {} ({} replacement{})",
-                written.display(),
+                "Edited {} ({} replacement{}){}",
+                written.path.display(),
                 count,
-                if count > 1 { "s" } else { "" }
+                if count > 1 { "s" } else { "" },
+                previous_version_note(&written)
             ))
             .with_content_change(content.as_bytes(), new_content.as_bytes()),
             Err(error) => ToolResult::error(error),

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/tauri';
 import { useSettingsStore } from './settingsStore';
+import { useWorkbenchTabsStore } from './workbenchTabsStore';
 import type { AppSettings } from '@/lib/ipc/settings';
 import { LOCAL_HASH_GR_EMBEDDING_MODEL, OPENAI_GR_EMBEDDING_MODEL } from '@/lib/grEmbedders';
 
@@ -76,6 +77,26 @@ describe('settings store API key cache', () => {
 
     await useSettingsStore.getState().setAskBeforeActing(false);
     expect(useSettingsStore.getState().settings?.agent.askBeforeActing).toBe(false);
+  });
+
+  it('keeps the other window’s approval choice when switching models and fails closed on read errors', async () => {
+    const { setDetached } = useWorkbenchTabsStore.getState();
+    const { settings, setDefaultProvider, setAskBeforeActing } = useSettingsStore.getState();
+    setDetached('sheet', 'sheet');
+    try {
+      vi.mocked(api.getSettings).mockResolvedValueOnce({
+        ...settings!, agent: { ...settings!.agent, askBeforeActing: true },
+      });
+      vi.mocked(api.updateSettings).mockResolvedValueOnce();
+      await setDefaultProvider('ollama', 'local');
+      expect(vi.mocked(api.updateSettings).mock.lastCall![0].agent.askBeforeActing).toBe(true);
+      vi.mocked(api.getSettings).mockRejectedValueOnce(new Error('read failed'));
+      await expect(setAskBeforeActing(false)).rejects.toThrow('read failed');
+      expect(api.updateSettings).toHaveBeenCalledTimes(1);
+    } finally {
+      setDetached('sheet', null);
+      useSettingsStore.setState({ settings });
+    }
   });
 
   it('keeps saved settings when the ask-before-acting write fails', async () => {

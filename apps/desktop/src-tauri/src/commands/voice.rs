@@ -3,7 +3,7 @@ use crate::voice::{
     VoiceModelInstallResponse, VoiceRecordStartResponse, VoiceRecordStopRequest, VoiceSpeakRequest,
     VoiceSpeakStopRequest, VoiceStateEvent, VoiceStatus, VoiceTranscript, STATE_EVENT,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
@@ -48,6 +48,13 @@ pub async fn voice_model_install_cancel(
     Ok(())
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VoiceLevel<'a> {
+    session_id: &'a str,
+    level: f32,
+}
+
 #[tauri::command]
 pub async fn voice_record_start(
     app: AppHandle,
@@ -66,6 +73,24 @@ pub async fn voice_record_start(
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(error) = warm_manager.warm_model() {
             tracing::warn!("Could not warm local voice model: {error}");
+        }
+    });
+
+    // Sample the peak off the audio thread. The session guard ends this task
+    // on release, cancellation or the recording limit.
+    let meter = Arc::clone(manager.inner());
+    let meter_app = app.clone();
+    let session_id = response.session_id.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Some(level) = meter.take_input_level(&session_id) {
+            let reading = VoiceLevel {
+                session_id: &session_id,
+                level,
+            };
+            if meter_app.emit("voice:level", reading).is_err() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
     });
 
@@ -128,12 +153,15 @@ pub async fn voice_record_stop(
         }
     };
     emit_state(&app, VoiceActivity::Idle, None, None, None);
-    let idle_manager = Arc::clone(manager.inner());
+    schedule_idle_unload(Arc::clone(manager.inner()));
+    result
+}
+
+fn schedule_idle_unload(idle_manager: Arc<VoiceManager>) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(5 * 60)).await;
         idle_manager.unload_model_if_idle();
     });
-    result
 }
 
 #[tauri::command]
@@ -143,6 +171,7 @@ pub async fn voice_record_cancel(
     request: VoiceRecordCancelRequest,
 ) -> Result<(), VoiceError> {
     manager.cancel_recording(&request.session_id)?;
+    schedule_idle_unload(Arc::clone(manager.inner()));
     emit_state(&app, VoiceActivity::Idle, None, None, Some("cancelled"));
     Ok(())
 }

@@ -18,6 +18,7 @@ import {
 import {
   loadWorkbenchChatTranscript,
   trackWorkbenchRun,
+  tracksWorkbenchRun,
   workbenchSessionForRuntime,
 } from '@/lib/services/workbenchService';
 import { api, tauriListen } from '@/lib/tauri';
@@ -35,6 +36,7 @@ import {
   type WorkroomRunLane,
 } from '@/stores/surfaceSessionStore';
 import { useWorkroomRuntimeStore } from '@/stores/workroomRuntimeStore';
+import { useWorkbenchTabsStore } from '@/stores/workbenchTabsStore';
 
 const report = (error: unknown) => console.warn('Could not restore the live runs', error);
 
@@ -251,7 +253,7 @@ async function endFromLedger(run: LiveRun, wanted: () => boolean): Promise<void>
 
 /** Follow the engine's record for as long as the page lives. Called after the
  *  listeners that carry and finish runs; returns a cleanup function. */
-export function initLiveRuns(): () => void {
+export function initLiveRuns({ observeOnly = false } = {}): () => void {
   let disposed = false;
   let reading = false;
   /** The newest change announced, and the newest one drawn. */
@@ -259,6 +261,7 @@ export function initLiveRuns(): () => void {
   let drawn = -1;
   /** Runs that were live before this page was. */
   const restored = new Map<string, LiveRun>();
+  const observed = new Set<string>();
 
   // This page may start another run on the session meanwhile.
   const wanted = (run: LiveRun) => (): boolean => {
@@ -269,14 +272,29 @@ export function initLiveRuns(): () => void {
 
   const draw = (runs: LiveRun[]) => {
     const live = bySession(runs);
-    if (drawn < 0) {
-      // Later ones are this page's own: only the page starts runs.
+    if (drawn < 0 && !observeOnly) {
       for (const run of live.values()) {
         const session = agentSession(run.sessionId);
         if (session?.isRunning || session?.runtimeGeneration) continue;
         markLive(run);
         restored.set(run.runId, run);
         drawRun(run, wanted(run)).catch(report);
+      }
+    }
+    // A second window may start a run on a shared thread. Reflect busy
+    // state and approvals there, leaving completion with the launch window.
+    if (observeOnly || useWorkbenchTabsStore.getState().detached.size) {
+      for (const run of live.values()) {
+        if (observed.has(run.runId)) continue;
+        observed.add(run.runId);
+        const session = agentSession(run.sessionId);
+        if (session?.isRunning || restored.has(run.runId)) continue;
+        if (session?.steps.some((step) => step.timestamp >= run.startedAt &&
+          (step.type === 'response' || step.type === 'error' || step.type === 'run_stopped'))) continue;
+        patchSession(run.sessionId, () => ({ isRunning: true, runtimeGeneration: undefined }));
+      }
+      for (const id of observed) {
+        if (!runs.some((run) => run.runId === id)) observed.delete(id);
       }
     }
     live.forEach(drawCard);
@@ -319,4 +337,14 @@ export function initLiveRuns(): () => void {
     disposed = true;
     void listening.then((unlisten) => unlisten());
   };
+}
+
+/** The closing editor may have launched a run which main only observed.
+ * Rebuild its status and completion handler from the host after it closes. */
+export async function resumeWorkbenchRun(runtimeId: string) {
+  const current = agentSession(runtimeId);
+  if (!current?.isRunning || current.runtimeGeneration || tracksWorkbenchRun(runtimeId)) return;
+  const { runs } = await api.agentLiveRuns();
+  const run = runs.find((entry) => entry.sessionId === runtimeId);
+  if (run) await drawRun(run, () => agentSession(runtimeId)?.isRunning === true);
 }

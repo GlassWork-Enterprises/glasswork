@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   setPendingSpreadsheetCitationTarget: vi.fn(),
   setPendingArtifactCitationTarget: vi.fn(),
   setActiveTab: vi.fn(),
+  setActiveWorkbenchSession: vi.fn(),
+  setWorkmateCollapsed: vi.fn(),
+  openSessions: {} as Record<string, WorkbenchSession>,
+  running: {} as Record<string, { isRunning: boolean }>,
   showWarning: vi.fn(),
   projects: [{ id: 'p1', workingDirectory: '/tmp/proj' }] as Array<Record<string, unknown>>,
 }));
@@ -31,7 +35,15 @@ vi.mock('@/lib/toast', () => ({
 }));
 
 vi.mock('@/stores/navigationStore', () => ({
-  useNavigationStore: { getState: () => ({ setActiveTab: mocks.setActiveTab }) },
+  useNavigationStore: { getState: () => ({
+    setActiveTab: mocks.setActiveTab,
+    setWorkmateCollapsed: mocks.setWorkmateCollapsed,
+    activeProjectId: { workroom: 'p1' },
+  }) },
+}));
+
+vi.mock('@/stores/workbenchTabsStore', () => ({
+  useWorkbenchTabsStore: { getState: () => ({ tabIds: Object.keys(mocks.openSessions), detached: new Map() }) },
 }));
 
 vi.mock('@/stores/projectStore', () => ({
@@ -46,13 +58,14 @@ vi.mock('@/stores/surfaceSessionStore', () => ({
       setPendingSpreadsheetCitationTarget: mocks.setPendingSpreadsheetCitationTarget,
       setPendingArtifactCitationTarget: mocks.setPendingArtifactCitationTarget,
       fullAccess: false,
-      workbenchSessions: {},
+      workbenchSessions: mocks.openSessions,
+      setActiveWorkbenchSession: mocks.setActiveWorkbenchSession,
     }),
   },
 }));
 
 vi.mock('@/stores/agentStore', () => ({
-  useAgentStore: { getState: () => ({ queueAgentRun: vi.fn() }) },
+  useAgentStore: { getState: () => ({ queueAgentRun: vi.fn(), sessions: mocks.running }) },
 }));
 
 vi.mock('@/stores/settingsStore', () => ({
@@ -65,6 +78,7 @@ import {
   workbenchHandoffModeForPath,
   isSpreadsheetHandoffPath,
   openArtifactInWorkbench,
+  openOutputInWorkbench,
   openAnchorInWorkbench,
   openCitationInWorkbench,
   openSpreadsheetInWorkbench,
@@ -147,6 +161,8 @@ function importResponse(path: string, modelId = 'model-1') {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.openSessions = {};
+  mocks.running = {};
   mocks.workbenchListSessions.mockResolvedValue([]);
   mocks.spreadsheetCanUndo.mockResolvedValue({
     undo: false,
@@ -931,5 +947,41 @@ describe('normalizeExtendedPath', () => {
     );
     expect(normalizeExtendedPath('/Users/example/model.xlsx')).toBe('/Users/example/model.xlsx');
     expect(normalizeExtendedPath('C:\\plain\\model.xlsx')).toBe('C:\\plain\\model.xlsx');
+  });
+});
+
+describe('Workroom output handoff', () => {
+  const args = { path: '/abs/./model.xlsx', projectId: 'p1', modelId: 'older', threadId: 'origin' };
+
+  it('adopts the source thread without reimporting or moving an open workbook', async () => {
+    const session = sessionFixture({ projectId: 'p2', threadId: 'previous', importModel: importModelFixture('live') });
+    mocks.openSessions[session.id] = session;
+    const expected = { ...session, threadId: 'origin' };
+    expect(await openOutputInWorkbench(args)).toEqual(expected);
+    expect(mocks.artifactModeImport).not.toHaveBeenCalled();
+    expect(mocks.workbenchUpsertSession).toHaveBeenCalledWith(expect.objectContaining({
+      session: expected, actor: 'user', payload: { threadId: 'origin' },
+    }));
+    expect(mocks.setActiveWorkbenchSession).toHaveBeenCalledWith('p1', 'spreadsheet', session.id);
+    expect(mocks.setWorkmateCollapsed).toHaveBeenCalledWith(false);
+    expect(mocks.setActiveTab).toHaveBeenCalledWith('workbench');
+  });
+
+  it('leaves an in-flight Workbench conversation attached', async () => {
+    const session = sessionFixture({ threadId: 'previous' });
+    mocks.openSessions[session.id] = session;
+    mocks.running['workmate-run:previous'] = { isRunning: true };
+    await expect(openOutputInWorkbench(args)).rejects.toThrow('Stop the current Workbench run');
+    expect(mocks.workbenchUpsertSession).not.toHaveBeenCalled();
+    expect(mocks.setActiveTab).not.toHaveBeenCalled();
+  });
+
+  it('does not navigate or change the open tab if adoption fails', async () => {
+    const session = sessionFixture();
+    mocks.openSessions[session.id] = session;
+    mocks.workbenchUpsertSession.mockRejectedValueOnce(new Error('Ledger unavailable'));
+    await expect(openOutputInWorkbench(args)).rejects.toThrow('Ledger unavailable');
+    expect(mocks.upsertWorkbenchSession).not.toHaveBeenCalled();
+    expect(mocks.setActiveTab).not.toHaveBeenCalled();
   });
 });

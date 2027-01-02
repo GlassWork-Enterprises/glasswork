@@ -1,3 +1,4 @@
+import { useBeforeWindowMove } from './windowMove';
 import { DocumentConversionRecoveryNotice } from './DocumentConversionRecoveryNotice';
 import { useDocumentRecovery } from '@/hooks/useDocumentRecovery';
 import { DocumentRecoveryNotice } from '@/components/common/DocumentRecoveryNotice';
@@ -317,6 +318,11 @@ export function PdfReaderWorkspace({
     if (commentDraft?.text.trim()) checkpointDraft('comment', descriptor.path, `Comment draft: ${commentDraft.text}`);
   }, [descriptor, checkpointDraft, textComposer, overlayText, noteComposer, noteText, commentDraft]);
   const hasPendingDraft = Boolean(noteComposer || textComposer || commentDraft || Object.keys(formValues).length);
+  useBeforeWindowMove(() => {
+    if (hasPendingDraft || applyingEdits) {
+      throw new Error('Apply or cancel the pending PDF edits first.');
+    }
+  });
   const pendingDraftRef = useRef(hasPendingDraft);
   pendingDraftRef.current = hasPendingDraft;
   const [verificationFailure, setVerificationFailure] = useState<PdfVerificationFailures | null>(null);

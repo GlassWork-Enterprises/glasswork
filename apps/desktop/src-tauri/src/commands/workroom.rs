@@ -72,8 +72,33 @@ fn resolve_readable_path(
     raw
 }
 
-/// Read a UTF-8 text file for the Workroom document viewer. Sandbox-checked,
-/// binary files rejected, bodies over 512 KB truncated with a flag.
+const FULL_TEXT_EXTENSIONS: &[&str] = &["md", "markdown", "txt"];
+
+/// Read authored files in full. Bound the read to the size observed on disk
+/// so a growing file or a special device cannot produce an endless response.
+async fn read_viewer_text(path: &std::path::Path) -> Result<(String, bool), String> {
+    let extension = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default();
+    if !FULL_TEXT_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()) {
+        return read_text_capped(path, READ_TEXT_CAP_BYTES).await;
+    }
+    let metadata = tokio::fs::metadata(path)
+        .await
+        .map_err(|err| err.to_string())?;
+    if !metadata.is_file() {
+        return Err("Expected a regular text file.".into());
+    }
+    let size = usize::try_from(metadata.len()).map_err(|_| "File is too large to display.")?;
+    let (text, truncated) = read_text_capped(path, size).await?;
+    if truncated {
+        return Err("File changed while opening. Please reopen it.".into());
+    }
+    Ok((text, false))
+}
+
+/// Read a sandbox-checked UTF-8 file for the Workroom document viewer.
 #[tauri::command]
 pub async fn workroom_read_text_file(
     path: String,
@@ -91,7 +116,7 @@ pub async fn workroom_read_text_file(
             resolved.display()
         ));
     }
-    let (content, truncated) = read_text_capped(&resolved, READ_TEXT_CAP_BYTES).await?;
+    let (content, truncated) = read_viewer_text(&resolved).await?;
     Ok(WorkroomTextFile {
         path: resolved.to_string_lossy().into_owned(),
         content,
@@ -103,6 +128,38 @@ pub async fn workroom_read_text_file(
 mod tests {
     use super::resolve_readable_path;
     use std::path::PathBuf;
+
+    #[test]
+    fn full_text_extensions_match_the_output_panel() {
+        let routing = include_str!("../../../src/lib/workroom/outputClassification.ts");
+        let extensions: Vec<_> = routing
+            .split_once("const FULL_TEXT_EXTENSIONS = new Set([")
+            .unwrap()
+            .1
+            .split_once(']')
+            .unwrap()
+            .0
+            .split('\'')
+            .skip(1)
+            .step_by(2)
+            .collect();
+        assert_eq!(extensions, super::FULL_TEXT_EXTENSIONS);
+    }
+
+    #[tokio::test]
+    async fn full_documents_keep_the_tail_past_the_source_preview_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = "x".repeat(super::READ_TEXT_CAP_BYTES) + "🌍 End";
+        for ext in ["md", "markdown", "TXT", "html"] {
+            let path = dir.path().join(format!("report.{ext}"));
+            std::fs::write(&path, &body).unwrap();
+            let (text, truncated) = super::read_viewer_text(&path).await.unwrap();
+            assert_eq!(truncated, ext == "html");
+            if !truncated {
+                assert_eq!(text, body);
+            }
+        }
+    }
 
     #[test]
     fn absolute_paths_pass_through_unresolved() {

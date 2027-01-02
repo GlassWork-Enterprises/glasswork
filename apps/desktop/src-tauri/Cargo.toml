@@ -1,6 +1,6 @@
 [package]
 name = "glasswork"
-version = "0.0.2-beta.3"
+version = "0.0.2-beta.4"
 description = "GlassWork - Unified AI Command Center"
 authors = ["GlassWork Enterprises Inc."]
 license = "Apache-2.0"
@@ -139,11 +139,13 @@ crossbeam-channel = "0.5.15"
 # desktop builds as well as `cargo test`.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-dbus = "0.9"
-
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["event"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9"
+# Same GDK as Tauri. Only X11 exposes global pointer positions.
+gdk = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
@@ -156,13 +158,15 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_ProcessStatus",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSBitmapImageRep", "NSImageRep", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSSavePanel", "NSWindow"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSBitmapImageRep", "NSEvent", "NSImageRep", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSSavePanel", "NSWindow"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSProcessInfo", "NSString", "NSURL"] }
 objc2-vision = { version = "0.3.2", default-features = false, features = ["std", "VNObservation", "VNRecognizeTextRequest", "VNRequest", "VNRequestHandler", "VNTypes"] }
 

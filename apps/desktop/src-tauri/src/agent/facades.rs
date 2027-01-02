@@ -5119,6 +5119,8 @@ mod facade_tests {
     #[tokio::test]
     async fn text_edit_writes_and_replaces_and_teaches_away_from_retired_hunks() {
         let dir = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let _app_data = crate::storage::run_results::test_app_data_dir::set(app_data.path());
         let cwd = dir.path().to_string_lossy().into_owned();
         let sandbox = Arc::new(Mutex::new(FileSandbox::new()));
         let tool = TextEditTool::new(sandbox, Some(cwd.clone()));
@@ -5139,6 +5141,17 @@ mod facade_tests {
         assert!(replace.success, "{:?}", replace.error);
         let on_disk = std::fs::read_to_string(dir.path().join("notes.txt")).unwrap();
         assert_eq!(on_disk, "alpha gamma");
+        // The result says where the replaced text is, and a new file has none.
+        assert!(!write
+            .output
+            .unwrap_or_default()
+            .contains("previous version"));
+        let output = replace.output.unwrap_or_default();
+        let (edited, copy) = output
+            .split_once("\nThe previous version was kept at ")
+            .unwrap_or_else(|| panic!("no copy named: {output}"));
+        assert!(edited.ends_with("notes.txt (1 replacement)"), "{edited}");
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "alpha beta");
 
         // The retired arm: refused with a message naming both real edits,
         // and the file is left exactly as it was.
@@ -5174,6 +5187,8 @@ mod facade_tests {
     #[tokio::test]
     async fn text_edit_replace_errors_name_the_file_and_the_fix() {
         let dir = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let _app_data = crate::storage::run_results::test_app_data_dir::set(app_data.path());
         let cwd = dir.path().to_string_lossy().into_owned();
         let tool = TextEditTool::new(Arc::new(Mutex::new(FileSandbox::new())), Some(cwd));
         let file = dir.path().join("notes.txt");
@@ -5234,6 +5249,8 @@ mod facade_tests {
     async fn text_edit_never_writes_the_redaction_marker_over_a_secret() {
         use crate::llm::redact::{redact_text, REDACTED};
         let dir = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let _app_data = crate::storage::run_results::test_app_data_dir::set(app_data.path());
         let cwd = dir.path().to_string_lossy().into_owned();
         let tool = TextEditTool::new(Arc::new(Mutex::new(FileSandbox::new())), Some(cwd));
         let config = dir.path().join("dev.toml");

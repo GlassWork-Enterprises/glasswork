@@ -390,6 +390,7 @@ test('a version the agent saved beside the document opens here and keeps the ses
   const composer = main.getByPlaceholder(/GlassWork can work natively in this document/i);
   await composer.fill('Tighten the memo');
   await main.getByRole('button', { name: 'Send to Workbench' }).click();
+  await main.getByRole('button', { name: 'Show conversation history' }).click();
   const chip = main.getByTestId('workmate-chat-transcript').getByRole('button', { name: 'Open here', exact: true }).first();
   await expect(chip).toHaveAttribute('title', 'Open memo_v03.docx here. Your current file stays in Versions.');
 

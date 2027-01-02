@@ -205,6 +205,27 @@ describe('live runs after a reload', () => {
   });
   afterEach(() => cleanups.forEach((cleanup) => cleanup()));
 
+  it('shows approvals in a detached editor without taking ownership of the original run', async () => {
+    const sessionId = 'workmate-run:slides';
+    engine.runs = [liveRun(sessionId, {
+      surface: 'workbench', mode: 'workmate', pendingApproval: card('save'),
+    })];
+    mocks.ledger.listThreadRuns.mockClear();
+    mocks.ledger.finalizeRun.mockClear();
+    cleanups.push(
+      useAgentStore.getState().initListeners(),
+      initWorkbenchRunListeners(),
+      initLiveRuns({ observeOnly: true })
+    );
+    await vi.waitFor(() => expect(agent(sessionId)?.pendingApproval?.requestId).toBe('save'));
+    expect(agent(sessionId)?.isRunning).toBe(true);
+    emit('agent:done', { sessionId, content: 'Saved the deck.' });
+    change([]);
+    await vi.waitFor(() => expect(agent(sessionId)?.isRunning).toBe(false));
+    expect(mocks.ledger.listThreadRuns).not.toHaveBeenCalled();
+    expect(mocks.ledger.finalizeRun).not.toHaveBeenCalled();
+  });
+
   it('brings back the lane, the thread, the activity so far and the same card', async () => {
     seedThread('a', { mode: 'plan' });
     traces['run-a'] = [

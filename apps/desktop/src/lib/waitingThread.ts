@@ -4,6 +4,7 @@ import {
   WORKBENCH_RUNTIME_PREFIX,
 } from '@/lib/services/threadRuntime';
 import { workbenchRuntimeIdFor } from '@/lib/services/workbenchService';
+import { focusDetachedTab } from '@/lib/services/workbenchWindow';
 import { useGeneralChatStore } from '@/stores/generalChatStore';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -26,7 +27,7 @@ export function openWaitingThread(sessionId: string): void {
     const session = Object.values(surface.workbenchSessions).find(
       (candidate) => workbenchRuntimeIdFor(candidate) === sessionId
     );
-    if (!session) return;
+    if (!session || focusDetachedTab(session.id)) return;
     surface.setActiveWorkbenchMode(session.kind);
     surface.setActiveWorkbenchSession(
       navigation.activeProjectId.workroom,

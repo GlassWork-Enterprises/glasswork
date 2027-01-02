@@ -71,6 +71,7 @@ function useAttachmentImageUrl(source: AttachmentImageSource | null): string | n
 }
 
 export interface AttachmentImageThumbProps {
+  onView?: () => void;
   source: AttachmentImageSource;
   label: string;
   className?: string;
@@ -90,6 +91,7 @@ export interface AttachmentImageThumbProps {
  * nothing a thumbnail does not say better.
  */
 export function AttachmentImageThumb({
+  onView,
   source,
   label,
   className,
@@ -110,7 +112,7 @@ export function AttachmentImageThumb({
       >
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={onView ?? (() => setOpen(true))}
           title={label}
           aria-label={`View ${label}`}
           className={cn(

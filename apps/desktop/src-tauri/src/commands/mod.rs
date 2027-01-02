@@ -44,6 +44,8 @@ pub mod unsent;
 pub mod voice;
 pub mod work_tree;
 pub mod workbench;
+pub mod workbench_drag;
+pub mod workbench_window;
 pub mod workroom;
 
 #[cfg(test)]
