@@ -106,7 +106,7 @@ export function SpreadsheetChangeInspector({ modelId }: { modelId: string }) {
           </div>
           <div className="mt-3 space-y-2">
             {batch.operations.map((operation, index) => {
-              const presentation = presentSpreadsheetOperation(operation);
+              const presentation = presentSpreadsheetOperation(operation, batch.previousCellValues?.[index]);
               return (
                 <div
                   key={`${batch.sequence}:${index}`}
@@ -120,16 +120,20 @@ export function SpreadsheetChangeInspector({ modelId }: { modelId: string }) {
                   </div>
                   {presentation.changes && presentation.changes.length > 0 && (
                     <div className="mt-2 border-t border-border/70 pt-2">
-                      <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                         <span>Cell</span>
+                        <span>Previous value / formula</span>
                         <span>New value / formula</span>
                       </div>
-                      {presentation.changes.map((change) => (
+                      {presentation.changes.map((change, cellIndex) => (
                         <div
-                          key={change.target}
-                          className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2 border-t border-border/40 px-1 py-1.5 font-mono text-xs"
+                          key={`${change.target}:${cellIndex}`}
+                          className="grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-t border-border/40 px-1 py-1.5 font-mono text-xs"
                         >
                           <span className="font-semibold text-primary">{change.target}</span>
+                          <span className="truncate text-muted-foreground" title={change.previous}>
+                            {change.previous ?? 'Unavailable'}
+                          </span>
                           <span className="truncate text-foreground" title={change.next}>
                             {change.next}
                           </span>

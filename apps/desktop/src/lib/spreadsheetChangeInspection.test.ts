@@ -49,6 +49,25 @@ describe('spreadsheet change inspection', () => {
     expect(presentation.hiddenChangeCount).toBe(2);
   });
 
+  it('shows the previous input for each cell, keeping blanks distinct from unavailable history', () => {
+    const edited = presentSpreadsheetOperation({
+      type: 'set_cells', sheet_name: 'Margin Review',
+      cells: [
+        { cell_ref: 'E3', value: 23 }, { cell_ref: 'F3', value: 0 },
+        { cell_ref: 'G3', formula: '=E3/2' }, { cell_ref: 'H3', value: true },
+      ],
+    }, [29, null, '=E3/3']);
+    expect(edited.changes).toEqual([
+      { target: 'E3', previous: '29', next: '23' },
+      { target: 'F3', previous: '(blank)', next: '0' },
+      { target: 'G3', previous: '=E3/3', next: '=E3/2' },
+      { target: 'H3', previous: undefined, next: 'TRUE' },
+    ]);
+    expect(presentSpreadsheetOperation({
+      type: 'set_cell', sheet: 'Margin Review', cell: 'E3', value: 23,
+    }, [29]).changes).toEqual([{ target: 'E3', previous: '29', next: '23' }]);
+  });
+
   it('makes source attachment explicit in the review copy', () => {
     expect(presentSpreadsheetOperation({
       type: 'attach_source',

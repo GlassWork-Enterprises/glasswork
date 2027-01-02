@@ -1050,6 +1050,10 @@ pub(crate) struct SpreadsheetBatchEventPayload {
     pub materializations: Vec<SpreadsheetModelOperationMaterialization>,
     #[serde(default)]
     pub inverse_operations: Vec<SpreadsheetModelOperation>,
+    /// Mixed batches can contribute zero or multiple inverses per operation.
+    /// The flat inverse list stores these groups in reverse operation order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inverse_group_sizes: Vec<usize>,
     #[serde(default)]
     pub undo_of_sequence: Option<i64>,
     #[serde(default)]
@@ -8361,6 +8365,62 @@ fn next_snapshot_sequence(conn: &rusqlite::Connection, model_id: &str) -> Storag
         + 1)
 }
 
+// The inspector shows a bounded preview even when a paste touches thousands of cells.
+const INSPECTOR_CELL_PREVIEW_LIMIT: usize = 12;
+
+impl SpreadsheetBatchEventPayload {
+    fn previous_cell_values(&self) -> BTreeMap<usize, Vec<Value>> {
+        use SpreadsheetModelOperation::{SetCell, SetCells};
+        // Older cell-only batches always have exactly one inverse per operation.
+        // Old mixed batches did not retain the group boundaries.
+        let implicit_groups = self.inverse_group_sizes.is_empty()
+            && self.inverse_operations.len() == self.operations.len()
+            && self
+                .operations
+                .iter()
+                .all(|op| matches!(op, SetCell { .. } | SetCells { .. }));
+        let mut values = BTreeMap::new();
+        if !implicit_groups && self.inverse_group_sizes.len() != self.operations.len() {
+            return values;
+        }
+        let mut end = self.inverse_operations.len();
+        for (index, operation) in self.operations.iter().enumerate() {
+            let count = self.inverse_group_sizes.get(index).copied().unwrap_or(1);
+            let Some(start) = end.checked_sub(count) else {
+                return BTreeMap::new();
+            };
+            let group = &self.inverse_operations[start..end];
+            end = start;
+            if !matches!(operation, SetCell { .. } | SetCells { .. }) {
+                continue;
+            }
+            if let [SetCells { cells, .. }] = group {
+                let prior = cells
+                    .iter()
+                    .take(INSPECTOR_CELL_PREVIEW_LIMIT)
+                    .map(|edit| {
+                        if let Some(formula) = &edit.formula {
+                            return Value::String(formula.clone());
+                        }
+                        match &edit.value {
+                            // Undo escapes literal text to keep it out of the input parser.
+                            Some(Value::String(text)) => {
+                                Value::String(text.strip_prefix('\'').unwrap_or(text).to_owned())
+                            }
+                            other => other.clone().unwrap_or(Value::Null),
+                        }
+                    })
+                    .collect();
+                values.insert(index, prior);
+            }
+        }
+        if end != 0 {
+            return BTreeMap::new();
+        }
+        values
+    }
+}
+
 /// Real authored change batches for the Workbench inspector. The resolver
 /// follows undo/redo links through their event sequences, so undo-after-redo
 /// still maps back to the original card and restart-safe history remains
@@ -8407,6 +8467,7 @@ pub fn list_change_batches(model_id: &str) -> StorageResult<Vec<SpreadsheetChang
                 sequence,
                 actor,
                 created_at,
+                previous_cell_values: payload.previous_cell_values(),
                 operations: payload.operations,
                 active: true,
                 can_revert: false,
@@ -11009,6 +11070,14 @@ mod tests {
     }
 
     #[test]
+    fn change_inspector_cell_preview_matches_the_display_limit() {
+        let view = include_str!("../../../src/lib/spreadsheetChangeInspection.ts");
+        assert!(view.contains(&format!(
+            "const DISPLAYED_CELL_CHANGE_LIMIT = {INSPECTOR_CELL_PREVIEW_LIMIT};"
+        )));
+    }
+
+    #[test]
     fn cold_open_repairs_a_sheet_batch_appended_before_projection_commit() {
         let _ = init_with_connection(Connection::open_in_memory().unwrap());
         let dir = tempdir().unwrap();
@@ -11050,6 +11119,7 @@ mod tests {
             }],
             materializations: Vec::new(),
             inverse_operations: Vec::new(),
+            inverse_group_sizes: Vec::new(),
             undo_of_sequence: None,
             redo_of_sequence: None,
             post: SpreadsheetBatchPostState {
@@ -11161,6 +11231,7 @@ mod tests {
             }],
             materializations: vec![Default::default()],
             inverse_operations: Vec::new(),
+            inverse_group_sizes: Vec::new(),
             undo_of_sequence: None,
             redo_of_sequence: None,
             post: SpreadsheetBatchPostState {

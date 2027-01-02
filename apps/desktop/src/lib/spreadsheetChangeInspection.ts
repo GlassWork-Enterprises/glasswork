@@ -1,4 +1,4 @@
-import type { SpreadsheetOperation } from '@/lib/ipc/spreadsheet';
+import type { SpreadsheetChangeBatch, SpreadsheetOperation } from '@/lib/ipc/spreadsheet';
 import { spreadsheetColumnLabel } from '@/lib/spreadsheetA1';
 export interface SpreadsheetOperationPresentation {
   label: string;
@@ -9,6 +9,7 @@ export interface SpreadsheetOperationPresentation {
 
 export interface SpreadsheetOperationChange {
   target: string;
+  previous?: string;
   next: string;
 }
 
@@ -52,11 +53,15 @@ function presentedCellChanges(
     cell_ref: string;
     value?: string | number | boolean | null;
     formula?: string | null;
-  }>
+  }>,
+  previousValues?: NonNullable<SpreadsheetChangeBatch['previousCellValues']>[number]
 ): Pick<SpreadsheetOperationPresentation, 'changes' | 'hiddenChangeCount'> {
   return {
-    changes: cells.slice(0, DISPLAYED_CELL_CHANGE_LIMIT).map((cell) => ({
+    changes: cells.slice(0, DISPLAYED_CELL_CHANGE_LIMIT).map((cell, index) => ({
       target: cell.cell_ref,
+      previous: previousValues && index < previousValues.length
+        ? presentedCellValue({ value: previousValues[index] })
+        : undefined,
       next: presentedCellValue(cell),
     })),
     hiddenChangeCount: Math.max(0, cells.length - DISPLAYED_CELL_CHANGE_LIMIT),
@@ -65,21 +70,22 @@ function presentedCellChanges(
 
 /** Compact, deterministic copy for the ledger-backed Inspect changes UI. */
 export function presentSpreadsheetOperation(
-  operation: SpreadsheetOperation
+  operation: SpreadsheetOperation,
+  previousValues?: NonNullable<SpreadsheetChangeBatch['previousCellValues']>[number]
 ): SpreadsheetOperationPresentation {
   switch (operation.type) {
     case 'set_cell':
       return {
         label: `Edited ${operation.cell}`,
         detail: operation.sheet,
-        ...presentedCellChanges([{ ...operation, cell_ref: operation.cell }]),
+        ...presentedCellChanges([{ ...operation, cell_ref: operation.cell }], previousValues),
       };
     case 'set_cells': {
       const cells = operation.cells.map((cell) => cell.cell_ref);
       return {
         label: `Edited ${plural(cells.length, 'cell')}`,
         detail: `${operation.sheet_name} · ${cellList(cells)}`,
-        ...presentedCellChanges(operation.cells),
+        ...presentedCellChanges(operation.cells, previousValues),
       };
     }
     case 'set_cell_styles': {

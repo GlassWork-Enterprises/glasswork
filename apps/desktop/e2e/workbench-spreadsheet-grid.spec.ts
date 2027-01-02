@@ -1445,6 +1445,21 @@ test.describe('Workbench spreadsheet live grid', () => {
     await expect(page.getByText(/Spreadsheet (batch )?operation reversed/)).toHaveCount(0);
   });
 
+  test('Inspect changes renders the saved prior value alongside the edited cell', async ({ page }) => {
+    const main = await openSpreadsheetGrid(page);
+    await mockTauriCommand(page, 'spreadsheet_change_batches_list', () => [{
+      sequence: 1, actor: 'user', createdAt: '2026-12-22T00:00:00Z', active: true, canRevert: true,
+      operations: [{ type: 'set_cell', sheet: 'Margin Review', cell: 'E3', value: 23 }],
+      previousCellValues: { 0: [29] },
+    }]);
+    await main.getByRole('button', { name: 'Inspect changes' }).click();
+    const inspector = main.getByTestId('spreadsheet-change-inspector');
+    await expect(inspector.getByText('Previous value / formula', { exact: true })).toBeVisible();
+    const row = inspector.getByText('E3', { exact: true }).locator('..');
+    await expect(row.getByText('29', { exact: true })).toBeVisible();
+    await expect(row.getByText('23', { exact: true })).toBeVisible();
+  });
+
   test('Inspect changes calls a one-cell reversal an operation, not a batch operation', async ({
     page,
   }) => {
