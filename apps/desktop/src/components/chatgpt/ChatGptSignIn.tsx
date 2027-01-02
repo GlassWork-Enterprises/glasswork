@@ -89,6 +89,7 @@ export function ChatGptSignIn({ onConnected }: { onConnected?: () => void }) {
     );
   }
 
+  // Settings names the account in its own row above this.
   const who = status?.email ? `Signed in as ${status.email}.` : 'Signed in to ChatGPT.';
 
   if (status?.state === 'signed_in' && !status.planEnabled) {
@@ -98,9 +99,12 @@ export function ChatGptSignIn({ onConnected }: { onConnected?: () => void }) {
     return (
       <div className="space-y-3">
         {unusable && <ProblemNotice problem={caution(unusable, problem)} />}
-        <p role="status" className="break-words text-sm text-foreground-secondary">
-          {unusable ? who : `${who} Plan use is off, so GlassWork can't use your ChatGPT plan yet.`}
-        </p>
+        {(firstRun || !unusable) && (
+          <p role="status" className="break-words text-sm text-foreground-secondary">
+            {firstRun && who}
+            {!unusable && " Plan use is off, so GlassWork can't use your ChatGPT plan yet."}
+          </p>
+        )}
         <Button
           type="button"
           variant={planStillOff ? 'outline' : 'default'}
@@ -109,7 +113,7 @@ export function ChatGptSignIn({ onConnected }: { onConnected?: () => void }) {
         >
           {planStillOff ? 'Try again' : 'Turn on plan use'}
         </Button>
-        <p className="text-xs text-foreground-muted">{PLANS}</p>
+        {!planStillOff && <p className="text-xs text-foreground-muted">{PLANS}</p>}
       </div>
     );
   }

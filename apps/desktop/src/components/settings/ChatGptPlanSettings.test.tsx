@@ -86,6 +86,7 @@ describe('the ChatGPT plan in Settings', () => {
     expect(stopped).toContain('PLAN STOPPED BY OPENAI');
     expect(stopped).toContain('Turn on plan use');
     expect(stopped).not.toContain('Plan use is off');
+    expect(stopped.match(/ana@example\.com/g)).toHaveLength(1);
 
     const again = row(planOff, { planStillOff: true });
     expect(again).toContain('ChatGPT only accepts Plus and Pro subscriptions');
