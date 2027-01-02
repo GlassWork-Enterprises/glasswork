@@ -215,7 +215,10 @@ fn release_preflight_repeats_cis_e2e_and_license_gates() {
     let ci = workflow("ci.yml");
     let release = workflow("release.yml");
     let ci_e2e = workflow_steps(&workflow_job(&ci, "e2e"));
-    let release_web = workflow_steps(&workflow_job(&release, "preflight-web"));
+    let web = workflow_job(&release, "preflight-web");
+    let suite = "run: pnpm --dir apps/desktop e2e --workers=2";
+    assert!(web.lines().any(|line| line.trim() == suite));
+    let release_web = workflow_steps(&web.replace(suite, "run: pnpm --dir apps/desktop e2e"));
     for name in [
         "Setup Rust",
         "Cache Cargo",
@@ -225,7 +228,7 @@ fn release_preflight_repeats_cis_e2e_and_license_gates() {
     ] {
         assert_eq!(
             workflow_step(&release_web, name),
-            workflow_step(&ci_e2e, name).trim_end_matches(" --shard=${{ matrix.shard }}/2"),
+            workflow_step(&ci_e2e, name).trim_end_matches(" --workers=2"),
             "release.yml preflight-web `{name}` must match ci.yml e2e"
         );
     }
@@ -772,18 +775,24 @@ fn ci_compile_diagnostics_reuse_the_full_test_gate() {
 }
 
 #[test]
-fn ci_runs_both_playwright_shards_and_requires_platform_results() {
+fn ci_runs_full_playwright_suites_and_requires_platform_results() {
     let ci = workflow("ci.yml");
     for (job, step) in [
         ("e2e", "Run Playwright suite"),
         ("windows-web", "Run Playwright suite on Windows"),
     ] {
         let body = workflow_job(&ci, job);
-        assert!(body.contains("      fail-fast: false\n      matrix:\n        shard: [1, 2]\n"));
+        assert!(!body.contains("matrix:"));
         let steps = workflow_steps(&body);
-        assert!(workflow_step(&steps, step)
-            .ends_with("run: pnpm --dir apps/desktop e2e --shard=${{ matrix.shard }}/2"));
+        assert!(
+            workflow_step(&steps, step).ends_with("run: pnpm --dir apps/desktop e2e --workers=2")
+        );
     }
+    let windows = workflow_steps(&workflow_job(&ci, "windows-web"));
+    assert_eq!(
+        workflow_step(&windows, "Run frontend tests on Windows").trim(),
+        "run: pnpm --dir apps/desktop test"
+    );
     let linux = workflow_job(&ci, "e2e-required");
     assert!(linux.contains("    name: Playwright E2E\n    needs: [packaging-changes, e2e]\n"));
     assert!(linux.contains(r#"run: test "${{ needs.e2e.result }}" = success"#));
@@ -810,6 +819,45 @@ fn required_windows_check_counts_every_parallel_job() {
         assert!(check.lines().any(
             |line| line.trim() == format!(r#"test "${{{{ needs.{job}.result }}}}" = success"#)
         ));
+    }
+}
+
+#[test]
+fn release_uses_only_same_run_mac_dependencies_before_signing() {
+    let release = workflow("release.yml");
+    let compile = workflow("mac-dependencies.yml");
+    let rehearsal = workflow("mac-dependency-rehearsal.yml");
+    for source in [&compile, &rehearsal] {
+        assert!(source.contains("contents: read"));
+        assert!(source.contains("--no-bundle --no-sign"));
+        for forbidden in [
+            "secrets:",
+            "secrets.",
+            "environment:",
+            "contents: write",
+            "continue-on-error",
+        ] {
+            assert!(!source.contains(forbidden), "{forbidden}");
+        }
+    }
+    assert!(compile.contains("cargo clean --release --target \"$TARGET\" -p glasswork"));
+    let signing = workflow_job(&release, "tauri-release");
+    let restore = "uses: ./.github/actions/restore-mac-deps";
+    assert!(signing.find(restore).unwrap() < signing.find("secrets.APPLE_").unwrap());
+    assert!(signing.contains("-verify_arch arm64 x86_64"));
+    for (arch, target) in [
+        ("arm", "aarch64-apple-darwin"),
+        ("intel", "x86_64-apple-darwin"),
+    ] {
+        let id = format!("preflight-mac-{arch}");
+        for source in [&release, &rehearsal] {
+            let body = workflow_job(source, &id);
+            assert!(body.contains("uses: ./.github/workflows/mac-dependencies.yml"));
+            assert!(body.contains(&format!("target: {target}")));
+            for output in ["artifact", "checksum"] {
+                assert!(source.contains(&format!("needs.{id}.outputs.{output}")));
+            }
+        }
     }
 }
 
@@ -875,6 +923,7 @@ fn no_release_or_ci_gate_is_switched_off() {
         "release.yml: a job or step gained, lost or changed an `if:`"
     );
     let full = "needs.packaging-changes.outputs.readme != 'true'";
+    let delayed = "${{ !cancelled() && needs.packaging-changes.outputs.readme != 'true' }}";
     let aggregate = "always() && needs.packaging-changes.outputs.readme != 'true'";
     let packaging = "needs.packaging-changes.outputs.relevant == 'true'";
     assert_eq!(
@@ -883,8 +932,8 @@ fn no_release_or_ci_gate_is_switched_off() {
             ("cloud-api", "", full),
             ("lint-and-typecheck", "", full),
             ("test", "", full),
-            ("eval-grader", "", full),
-            ("build", "", full),
+            ("eval-grader", "", delayed),
+            ("build", "", delayed),
             ("cargo-check", "", full),
             ("cargo-test", "", full),
             (
@@ -903,11 +952,6 @@ fn no_release_or_ci_gate_is_switched_off() {
             ("e2e", "Upload Playwright artifacts", "always()"),
             ("e2e-required", "", aggregate),
             ("windows-web", "", full),
-            (
-                "windows-web",
-                "Run frontend tests on Windows",
-                "matrix.shard == 1"
-            ),
             (
                 "windows-web",
                 "Retain Windows Playwright attempt evidence",
@@ -937,8 +981,8 @@ fn no_release_or_ci_gate_is_switched_off() {
             ),
             ("rust-audit", "", full),
             ("rust-licenses", "", full),
-            ("third-party-licenses", "", full),
-            ("npm-licenses", "", full),
+            ("third-party-licenses", "", delayed),
+            ("npm-licenses", "", delayed),
         ]),
         "ci.yml: a job or step gained, lost or changed an `if:`"
     );
