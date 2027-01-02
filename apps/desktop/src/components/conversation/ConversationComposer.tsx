@@ -13,6 +13,8 @@ import {
 import { COMPOSER_FIELD_CLASSES } from '@/components/common/composerChrome';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { VoiceRecordingBar } from '@/features/voice/VoiceRecordingBar';
+import type { VoiceComposerController } from '@/features/voice/useVoiceComposer';
 import { isQueueSubmitChord } from '@/lib/keyboard';
 import { cn } from '@/lib/utils';
 import { continueComposerNumberedList, type ComposerListEdit } from './composerNumberedList';
@@ -51,6 +53,7 @@ export interface ConversationComposerProps {
   disabled?: boolean;
   placeholder: string;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  voice?: VoiceComposerController;
   onTextareaKeyDown?: KeyboardEventHandler<HTMLTextAreaElement>;
   onPaste?: ClipboardEventHandler<HTMLTextAreaElement>;
   onDrop?: DragEventHandler<HTMLDivElement>;
@@ -93,6 +96,7 @@ export function ConversationComposer({
   disabled = false,
   placeholder,
   textareaRef,
+  voice,
   onTextareaKeyDown,
   onPaste,
   onDrop,
@@ -115,7 +119,8 @@ export function ConversationComposer({
   focusMemoryKey,
   deactivateFocusOnPointerDownSelector,
 }: ConversationComposerProps) {
-  const submitEnabled = value.trim().length > 0 && !submitting && !disabled;
+  const busy = submitting || disabled || Boolean(voice?.isTranscribing);
+  const submitEnabled = value.trim().length > 0 && !busy;
   const canSubmitDuringRun = runningSubmitBehavior === 'submit-or-stop';
   const stopEnabled = running && Boolean(onStop) && (!canSubmitDuringRun || !value.trim());
   const localTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -169,7 +174,8 @@ export function ConversationComposer({
   }, [autoResize, textareaRef, value]);
 
   const handleKeyDown = useCallback<KeyboardEventHandler<HTMLTextAreaElement>>((event) => {
-    onTextareaKeyDown?.(event);
+    voice?.onKeyDown(event);
+    if (!event.defaultPrevented) onTextareaKeyDown?.(event);
     if (event.defaultPrevented) return;
     if (
       event.key !== 'Enter' ||
@@ -178,6 +184,10 @@ export function ConversationComposer({
       submitting ||
       disabled
     ) return;
+    if (voice?.isTranscribing) {
+      event.preventDefault();
+      return;
+    }
     if (numberedLists && !event.altKey && !event.metaKey && !event.ctrlKey) {
       const edit = continueComposerNumberedList(
         value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd,
@@ -193,14 +203,19 @@ export function ConversationComposer({
     if ((!running || canSubmitDuringRun) && value.trim()) {
       void onSubmit({ deferred: isQueueSubmitChord(event) });
     }
-  }, [canSubmitDuringRun, disabled, numberedLists, onSubmit, onTextareaKeyDown, onValueChange, running, submitting, value]);
+  }, [canSubmitDuringRun, disabled, numberedLists, onSubmit, onTextareaKeyDown, onValueChange, running, submitting, value, voice]);
 
   return (
     <div className={cn('min-w-0', className)} data-testid={testId}>
       {error}
       {context}
       <div
-        className={cn('flex min-w-0 flex-col p-2', COMPOSER_FIELD_CLASSES, fieldClassName)}
+        className={cn(
+          'flex min-w-0 flex-col p-2',
+          COMPOSER_FIELD_CLASSES,
+          fieldClassName,
+          voice?.heldSessionId && 'rounded-full border-destructive/80 bg-destructive/10 focus-within:border-destructive/80 focus-within:ring-destructive/20'
+        )}
         onDragOver={onDrop ? (event) => event.preventDefault() : undefined}
         onDrop={onDrop}
       >
@@ -223,7 +238,7 @@ export function ConversationComposer({
             rememberSelection(remainsActive);
           }}
           onPaste={onPaste}
-          placeholder={placeholder}
+          placeholder={voice ? `${placeholder} · Hold Space to talk` : placeholder}
           rows={rows}
           disabled={disabled || submitting}
           autoFocus={autoFocus}
@@ -238,9 +253,17 @@ export function ConversationComposer({
           className={cn(
             'min-h-16 max-h-[400px] flex-1 resize-none border-0 bg-transparent px-1 py-1 text-sm shadow-none focus-visible:ring-0 focus-visible:ring-offset-0',
             textareaClassName,
+            voice?.heldSessionId && 'sr-only',
           )}
         />
-        <div className={cn('mt-1 flex min-h-9 min-w-0 items-center gap-2', toolbarClassName)}>
+        {voice?.heldSessionId && (
+          <VoiceRecordingBar sessionId={voice.heldSessionId} onCancel={voice.cancelHold} />
+        )}
+        <div className={cn(
+          'mt-1 flex min-h-9 min-w-0 items-center gap-2',
+          toolbarClassName,
+          voice?.heldSessionId && 'hidden',
+        )}>
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">{toolbar}</div>
           <div className="flex shrink-0 items-center gap-1">
             {actions}

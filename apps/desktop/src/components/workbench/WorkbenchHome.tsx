@@ -21,6 +21,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useProjectStore } from '@/stores/projectStore';
 import { useSurfaceSessionStore } from '@/stores/surfaceSessionStore';
+import { useWorkbenchTabsStore } from '@/stores/workbenchTabsStore';
+import { focusDetachedTab } from '@/lib/services/workbenchWindow';
 
 function basename(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
@@ -73,6 +75,7 @@ export function WorkbenchHome({
   const projects = useProjectStore((state) => state.projects);
   const [loadFailed, setLoadFailed] = useState(false);
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
+  const detached = useWorkbenchTabsStore((state) => state.detached);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const removeWorkbenchSession = useSurfaceSessionStore(
     (state) => state.removeWorkbenchSession
@@ -175,7 +178,9 @@ export function WorkbenchHome({
                     <button
                       type="button"
                       className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2 text-left"
-                      onClick={() => onOpenSession(item)}
+                      onClick={() => {
+                        if (!focusDetachedTab(item.id)) onOpenSession(item);
+                      }}
                       data-testid="workbench-home-session"
                     >
                       <Icon className="h-4 w-4 shrink-0 text-primary" />
@@ -187,7 +192,7 @@ export function WorkbenchHome({
                         </span>
                       </span>
                       <span className="shrink-0 text-xs text-muted-foreground group-hover/workbench-session:hidden">
-                        {timeAgo(item.updatedAt)}
+                        {detached.has(item.id) ? 'Open in window' : timeAgo(item.updatedAt)}
                       </span>
                     </button>
                     <DropdownMenu>
@@ -205,7 +210,7 @@ export function WorkbenchHome({
                       <DropdownMenuContent align="end" className="w-48">
                         <DropdownMenuItem
                           onSelect={() => window.setTimeout(() => void deleteSession(item), 0)}
-                          disabled={deletingSessionId === item.id}
+                          disabled={deletingSessionId === item.id || detached.has(item.id)}
                           className="text-destructive focus:text-destructive"
                         >
                           <Trash2 className="mr-2 h-3.5 w-3.5" />

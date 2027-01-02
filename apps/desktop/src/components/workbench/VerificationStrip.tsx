@@ -114,7 +114,7 @@ export function VerificationStrip({
       {open && (
         <div
           data-testid="verification-panel"
-          className="absolute bottom-full right-0 z-30 mb-2 w-[24rem] max-w-[80vw] rounded-lg border border-border bg-solid-base shadow-lg"
+          className="absolute bottom-full right-0 z-50 mb-2 w-[24rem] max-w-[80vw] rounded-lg border border-border bg-solid-base shadow-lg"
         >
           <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
             <span className="font-medium text-foreground">

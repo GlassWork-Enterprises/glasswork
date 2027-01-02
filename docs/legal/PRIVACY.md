@@ -16,7 +16,7 @@ The desktop app saves provider API keys and desktop connector secrets only in th
 - Windows: `%APPDATA%\com.glasswork.app\`
 - Linux: `~/.local/share/com.glasswork.app/`
 
-Project files remain in the folders you select. Work you start without a project goes to `GlassWork/Scratchpad` in your Desktop folder. The desktop app does not sync local conversations or project files to GlassWork. Content leaves the device only when a feature requires it, such as a model request, web request, or connected service call.
+Project files remain in the folders you select. Before GlassWork replaces one of your spreadsheets or text files, it keeps a copy of the old version in the app-data directory. Work you start without a project goes to `GlassWork/Scratchpad` in your Desktop folder. The desktop app does not sync local conversations or project files to GlassWork. Content leaves the device only when a feature requires it, such as a model request, web request, or connected service call.
 
 Connected provider keys call the selected provider directly from the desktop app. Those providers receive the prompts and attachments included in the request and apply their own privacy terms. To check an API key you add, the app sends its provider one short, fixed test message with the key and none of your content. On a fresh profile, Grounded Research uses local retrieval by default. If you choose a remote embedding provider, the app sends the text needed to build its index to that provider.
 

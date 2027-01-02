@@ -15,6 +15,18 @@ export const isWindowsShell =
   typeof window !== 'undefined' &&
   '__TAURI_INTERNALS__' in window;
 
+// A URL must never select the detached editor shell. Only the native
+// Workbench window builder assigns these labels.
+export const WORKBENCH_WINDOW_PREFIX = 'workbench-';
+const windowLabel = typeof window !== 'undefined'
+  ? (window as Window & {
+      __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } };
+    }).__TAURI_INTERNALS__?.metadata?.currentWindow?.label
+  : undefined;
+export const detachedWindowId = windowLabel?.startsWith(WORKBENCH_WINDOW_PREFIX)
+  ? windowLabel.slice(WORKBENCH_WINDOW_PREFIX.length)
+  : null;
+
 /** Human-readable OS label, derived from the webview UA (no tauri IPC). */
 export function osLabel(): 'macOS' | 'Windows' | 'Linux' {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';

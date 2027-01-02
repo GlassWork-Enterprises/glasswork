@@ -2,7 +2,7 @@ use super::types::{RecordedAudio, VoiceError, VoiceErrorCode};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 pub(crate) const MAX_RECORDING_SECONDS: u32 = 5 * 60;
 
@@ -10,15 +10,25 @@ pub(crate) trait AudioRecorder: Send {
     fn start(&mut self) -> Result<(), VoiceError>;
     fn stop(&mut self) -> Result<RecordedAudio, VoiceError>;
     fn cancel(&mut self);
+    fn take_peak(&self) -> u16 {
+        0
+    }
 }
 
 pub(crate) struct CpalRecorder {
     commands: std::sync::mpsc::Sender<RecorderCommand>,
+    active: Weak<Mutex<SampleBuffer>>,
+}
+
+#[derive(Default)]
+struct SampleBuffer {
+    samples: Vec<i16>,
+    peak: u16,
 }
 
 struct ActiveRecording {
     _stream: cpal::Stream,
-    samples: Arc<Mutex<Vec<i16>>>,
+    samples: Arc<Mutex<SampleBuffer>>,
     sample_rate: u32,
     device_failed: Arc<AtomicBool>,
 }
@@ -30,7 +40,10 @@ impl CpalRecorder {
             .name("glasswork-microphone".to_string())
             .spawn(move || recorder_worker(receiver))
             .expect("spawn microphone worker");
-        Self { commands }
+        Self {
+            commands,
+            active: Weak::new(),
+        }
     }
 }
 
@@ -40,9 +53,16 @@ impl AudioRecorder for CpalRecorder {
         self.commands
             .send(RecorderCommand::Start(reply))
             .map_err(|_| VoiceError::internal("The microphone worker stopped."))?;
-        response
+        self.active = response
             .recv()
-            .map_err(|_| VoiceError::internal("The microphone worker did not respond."))?
+            .map_err(|_| VoiceError::internal("The microphone worker did not respond."))??;
+        Ok(())
+    }
+
+    fn take_peak(&self) -> u16 {
+        self.active
+            .upgrade()
+            .map_or(0, |buffer| std::mem::take(&mut buffer.lock().peak))
     }
 
     fn stop(&mut self) -> Result<RecordedAudio, VoiceError> {
@@ -64,7 +84,7 @@ impl AudioRecorder for CpalRecorder {
 }
 
 enum RecorderCommand {
-    Start(std::sync::mpsc::SyncSender<Result<(), VoiceError>>),
+    Start(std::sync::mpsc::SyncSender<Result<Weak<Mutex<SampleBuffer>>, VoiceError>>),
     Stop(std::sync::mpsc::SyncSender<Result<RecordedAudio, VoiceError>>),
     Cancel(std::sync::mpsc::SyncSender<()>),
 }
@@ -81,7 +101,9 @@ fn recorder_worker(receiver: std::sync::mpsc::Receiver<RecorderCommand>) {
                     ))
                 } else {
                     build_recording().map(|recording| {
+                        let buffer = Arc::downgrade(&recording.samples);
                         active = Some(recording);
+                        buffer
                     })
                 };
                 let _ = reply.send(result);
@@ -110,9 +132,10 @@ fn build_recording() -> Result<ActiveRecording, VoiceError> {
     let channels = usize::from(stream_config.channels);
     let sample_rate = stream_config.sample_rate.0;
     let max_samples = sample_rate as usize * MAX_RECORDING_SECONDS as usize;
-    let samples = Arc::new(Mutex::new(Vec::with_capacity(
-        (sample_rate as usize * 30).min(max_samples),
-    )));
+    let samples = Arc::new(Mutex::new(SampleBuffer {
+        samples: Vec::with_capacity((sample_rate as usize * 30).min(max_samples)),
+        peak: 0,
+    }));
     let device_failed = Arc::new(AtomicBool::new(false));
 
     let stream = match supported.sample_format() {
@@ -181,7 +204,7 @@ fn finish_recording(active: Option<ActiveRecording>) -> Result<RecordedAudio, Vo
             "The microphone disconnected while recording.",
         ));
     }
-    let samples = active.samples.lock().clone();
+    let samples = active.samples.lock().samples.clone();
     Ok(RecordedAudio {
         samples,
         sample_rate: active.sample_rate,
@@ -193,17 +216,17 @@ fn handle_stream_error(error: cpal::StreamError, flag: &AtomicBool) {
     tracing::warn!("Microphone stream failed: {error}");
 }
 
-fn push_f32(data: &[f32], channels: usize, max_samples: usize, target: &Mutex<Vec<i16>>) {
+fn push_f32(data: &[f32], channels: usize, max_samples: usize, target: &Mutex<SampleBuffer>) {
     push_frames(data, channels, max_samples, target, |sample| {
         (sample.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16
     });
 }
 
-fn push_i16(data: &[i16], channels: usize, max_samples: usize, target: &Mutex<Vec<i16>>) {
+fn push_i16(data: &[i16], channels: usize, max_samples: usize, target: &Mutex<SampleBuffer>) {
     push_frames(data, channels, max_samples, target, |sample| sample);
 }
 
-fn push_u16(data: &[u16], channels: usize, max_samples: usize, target: &Mutex<Vec<i16>>) {
+fn push_u16(data: &[u16], channels: usize, max_samples: usize, target: &Mutex<SampleBuffer>) {
     push_frames(data, channels, max_samples, target, |sample| {
         (i32::from(sample) - 32_768) as i16
     });
@@ -213,7 +236,7 @@ fn push_frames<T: Copy>(
     data: &[T],
     channels: usize,
     max_samples: usize,
-    target: &Mutex<Vec<i16>>,
+    target: &Mutex<SampleBuffer>,
     convert: impl Fn(T) -> i16,
 ) {
     if channels == 0 {
@@ -221,14 +244,16 @@ fn push_frames<T: Copy>(
     }
     let mut output = target.lock();
     for frame in data.chunks_exact(channels) {
-        if output.len() >= max_samples {
+        if output.samples.len() >= max_samples {
             break;
         }
         let sum = frame
             .iter()
             .map(|sample| i64::from(convert(*sample)))
             .sum::<i64>();
-        output.push((sum / channels as i64).clamp(i16::MIN as i64, i16::MAX as i64) as i16);
+        let sample = (sum / channels as i64) as i16;
+        output.peak = output.peak.max(sample.unsigned_abs());
+        output.samples.push(sample);
     }
 }
 
@@ -253,15 +278,29 @@ mod tests {
 
     #[test]
     fn downmixes_stereo_and_caps_output() {
-        let output = Mutex::new(Vec::new());
+        let output = Mutex::new(SampleBuffer::default());
         push_i16(&[100, 300, -300, 100, 500, 500], 2, 2, &output);
-        assert_eq!(&*output.lock(), &[200, -100]);
+        let buffer = output.lock();
+        assert_eq!(buffer.samples, [200, -100]);
+        assert_eq!(buffer.peak, 200);
+    }
+
+    #[test]
+    fn meter_reads_one_peak_per_interval_and_releases_the_buffer() {
+        let samples = Arc::new(Mutex::new(SampleBuffer::default()));
+        let mut recorder = CpalRecorder::new();
+        recorder.active = Arc::downgrade(&samples);
+        push_i16(&[100, i16::MIN, 300], 1, 3, &samples);
+        assert_eq!(recorder.take_peak(), 32768);
+        assert_eq!(recorder.take_peak(), 0);
+        drop(samples);
+        assert!(recorder.active.upgrade().is_none());
     }
 
     #[test]
     fn converts_unsigned_samples_around_zero() {
-        let output = Mutex::new(Vec::new());
+        let output = Mutex::new(SampleBuffer::default());
         push_u16(&[0, 32_768, u16::MAX], 1, 3, &output);
-        assert_eq!(&*output.lock(), &[i16::MIN, 0, i16::MAX]);
+        assert_eq!(&output.lock().samples, &[i16::MIN, 0, i16::MAX]);
     }
 }

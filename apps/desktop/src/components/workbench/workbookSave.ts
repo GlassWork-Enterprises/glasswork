@@ -64,7 +64,7 @@ export function registerPendingEdits(modelId: string, finish: () => Promise<bool
   };
 }
 
-async function finishPendingEdits(modelId: string): Promise<boolean> {
+export async function finishPendingEdits(modelId: string): Promise<boolean> {
   const results = await Promise.all([...(pendingEdits.get(modelId) ?? [])].map((finish) => finish()));
   return results.every(Boolean);
 }

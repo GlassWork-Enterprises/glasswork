@@ -26,6 +26,13 @@ describe('outputTabsStore', () => {
     expect(useOutputTabsStore.getState().panelOpenByProject[projectKey]).toBe(true);
   });
 
+  it('keeps the displayed preview selected when hydrating another conversation', () => {
+    const store = useOutputTabsStore.getState();
+    const active = store.openTab(projectKey, previewTab);
+    store.openTab(projectKey, { ...previewTab, id: 'another-output' }, { openPanel: false });
+    expect(useOutputTabsStore.getState().activeTabByProject[projectKey]).toBe(active.id);
+  });
+
   it('can hydrate tabs without opening the output panel', () => {
     useOutputTabsStore.getState().openTab(projectKey, previewTab, { openPanel: false });
 

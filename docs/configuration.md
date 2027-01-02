@@ -72,8 +72,14 @@ Before database migrations run, GlassWork creates a pre-migration SQLite backup 
 
 | Action | macOS | Windows/Linux |
 | --- | --- | --- |
+| Dictate in a focused message box | Hold `Space` | Hold `Space` |
+| Cancel held dictation | `Esc` | `Esc` |
 | Next Workbench tab | `Cmd+PageDown` | `Ctrl+PageDown` |
 | Previous Workbench tab | `Cmd+PageUp` | `Ctrl+PageUp` |
+
+In Workroom, Chat, or the Workmate panel, hold Space until the waveform appears. Release it to insert the transcript at the cursor or replace selected text. Review the draft and press Enter to send. Tapping Space types a space.
+
+The first time you dictate, GlassWork offers to download the English speech model and your system may ask for microphone access. Hold Space again after setup. Audio stays on your computer.
 
 The tab keys work from any surface and wrap around. Inside a spreadsheet the same keys move between sheets, as in Excel.
 

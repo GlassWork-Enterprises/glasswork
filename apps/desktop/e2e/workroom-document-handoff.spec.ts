@@ -92,14 +92,16 @@ test.describe('Document task results', () => {
     const main = page.locator('main');
     const link = main.getByRole('button', { name: `Open ${outputPath}`, exact: true });
     await expect(link).toHaveText('U123_Example_Revocable_Trust_final.pdf');
-    await link.click();
-    await expect.poll(async () => (await getTauriCalls(page))
-      .filter((call) => call.cmd === 'artifact_export_open').map((call) => call.args))
-      .toContainEqual({ request: { path: outputPath } });
+    await link.hover();
     const tooltip = page.getByRole('tooltip');
     await expect(tooltip).toHaveText(`Open ${outputPath}`);
     const tooltipOverflow = await tooltip.evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(tooltipOverflow).toBeLessThanOrEqual(1);
+
+    await link.click();
+    await expect(page.getByTestId('output-sidebar').getByRole('img', { name: 'Page 1' })).toBeVisible();
+    expect((await getTauriCalls(page)).filter((call) => call.cmd === 'glass_pdf_open').map((call) => call.args))
+      .toContainEqual({ request: { path: outputPath } });
 
     const table = main.getByRole('table');
     await expect(table.getByRole('cell', { name: 'ASSET_A +7; ASSET_B -3', exact: true })).toBeVisible();

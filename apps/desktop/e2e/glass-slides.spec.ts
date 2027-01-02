@@ -29,6 +29,31 @@ test('GlassSlides renders source slides, searches and records a verified version
   expect(calls.filter((call) => call.cmd === 'artifact_mode_export')).toHaveLength(0);
 });
 
+test('moving a presentation keeps unfinished edits in place until the batch is resolved', async ({ page }) => {
+  await openDeck(page);
+  await mockTauriCommand(page, 'workbench_open_window', () => null);
+  const reader = page.getByTestId('glass-slides-reader');
+  const move = page.getByRole('button', { name: 'Move board.pptx to new window' });
+  const moves = async () => (await getTauriCalls(page)).filter((call) => call.cmd === 'workbench_open_window');
+  await reader.getByRole('button', { name: 'Select Title object' }).click();
+  await reader.getByLabel('Selected shape text').fill('Revised source title');
+  await move.click();
+  await expect(page.locator('[data-sonner-toast][data-type="error"]').first()).toContainText('pending presentation edits');
+  await expect(reader.getByLabel('Selected shape text')).toHaveValue('Revised source title');
+  await reader.getByRole('button', { name: 'Edit text', exact: true }).click();
+  await move.click();
+  const discard = reader.getByRole('button', { name: 'Discard all', exact: true });
+  await expect(discard).toBeVisible();
+  expect(await moves()).toHaveLength(0);
+  await discard.click();
+  await move.click();
+  await expect(reader).toHaveCount(0);
+  expect(await moves()).toHaveLength(1);
+  await page.getByTestId('workbench-home-session').filter({ hasText: 'board.pptx' }).click();
+  await expect.poll(moves).toHaveLength(2);
+  await expect(reader).toHaveCount(0);
+});
+
 test('GlassSlides fills each render with faces it receives once and shows it through a Blob URL', async ({ page }) => {
   await openDeck(page);
   const reader = page.getByTestId('glass-slides-reader');
@@ -300,6 +325,7 @@ test('GlassSlides finds a table cell by search, edits it and applies the cell ed
 
 test('GlassSlides picks a table cell on the slide and keeps the frame itself read-only', async ({ page }) => {
   await openDeck(page);
+  await page.getByRole('button', { name: 'Minimize conversation' }).click();
   const reader = page.getByTestId('glass-slides-reader');
   await reader.getByTestId('workbench-slide-thumbnail').nth(1).click();
   await reader.getByRole('button', { name: 'Select Margin table' }).click();
@@ -530,6 +556,7 @@ test('GlassSlides shows where an inherited box comes from and gives the object i
 
 test('GlassSlides names a group by its read-only members and moves it whole', async ({ page }) => {
   await openDeck(page);
+  await page.getByRole('button', { name: 'Minimize conversation' }).click();
   const reader = page.getByTestId('glass-slides-reader');
   await reader.getByTestId('workbench-slide-thumbnail').nth(2).click();
   // Members are drawn by the core's render, never offered for selection.
@@ -1001,6 +1028,7 @@ test('GlassSlides dismissal never reports failed latest typing as durable', asyn
 
 test('slide previews, arrow navigation and position survive Workroom', async ({ page }) => {
   await openDeck(page);
+  await page.getByRole('button', { name: 'Minimize conversation' }).click();
   const rail = page.getByTestId('workbench-slide-thumbnail');
   await expect(rail.first().locator('canvas')).toHaveAttribute('width', '256');
   await rail.first().click();
@@ -1019,26 +1047,34 @@ test('slide previews, arrow navigation and position survive Workroom', async ({ 
   await expect(page.getByText('Insert below row 1, sharing its height.')).toBeVisible();
 });
 
-test('Workmate keeps its draft while switching and resizing both views', async ({ page }) => {
+test('Workmate floats over the deck and keeps its draft across drag, resize and minimize', async ({ page }) => {
   await openDeck(page);
   const orb = page.getByTestId('workmate-chat-launcher');
   if (await orb.getAttribute('aria-label') === 'Expand Workmate') await orb.click();
   const draft = page.getByTestId('workmate-composer').locator('textarea');
   await draft.fill('Keep this draft');
-  for (const side of [false, true]) {
-    if (side) await page.getByRole('button', { name: 'Side Panel View' }).click();
-    const pane = page.getByTestId(side ? 'workbench-side-workspace' : 'workbench-bottom-workspace');
-    const size = side ? 'width' : 'height';
-    const before = (await pane.boundingBox())![size];
-    const grip = page.getByRole('separator', { name: 'Resize Workmate' });
-    await grip.hover();
-    await page.mouse.down();
-    const box = (await grip.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2 - (side ? 50 : 0), box.y + box.height / 2 - (side ? 0 : 80));
-    await page.mouse.up();
-    expect((await pane.boundingBox())![size]).toBeGreaterThan(before);
-    await expect(draft).toHaveValue('Keep this draft');
-  }
-  await page.getByRole('button', { name: 'Bottom Panel View' }).click();
+  const pane = page.getByTestId('workmate-chat-popup');
+  const region = page.getByTestId('workbench-artifact-region');
+  const bounds = await region.boundingBox();
+  const before = (await pane.boundingBox())!;
+  const grip = page.getByTestId('workmate-chat-drag-handle');
+  await grip.hover({ position: { x: 16, y: 20 } });
+  await page.mouse.down();
+  await page.mouse.move(before.x + 90, before.y - 90, { steps: 5 });
+  await page.mouse.up();
+  expect((await pane.boundingBox())!.y).toBeLessThan(before.y - 50);
+  await page.getByRole('button', { name: 'Show conversation history' }).click();
+  const expanded = (await pane.boundingBox())!;
+  expect(expanded.height).toBeGreaterThan(before.height);
+  await page.getByTestId('workmate-chat-resize-e').hover();
+  await page.mouse.down();
+  await page.mouse.move(expanded.x + expanded.width - 60, expanded.y + 100);
+  await page.mouse.up();
+  expect((await pane.boundingBox())!.width).toBeLessThan(expanded.width);
+  await page.getByRole('button', { name: 'Minimize conversation' }).click();
+  await expect(pane).toBeHidden();
+  await orb.click();
   await expect(draft).toHaveValue('Keep this draft');
+  await expect(page.getByTestId('workmate-thread-picker')).toBeVisible();
+  expect(await region.boundingBox()).toEqual(bounds);
 });

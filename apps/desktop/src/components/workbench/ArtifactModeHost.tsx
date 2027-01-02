@@ -84,7 +84,10 @@ import { WorkmateCodePanel } from './WorkmateCodePanel';
 import { WorkbenchHome } from './WorkbenchHome';
 import { SlidesWorkspace } from './SlidesWorkspace';
 import { GlassSlidesWorkspace, type SlidesAppliedDocument, type SlidesHistoryStep } from './GlassSlidesWorkspace';
-import type { DocxAppliedDocument, DocxRestoredDocument, DocxViewState } from './DocxReaderWorkspace';
+import type { DocxAppliedDocument, DocxRestoredDocument } from './DocxReaderWorkspace';
+import { detachedWindowId } from '@/lib/platform';
+import { useWorkbenchTabsStore } from '@/stores/workbenchTabsStore';
+import { documentViews, EditorSession, useBeforeWindowMove } from './windowMove';
 import type { EarlierVersion } from '@/hooks/useEarlierVersionRecovery';
 import type { PdfAppliedDocument, PdfHistoryStepRecord, PdfOriginalDocument } from './PdfReaderWorkspace';
 import { WordWorkspace, wordExportBody } from './WordWorkspace';
@@ -113,7 +116,7 @@ import {
 import { WorkmateChatDock } from './WorkmateChatDock';
 import { RebuildConsentDialog } from './RebuildConsentDialog';
 import { exportWithRebuildConsent, newExportId } from './rebuildConsent';
-import { savableModelId, saveWorkbook, useWorkbookSaveStore } from './workbookSave';
+import { finishPendingEdits, savableModelId, saveWorkbook, useWorkbookSaveStore } from './workbookSave';
 import { VerificationStrip, type SpreadsheetCheckRow } from './VerificationStrip';
 import { SpreadsheetChangeInspector } from './spreadsheet/SpreadsheetChangeInspector';
 import { openSpreadsheetWorkbook } from '@/lib/spreadsheetWorkbook';
@@ -171,9 +174,6 @@ function patchTone(color: string): string {
   if (color === 'red') return 'border-status-red/40 bg-status-red/10 text-status-red';
   return 'border-border bg-background-tertiary text-muted-foreground';
 }
-
-// Workroom unmounts the whole surface. Keep view positions for this window.
-const documentViews = new Map<string, DocxViewState>();
 
 export interface ArtifactModeHostProps {
   projectId?: string | null;
@@ -371,10 +371,6 @@ function ArtifactModeWorkspace({
 
   const activeSessionId = activeSessionIds[workbenchProjectKey(activeProjectId, mode)];
   const session = activeSessionId ? sessions[activeSessionId] : undefined;
-  const [side, setSide] = useState(false);
-  const [dockWidth, setDockWidth] = useState(420);
-  const [dockHeight, setDockHeight] = useState<number>();
-
   const documentViewState = useMemo(() => {
     if (!activeSessionId) return undefined;
     let view = documentViews.get(activeSessionId);
@@ -442,20 +438,23 @@ function ArtifactModeWorkspace({
       setSpreadsheetCitationTarget(null);
       return;
     }
-    if (pendingSpreadsheetCitationTarget?.sessionId !== session.id) {
+    // A background workbook returned with its window mounts only when its
+    // tab is selected. A new citation takes precedence over the saved cell.
+    if (pendingSpreadsheetCitationTarget?.sessionId !== session.id && !documentViewState?.selection) {
       setSpreadsheetCitationTarget((current) =>
         current?.sessionId === session.id ? current : null
       );
       return;
     }
-    const target = takePendingSpreadsheetCitationTarget(session.id);
+    const target = takePendingSpreadsheetCitationTarget(session.id) ?? documentViewState?.selection;
     if (!target) return;
+    if (documentViewState) delete documentViewState.selection;
     setActiveSpreadsheetSheets((current) => ({
       ...current,
       [session.id]: target.sheetName,
     }));
     setSpreadsheetCitationTarget(target);
-  }, [pendingSpreadsheetCitationTarget, session, takePendingSpreadsheetCitationTarget]);
+  }, [documentViewState, pendingSpreadsheetCitationTarget, session, takePendingSpreadsheetCitationTarget]);
   useEffect(() => {
     if (!session) {
       setArtifactCitationTarget(null);
@@ -471,6 +470,7 @@ function ArtifactModeWorkspace({
     if (target) setArtifactCitationTarget(target);
   }, [pendingArtifactCitationTarget, session, takePendingArtifactCitationTarget]);
   useEffect(() => {
+    if (detachedWindowId) return;
     // Unscoped on purpose: the same fetch seeds the cross-project cache the
     // Workbench home list paints from. Auto-activation below still only
     // considers the active project's sessions.
@@ -497,7 +497,7 @@ function ArtifactModeWorkspace({
         const homePins = surfaceState.workbenchHomePins;
         const byKind = new Set<WorkbenchMode>();
         for (const item of items) {
-          if (byKind.has(item.kind)) continue;
+          if (byKind.has(item.kind) || useWorkbenchTabsStore.getState().detached.has(item.id)) continue;
           byKind.add(item.kind);
           const key = workbenchProjectKey(activeProjectId ?? null, item.kind);
           // An explicitly chosen HOME ("+" / Home button) is a choice too —
@@ -990,6 +990,21 @@ function ArtifactModeWorkspace({
   const savableId = savableModelId(session);
   const saving = useWorkbookSaveStore((state) => Boolean(session && state.saving[session.id]));
   const unsaved = useWorkbookSaveStore((state) => Boolean(session && state.unsaved[session.id]));
+  useBeforeWindowMove(async (action) => {
+    if (saving || exporting || switchingVersionId) {
+      throw new Error('Wait for the file operation to finish first.');
+    }
+    // A window close flushes these edits in confirmWorkbookClose instead.
+    if (action === 'move' && savableId && !(await finishPendingEdits(savableId))) {
+      throw new Error('Finish editing the spreadsheet cell before moving the tab.');
+    }
+    const cell = spreadsheetGridRef.current?.getActiveCell();
+    if (cell && documentViewState && activeSessionId) {
+      documentViewState.selection = {
+        sessionId: activeSessionId, sheetName: cell.sheetName, cellRef: cell.cell,
+      };
+    }
+  }, activeSessionId);
   const saveActiveSpreadsheet = () => {
     if (!session || exporting) return;
     // A spreadsheet without a live workbook has only its export.
@@ -1045,6 +1060,7 @@ function ArtifactModeWorkspace({
     // menu (Reload / Inspect Element) — grid chrome, code panel, chat dock
     // alike. Suppressed at this root; text inputs and textareas keep the
     // native edit menu (see lib/nativeContextMenu.ts).
+    <EditorSession.Provider value={session.id}>
     <div
       className="relative flex h-full min-h-0 flex-col bg-transparent"
       onContextMenu={suppressNativeContextMenu}
@@ -1093,11 +1109,11 @@ function ArtifactModeWorkspace({
         spreadsheetGridRef.current?.handleKeyDown(event);
       }}
     >
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {mode !== 'spreadsheet' && !usesDocxRibbon && (
         <div className="flex min-h-10 items-center justify-between gap-4 bg-transparent px-4 py-1">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex shrink-0 items-center gap-1">
+            {!detachedWindowId && <div className="flex shrink-0 items-center gap-1">
               <WorkbenchChromeButton
                 icon={Home}
                 label="Workbench home"
@@ -1113,7 +1129,7 @@ function ArtifactModeWorkspace({
                 label="Open another Workbench tab"
                 onClick={openNewWorkbenchTab}
               />
-            </div>
+            </div>}
             <button
               type="button"
               aria-label="Show file location"
@@ -1183,11 +1199,6 @@ function ArtifactModeWorkspace({
           </div>
         </div>
         )}
-        <div className={cn('flex min-h-0 min-w-0 flex-1', !side && 'flex-col')}>
-        {/* Artifact region: flex-1 + min-h-0 so it always yields exactly the
-            space the bounded chat dock below needs and scrolls internally —
-            the dock and the grid are laid out as siblings and can never
-            overlap. */}
         <div
           className={cn(
             'relative min-h-0 min-w-0 flex-1',
@@ -1303,9 +1314,7 @@ function ArtifactModeWorkspace({
                 session.importModel?.spreadsheet?.modelId
                   ? () => setCodePanelOpen((open) => {
                       if (open) setCodePanelExpanded(false);
-                      // The code panel shares the chat's row, so opening it
-                      // from a collapsed dock has to bring the dock back —
-                      // otherwise the click looks like it did nothing.
+                      // The orb minimizes both panels together.
                       else setChatDockCollapsed(false);
                       return !open;
                     })
@@ -1355,123 +1364,92 @@ function ArtifactModeWorkspace({
           )}
         </div>
         <div
-          className={cn('relative shrink-0', side ? 'max-w-[65%] border-l' : 'max-h-[70%] border-t', 'border-border', chatDockCollapsed && 'hidden')}
-          style={side ? { width: dockWidth } : { height: dockHeight }}
-          data-testid={side ? 'workbench-side-workspace' : 'workbench-bottom-workspace'}
+          className={cn('pointer-events-none absolute inset-0 right-16 z-30',
+            mode === 'spreadsheet' && 'bottom-14',
+            mode === 'spreadsheet' && codePanelOpen && 'right-[calc(clamp(20rem,38vw,36rem)+5rem)]',
+            chatDockCollapsed && 'hidden')}
+          data-testid="workmate-chat-dock"
         >
-          <div role="separator" aria-label="Resize Workmate" aria-orientation={side ? 'vertical' : 'horizontal'}
-            className={cn('absolute z-30 touch-none hover:bg-primary/40', side ? 'inset-y-0 -left-1 w-2 cursor-col-resize' : 'inset-x-0 -top-1 h-2 cursor-row-resize')}
-            onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
-            onPointerMove={(event) => {
-              if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-              const bounds = event.currentTarget.parentElement!.parentElement!.getBoundingClientRect();
-              if (side) setDockWidth(Math.min(bounds.width * 0.65, Math.max(340, bounds.right - event.clientX)));
-              else setDockHeight(Math.min(bounds.height * 0.7, Math.max(180, bounds.bottom - event.clientY)));
-            }} />
-          <button type="button" className="absolute right-3 top-1 z-20 rounded px-2 text-xs text-foreground-secondary hover:bg-background-hover"
-            onClick={() => setSide(!side)}>
-            {side ? 'Bottom Panel View' : 'Side Panel View'}
-          </button>
-
-          <div
-            className={cn(
-              'min-w-0 overflow-auto',
-              side && 'pt-5',
-              (side || dockHeight) && 'h-full',
-              side ? 'pb-20' :
-              // One padding, picked outright — two competing pr- utilities
-              // let twMerge decide, and the orb-only reserve won.
-              codePanelOpen
-                // Leave the same column for the switch and orb with Code open.
-                ? 'pr-[calc(clamp(20rem,38vw,36rem)+8.25rem)]'
-                // Keep the view switch above the orb, beside the composer.
-                : 'pr-32'
-            )}
-          >
-            <WorkmateChatDock fill={side || !!dockHeight}
-              session={session}
-              focusRequest={chatDockFocusRequest}
-              anchorLiveValue={(anchor) => {
-                if (!anchor.sheetName || !anchor.cellRef || anchor.modelId !== session.importModel?.spreadsheet?.modelId) return null;
-                return spreadsheetGridRef.current?.liveCellValue(
-                  anchor.sheetName,
-                  anchor.cellRef
-                ) ?? null;
-              }}
-              onOpenAnchor={(anchor) => {
-                const activeModelId = session.importModel?.spreadsheet?.modelId ?? null;
-                if (anchor.modelId === activeModelId && anchor.sheetName && anchor.cellRef) {
-                  spreadsheetGridRef.current?.revealCell(anchor.sheetName, anchor.cellRef);
-                  return;
-                }
-                void openAnchorInWorkbench({ anchor, projectId: activeProjectId });
-              }}
-              onOpenCitation={(citation) => {
-                const target = citationWorkbenchTarget(citation);
-                const activeModelId = session.importModel?.spreadsheet?.modelId ?? null;
-                const targetsActiveWorkbook = target?.mode === 'spreadsheet' &&
-                  target.anchor &&
-                  (
-                    target.modelId === activeModelId ||
-                    (!target.modelId && target.path === session.sourcePath)
-                  );
-                if (targetsActiveWorkbook && target.anchor) {
-                  spreadsheetGridRef.current?.revealCell(
-                    target.anchor.sheetName,
-                    target.anchor.cellRef
-                  );
-                  return;
-                }
-                // A citation into this document — including one that names
-                // the base file this session has since edited past — is
-                // revealed in place, never re-imported beside itself.
-                if (
-                  target?.mode === 'word'
-                  && target.artifactAnchor
-                  && session.kind === 'word'
-                  && artifactSessionHasPath(session, target.path)
-                ) {
-                  setArtifactCitationTarget({ sessionId: session.id, anchor: target.artifactAnchor });
-                  return;
-                }
-                void openCitationInWorkbench({
-                  citation,
-                  projectId: activeProjectId,
-                }).then((opened) => {
-                  if (opened) return;
-                  const url = citationSourceUrl(citation);
-                  if (url) void openInBrowser(url);
-                });
-              }}
-            />
-          </div>
-          {mode === 'spreadsheet' && session.importModel?.spreadsheet?.modelId && (
-            <WorkmateCodePanel
-              modelId={session.importModel.spreadsheet.modelId}
-              open={codePanelOpen}
-              onOpenChange={(open) => {
-                setCodePanelOpen(open);
-                if (!open) setCodePanelExpanded(false);
-              }}
-              expanded={codePanelExpanded || side}
-              onExpandedChange={(expanded) => {
-                if (!expanded) setSide(false);
-                setCodePanelExpanded(expanded);
-              }}
-              getAnchor={() => spreadsheetGridRef.current?.getActiveCell() ?? null}
-              className={codePanelExpanded || side
-                ? 'fixed inset-x-4 bottom-4 top-16 z-[90]'
-                // Docked, the panel stops short of the orb's corner instead
-                // of sliding under it.
-                : 'absolute bottom-3 right-32 z-20 h-[28vh] w-[clamp(20rem,38vw,36rem)]'}
-            />
-          )}
+          <WorkmateChatDock
+            onMinimize={() => setChatDockCollapsed(true)}
+            session={session}
+            focusRequest={chatDockFocusRequest}
+            anchorLiveValue={(anchor) => {
+              if (!anchor.sheetName || !anchor.cellRef || anchor.modelId !== session.importModel?.spreadsheet?.modelId) return null;
+              return spreadsheetGridRef.current?.liveCellValue(
+                anchor.sheetName,
+                anchor.cellRef
+              ) ?? null;
+            }}
+            onOpenAnchor={(anchor) => {
+              const activeModelId = session.importModel?.spreadsheet?.modelId ?? null;
+              if (anchor.modelId === activeModelId && anchor.sheetName && anchor.cellRef) {
+                spreadsheetGridRef.current?.revealCell(anchor.sheetName, anchor.cellRef);
+                return;
+              }
+              void openAnchorInWorkbench({ anchor, projectId: activeProjectId });
+            }}
+            onOpenCitation={(citation) => {
+              const target = citationWorkbenchTarget(citation);
+              const activeModelId = session.importModel?.spreadsheet?.modelId ?? null;
+              const targetsActiveWorkbook = target?.mode === 'spreadsheet' &&
+                target.anchor &&
+                (
+                  target.modelId === activeModelId ||
+                  (!target.modelId && target.path === session.sourcePath)
+                );
+              if (targetsActiveWorkbook && target.anchor) {
+                spreadsheetGridRef.current?.revealCell(
+                  target.anchor.sheetName,
+                  target.anchor.cellRef
+                );
+                return;
+              }
+              // A citation into this document — including one that names
+              // the base file this session has since edited past — is
+              // revealed in place, never re-imported beside itself.
+              if (
+                target?.mode === 'word'
+                && target.artifactAnchor
+                && session.kind === 'word'
+                && artifactSessionHasPath(session, target.path)
+              ) {
+                setArtifactCitationTarget({ sessionId: session.id, anchor: target.artifactAnchor });
+                return;
+              }
+              void openCitationInWorkbench({
+                citation,
+                projectId: activeProjectId,
+              }).then((opened) => {
+                if (opened) return;
+                const url = citationSourceUrl(citation);
+                if (url) void openInBrowser(url);
+              });
+            }}
+          />
         </div>
-        </div>
+        {mode === 'spreadsheet' && session.importModel?.spreadsheet?.modelId && (
+          <WorkmateCodePanel
+            modelId={session.importModel.spreadsheet.modelId}
+            open={codePanelOpen}
+            onOpenChange={(open) => {
+              setCodePanelOpen(open);
+              if (!open) setCodePanelExpanded(false);
+            }}
+            expanded={codePanelExpanded}
+            onExpandedChange={setCodePanelExpanded}
+            getAnchor={() => spreadsheetGridRef.current?.getActiveCell() ?? null}
+            className={cn('rounded-lg bg-[var(--gw-solid-base)] shadow-xl',
+              chatDockCollapsed && 'hidden',
+              codePanelExpanded
+                ? 'fixed inset-x-4 bottom-4 top-16 z-[90] w-auto'
+                : 'absolute bottom-10 right-20 z-30 h-[max(15rem,32vh)] w-[clamp(20rem,38vw,36rem)]')}
+          />
+        )}
       </div>
       {/* One toggle, one place: the orb holds the bottom-right corner at the
           same size whether the chat is open or closed, so it never moves out
-          from under the cursor. Panels below it keep clear (ORB_RESERVE). */}
+          from under the cursor. */}
       <button
         type="button"
         className="absolute bottom-4 right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border border-border bg-card/95 shadow-xl outline-none transition-[transform,background-color,border-color] hover:scale-105 hover:border-primary/45 hover:bg-background-secondary focus-visible:ring-2 focus-visible:ring-primary"
@@ -1527,6 +1505,7 @@ function ArtifactModeWorkspace({
         onAnswer={answerRebuildConsent}
       />
     </div>
+    </EditorSession.Provider>
   );
 }
 
@@ -1639,7 +1618,7 @@ function SourceOverlay({
   };
   const sourceLocation = resolution?.uri ?? provenance.connector?.uri ?? null;
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/40 p-6">
+    <div className="absolute inset-0 z-[70] flex items-center justify-center bg-black/40 p-6">
       <div className="w-full max-w-2xl overflow-hidden rounded-lg border border-border bg-[var(--gw-solid-base)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div>

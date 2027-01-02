@@ -39,7 +39,8 @@ import { useAgentStore, type AgentSession } from '@/stores/agentStore';
 import { agentAttachmentsFromComposer, type Attachment } from '@/lib/workroom/attachments';
 import { persistComposerAttachments } from '@/lib/workroom/attachmentStore';
 import { useProjectStore } from '@/stores/projectStore';
-import { useSettingsStore } from '@/stores/settingsStore';
+import { hasDetachedWorkbenchWindow, useWorkbenchTabsStore } from '@/stores/workbenchTabsStore';
+import { refreshSharedSettings, useSettingsStore } from '@/stores/settingsStore';
 import { useSurfaceSessionStore, type WorkroomTurn } from '@/stores/surfaceSessionStore';
 import { permissionModeForRun } from '@/lib/permissionMode';
 import { buildDurableRunLog } from '@/lib/services/workroomRunService';
@@ -149,6 +150,9 @@ export async function deleteWorkbenchSession(
   session: Pick<WorkbenchSession, 'id' | 'threadId'>
 ): Promise<WorkbenchSession> {
   const sessionId = session.id;
+  if (useWorkbenchTabsStore.getState().detached.has(sessionId)) {
+    throw new Error('Return this document to Workbench before deleting it.');
+  }
   // A run on this document stops first: deleting under it removes the model
   // and ledger rows its tools are still writing. Best effort; no run is fine.
   // The run is keyed by the thread it drives, which for a document that
@@ -434,6 +438,11 @@ interface ActiveWorkbenchRun {
 // a fast completion can arrive before its IPC acknowledgement returns.
 const activeWorkbenchRuns = new Map<string, ActiveWorkbenchRun>();
 
+/** A shared runtime can be visible in both windows. Only one projects its answer. */
+export function tracksWorkbenchRun(runtimeId: string): boolean {
+  return activeWorkbenchRuns.has(runtimeId);
+}
+
 /** The document whose chat runs as `runtimeId`, if it still exists. */
 export async function workbenchSessionForRuntime(
   runtimeId: string
@@ -602,6 +611,15 @@ export async function startWorkbenchAgentRun(args: {
   attachments?: Attachment[];
   presentation?: WorkbenchRunPresentation;
 }): Promise<WorkbenchAgentRunStart> {
+  if (hasDetachedWorkbenchWindow()) {
+    // Never launch with an older, more permissive choice from another window.
+    await refreshSharedSettings();
+    if (args.session.projectId) {
+      await useProjectStore.getState().fetchProjects();
+      const { error } = useProjectStore.getState();
+      if (error) throw new Error(error);
+    }
+  }
   const settingsState = useSettingsStore.getState();
   const provider = settingsState.settings?.defaultProvider;
   if (!provider?.providerType || !provider.model) {

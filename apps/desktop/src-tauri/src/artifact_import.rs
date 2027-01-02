@@ -1412,17 +1412,20 @@ pub(crate) fn write_blank_spreadsheet(path: &Path) -> Result<(), String> {
         .map_err(|error| format!("Could not create blank spreadsheet: {error}"))
 }
 
-pub(crate) fn spreadsheet_model(path: &str, text: &str) -> ImportedSpreadsheetModel {
-    let delimiter = Path::new(path)
-        .extension()
+pub(crate) fn spreadsheet_delimiter(path: &Path) -> Option<u8> {
+    path.extension()
         .and_then(|extension| extension.to_str())
         .and_then(|extension| match extension.to_ascii_lowercase().as_str() {
             "csv" => Some(b','),
             "tsv" => Some(b'\t'),
             _ => None,
-        });
-    if let Some(delimiter) = delimiter {
-        return parse_delimited_spreadsheet_import_model(text, delimiter)
+        })
+}
+
+pub(crate) fn spreadsheet_model(path: &str, text: &str) -> ImportedSpreadsheetModel {
+    if let Some(delimiter) = spreadsheet_delimiter(Path::new(path)) {
+        return parse_delimited_spreadsheet_import_model(text.as_bytes(), delimiter, None)
+            .filter(|model| !model.sheets[0].rows.is_empty() || text.trim().is_empty())
             .unwrap_or_else(|| parse_spreadsheet_text(text));
     }
     parse_spreadsheet_workbook_model(path)
@@ -2222,18 +2225,24 @@ fn push_text_sheet(sheets: &mut Vec<ImportedSpreadsheetSheet>, name: &str, rows:
     });
 }
 
-fn parse_delimited_spreadsheet_import_model(
-    text: &str,
+pub(crate) fn parse_delimited_spreadsheet_import_model(
+    input: impl std::io::Read,
     delimiter: u8,
+    row_limit: Option<usize>,
 ) -> Option<ImportedSpreadsheetModel> {
     let mut reader = csv::ReaderBuilder::new()
         .delimiter(delimiter)
         .has_headers(false)
         .flexible(true)
-        .from_reader(text.as_bytes());
+        .from_reader(input);
+    let mut truncated = false;
     let mut rows = Vec::new();
     let mut number_formats = BTreeMap::new();
     for (row_index, record) in reader.records().enumerate() {
+        if row_limit == Some(row_index) {
+            truncated = true;
+            break;
+        }
         let record = record.ok()?;
         rows.push(
             record
@@ -2249,9 +2258,6 @@ fn parse_delimited_spreadsheet_import_model(
                 })
                 .collect(),
         );
-    }
-    if rows.is_empty() && !text.trim().is_empty() {
-        return None;
     }
     Some(ImportedSpreadsheetModel {
         model_id: None,
@@ -2271,7 +2277,7 @@ fn parse_delimited_spreadsheet_import_model(
             frozen_rows: 0,
             frozen_columns: 0,
         }],
-        truncated: false,
+        truncated,
     })
 }
 
