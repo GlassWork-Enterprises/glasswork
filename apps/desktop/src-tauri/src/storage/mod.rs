@@ -41,6 +41,7 @@ pub mod trusted_seed;
 pub mod trusted_sources;
 pub mod work_tree;
 pub mod workbench;
+pub(crate) mod workbook_staging;
 
 use tauri::AppHandle;
 

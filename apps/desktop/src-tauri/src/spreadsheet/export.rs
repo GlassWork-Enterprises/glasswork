@@ -314,7 +314,17 @@ pub fn export_model_artifact(
         }
         Ok(rendered)
     };
-    let published = publish_artifact_with_validation(path, publication, None, write, validate);
+    let published = if request.format == "xlsx" {
+        crate::storage::workbook_staging::publish(
+            crate::storage::db::app_data_dir().as_deref(),
+            path,
+            publication,
+            write,
+            validate,
+        )
+    } else {
+        publish_artifact_with_validation(path, publication, None, write, validate)
+    };
     if let Some(refusal) = typed_refusal {
         return Err(refusal);
     }
