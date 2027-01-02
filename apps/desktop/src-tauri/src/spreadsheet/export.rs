@@ -1710,23 +1710,27 @@ fn write_model_xlsx_rebuilt_to(
                 let parse_failure = cell.value_type.as_deref() == Some("e")
                     && cell.display_value.trim() == "#ERROR!";
                 if let (Some(formula), false) = (cell.formula.as_deref(), parse_failure) {
-                    let subject = format!(
-                        "{sheet_name}!{}{}",
+                    let cell_ref = format!(
+                        "{}{}",
                         crate::sheet_core::a1::column_label_zero_based(cell.column as usize),
                         cell.row + 1
                     );
+                    let subject = format!("{sheet_name}!{cell_ref}");
                     if let Some(broken) = deleted_text.rewrite(&deleted, subject, formula, false) {
                         cell.formula = Some(broken);
                     }
                     // A package spells formulas its own way.
                     cell.formula = cell.formula.take().map(|formula| {
-                        let file_text = spelling.file_text(
+                        let file = spelling.file_formula(
                             &sheet_name,
                             cell.row as i32 + 1,
                             i32::from(cell.column) + 1,
                             &formula,
                         );
-                        format!("={file_text}")
+                        if file.needs_array_evaluation && cell.array_range.is_none() {
+                            cell.array_range = Some(cell_ref);
+                        }
+                        format!("={}", file.text)
                     });
                 }
                 if cells_written.is_multiple_of(1_024) {

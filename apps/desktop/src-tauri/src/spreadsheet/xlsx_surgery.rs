@@ -2511,6 +2511,23 @@ fn load_model_cells(
         let Some(sheet) = sheets.iter_mut().find(|sheet| sheet.sheet_id == sheet_id) else {
             continue;
         };
+        let formula = formula
+            .filter(|formula| !formula.trim().is_empty())
+            .map(|formula| {
+                let file = spelling.file_formula(
+                    &sheet.name,
+                    row_index.max(1) as i32,
+                    column_index.max(1) as i32,
+                    &formula,
+                );
+                if file.needs_array_evaluation {
+                    sheet
+                        .array_ranges
+                        .entry(cell_ref.clone())
+                        .or_insert_with(|| cell_ref.clone());
+                }
+                format!("={}", file.text)
+            });
         sheet.cells.push(ModelCell {
             row: row_index.max(1) as u32,
             col: column_index.max(1) as u32,
@@ -2521,17 +2538,7 @@ fn load_model_cells(
                 .map(serde_json::from_str::<Value>)
                 .transpose()?,
             value_type,
-            formula: formula
-                .filter(|formula| !formula.trim().is_empty())
-                .map(|formula| {
-                    let file_text = spelling.file_text(
-                        &sheet.name,
-                        row_index.max(1) as i32,
-                        column_index.max(1) as i32,
-                        &formula,
-                    );
-                    format!("={file_text}")
-                }),
+            formula,
             number_format: number_format.filter(|format| !format.trim().is_empty()),
             font_color: None,
             bold: None,
