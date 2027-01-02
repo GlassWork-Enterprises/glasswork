@@ -492,7 +492,7 @@ export function GlassSlidesWorkspace({ path, viewState, onDocumentSaved, onHisto
     const inserting = insertText && draft.capture('insert');
     if (busy || stagedRef.current.length || unrecorded.current || !draft.durable ||
         editingShape || editingNotes || inserting) {
-      throw new Error('Finish or discard the pending presentation edits before moving the tab.');
+      throw new Error('Finish or discard the pending presentation edits first.');
     }
   });
   const stageText = () => {

@@ -991,11 +991,12 @@ function ArtifactModeWorkspace({
   const savableId = savableModelId(session);
   const saving = useWorkbookSaveStore((state) => Boolean(session && state.saving[session.id]));
   const unsaved = useWorkbookSaveStore((state) => Boolean(session && state.unsaved[session.id]));
-  useBeforeWindowMove(async () => {
+  useBeforeWindowMove(async (action) => {
     if (saving || exporting || switchingVersionId) {
-      throw new Error('Wait for the file operation to finish before moving the tab.');
+      throw new Error('Wait for the file operation to finish first.');
     }
-    if (savableId && !(await finishPendingEdits(savableId))) {
+    // A window close flushes these edits in confirmWorkbookClose instead.
+    if (action === 'move' && savableId && !(await finishPendingEdits(savableId))) {
       throw new Error('Finish editing the spreadsheet cell before moving the tab.');
     }
     const cell = spreadsheetGridRef.current?.getActiveCell();

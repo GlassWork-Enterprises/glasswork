@@ -394,10 +394,10 @@ export function DocxReaderWorkspace({
   const liveEdit = useRef<DocxLiveEditSession | null>(null);
   useBeforeWindowMove(async () => {
     if (typingFailure || (liveEdit.current && !(await liveEdit.current.flush()))) {
-      throw new Error('Resolve the document save error before moving the tab.');
+      throw new Error('Resolve the document save error first.');
     }
     if (writingRef.current || historyBusy || unrecordedSave.current) {
-      throw new Error('Finish saving the document before moving the tab.');
+      throw new Error('Finish saving the document first.');
     }
   });
   const wordRevision = useRef(viewState?.wordOpen);

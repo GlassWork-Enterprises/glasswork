@@ -8,7 +8,7 @@ import { Toaster } from '@/components/ui/sonner-toaster';
 import { isMacShell, isWindowsShell } from '@/lib/platform';
 import { initWorkbenchRunListeners } from '@/lib/services/workbenchService';
 import { initLiveRuns } from '@/lib/services/liveRuns';
-import { initEditorNavigation, loadDetachedSession, returnToWorkbench } from '@/lib/services/workbenchWindow';
+import { closeWorkbenchWindow, initEditorNavigation, loadDetachedSession } from '@/lib/services/workbenchWindow';
 import { useAgentStore } from '@/stores/agentStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -36,7 +36,7 @@ export default function WorkbenchWindow({ sessionId }: { sessionId: string }) {
     let stopped = false;
     const listening = getCurrentWindow().onCloseRequested((event) => {
       event.preventDefault();
-      if (!stopped) void returnToWorkbench(sessionId);
+      if (!stopped) void closeWorkbenchWindow(sessionId, 'close');
     });
     void Promise.all([
       listening,
@@ -61,7 +61,7 @@ export default function WorkbenchWindow({ sessionId }: { sessionId: string }) {
         <span data-tauri-drag-region className="min-w-0 truncate text-sm font-medium">{title ?? 'Workbench'}</span>
         {unsaved && <span aria-label="Unsaved changes" role="img" className="h-1.5 w-1.5 shrink-0 rounded-full bg-foreground-secondary" />}
         <button type="button" data-no-window-drag="true" className="ml-auto flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-foreground-secondary hover:bg-background-hover hover:text-foreground"
-          onClick={() => void returnToWorkbench(sessionId)}>
+          onClick={() => void closeWorkbenchWindow(sessionId, 'return')}>
           <ArrowDownLeft aria-hidden className="h-4 w-4" />
           Return to Workbench
         </button>

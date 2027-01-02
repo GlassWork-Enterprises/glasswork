@@ -59,6 +59,23 @@ describe('workbenchTabsStore', () => {
     expect(dockedTabIds()).toEqual(['b', 'a', 'd']);
   });
 
+  it('closing one window removes its reserved tab without docking it or disturbing another window', () => {
+    const { openTab, setDetached, closeDetachedTab } = useWorkbenchTabsStore.getState();
+    for (const id of ['a', 'b', 'c']) openTab(id);
+    setDetached('a', true);
+    setDetached('c', true);
+    const visible: string[][] = [];
+    const stop = useWorkbenchTabsStore.subscribe(() => visible.push(dockedTabIds()));
+    closeDetachedTab('a');
+    stop();
+    expect(visible).toEqual([['b']]);
+    expect(useWorkbenchTabsStore.getState().tabIds).toEqual(['b', 'c']);
+    expect(useWorkbenchTabsStore.getState().detached).toEqual(new Set(['c']));
+    openTab('a');
+    closeDetachedTab('a');
+    expect(dockedTabIds()).toEqual(['b', 'a']);
+  });
+
   it('pruneTabs drops only sessions the backend no longer lists', () => {
     const { openTab, pruneTabs } = useWorkbenchTabsStore.getState();
     openTab('a');

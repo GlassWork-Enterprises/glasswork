@@ -19,6 +19,8 @@ interface WorkbenchTabsState {
   /** Native windows are temporary. Persist the full order for next launch. */
   detached: ReadonlySet<string>;
   setDetached: (id: string, detached: boolean) => void;
+  /** Drop the reserved tab and the window together, without briefly docking it. */
+  closeDetachedTab: (id: string) => void;
   /**
    * Group chips the user has collapsed, keyed by group id (a projectId, or
    * 'scratch'). Grouping itself is DERIVED from session.projectId at render
@@ -68,6 +70,11 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>()(
         if (detached) next.add(id);
         else next.delete(id);
         return { detached: next };
+      }),
+      closeDetachedTab: (id) => set((state) => {
+        const detached = new Set(state.detached);
+        if (!detached.delete(id)) return state;
+        return { detached, tabIds: state.tabIds.filter((tab) => tab !== id) };
       }),
       collapsedGroups: {},
       openTab: (sessionId) =>

@@ -27,8 +27,8 @@ fn quit_during_run_message(active: usize) -> String {
     }
 }
 
-/// With a detached editor still open, the main window can hide until a tab
-/// returns. Otherwise a close can quit GlassWork and end every live run:
+/// With detached editors open, main can hide until a tab returns or the
+/// last editor closes. Otherwise a close can quit GlassWork and end every live run:
 /// the next launch sweeps each one to `failed/app_quit`. Ask once first, or
 /// on macOS 14.6 and later hide the window and go on (`keep_working.rs`).
 ///
@@ -164,6 +164,8 @@ pub fn setup(
     // reports a resource directory, the exe-relative and environment
     // locations either way.
     crate::document_extract::configure_pdfium(app.path().resource_dir().ok());
+
+    app.manage(commands::workbench_window::PendingReturns::default());
 
     // Initialize PTY manager
     app.manage(pty::PtyManager::default());

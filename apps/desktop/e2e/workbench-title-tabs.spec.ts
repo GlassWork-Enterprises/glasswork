@@ -357,7 +357,7 @@ test.describe('Workbench title-bar tabs', () => {
     await expect(tabs(page).first()).toContainText('Beta Model.xlsx');
   });
 
-  test('dragging away moves one tab to its own window and closing restores its place', async ({ page }) => {
+  test('dragging away moves one tab to its own window and Return to Workbench restores its place', async ({ page }) => {
     await openWorkbench(page);
     await mockTauriCommand(page, 'workbench_open_window', () => null);
     await page.locator('header').getByRole('button', { name: /^Workbench$/ }).click();
@@ -393,10 +393,42 @@ test.describe('Workbench title-bar tabs', () => {
     await expect(page.locator('main [data-spreadsheet-cell="A1"]')).toBeVisible();
     await expect(beta).toHaveAttribute('aria-pressed', 'true');
 
-    await emitWindowEvent(page, 'workbench:window-closed', 'tabs-e2e-alpha');
+    await emitWindowEvent(page, 'workbench:window-closed', {
+      sessionId: 'tabs-e2e-alpha', returnToWorkbench: true,
+    });
     await expect(tabs(page)).toHaveCount(2);
     await expect(tabs(page).first()).toContainText('Alpha Model.xlsx');
     await expect(alpha).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('closing a detached document leaves Workroom and the selected tab alone until reopened from Home', async ({ page }) => {
+    await openWorkbench(page);
+    await mockTauriCommand(page, 'workbench_open_window', () => null);
+    await page.locator('header').getByRole('button', { name: /^Workbench$/ }).click();
+    await openSessionFromHome(page, 'Alpha Model.xlsx');
+    await page.getByRole('button', { name: 'New Workbench tab' }).click();
+    await openSessionFromHome(page, 'Beta Model.xlsx');
+    await page.getByRole('button', { name: 'Move Beta Model.xlsx to new window' }).click();
+    await expect(tabs(page)).toHaveCount(1);
+    const workroom = page.locator('header').getByRole('button', { name: /^Workroom$/ });
+    await workroom.click();
+    await emitWindowEvent(page, 'workbench:view', { id: 'tabs-e2e-beta', draft: 'Check revenue' });
+    await emitWindowEvent(page, 'workbench:window-closed', {
+      sessionId: 'tabs-e2e-beta', returnToWorkbench: false,
+    });
+    await expect.poll(() => page.evaluate(() =>
+      JSON.parse(localStorage.getItem('glasswork.workbenchTabs')!).state.tabIds
+    )).toEqual(['tabs-e2e-alpha']);
+    await expect(workroom).toHaveAttribute('aria-pressed', 'true');
+    await expect(tabs(page)).toHaveCount(1);
+    await expect(tabs(page).first()).toHaveText('Alpha Model.xlsx');
+    await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
+    expect((await getTauriCalls(page)).some((c) => ['workbench_delete_session', 'agent_stop'].includes(c.cmd))).toBe(false);
+
+    await page.getByRole('button', { name: 'New Workbench tab' }).click();
+    await openSessionFromHome(page, 'Beta Model.xlsx');
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(page.getByTestId('workmate-composer').locator('textarea')).toHaveValue('Check revenue');
   });
 
   test('a direct upward drag can finish outside the app window', async ({ page }) => {
@@ -443,19 +475,33 @@ test.describe('Workbench title-bar tabs', () => {
         seededSpreadsheetCellValue(2, 2)
       );
       await expect(page.getByTestId('spreadsheet-selection-label')).toHaveText('B2');
+      await page.locator('main [data-spreadsheet-cell="B2"]').dblclick();
+      await page.locator('main input[data-spreadsheet-cell="B2"]').fill('777');
+      await page.keyboard.press('Enter');
+      await expect(page.locator('header').getByRole('img', { name: 'Unsaved changes' })).toBeVisible();
       await page.locator('main [data-spreadsheet-cell="D4"]').click();
       await expect(page.getByTestId('spreadsheet-selection-label')).toHaveText('D4');
       const composer = page.getByTestId('workmate-composer').locator('textarea');
       await expect(composer).toHaveValue('Check revenue');
       await composer.fill('Check revenue and margins');
+      const question = page.getByTestId('unsaved-close-dialog');
       if (action === 'native close') {
         await emitWindowEvent(page, 'tauri://close-requested', null);
+        await expect(question).toContainText('Alpha Model.xlsx');
+        await question.getByRole('button', { name: 'Cancel' }).click();
+        await expect(question).toHaveCount(0);
+        await expect(composer).toHaveValue('Check revenue and margins');
+        expect((await getTauriCalls(page)).some((c) => c.cmd === 'workbench_close_window')).toBe(false);
+        await emitWindowEvent(page, 'tauri://close-requested', null);
+        await question.getByRole('button', { name: 'Don’t save' }).click();
       } else {
         await page.getByRole('button', { name: action }).click();
       }
-      await expect.poll(async () => (await getTauriCalls(page)).filter(
-        (call) => call.cmd === 'workbench_close_window'
-      ).length).toBe(1);
+      await expect.poll(async () => (await getTauriCalls(page))
+        .filter((call) => call.cmd === 'workbench_close_window')
+        .map((call) => call.args)
+      ).toEqual([{ request: { returnToWorkbench: action === 'Return to Workbench' } }]);
+      await expect(question).toHaveCount(0);
       const calls = await getTauriCalls(page);
       const view = calls.find((call) => call.args.event === 'workbench:view' && call.cmd === 'plugin:event|emit_to');
       expect(view?.args).toMatchObject({
@@ -466,7 +512,7 @@ test.describe('Workbench title-bar tabs', () => {
           view: { selection: { sessionId: 'tabs-e2e-alpha', sheetName: 'Sheet1', cellRef: 'D4' } },
         },
       });
-      expect(calls.some((call) => call.cmd === 'plugin:window|destroy')).toBe(false);
+      expect(calls.some((call) => ['plugin:window|destroy', 'artifact_mode_export'].includes(call.cmd))).toBe(false);
       expect(await page.evaluate(() => [
         localStorage.getItem('glasswork.navigation'), localStorage.getItem('glasswork.workbenchTabs'),
       ])).toEqual([null, null]);

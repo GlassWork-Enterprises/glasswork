@@ -2,7 +2,9 @@
 //! can open one. Only the editor itself can finish closing after its edits
 //! have settled. Neither command accepts a window label or a webview URL.
 
-use serde::Deserialize;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use tauri::{utils::config::WindowConfig, AppHandle, Emitter, Manager, WebviewWindowBuilder};
 
 const PREFIX: &str = "workbench-";
@@ -12,6 +14,39 @@ const CLOSED: &str = "workbench:window-closed";
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkbenchDetachRequest {
     session_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkbenchCloseRequest {
+    return_to_workbench: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EditorClosed<'a> {
+    session_id: &'a str,
+    return_to_workbench: bool,
+}
+
+// destroy() queues an OS event. Remember only explicit returns until that
+// event arrives, so a window closed before its page loads defaults to close.
+#[derive(Default)]
+pub struct PendingReturns(Mutex<HashSet<String>>);
+
+impl PendingReturns {
+    fn finish<'a>(&self, session_id: &'a str) -> EditorClosed<'a> {
+        EditorClosed {
+            session_id,
+            return_to_workbench: self.0.lock().remove(session_id),
+        }
+    }
+}
+
+impl EditorClosed<'_> {
+    fn show_main(&self, main_hidden: bool, other_editors: bool) -> bool {
+        self.return_to_workbench || (main_hidden && !other_editors)
+    }
 }
 
 pub(super) fn editor_session(label: &str) -> Option<&str> {
@@ -83,16 +118,23 @@ pub async fn workbench_open_window(
 }
 
 #[tauri::command]
-pub async fn workbench_close_window(window: tauri::Window) -> Result<(), String> {
-    if editor_session(window.label()).is_none() {
-        return Err("Only a detached Workbench editor can return its tab.".into());
+pub async fn workbench_close_window(
+    window: tauri::Window,
+    request: WorkbenchCloseRequest,
+    returns: tauri::State<'_, PendingReturns>,
+) -> Result<(), String> {
+    let id = editor_session(window.label())
+        .ok_or("Only a detached Workbench editor can close itself.")?;
+    if request.return_to_workbench {
+        returns.0.lock().insert(id.to_owned());
     }
-    window
-        .destroy()
-        .map_err(|error| format!("Could not close Workbench window: {error}"))
+    window.destroy().map_err(|error| {
+        returns.0.lock().remove(id);
+        format!("Could not close Workbench window: {error}")
+    })
 }
 
-/// Restore the tab only on actual destruction. Close requests can be vetoed
+/// Notify the tab strip only on actual destruction. Close requests can be vetoed
 /// by an editor with pending changes. On app shutdown the main window can
 /// disappear first, leaving no owner for the other editors.
 pub fn on_destroyed(window: &tauri::Window) {
@@ -106,14 +148,17 @@ pub fn on_destroyed(window: &tauri::Window) {
             }
         }
     } else if let Some(id) = editor_session(window.label()) {
+        let closed = app.state::<PendingReturns>().finish(id);
         let Some(main) = app.get_webview_window("main") else {
             return;
         };
-        if let Err(error) = show_window(&main) {
-            tracing::warn!("Could not focus the returned tab: {error}");
+        if closed.show_main(crate::keep_working::main_hidden(app), has_editor(app)) {
+            if let Err(error) = show_window(&main) {
+                tracing::warn!("Could not show the main window: {error}");
+            }
         }
-        if let Err(error) = app.emit_to("main", CLOSED, id) {
-            tracing::warn!("Could not return Workbench tab: {error}");
+        if let Err(error) = app.emit_to("main", CLOSED, closed) {
+            tracing::warn!("Could not notify Workbench of window close: {error}");
         }
     }
 }
@@ -192,6 +237,37 @@ fn fit_axis(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_explicit_return_restores_a_tab_and_only_once() {
+        let request: WorkbenchCloseRequest =
+            serde_json::from_str(r#"{"returnToWorkbench":true}"#).unwrap();
+        assert!(request.return_to_workbench);
+        assert!(serde_json::from_str::<WorkbenchCloseRequest>(
+            r#"{"sessionId":"other","returnToWorkbench":true}"#
+        )
+        .is_err());
+
+        let pending = PendingReturns::default();
+        pending.0.lock().insert("deck".to_string());
+        let close = pending.finish("sheet");
+        assert_eq!(
+            serde_json::to_value(&close).unwrap(),
+            serde_json::json!({"sessionId": "sheet", "returnToWorkbench": false})
+        );
+        assert!(!close.show_main(false, false));
+        assert!(!close.show_main(true, true));
+        assert!(close.show_main(true, false));
+
+        let returned = pending.finish("deck");
+        assert_eq!(
+            serde_json::to_value(&returned).unwrap(),
+            serde_json::json!({"sessionId": "deck", "returnToWorkbench": true})
+        );
+        assert!(returned.show_main(false, true));
+        assert!(returned.show_main(true, true));
+        assert!(!pending.finish("deck").return_to_workbench);
+    }
 
     #[test]
     fn only_main_can_move_tabs_and_session_ids_cannot_change_the_window_target() {

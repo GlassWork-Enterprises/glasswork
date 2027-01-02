@@ -320,7 +320,7 @@ export function PdfReaderWorkspace({
   const hasPendingDraft = Boolean(noteComposer || textComposer || commentDraft || Object.keys(formValues).length);
   useBeforeWindowMove(() => {
     if (hasPendingDraft || applyingEdits) {
-      throw new Error('Apply or cancel the pending PDF edits before moving the tab.');
+      throw new Error('Apply or cancel the pending PDF edits first.');
     }
   });
   const pendingDraftRef = useRef(hasPendingDraft);

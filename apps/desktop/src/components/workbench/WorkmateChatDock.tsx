@@ -149,7 +149,7 @@ export function WorkmateChatDock({
   // next message, not to whatever the Workroom composer is holding.
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   useBeforeWindowMove(() => {
-    if (attachments.length) throw new Error('Send or remove the attached images before moving the tab.');
+    if (attachments.length) throw new Error('Send or remove the attached images first.');
   });
   const attachmentInput = useImageAttachmentInput(
     useCallback((attachment: Attachment) => setAttachments((current) => [...current, attachment]), [])

@@ -1,6 +1,7 @@
 import { emitTo } from '@tauri-apps/api/event';
 import { getAllWindows, getCurrentWindow, Window } from '@tauri-apps/api/window';
 import { documentViews, prepareWindowMove, type WorkbenchView } from '@/components/workbench/windowMove';
+import { confirmWorkbookClose } from '@/components/workbench/workbookSave';
 import { detachedSessionId, WORKBENCH_WINDOW_PREFIX } from '@/lib/platform';
 import { api } from '@/lib/tauri';
 import { showError } from '@/lib/toast';
@@ -33,13 +34,14 @@ function restore({ id, draft, view }: WindowView) {
   const surface = useSurfaceSessionStore.getState();
   surface.setComposerDraft(`workmate:${id}`, draft);
   if (view) documentViews.set(id, view);
-  if (view?.selection) surface.setPendingSpreadsheetCitationTarget(view.selection);
 }
 
 function activate(session: WorkbenchSession, reveal: boolean) {
   const surface = useSurfaceSessionStore.getState();
   const navigation = useNavigationStore.getState();
   surface.hydrateWorkbenchSessions([session]);
+  const selection = documentViews.get(session.id)?.selection;
+  if (reveal && selection) surface.setPendingSpreadsheetCitationTarget(selection);
   surface.setActiveWorkbenchMode(session.kind);
   surface.setActiveWorkbenchSession(navigation.activeProjectId.workroom, session.kind, session.id);
   if (reveal) navigation.setActiveTab('workbench');
@@ -85,10 +87,16 @@ export async function detachWorkbenchTab(id: string) {
   }
 }
 
-async function returnTab(id: string) {
+interface WindowClosed {
+  sessionId: string;
+  returnToWorkbench: boolean;
+}
+
+async function onWindowClosed({ sessionId: id, returnToWorkbench }: WindowClosed) {
   opening.delete(id);
   const tabs = useWorkbenchTabsStore.getState();
   if (!tabs.detached.has(id)) return;
+  if (!returnToWorkbench) tabs.closeDetachedTab(id);
   let session = useSurfaceSessionStore.getState().workbenchSessions[id];
   try {
     // Re-read after the editor actually closed, including Save As and
@@ -96,11 +104,12 @@ async function returnTab(id: string) {
     const latest = (await listWorkbenchSessions({})).find((item) => item.id === id);
     if (latest) session = latest;
   } catch (error) {
-    showError(error, 'Could not refresh the returned tab', { force: true });
+    showError(error, 'Could not refresh the Workbench session', { force: true });
   }
-  tabs.setDetached(id, false);
+  if (returnToWorkbench) tabs.setDetached(id, false);
   if (session) {
-    activate(session, true);
+    if (returnToWorkbench) activate(session, true);
+    else useSurfaceSessionStore.getState().hydrateWorkbenchSessions([session]);
     void resumeWorkbenchRun(workbenchRuntimeIdFor(session)).catch(console.warn);
   }
 }
@@ -172,8 +181,8 @@ export function initWorkbenchWindows() {
   const stopNavigation = initEditorNavigation();
   let stopped = false;
   const listeners = [
-    main.listen<string>('workbench:window-closed', ({ payload }) => {
-      if (!stopped) void returnTab(payload);
+    main.listen<WindowClosed>('workbench:window-closed', ({ payload }) => {
+      if (!stopped) void onWindowClosed(payload);
     }),
     main.listen<string>('workbench:request-view', ({ payload: id }) => {
       if (stopped) return;
@@ -236,18 +245,23 @@ export async function loadDetachedSession(id: string) {
 }
 
 let closing = false;
-export async function returnToWorkbench(id: string) {
+export async function closeWorkbenchWindow(id: string, action: 'close' | 'return') {
   if (closing) return;
   closing = true;
+  const returnToWorkbench = action === 'return';
   try {
-    await prepareWindowMove(id);
+    await prepareWindowMove(id, returnToWorkbench ? 'move' : 'close');
+    if (!returnToWorkbench && !(await confirmWorkbookClose(id))) {
+      closing = false;
+      return;
+    }
     // A close during startup must leave the original view and draft intact.
     if (useSurfaceSessionStore.getState().workbenchSessions[id]) {
       await emitTo('main', 'workbench:view', snapshot(id));
     }
-    await api.workbenchCloseWindow();
+    await api.workbenchCloseWindow({ returnToWorkbench });
   } catch (error) {
     closing = false;
-    showError(error, 'Could not return tab to Workbench', { force: true });
+    showError(error, returnToWorkbench ? 'Could not return tab to Workbench' : 'Could not close the window', { force: true });
   }
 }

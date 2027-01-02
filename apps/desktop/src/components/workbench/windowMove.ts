@@ -10,7 +10,7 @@ export interface WorkbenchView extends DocxViewState {
 }
 export const documentViews = new Map<string, WorkbenchView>();
 
-type BeforeMove = () => void | Promise<void>;
+type BeforeMove = (action: 'move' | 'close') => void | Promise<void>;
 const guards = new Map<BeforeMove, string>();
 
 export function useBeforeWindowMove(guard: BeforeMove, id?: string) {
@@ -23,8 +23,8 @@ export function useBeforeWindowMove(guard: BeforeMove, id?: string) {
   }, [guard, sessionId]);
 }
 
-export async function prepareWindowMove(sessionId: string) {
+export async function prepareWindowMove(sessionId: string, action: 'move' | 'close' = 'move') {
   for (const [guard, id] of [...guards]) {
-    if (id === sessionId) await guard();
+    if (id === sessionId) await guard(action);
   }
 }

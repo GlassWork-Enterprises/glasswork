@@ -359,6 +359,12 @@ fn hide_now(app: &AppHandle, window: &WebviewWindow) {
     }
 }
 
+/// Closing a detached editor should bring back an explicitly hidden main
+/// window, without disturbing a minimized window or another app.
+pub fn main_hidden(app: &AppHandle) -> bool {
+    state(app).is_some_and(|keep| keep.window_hidden())
+}
+
 /// A detached editor can show main directly on every platform, including
 /// those where the macOS Dock watcher never runs. Resume approval clocks.
 pub fn main_shown(app: &AppHandle) {
