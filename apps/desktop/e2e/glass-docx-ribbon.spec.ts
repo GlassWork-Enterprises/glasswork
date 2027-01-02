@@ -900,6 +900,9 @@ test('Header & Footer: a page number put in from page 3 reaches every page, its 
   bridge = await startDocxCoreBridge('running-header.docx');
   const reader = await openReader(page);
   const root = reader.getByTestId('glass-docx-render-root');
+  // The final footer cannot scroll past the floating conversation.
+  await page.getByRole('button', { name: 'Minimize conversation' }).click();
+  await expect(page.getByTestId('workmate-chat-dock')).toBeHidden();
   await doubleClickMargin(page, 2, 'bottom');
   await expect.poll(() => caretPart(page)).toBe('word/footer1.xml');
   expect(await caretPage(page)).toBe('3');

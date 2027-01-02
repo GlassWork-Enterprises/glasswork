@@ -1,3 +1,35 @@
+import type { SlideRender, SlidesDescriptor } from '@/lib/ipc/glassSlides';
+import { glassSlidesService } from '@/lib/services/glassSlidesService';
+
+/** A slide rendered and decoded: what the stage shows, kept in `SlideImages`. */
+export interface SlideImage { render: SlideRender; url: string; decoded: HTMLImageElement }
+
+// A Blob URL, not a percent-encoded data URL: encoding and decoding the
+// embedded faces doubled the webview's cost of showing a slide.
+export async function loadSlideImage(path: string, descriptor: SlidesDescriptor, slideIndex: number): Promise<SlideImage> {
+  const render = await glassSlidesService.render(path, descriptor, slideIndex);
+  const url = URL.createObjectURL(new Blob([render.svg], { type: 'image/svg+xml' }));
+  const decoded = new Image();
+  decoded.src = url;
+  const image = { render, url, decoded };
+  // Decode before publishing: WebKit can otherwise paint the SVG's shapes
+  // before its embedded font/image resources and leave text blank. The
+  // decoded element is kept with the URL, so showing the slide again finds
+  // it decoded.
+  try {
+    await decoded.decode();
+  } catch (cause) {
+    releaseSlideImage(image);
+    throw new Error(`The slide preview could not be displayed: ${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+  return image;
+}
+
+export function releaseSlideImage({ url, decoded }: SlideImage) {
+  decoded.removeAttribute('src');
+  URL.revokeObjectURL(url);
+}
+
 /** Slide images one revision keeps: the slide shown, the next one, and the few before it. */
 export const SLIDE_IMAGES_KEPT = 5;
 

@@ -261,11 +261,9 @@ function orderedListStart(blocks: readonly MarkdownBlock[], blockIndex: number):
 }
 
 // Extensions that let a bare `dir/file.ext` code span chip as a file path
-// (prefixed paths — 'outputs/', './', '~/', '/' — chip regardless). The
-// text formats open in the in-app preview; the binary/office tail
-// (xlsx/xlsm/xls/docx/pptx/pdf) routes to the OS opener via lib/fileOpen's
-// OS_OPEN_EXTENSIONS — keep that set covered here, or a bare
-// 'outputs/model.xlsx'-style mention never renders a chip at all.
+// (prefixed paths — 'outputs/', './', '~/', '/' — chip regardless).
+// Keep the OS opener extensions covered here (office_file_open_routes_agree).
+// Workbench also recognizes its additional formats and images below.
 const FILE_PATH_EXTENSION_PATTERN =
   /\.(md|markdown|txt|json|jsonl|yaml|yml|toml|csv|tsv|ts|tsx|js|jsx|mjs|cjs|rs|py|rb|go|java|html|css|scss|sh|xml|sql|log|ini|cfg|conf|env|xlsx|xlsm|xls|docx|pptx|pdf)$/i;
 
@@ -274,7 +272,7 @@ function localFileTarget(value: string): string {
   return value.trim().replace(/(?:#L[1-9]\d*(?:-L?[1-9]\d*)?|:[1-9]\d*(?::[1-9]\d*)?)$/, '');
 }
 
-export function looksLikeFilePath(value: string): boolean {
+export function looksLikeFilePath(value: string, allowBareLink = false): boolean {
   const trimmed = localFileTarget(value);
   if (!trimmed || /[\r\n\t]/.test(trimmed)) return false;
   // Local callbacks are not a URL opener (including javascript/data/file).
@@ -286,14 +284,15 @@ export function looksLikeFilePath(value: string): boolean {
   // Explicit local paths may contain spaces (especially Windows user folders).
   // Only a known file extension makes whitespace-bearing text a file target;
   // commands and arbitrary prose remain code, never an open-file action.
+  const recognized = FILE_PATH_EXTENSION_PATTERN.test(trimmed) || Boolean(workbenchModeForPath(trimmed));
   const explicitLocalPath = /^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\|\/|\.\/|~\/)/.test(trimmed);
-  if (/\s/.test(trimmed)) return explicitLocalPath && FILE_PATH_EXTENSION_PATTERN.test(trimmed);
+  if (/\s/.test(trimmed)) return explicitLocalPath && recognized;
   if (/^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\)/.test(trimmed)) {
-    return FILE_PATH_EXTENSION_PATTERN.test(trimmed);
+    return recognized;
   }
   if (trimmed === 'AGENTS.md') return true; // project-root guide; the file opener resolves it locally
   if (/^(outputs\/|\.\/|~\/|\/)/.test(trimmed)) return true;
-  return trimmed.includes('/') && FILE_PATH_EXTENSION_PATTERN.test(trimmed);
+  return (allowBareLink || trimmed.includes('/')) && recognized;
 }
 
 /** Workbench handoff chip next to a supported file chip. Local pending
@@ -419,8 +418,7 @@ export function renderInlineMarkdown(
             {filename}
           </button>
         );
-        // Spreadsheet files hand off to the Workbench grid; the text
-        // preview above stays the chip's primary action. '~/…' paths are
+        // A surface may offer a separate spreadsheet handoff. '~/…' paths are
         // excluded: neither the handoff's working-directory join nor the
         // import command expands '~', so the chip could only fail.
         if (
@@ -453,7 +451,7 @@ export function renderInlineMarkdown(
       const host = httpsHost(target);
       if (host) {
         nodes.push(<WebLink key={key} label={label} target={target} host={host} />);
-      } else if (onOpenFile && looksLikeFilePath(path)) {
+      } else if (onOpenFile && looksLikeFilePath(path, true)) {
         nodes.push(
           <button key={key} type="button"
             className="text-primary underline decoration-dotted underline-offset-2 [overflow-wrap:anywhere] hover:bg-primary/10"

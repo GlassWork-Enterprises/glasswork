@@ -9,7 +9,7 @@ import {
   isWorkbenchImageFormat,
   type WorkbenchSession,
 } from '@/lib/workbench';
-import { cn } from '@/lib/utils';
+import { ArtifactChat } from '@/components/chat/ArtifactChat';
 import { fileBasename, openFile } from '@/lib/fileOpen';
 import { guideToUsableModel } from '@/lib/modelReadiness';
 import { showError } from '@/lib/toast';
@@ -61,14 +61,14 @@ function workmateChatThreadKey(threadId: string): string {
  * owns completion and exports even while this dock is unmounted.
  */
 export function WorkmateChatDock({
-  fill,
+  onMinimize,
   session,
   focusRequest,
   onOpenAnchor,
   onOpenCitation,
   anchorLiveValue,
 }: {
-  fill?: boolean;
+  onMinimize: () => void;
   session: WorkbenchSession;
   focusRequest: number;
   onOpenAnchor: (anchor: ResolvedAnchor) => void;
@@ -254,9 +254,8 @@ export function WorkmateChatDock({
 
   // A saved-file chip's Workbench action. A version the agent saved beside
   // this document (`_vNN`) opens here: the session moves to it and keeps
-  // the current file in Versions. Any other file opens in its own session,
-  // as the Workroom's openFileInWorkbench does. Spreadsheet sessions are
-  // excluded: the run promotes their exports itself.
+  // the current file in Versions. Other files open in their own sessions.
+  // Spreadsheet runs promote their exports themselves.
   const opensHere = useCallback(
     (path: string) => session.kind !== 'spreadsheet' && isVersionSibling(session.sourcePath, path),
     [session.kind, session.sourcePath]
@@ -333,19 +332,18 @@ export function WorkmateChatDock({
   }
 
   return (
-    <div
-      className={cn(
-        'flex shrink-0 flex-col bg-transparent p-3',
-        fill ? 'h-full justify-end' : running ? 'max-h-[40vh]' : 'max-h-[28vh]'
+    <ArtifactChat
+      key={session.id}
+      testId="workmate-chat"
+      onMinimize={onMinimize}
+      heading={(
+        <WorkbenchThreadPicker
+          session={session}
+          running={running}
+          onAdopt={(next) => void adoptThread(next)}
+        />
       )}
-      data-testid="workmate-chat-dock"
-    >
-      <AgentApprovalPrompt
-        sessionId={liveRuntimeId ?? agentSessionId}
-        className="mx-auto mb-2 max-w-4xl"
-        testId="workmate-approval-prompt"
-      />
-      {chatTurns.length > 0 && (
+      history={chatTurns.length > 0 ? (
         <ConversationTranscript
           sessionKey={`workmate:${threadId}`}
           items={chatTurns.map((turn) => ({
@@ -383,25 +381,27 @@ export function WorkmateChatDock({
           density="compact"
           testId="workmate-chat-transcript"
         />
-      )}
-      {/* Collapsing lives on the host's floating orb, which holds the
-          bottom-right corner in both states — a second, smaller copy of the
-          same control beside the composer moved the target on every toggle. */}
-      {/* max-w-4xl matches the transcript above: the row used to run 3rem
-          wider because the collapse button ate that much before the field. */}
-      <ThreadComposerControls
-        composer={composer}
-        running={running}
-        draft={command}
-        className="mx-auto mb-2 w-full max-w-4xl shrink-0"
-        testIdPrefix="workmate"
-      />
-      <AttachmentTray
-        attachments={attachments}
-        onRemove={(id) => setAttachments((current) => current.filter((entry) => entry.id !== id))}
-        className="mx-auto mb-2 w-full max-w-4xl shrink-0"
-      />
-      <ConversationComposer
+      ) : null}
+    >
+      <div className="px-3 pb-3">
+        <AgentApprovalPrompt
+          sessionId={liveRuntimeId ?? agentSessionId}
+          className="mx-auto mb-2 max-w-4xl"
+          testId="workmate-approval-prompt"
+        />
+        <ThreadComposerControls
+          composer={composer}
+          running={running}
+          draft={command}
+          className="mx-auto mb-2 w-full max-w-4xl shrink-0"
+          testIdPrefix="workmate"
+        />
+        <AttachmentTray
+          attachments={attachments}
+          onRemove={(id) => setAttachments((current) => current.filter((entry) => entry.id !== id))}
+          className="mx-auto mb-2 w-full max-w-4xl shrink-0"
+        />
+        <ConversationComposer
           voice={voiceComposer}
           textareaRef={commandTextareaRef}
           focusMemoryKey={composerDraftKey}
@@ -423,13 +423,6 @@ export function WorkmateChatDock({
           testId="workmate-composer"
           toolbar={(
             <>
-              {/* Same order as the Workroom: conversation (its "mode"),
-                  model, then the "+" tools menu. */}
-              <WorkbenchThreadPicker
-                session={session}
-                running={running}
-                onAdopt={(next) => void adoptThread(next)}
-              />
               <ModelPicker
                 providerType={settings?.defaultProvider?.providerType ?? DEFAULT_PROVIDER.providerType}
                 model={settings?.defaultProvider?.model ?? DEFAULT_PROVIDER.model}
@@ -468,7 +461,8 @@ export function WorkmateChatDock({
           )}
           sendLabel={running ? 'Steer Workbench run' : 'Send to Workbench'}
           stopLabel="Stop Workbench run"
-      />
-    </div>
+        />
+      </div>
+    </ArtifactChat>
   );
 }

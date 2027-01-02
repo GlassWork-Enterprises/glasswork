@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -11,6 +11,10 @@ export interface ThreePanelShellProps {
   bottom?: ReactNode;
   rightLabel?: string;
   rightOpen?: boolean;
+  rightFullscreen: boolean;
+  onToggleFullscreen: () => void;
+  fullscreenLabel?: string;
+  opening?: boolean;
 }
 
 export function ThreePanelShell({
@@ -20,19 +24,16 @@ export function ThreePanelShell({
   bottom,
   rightLabel = 'Output',
   rightOpen = Boolean(right),
+  rightFullscreen,
+  onToggleFullscreen,
+  fullscreenLabel,
+  opening,
 }: ThreePanelShellProps) {
-  const [rightFullscreen, setRightFullscreen] = useState(false);
   const showRight = Boolean(right) && rightOpen;
   const rightToggleLabel = `${rightLabel.toLowerCase()} sidebar`;
   const rightFullscreenLabel = rightFullscreen
     ? `Exit full screen ${rightToggleLabel}`
-    : `Enter full screen ${rightToggleLabel}`;
-
-  useEffect(() => {
-    if (!showRight) {
-      setRightFullscreen(false);
-    }
-  }, [showRight]);
+    : fullscreenLabel ?? `Enter full screen ${rightToggleLabel}`;
 
   return (
     <div className="relative flex h-full min-w-0 overflow-hidden">
@@ -41,7 +42,7 @@ export function ThreePanelShell({
         <section
           className={cn(
             'flex min-w-0 flex-1 flex-col overflow-hidden bg-background-secondary',
-            rightFullscreen && 'hidden'
+            rightFullscreen && 'pointer-events-none absolute inset-x-0 bottom-0 top-20 z-20 bg-transparent'
           )}
         >
           <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -49,7 +50,7 @@ export function ThreePanelShell({
               {center}
             </div>
           </div>
-          {bottom}
+          <div className={rightFullscreen ? 'hidden' : 'contents'}>{bottom}</div>
         </section>
         {showRight ? (
           <aside
@@ -69,7 +70,8 @@ export function ThreePanelShell({
                 variant="ghost"
                 size="icon"
                 className="h-8 w-8"
-                onClick={() => setRightFullscreen((fullscreen) => !fullscreen)}
+                onClick={onToggleFullscreen}
+                disabled={opening}
                 title={rightFullscreenLabel}
                 aria-label={rightFullscreenLabel}
               >

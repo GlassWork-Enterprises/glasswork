@@ -972,8 +972,8 @@ test('fit page follows the asynchronously mounted viewport and available height'
   await expectPageFits();
   const initial = await bounds();
   await page.getByRole('button', { name: 'Collapse Workmate', exact: true }).click();
-  await expect.poll(async () => (await bounds()).outer.height).toBeGreaterThan(initial.outer.height);
-  await expect.poll(async () => (await bounds()).inner.height).toBeGreaterThan(initial.inner.height);
+  await expect(page.getByTestId('workmate-chat-popup')).toBeHidden();
+  expect(await bounds()).toEqual(initial);
   await expectPageFits();
   await page.setViewportSize({ width: 800, height: 600 });
   await expectPageFits();

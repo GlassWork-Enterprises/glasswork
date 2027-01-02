@@ -1,48 +1,21 @@
 import { X } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
-import { getOutputTabRenderer, hasOutputTabRenderer } from './outputTabRegistry';
-import { useOutputTabsStore, type OutputTab, type OutputTabKind } from '@/stores/outputTabsStore';
+import { getOutputTabRenderer } from './outputTabRegistry';
+import { useOutputTabsStore, type OutputTab } from '@/stores/outputTabsStore';
 
 interface OutputPanelProps {
   projectKey: string;
-  emptyState?: ReactNode;
-  includeKinds?: readonly OutputTabKind[];
-  excludeKinds?: readonly OutputTabKind[];
-  /** Override for the chip-row x. When set, dismissal is the caller's call
-   *  (e.g. the inline plan panel hides itself instead of destroying the tab
-   *  and its review feedback). Default: closeTab on the store. */
-  onCloseTab?: (tab: OutputTab) => void;
+  tabs: OutputTab[];
+  activeTab: OutputTab | null;
 }
 
-export function OutputPanel({
-  projectKey,
-  emptyState,
-  includeKinds,
-  excludeKinds,
-  onCloseTab,
-}: OutputPanelProps) {
-  const allTabs = useOutputTabsStore((state) => state.tabsByProject[projectKey] ?? []);
-  const tabs = allTabs.filter((tab) => {
-    if (tab.kind === 'visual_plan') return false;
-    if (!hasOutputTabRenderer(tab.kind)) return false;
-    if (includeKinds && !includeKinds.includes(tab.kind)) return false;
-    if (excludeKinds?.includes(tab.kind)) return false;
-    return true;
-  });
-  const activeTabId = useOutputTabsStore((state) => state.activeTabByProject[projectKey] ?? null);
+export function OutputPanel({ projectKey, tabs, activeTab }: OutputPanelProps) {
   const setActiveTab = useOutputTabsStore((state) => state.setActiveTab);
   const closeTab = useOutputTabsStore((state) => state.closeTab);
-  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0] ?? null;
-  const handleCloseTab = (tab: OutputTab) => {
-    if (onCloseTab) onCloseTab(tab);
-    else closeTab(projectKey, tab.id);
-  };
-
   if (!activeTab) {
     return (
       <div className="flex h-full items-center justify-center p-4 text-center text-sm leading-6 text-muted-foreground">
-        {emptyState ?? 'Outputs from Work mode and Grounded Research will appear here.'}
+        Outputs from Work mode and Grounded Research will appear here.
       </div>
     );
   }
@@ -77,13 +50,13 @@ export function OutputPanel({
                 aria-label={`Close ${tab.title}`}
                 onClick={(event) => {
                   event.stopPropagation();
-                  handleCloseTab(tab);
+                  closeTab(projectKey, tab.id);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
                     event.stopPropagation();
-                    handleCloseTab(tab);
+                    closeTab(projectKey, tab.id);
                   }
                 }}
               >
@@ -93,14 +66,10 @@ export function OutputPanel({
           );
         })}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto p-3">
+      <div className={cn('min-h-0 flex-1', activeTab.kind === 'file' ? 'flex flex-col overflow-hidden' : 'overflow-auto p-3')}>
         {renderer.render(activeTab, {
           projectKey,
-          closeTab: (tabId) => {
-            const target = tabs.find((tab) => tab.id === tabId);
-            if (target) handleCloseTab(target);
-            else closeTab(projectKey, tabId);
-          },
+          closeTab: (tabId) => closeTab(projectKey, tabId),
         })}
       </div>
     </div>

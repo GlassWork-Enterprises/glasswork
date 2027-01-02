@@ -221,6 +221,10 @@ describe('looksLikeFilePath', () => {
     expect(looksLikeFilePath('reports/memo.docx')).toBe(true);
     expect(looksLikeFilePath('decks/pitch.pptx')).toBe(true);
     expect(looksLikeFilePath('papers/analysis.pdf')).toBe(true);
+    for (const extension of ['docm', 'pptx', 'pptm', 'potx', 'ods', 'tsv']) {
+      expect(looksLikeFilePath('reports/report.' + extension)).toBe(true);
+    }
+    expect(looksLikeFilePath('https://example.com/report.pdf')).toBe(false);
   });
 
   it('rejects code snippets and plain identifiers', () => {
@@ -244,6 +248,8 @@ describe('artifact path links', () => {
   });
 
   it.each([
+    ['Quarterly report', 'report.html'],
+    ['Quarterly slides', 'deck.pptm'],
     ['evidence record', 'packages/glassslides/docs/evidence/2026-09-28-glassslides-costs.md'],
     ['GlassSheet master plan', 'plans/2026-08-glasssheet-master-plan.md'],
   ])('opens the labeled local link %s through the existing callback', (label, path) => {

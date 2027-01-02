@@ -25,7 +25,7 @@ export interface OutputFilePreviewProps {
 /**
  * A run's PDF, Word or spreadsheet output, shown as a small picture of its
  * first page or first cells. Same frame as an output image so a row of
- * outputs lines up; a click opens the file rather than a viewer.
+ * outputs lines up. Its click action matches the file chip.
  */
 export function OutputFilePreview({
   kind,

@@ -39,13 +39,16 @@ import {
 import { restoreWorkroomThreadMode } from '@/lib/services/workroomSubmitService';
 import {
   openAnchorInWorkbench,
-  openArtifactInWorkbench,
   openCitationInWorkbench,
   citationWorkbenchTarget,
 } from '@/lib/services/artifactHandoffService';
-import { fileBasename, openFile } from '@/lib/fileOpen';
+import { fileBasename, openFile, resolveProjectFilePath } from '@/lib/fileOpen';
+import { normalizeExtendedPath, workbenchModeForPath } from '@/lib/workbench';
+import { ArtifactChat } from '@/components/chat/ArtifactChat';
+import { WorkroomThreadPicker } from './WorkroomThreadPicker';
+import { MessageSquare } from 'lucide-react';
 import { docxDraftTab, docxDraftNeedsRecovery } from '@/lib/workroom/docxDraftOutput';
-import { isDeliverableDocumentOutputPath } from '@/lib/workroom/outputClassification';
+import { isDeliverableDocumentOutputPath, isFullTextDocument } from '@/lib/workroom/outputClassification';
 import { outputSuggestsPendingImport } from '@/lib/grAnswerGuards';
 import { citationOutputTabForCitation } from '@/lib/citationPresentation';
 import {
@@ -159,7 +162,9 @@ function conversationOutputToTab(
   return null;
 }
 
-export function WorkPanel() {
+export function WorkPanel({ floating = false }: { floating?: boolean }) {
+  const [minimized, setMinimized] = useState(false);
+  useEffect(() => { if (!floating) setMinimized(false); }, [floating]);
   const turns = useSurfaceSessionStore((s) => s.turns);
   const hydrateThreadTurns = useSurfaceSessionStore((s) => s.hydrateThreadTurns);
   const prependThreadTurns = useSurfaceSessionStore((s) => s.prependThreadTurns);
@@ -187,15 +192,37 @@ export function WorkPanel() {
   const hydratedHistoryKeys = useRef<Set<string>>(new Set());
   const seenThreadOutputIds = useRef<Map<string, Set<string>>>(new Map());
 
-  // Binary/office paths route through lib/fileOpen's hardened OS opener;
-  // text files land on the in-app preview tab below. The catch forces its
-  // toast past the Workroom suppression: a chip click is a DIRECT user
-  // action with no ledger entry, so this toast is its only feedback
-  // channel (the documented force exception, lib/toast).
-  const openFileInOutput = useCallback(async (path: string) => {
+  const openFileInOutput = useCallback(async (path: string, modelId?: string | null) => {
+    if (workbenchModeForPath(path) && !path.startsWith('~/')) {
+      const file = resolveProjectFilePath(normalizeExtendedPath(path), activeProjectId);
+      openOutputTab(outputProjectKey('workroom', activeProjectId), {
+        id: outputTabId('file', file),
+        surfaceId: 'workroom',
+        projectId: activeProjectId,
+        kind: 'file',
+        path: file,
+        title: fileBasename(file),
+        modelId: modelId ?? null,
+        threadId: activeSessionId,
+      });
+      return;
+    }
     await openFile(path, {
       projectId: activeProjectId,
       openTextPreview: async (textPath) => {
+        // Persist the file reference only. A full document can exceed localStorage.
+        if (isFullTextDocument(textPath)) {
+          openOutputTab(outputProjectKey('workroom', activeProjectId), {
+            id: outputTabId('document', `file:${resolveProjectFilePath(textPath, activeProjectId)}`),
+            surfaceId: 'workroom',
+            projectId: activeProjectId,
+            sessionId: activeSessionId,
+            kind: 'text_file',
+            path: textPath,
+            title: fileBasename(textPath),
+          });
+          return;
+        }
         try {
           const file = await api.workroomReadTextFile(textPath, activeProjectId ?? null, activeSessionId ?? null);
           const title = fileBasename(file.path);
@@ -220,25 +247,6 @@ export function WorkPanel() {
       },
     });
   }, [activeProjectId, activeSessionId, openOutputTab]);
-
-  const openFileInWorkbench = useCallback(async (path: string, modelId?: string | null) => {
-    try {
-      await openArtifactInWorkbench({
-        path,
-        projectId: activeProjectId ?? null,
-        modelId: modelId ?? null,
-      });
-    } catch (error) {
-      // force: the Workroom surface suppresses toasts (run noise lives in
-      // the ledger), but this failure is the ONLY feedback for a direct
-      // chip click — without it the chip just dies silently.
-      showError(
-        error instanceof Error ? error : new Error(String(error)),
-        `Could not open ${path} in Workbench`,
-        { force: true }
-      );
-    }
-  }, [activeProjectId]);
 
   const openResolvedAnchor = useCallback(async (anchor: ResolvedAnchor) => {
     // Never a silent no-op (Windows round 3 finding #10b): an anchor the
@@ -589,99 +597,119 @@ export function WorkPanel() {
     }
   }, [activeSession, activeThreadKey, prependThreadTurns, setThreadHistory]);
 
-  return (
-    <div className="relative flex h-full flex-col">
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <ConversationTranscript
-            sessionKey={`workroom:${activeThreadKey}`}
-            items={visibleTurns.map((turn) => ({
-              id: turn.id,
-              scrollAnchor: turn.role === 'user',
-              content: (
-                <WorkroomTurnView
-                  turn={turn}
-                  onOpenCitation={openCitationInOutput}
-                  onOpenFile={openFileInOutput}
-                  onOpenInWorkbench={openFileInWorkbench}
-                  onOpenAnchor={openResolvedAnchor}
-                  onEdit={
-                    turn.id === messageEdit.editableTurnId
-                      ? () => void messageEdit.begin(turn)
-                      : undefined
-                  }
-                  editProminent={turn.id === messageEdit.editableTurnId && messageEdit.editProminent}
-                  onContinueInWork={continueInWork}
-                  onApprovePlan={
-                    runMode === 'plan' && !liveLaneForActiveThread && !messageEdit.edit && turn.id === latestConversationTurn?.id
-                      ? () => approvePlanTurn(turn)
-                      : undefined
-                  }
-                  onEditPlan={
-                    runMode === 'plan' && !liveLaneForActiveThread && !messageEdit.edit && turn.id === latestConversationTurn?.id
-                      && messageEdit.editableTurnId
-                      ? () => {
-                        const state = useSurfaceSessionStore.getState();
-                        const navigation = useNavigationStore.getState();
-                        if (workroomTurnKey(navigation.activeProjectId.workroom, navigation.activeSessionId.workroom) !== turn.threadKey) return;
-                        if (useWorkroomRuntimeStore.getState().activeLanes.some((lane) => lane.threadKey === turn.threadKey)) return;
-                        const latest = state.turns.filter((entry) => entry.threadKey === turn.threadKey && (entry.role === 'agent' || entry.role === 'user')).at(-1);
-                        if (latest?.id !== turn.id) return;
-                        const request = activeTurns.find((entry) => entry.id === messageEdit.editableTurnId);
-                        if (!request) return;
-                        void messageEdit.begin(request).then(() => {
-                          // Prefill focuses the composer; it never submits the revision.
-                          const current = useNavigationStore.getState();
-                          if (workroomTurnKey(current.activeProjectId.workroom, current.activeSessionId.workroom) === turn.threadKey) prefillPrompt(request.content);
-                        });
-                      }
-                      : undefined
-                  }
-                />
-              ),
-            }))}
-            emptyContent={empty ? (
-              <div className="flex flex-1 justify-center">
-                <PromptGallery />
-              </div>
-            ) : null}
-            leadingContent={activeHistory?.loadingOlder ? (
-              <div
-                className="py-1 text-center text-xs text-muted-foreground"
-                data-testid="transcript-loading-older"
-              >
-                Loading earlier messages…
-              </div>
-            ) : null}
-            trailingContent={
-              <StreamingAnswerPreview
-                sessionId={previewSessionId}
-              />
+  const transcript = (
+    <ConversationTranscript
+      sessionKey={`workroom:${activeThreadKey}`}
+      items={visibleTurns.map((turn) => ({
+        id: turn.id,
+        scrollAnchor: turn.role === 'user',
+        content: (
+          <WorkroomTurnView
+            turn={turn}
+            onOpenCitation={openCitationInOutput}
+            onOpenFile={openFileInOutput}
+            onOpenAnchor={openResolvedAnchor}
+            onEdit={
+              turn.id === messageEdit.editableTurnId
+                ? () => void messageEdit.begin(turn)
+                : undefined
             }
-            hasEarlier={Boolean(activeHistory?.hasMore)}
-            loadingEarlier={Boolean(activeHistory?.loadingOlder)}
-            onLoadEarlier={loadOlderHistory}
-            contentClassName="mx-auto w-full max-w-6xl px-4 min-[1152px]:px-12 py-6"
-            testId="workroom-transcript"
+            editProminent={turn.id === messageEdit.editableTurnId && messageEdit.editProminent}
+            onContinueInWork={continueInWork}
+            onApprovePlan={
+              runMode === 'plan' && !liveLaneForActiveThread && !messageEdit.edit && turn.id === latestConversationTurn?.id
+                ? () => approvePlanTurn(turn)
+                : undefined
+            }
+            onEditPlan={
+              runMode === 'plan' && !liveLaneForActiveThread && !messageEdit.edit && turn.id === latestConversationTurn?.id
+                && messageEdit.editableTurnId
+                ? () => {
+                  const state = useSurfaceSessionStore.getState();
+                  const navigation = useNavigationStore.getState();
+                  if (workroomTurnKey(navigation.activeProjectId.workroom, navigation.activeSessionId.workroom) !== turn.threadKey) return;
+                  if (useWorkroomRuntimeStore.getState().activeLanes.some((lane) => lane.threadKey === turn.threadKey)) return;
+                  const latest = state.turns.filter((entry) => entry.threadKey === turn.threadKey && (entry.role === 'agent' || entry.role === 'user')).at(-1);
+                  if (latest?.id !== turn.id) return;
+                  const request = activeTurns.find((entry) => entry.id === messageEdit.editableTurnId);
+                  if (!request) return;
+                  void messageEdit.begin(request).then(() => {
+                    // Prefill focuses the composer; it never submits the revision.
+                    const current = useNavigationStore.getState();
+                    if (workroomTurnKey(current.activeProjectId.workroom, current.activeSessionId.workroom) === turn.threadKey) prefillPrompt(request.content);
+                  });
+                }
+                : undefined
+            }
           />
-          <div className="relative z-10 shrink-0">
-            {draftRecovery?.threadId === activeSessionId && draftRecovery.outputs.length > 0 && (
-              <div className="mx-auto max-w-6xl px-4 py-2 text-xs text-muted-foreground" role="status">
-                A document recovery copy is retained. The task may be unfinished.{' '}
-                <button className="text-foreground underline underline-offset-2" onClick={() => {
-                  const output = draftRecovery.outputs[0];
-                  const projectId = activeSession?.projectId ?? activeProjectId ?? null;
-                  const tab = conversationOutputToTab(output, projectId);
-                  if (tab) openOutputTab(outputProjectKey('workroom', projectId), tab, { openPanel: true });
-                  else showError(new Error('The recovery record could not be read. Retained files have not been changed.'), 'Could not open recovery draft', { force: true });
-                }}>Review recovery draft</button>
-              </div>
-            )}
-            <RunningPrograms threadId={activeSessionId} />
-            <WorkroomInput />
-          </div>
+        ),
+      }))}
+      emptyContent={empty && !floating ? (
+        <div className="flex flex-1 justify-center">
+          <PromptGallery />
         </div>
-      </div>
+      ) : null}
+      leadingContent={activeHistory?.loadingOlder ? (
+        <div
+          className="py-1 text-center text-xs text-muted-foreground"
+          data-testid="transcript-loading-older"
+        >
+          Loading earlier messages…
+        </div>
+      ) : null}
+      trailingContent={
+        <StreamingAnswerPreview
+          sessionId={previewSessionId}
+        />
+      }
+      hasEarlier={Boolean(activeHistory?.hasMore)}
+      loadingEarlier={Boolean(activeHistory?.loadingOlder)}
+      onLoadEarlier={loadOlderHistory}
+      contentClassName={floating ? 'py-2' : 'mx-auto w-full max-w-6xl px-4 min-[1152px]:px-12 py-6'}
+      testId="workroom-transcript"
+    />
+  );
+  const composer = (
+    <div className="relative z-10 shrink-0">
+      {draftRecovery?.threadId === activeSessionId && draftRecovery.outputs.length > 0 && (
+        <div className="mx-auto max-w-6xl px-4 py-2 text-xs text-muted-foreground" role="status">
+          A document recovery copy is retained. The task may be unfinished.{' '}
+          <button className="text-foreground underline underline-offset-2" onClick={() => {
+            const output = draftRecovery.outputs[0];
+            const projectId = activeSession?.projectId ?? activeProjectId ?? null;
+            const tab = conversationOutputToTab(output, projectId);
+            if (tab) openOutputTab(outputProjectKey('workroom', projectId), tab, { openPanel: true });
+            else showError(new Error('The recovery record could not be read. Retained files have not been changed.'), 'Could not open recovery draft', { force: true });
+          }}>Review recovery draft</button>
+        </div>
+      )}
+      <RunningPrograms threadId={activeSessionId} />
+      <WorkroomInput compact={floating} />
+    </div>
+  );
+  if (floating) {
+    return (
+      <>
+        <div className={minimized ? 'hidden' : 'contents'}>
+          <ArtifactChat testId="workroom-chat" heading={<WorkroomThreadPicker />}
+            history={transcript} onMinimize={() => setMinimized(true)}>
+            {composer}
+          </ArtifactChat>
+        </div>
+        {minimized && (
+          <button type="button" aria-label="Restore conversation" title="Restore conversation"
+            className="pointer-events-auto absolute bottom-4 right-4 rounded-full border border-border bg-[var(--gw-solid-base)] p-3 shadow-xl"
+            onClick={() => setMinimized(false)}>
+            <MessageSquare className="h-5 w-5" />
+          </button>
+        )}
+      </>
+    );
+  }
+  return (
+    <div className="relative flex h-full min-w-0 flex-col">
+      {transcript}
+      {composer}
     </div>
   );
 }

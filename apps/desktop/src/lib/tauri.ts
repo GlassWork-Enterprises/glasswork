@@ -497,7 +497,7 @@ export const api = {
   workbenchImageRead: (request: { path: string }) =>
     tauriInvoke<ArrayBuffer>('workbench_image_read', { request }),
 
-  workbenchSpreadsheetPreview: (request: { path: string }) =>
+  workbenchSpreadsheetPreview: (request: { path: string; sheetIndex?: number }) =>
     tauriInvoke<WorkbenchSpreadsheetPreview>('workbench_spreadsheet_preview', { request }),
 
   glassPdfResolveAnchor: (request: WireGlassPdfResolveAnchorRequest) =>
