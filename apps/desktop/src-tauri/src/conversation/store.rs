@@ -552,6 +552,10 @@ pub fn create_thread_output(input: CreateThreadOutputInput) -> StoreResult<Threa
     with_db(|conn| create_thread_output_conn(conn, input))
 }
 
+pub fn get_thread_output(output_id: &str) -> StoreResult<Option<ThreadOutput>> {
+    with_db(|conn| get_thread_output_conn(conn, output_id))
+}
+
 pub fn list_thread_outputs(thread_id: &str) -> StoreResult<Vec<ThreadOutput>> {
     with_db(|conn| list_thread_outputs_conn(conn, thread_id))
 }

@@ -52,7 +52,6 @@ import {
 import {
   useSurfaceSessionStore,
   workroomTurnKey,
-  type WorkroomRunCopy,
   type WorkroomRunLane,
   type WorkroomRunLog,
   type WorkroomRunMode,
@@ -124,8 +123,6 @@ interface WorkroomSubmissionContext {
     queueAgentRun: (sessionId: string, task: string, config: AgentConfig) => Promise<void>;
     removeLane: (sessionId: string, statusTurnId?: string) => void;
     addLane: (lane: WorkroomRunLane) => void;
-    addRunCopy: (copy: WorkroomRunCopy) => void;
-    updateRunCopy: (sessionId: string, patch: Partial<WorkroomRunCopy>) => void;
   };
   view: {
     setComposerText: (text: string) => void;
@@ -393,8 +390,6 @@ async function createWorkroomSubmissionContext(
       queueAgentRun: agent.queueAgentRun,
       removeLane: runtime.removeLane,
       addLane: runtime.addLane,
-      addRunCopy: surface.addRunCopy,
-      updateRunCopy: surface.updateRunCopy,
     },
     view: {
       setComposerText:
@@ -1132,8 +1127,6 @@ async function launchSubmittedRun(
     updateTurn: args.thread.updateTurn,
     removeLane: args.runtime.removeLane,
     addLane: args.runtime.addLane,
-    addRunCopy: args.runtime.addRunCopy,
-    updateRunCopy: args.runtime.updateRunCopy,
   });
 }
 

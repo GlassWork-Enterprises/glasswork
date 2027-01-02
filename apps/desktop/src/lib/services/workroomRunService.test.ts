@@ -18,7 +18,9 @@ const mocks = vi.hoisted(() => ({
   buildContextForRun: vi.fn(),
   startRun: vi.fn(),
   llmModelContextLength: vi.fn(),
-  createOutput: vi.fn(),
+  tauriInvoke: vi.fn(),
+  gitWorktreePrepareRunCopy: vi.fn(),
+  gitWorktreeCleanupRunCopy: vi.fn(),
 }));
 
 vi.mock('@/stores/sessionStore', () => ({
@@ -30,8 +32,11 @@ vi.mock('@/stores/agentStore', () => ({
   useAgentStore: { getState: () => ({ sessions: {} }) },
 }));
 
-vi.mock('@/lib/services/conversationService', async () => ({
-  loadRunArtifactTurns: (await vi.importActual<typeof import('./conversationService')>('./conversationService')).loadRunArtifactTurns,
+vi.mock('@/lib/services/conversationService', async () => {
+  const actual = await vi.importActual<typeof import('./conversationService')>('./conversationService');
+  return {
+  loadRunArtifactTurns: actual.loadRunArtifactTurns,
+  loadRunCopyTurns: actual.loadRunCopyTurns,
   anchorFromCitation: vi.fn((citation) => ({
     kind: citation.metadata?.anchorKind ?? 'cell',
     reference: citation.metadata?.anchorRef ?? citation.anchorLabel ?? '',
@@ -48,7 +53,6 @@ vi.mock('@/lib/services/conversationService', async () => ({
   })),
   appendUserMessage: mocks.appendUserMessage,
   buildContextForRun: mocks.buildContextForRun,
-  createOutput: mocks.createOutput,
   ensureThreadForSession: mocks.ensureThreadForSession,
   finalizeRun: mocks.finalizeRun,
   listCitations: mocks.listCitations,
@@ -58,7 +62,8 @@ vi.mock('@/lib/services/conversationService', async () => ({
   listThreadRuns: vi.fn(async () => []),
   loadRunTrace: mocks.loadRunTrace,
   startRun: mocks.startRun,
-}));
+  };
+});
 
 vi.mock('@/lib/completionSound', () => ({ playCompletionChime: vi.fn() }));
 
@@ -69,7 +74,10 @@ vi.mock('@/lib/tauri', () => ({
     artifactVersionLatestForRuns: mocks.artifactVersionLatestForRuns,
     workroomToolsForProduct: mocks.workroomToolsForProduct,
     llmModelContextLength: mocks.llmModelContextLength,
+    gitWorktreePrepareRunCopy: mocks.gitWorktreePrepareRunCopy,
+    gitWorktreeCleanupRunCopy: mocks.gitWorktreeCleanupRunCopy,
   },
+  tauriInvoke: mocks.tauriInvoke,
   tauriListen: vi.fn(async () => () => {}),
 }));
 
@@ -253,9 +261,6 @@ describe('handleWorkroomAgentDone study artifacts', () => {
       appendTurn: vi.fn(() => 'turn-1'),
       updateTurn: vi.fn(),
       removeLane: vi.fn(),
-      updateRunCopy: vi.fn(),
-      fetchRunCopyChangedFiles: vi.fn(),
-      cleanupRunCopy: vi.fn(),
       handledRunTurns: new Set<string>(),
     };
   }
@@ -285,8 +290,9 @@ describe('handleWorkroomAgentDone study artifacts', () => {
     mocks.loadRunTrace.mockResolvedValue([]);
     mocks.artifactVersionList.mockResolvedValue([]);
     mocks.artifactVersionLatestForRuns.mockResolvedValue([]);
+    mocks.tauriInvoke.mockResolvedValue([]);
     useWorkroomRuntimeStore.setState({ activeLanes: [] });
-    useSurfaceSessionStore.setState({ turns: [], runCopies: {} });
+    useSurfaceSessionStore.setState({ turns: [] });
   });
 
   it('emits an artifact result when the answer carries one valid study fence', async () => {
@@ -683,128 +689,55 @@ describe('handleWorkroomAgentDone study artifacts', () => {
     );
   });
 
-  // The run works in its copy, so the copy is where its changes are. The
-  // handlers used to look in the base folder, which was clean when the copy
-  // was prepared, found nothing, and asked for a cleanup that force-deleted
-  // the agent's files.
+  // The engine looks at the copy before it says the run ended
+  // (src-tauri/src/commands/run_copy.rs). The page draws what it found.
   describe('run on a copy', () => {
-    const runCopy = {
-      sessionId: session.id,
-      baseCwd: '/base',
-      path: '/copy',
+    const review = {
+      runId: 'run-1',
+      changedFiles: [{ path: 'REPORT.md', additions: 3, deletions: 0, status: 'untracked' }],
+      message: '1 file changed.',
+      runCopyPath: '/copy',
       baseHead: 'abc123',
       branch: 'glasswork/run-x',
-      baseBranch: 'main',
-      status: 'running' as const,
-      createdAt: 0,
     };
-    const changed = [{ path: 'REPORT.md', additions: 3, deletions: 0, status: 'untracked' }];
-    const finishDone = (deps: ReturnType<typeof makeDeps>) =>
-      handleWorkroomAgentDone(
+    const finishes = [
+      ['a finished run', (deps: ReturnType<typeof makeDeps>) => handleWorkroomAgentDone(
         { sessionId: session.id, content: 'Done.', assistantMessageId: 'answer-1' },
         deps
-      );
-    const finishError = (deps: ReturnType<typeof makeDeps>) =>
-      handleWorkroomAgentError({ sessionId: session.id, error: 'boom' }, deps);
-    const appended = (deps: ReturnType<typeof makeDeps>) =>
-      (deps.appendTurn.mock.calls as unknown as Array<[{ content?: string }]>).map((call) =>
-        String(call[0]?.content ?? '')
-      );
+      )],
+      ['a failed run', (deps: ReturnType<typeof makeDeps>) =>
+        handleWorkroomAgentError({ sessionId: session.id, error: 'boom' }, deps)],
+    ] as const;
 
-    beforeEach(() => {
-      setLedgerLane();
-      useSurfaceSessionStore.setState({ runCopies: { [session.id]: runCopy } });
-      mocks.createOutput.mockResolvedValue(undefined);
-    });
+    beforeEach(setLedgerLane);
 
-    it('reviews the changes in the copy, not the base folder', async () => {
+    it.each(finishes)('shows the changed files of %s for review', async (_label, finish) => {
+      mocks.tauriInvoke.mockResolvedValue([review]);
       const deps = makeDeps();
-      deps.fetchRunCopyChangedFiles.mockResolvedValue(changed);
-
-      await finishDone(deps);
-
-      expect(deps.fetchRunCopyChangedFiles).toHaveBeenCalledWith('/copy', 'abc123');
-      expect(deps.cleanupRunCopy).not.toHaveBeenCalled();
-      expect(deps.appendTurn).toHaveBeenCalledWith(
-        expect.objectContaining({
-          result: { kind: 'changes', cwd: '/copy', baseHead: 'abc123', changedFiles: changed },
-        })
-      );
-      expect(mocks.createOutput).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: 'review_changes', path: '/copy', content: expect.objectContaining({ baseHead: 'abc123' }),
-        })
-      );
-    });
-
-    it.each([
-      ['a finished run', finishDone],
-      ['a failed run', finishError],
-    ])('never cleans up the copy of %s that has changes', async (_label, finish) => {
-      const deps = makeDeps();
-      deps.fetchRunCopyChangedFiles.mockResolvedValue(changed);
 
       await finish(deps);
 
-      expect(deps.fetchRunCopyChangedFiles).toHaveBeenCalledWith('/copy', 'abc123');
-      expect(deps.cleanupRunCopy).not.toHaveBeenCalled();
+      expect(mocks.tauriInvoke).toHaveBeenCalledWith('run_copy_reviews', { runIds: ['run-1'] });
+      expect(deps.appendTurn).toHaveBeenCalledWith(expect.objectContaining({
+        id: 'run-copy:run-1',
+        role: 'agent',
+        content: '1 file changed.',
+        result: {
+          kind: 'changes', cwd: '/copy', baseHead: 'abc123', changedFiles: review.changedFiles,
+        },
+      }));
     });
 
-    it.each([
-      ['a finished run', finishDone],
-      ['a failed run', finishError],
-    ])('keeps the copy of %s when the change check fails', async (_label, finish) => {
+    it.each(finishes)('says what became of a copy without changes after %s', async (_label, finish) => {
+      const message = 'Run copy produced no file changes. Removed run copy glasswork/run-x.';
+      mocks.tauriInvoke.mockResolvedValue([{ ...review, changedFiles: [], message }]);
       const deps = makeDeps();
-      deps.fetchRunCopyChangedFiles.mockRejectedValue(new Error('git status failed'));
 
       await finish(deps);
 
-      expect(deps.cleanupRunCopy).not.toHaveBeenCalled();
-      expect(deps.updateRunCopy).toHaveBeenCalledWith(
-        session.id,
-        expect.objectContaining({ status: 'error' })
-      );
-      expect(appended(deps)).toContainEqual(
-        expect.stringContaining('so it was kept at /copy: git status failed')
-      );
-    });
-
-    // Nothing clears the entry once a copy is handled, so a later run in the
-    // same session (on a copy or not) must not process the old copy again.
-    it.each([
-      ['cleaned', 'a finished run', finishDone],
-      ['ready', 'a finished run', finishDone],
-      ['error', 'a finished run', finishDone],
-      ['cleaned', 'a failed run', finishError],
-      ['ready', 'a failed run', finishError],
-    ] as const)("leaves an earlier run's %s copy alone after %s", async (status, _label, finish) => {
-      useSurfaceSessionStore.setState({ runCopies: { [session.id]: { ...runCopy, status } } });
-      const deps = makeDeps();
-      deps.fetchRunCopyChangedFiles.mockRejectedValue(new Error('No such file or directory'));
-
-      await finish(deps);
-
-      expect(deps.fetchRunCopyChangedFiles).not.toHaveBeenCalled();
-      expect(deps.cleanupRunCopy).not.toHaveBeenCalled();
-      expect(deps.updateRunCopy).not.toHaveBeenCalled();
-      expect(appended(deps).filter((content) => /run copy/i.test(content))).toEqual([]);
-    });
-
-    it.each([
-      ['removed', 'cleaned', 'Run copy produced no file changes. Removed run copy glasswork/run-x.'],
-      ['kept_changes', 'ready', 'Kept run copy glasswork/run-x at /copy: it has uncommitted or git-ignored files, such as build output. Delete that folder when you no longer need it; GlassWork clears its record at the next launch.'],
-      ['kept_running', 'ready', 'Kept run copy glasswork/run-x at /copy: a program the agent started is still running there. Delete that folder when you no longer need it; GlassWork clears its record at the next launch.'],
-      ['kept_branch', 'cleaned', 'Removed the run copy folder but kept branch glasswork/run-x: it has commits that exist nowhere else.'],
-    ] as const)('says what the backend did when it answers %s', async (outcome, status, message) => {
-      const deps = makeDeps();
-      deps.fetchRunCopyChangedFiles.mockResolvedValue([]);
-      deps.cleanupRunCopy.mockResolvedValue(outcome);
-
-      await finishDone(deps);
-
-      expect(deps.cleanupRunCopy).toHaveBeenCalledWith(runCopy);
-      expect(deps.updateRunCopy).toHaveBeenCalledWith(session.id, { status, message });
-      expect(appended(deps)).toContain(message);
+      expect(deps.appendTurn).toHaveBeenCalledWith(expect.objectContaining({
+        role: 'system', content: message, result: undefined,
+      }));
     });
   });
 });
@@ -861,6 +794,7 @@ describe('launchWorkroomRun mode → backend contract', () => {
     fullAccess: boolean;
     project?: Project | null;
     baseUrl?: string;
+    runOnCopy?: boolean;
   }): Promise<AgentConfig> {
     const queueAgentRun = vi.fn(
       async (_sessionId: string, _task: string, _config: AgentConfig) => {
@@ -877,7 +811,7 @@ describe('launchWorkroomRun mode → backend contract', () => {
       project: options.project ?? null,
       fullAccess: options.fullAccess,
       runMode: options.runMode,
-      runOnCopy: false,
+      runOnCopy: options.runOnCopy ?? false,
       ensureChatThread: async () => launchSession,
       setActiveSession: vi.fn(),
       queueAgentRun,
@@ -885,8 +819,6 @@ describe('launchWorkroomRun mode → backend contract', () => {
       updateTurn: vi.fn(),
       removeLane: vi.fn(),
       addLane: vi.fn(),
-      addRunCopy: vi.fn(),
-      updateRunCopy: vi.fn(),
     });
     expect(queueAgentRun).toHaveBeenCalledTimes(1);
     return queueAgentRun.mock.calls[0][2];
@@ -905,7 +837,7 @@ describe('launchWorkroomRun mode → backend contract', () => {
     mocks.artifactVersionList.mockResolvedValue([]);
     mocks.llmModelContextLength.mockResolvedValue(200_000);
     useWorkroomRuntimeStore.setState({ activeLanes: [] });
-    useSurfaceSessionStore.setState({ turns: [], runCopies: {} });
+    useSurfaceSessionStore.setState({ turns: [] });
   });
 
   it('persists the session and message while the first tool manifest is loading', async () => {
@@ -934,7 +866,7 @@ describe('launchWorkroomRun mode → backend contract', () => {
       attachments: [], fullAccess: false, runMode: 'work' as const, runOnCopy: false,
       ensureChatThread: async () => launchSession, setActiveSession: vi.fn(), queueAgentRun,
       appendTurn: vi.fn(() => 'turn-1'), updateTurn, removeLane: vi.fn(),
-      addLane: vi.fn(), addRunCopy: vi.fn(), updateRunCopy: vi.fn(),
+      addLane: vi.fn(),
     };
     const pending = launchWorkroomRun(args);
     await vi.waitFor(() => expect(mocks.llmModelContextLength).toHaveBeenCalled());
@@ -997,7 +929,7 @@ describe('launchWorkroomRun mode → backend contract', () => {
       attachments: [], fullAccess: false, runMode: 'work', runOnCopy: false,
       ensureChatThread: async () => launchSession, setActiveSession: vi.fn(), queueAgentRun,
       appendTurn: vi.fn(() => 'turn-1'), updateTurn: vi.fn(), removeLane: vi.fn(),
-      addLane: vi.fn(), addRunCopy: vi.fn(), updateRunCopy: vi.fn(),
+      addLane: vi.fn(),
     });
     expect(queueAgentRun).not.toHaveBeenCalled();
     expect(mocks.bindWorkroomRunProvider).toHaveBeenCalledTimes(failure === 'context' ? 0 : 1);
@@ -1038,6 +970,37 @@ describe('launchWorkroomRun mode → backend contract', () => {
 
     expect(config.profile).toBe('workroom');
     expect(config.permissionMode).toBe('plan');
+  });
+
+  const copy = {
+    baseCwd: '/tmp/repo', baseBranch: 'main', baseHead: 'abc123',
+    path: '/tmp/copy', branch: 'glasswork/run-x',
+  };
+
+  it('hands the copy a run works in to the engine, which settles it', async () => {
+    mocks.gitWorktreePrepareRunCopy.mockResolvedValue(copy);
+
+    const config = await launch({
+      runMode: 'code', fullAccess: false, project: fullAccessProject(), runOnCopy: true,
+    });
+
+    expect(config.runCopy).toEqual(copy);
+    expect(config.workingDirectory).toBe('/tmp/copy');
+    expect(mocks.gitWorktreeCleanupRunCopy).not.toHaveBeenCalled();
+  });
+
+  it('cleans up the copy of a run that never started', async () => {
+    mocks.gitWorktreePrepareRunCopy.mockResolvedValue(copy);
+    mocks.gitWorktreeCleanupRunCopy.mockResolvedValue('removed');
+    await launchWorkroomRun({
+      task: 'Fix it', provider: { providerType: 'openai', model: 'gpt-5.6-sol' },
+      project: fullAccessProject(), attachments: [], fullAccess: false, runMode: 'code', runOnCopy: true,
+      ensureChatThread: async () => launchSession, setActiveSession: vi.fn(),
+      queueAgentRun: vi.fn(async () => { throw new Error('the engine refused'); }),
+      appendTurn: vi.fn(() => 'turn-1'), updateTurn: vi.fn(), removeLane: vi.fn(), addLane: vi.fn(),
+    });
+
+    expect(mocks.gitWorktreeCleanupRunCopy).toHaveBeenCalledWith('/tmp/repo', '/tmp/copy', 'glasswork/run-x');
   });
 
   it('records the resolved posture, profile, and tool ceiling in the run ledger', async () => {

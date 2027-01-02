@@ -74,6 +74,10 @@ pub struct AgentConfig {
     pub permission_mode: Option<PermissionMode>,
     #[serde(default)]
     pub working_directory: Option<String>,
+    /// The copy of the project this run works in, when it has one. The engine
+    /// settles it when the run ends (`commands/run_copy.rs`).
+    #[serde(default)]
+    pub run_copy: Option<crate::git::GitWorktreeRunCopy>,
     #[serde(default)]
     pub project_id: Option<String>,
     /// Product behaviour profile for the run. This replaces one-off mode
@@ -183,6 +187,7 @@ impl Default for AgentConfig {
             ],
             permission_mode: None,
             working_directory: None,
+            run_copy: None,
             project_id: None,
             profile: None,
             bash_allowlist: Vec::new(),

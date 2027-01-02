@@ -31,6 +31,7 @@ pub mod project_memory;
 pub mod projects;
 pub mod pty;
 pub mod routines;
+pub mod run_copy;
 pub mod sessions;
 pub mod settings;
 pub mod simple_loop;

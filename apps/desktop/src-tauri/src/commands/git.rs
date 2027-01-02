@@ -13,16 +13,6 @@ pub async fn git_file_diff(cwd: String, path: String) -> Result<String, String> 
 }
 
 #[tauri::command]
-pub async fn git_worktree_run_copy_changed_files(
-    cwd: String,
-    base_head: String,
-) -> Result<Vec<git::FileChange>, String> {
-    git::changed_files_against(&cwd, &base_head)
-        .await
-        .map_err(|e| format!("Failed to get run copy changed files: {}", e))
-}
-
-#[tauri::command]
 pub async fn git_worktree_run_copy_file_diff(
     cwd: String,
     path: String,
@@ -43,8 +33,10 @@ pub async fn git_worktree_prepare_run_copy(
         .map_err(|e| format!("Failed to prepare run copy: {}", e))
 }
 
-/// The backend decides whether a run copy holds work; the caller cannot force
-/// a removal. A kept copy is an `Ok` outcome, not an error.
+/// For a run that could not start: the engine settles the copy of every run it
+/// did start (`run_copy.rs`). The backend decides whether a copy holds work;
+/// the caller cannot force a removal. A kept copy is an `Ok` outcome, not an
+/// error.
 #[tauri::command]
 pub async fn git_worktree_cleanup_run_copy(
     cwd: String,
@@ -52,11 +44,7 @@ pub async fn git_worktree_cleanup_run_copy(
     branch: String,
     programs: tauri::State<'_, std::sync::Arc<crate::managed_programs::ProgramManager>>,
 ) -> Result<git::RunCopyCleanup, String> {
-    // A preview outlives its run, so its folder must too.
-    if programs.runs_inside(std::path::Path::new(path.trim())) {
-        return Ok(git::RunCopyCleanup::KeptRunning);
-    }
-    git::worktree_cleanup_run(&cwd, &path, &branch)
+    super::run_copy::clean_up(&cwd, &path, &branch, &|folder| programs.runs_inside(folder))
         .await
         .map_err(|e| format!("Failed to clean up run copy: {}", e))
 }
