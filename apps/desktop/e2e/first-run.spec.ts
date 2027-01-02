@@ -182,11 +182,16 @@ test.describe('First-run model setup', () => {
     await expect(page.getByText(/GlassRouter|credits/i)).toHaveCount(0);
     expect((await getTauriCalls(page)).some((call) => call.cmd === 'chatgpt_sign_in')).toBe(false);
 
-    // OpenAI's terms: the policy can be read before signing in.
+    // OpenAI's terms: the policy is there to read before signing in, and
+    // reading it leaves the screen unanswered.
     await page.getByRole('button', { name: 'Privacy policy' }).click();
-    await expect
-      .poll(async () => (await callsTo(page, 'plugin:shell|open')).map((args) => args.path))
-      .toEqual(['https://github.com/GlassWork-Enterprises/glasswork/blob/main/docs/legal/PRIVACY.md']);
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await expect(settings.getByRole('tab', { name: 'Privacy' })).toHaveAttribute('data-state', 'active');
+    await expect(settings.getByRole('heading', { name: 'Privacy policy' })).toBeVisible();
+    await settings.getByRole('button', { name: 'Close settings' }).click();
+    await expect(settings).toHaveCount(0);
+    await expect(firstRunHeading(page)).toBeVisible();
+    expect(await recordedOutcome(page)).toBeNull();
 
     await continueWithChatGpt(page).click();
     await expect(waitingForBrowser(page)).toBeVisible();
@@ -276,6 +281,20 @@ test.describe('First-run model setup', () => {
     await expect(row).toContainText('ana@example.com');
     await page.getByRole('button', { name: 'Close settings' }).click();
     expect(await sendTask(page)).toEqual({ providerType: 'chatgpt', model: 'plan-model-one' });
+  });
+
+  test('a key saved in the Settings its privacy link opened answers the screen', async ({ page }) => {
+    await install(page, { ...chatGptHost(), agent_start: () => null });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Privacy policy' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: 'Models' }).click();
+    await keyField(page, 'Anthropic').fill('sk-ant-first');
+    await settings.getByRole('button', { name: 'Save Anthropic key' }).click();
+    await expect(page.getByText('claude-opus-5 from Anthropic is now your default model.')).toBeVisible();
+    await settings.getByRole('button', { name: 'Close settings' }).click();
+    await expect(workroomHeading(page)).toBeVisible();
+    expect(await recordedOutcome(page)).toBe('connected');
   });
 
   test('Use my own API keys opens Settings > Models, where a saved key becomes the default', async ({ page }) => {
@@ -468,16 +487,16 @@ test('a saved Ollama Cloud choice opens setup without sending or losing the draf
   await send.click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(/not ready to run locally/)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Set up Ollama' }).click();
-  await expect(dialog.getByText(/Start Ollama, then use the composer/)).toBeVisible();
-  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'Use a model on this computer' }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(localModels(page)).toBeInViewport();
+  await page.getByRole('button', { name: 'Close settings' }).click();
   await expect(composer).toHaveValue(draft);
   expect(await callsTo(page, 'agent_start')).toEqual([]);
   expect(await callsTo(page, 'set_api_key')).toEqual([]);
 
   await send.click();
-  await dialog.getByRole('button', { name: 'Add an API key' }).click();
+  await dialog.getByRole('button', { name: 'Use my own API keys' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await keyField(page, 'Anthropic').fill('sk-ant-synthetic-key');
   await settings.getByRole('button', { name: 'Save Anthropic key' }).click();
@@ -704,7 +723,7 @@ test.describe('Settings > Models keys', () => {
     expect(await callsTo(page, 'agent_start')).toEqual([]);
     // The guide links to Models, where the key is gone for good.
     await page.getByRole('dialog', { name: 'Connect a model to use AI' })
-      .getByRole('button', { name: 'Add an API key' }).click();
+      .getByRole('button', { name: 'Use my own API keys' }).click();
     await expectStored(page, 'Anthropic', false);
   });
 

@@ -185,7 +185,7 @@ pub struct ProviderConfig {
 /// what the user can do instead and names no service they cannot use.
 pub(super) fn missing_api_key_error(config: &ProviderConfig) -> String {
     if crate::llm::is_managed_provider(&config.id) {
-        "No model provider is connected. Add a provider API key in Settings > Models or choose a local model.".to_string()
+        "No model provider is connected. Connect your ChatGPT plan or add a provider API key in Settings > Models, or choose a local model.".to_string()
     } else {
         format!("API key required for {}", config.name)
     }
@@ -2645,7 +2645,7 @@ mod tests {
                 let error = error.unwrap_err().to_string();
                 assert_eq!(
                     error,
-                    "No model provider is connected. Add a provider API key in Settings > Models or choose a local model."
+                    "No model provider is connected. Connect your ChatGPT plan or add a provider API key in Settings > Models, or choose a local model."
                 );
                 assert!(!error.contains("GlassRouter"), "{error}");
             }

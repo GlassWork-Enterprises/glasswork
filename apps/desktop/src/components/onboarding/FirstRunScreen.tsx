@@ -1,24 +1,11 @@
-import type { ComponentType, ReactNode } from 'react';
-import { ChevronRight, Cpu, KeyRound, type LucideIcon } from 'lucide-react';
 import glassWorkLogo from '@/assets/logo.png';
-import { ChatGptSignIn } from '@/components/chatgpt/ChatGptSignIn';
 import { WindowControls } from '@/components/layout/WindowControls';
 import { Button } from '@/components/ui/button';
 import { recordFirstRunOutcome } from '@/lib/firstRun';
+import { ConnectModelOptions, type ModelSettingsTab } from './ConnectModelOptions';
 
-/**
- * The accounts a person can sign in with, in the order shown. To add one,
- * write its component and list it here. The component owns its button, its
- * waiting and failed states, and calls `onConnected` once it has a model to
- * run.
- */
-const SIGN_INS: { id: string; SignIn: ComponentType<{ onConnected: () => void }> }[] = [
-  { id: 'chatgpt', SignIn: ChatGptSignIn },
-];
-
-/** Where the app opens once the screen is answered: Workroom, or Settings >
- *  Models at the top or at its local models. */
-export type FirstRunNext = 'workroom' | 'models' | 'local-models';
+/** Where the app opens once the screen is answered. */
+export type FirstRunNext = 'workroom' | ModelSettingsTab;
 
 /**
  * First-run "Connect a model" screen: sign in with an account whose plan runs
@@ -27,7 +14,8 @@ export type FirstRunNext = 'workroom' | 'models' | 'local-models';
  * still waiting for the browser goes on in all three, and Settings > Models
  * and the model picker show it. No GlassWork account, credits, folders or
  * projects. When it shows: lib/firstRun.ts.
- * The privacy policy it links names github.com, which the update check
+ * Its privacy link opens Settings > Privacy over it (App.tsx), which leaves
+ * the screen unanswered. That policy names github.com, which the update check
  * (lib/appUpdates.ts) reaches once the screen is answered (PRIV-05).
  */
 export function FirstRunScreen({ onDone }: { onDone: (next: FirstRunNext) => void }) {
@@ -58,28 +46,7 @@ export function FirstRunScreen({ onDone }: { onDone: (next: FirstRunNext) => voi
           </div>
 
           <div className="rounded-lg border border-border bg-card p-5">
-            <div className="space-y-4">
-              {SIGN_INS.map(({ id, SignIn }) => (
-                <SignIn key={id} onConnected={connected} />
-              ))}
-            </div>
-            <div className="my-4 flex items-center gap-3 text-xs text-foreground-muted">
-              <span className="h-px flex-1 bg-border" />
-              or
-              <span className="h-px flex-1 bg-border" />
-            </div>
-            <div className="space-y-2">
-              <Choice icon={KeyRound} hint={<>Opens Settings &gt; Models</>} onClick={() => leaveWithoutModel('models')}>
-                Use my own API keys
-              </Choice>
-              <Choice
-                icon={Cpu}
-                hint={<>Runs with Ollama. Opens Settings &gt; Models</>}
-                onClick={() => leaveWithoutModel('local-models')}
-              >
-                Use a model on this computer
-              </Choice>
-            </div>
+            <ConnectModelOptions onConnected={connected} onOpenSettings={leaveWithoutModel} />
           </div>
 
           <div className="mt-4 flex items-center justify-between gap-3">
@@ -97,27 +64,5 @@ export function FirstRunScreen({ onDone }: { onDone: (next: FirstRunNext) => voi
         </div>
       </main>
     </div>
-  );
-}
-
-function Choice({ icon: Icon, hint, onClick, children }: {
-  icon: LucideIcon;
-  hint: ReactNode;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-md border border-border px-3 py-2.5 text-left text-sm transition-colors hover:bg-background-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <Icon className="h-4 w-4 shrink-0 text-foreground-secondary" aria-hidden />
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium">{children}</span>
-        <span className="block text-xs text-foreground-muted">{hint}</span>
-      </span>
-      <ChevronRight className="h-4 w-4 shrink-0 text-foreground-muted" aria-hidden />
-    </button>
   );
 }

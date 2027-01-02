@@ -123,8 +123,17 @@ test.describe('the ChatGPT plan row in Settings > Models', () => {
     const keys = page.getByRole('heading', { name: 'Provider API keys' });
     expect((await row.boundingBox())!.y).toBeLessThan((await keys.boundingBox())!.y);
 
+    // The policy is a tab here; the full text is on GitHub.
+    const settings = page.getByRole('dialog', { name: 'Settings' });
     await row.getByRole('button', { name: 'Privacy policy' }).click();
+    await expect(settings.getByRole('heading', { name: 'Privacy policy' })).toBeVisible();
+    await settings.getByRole('button', { name: 'Read the full privacy policy' }).click();
     await expect.poll(async () => (await callsTo(page, 'plugin:shell|open')).map((args) => args.path)).toEqual([PRIVACY_URL]);
+    await settings.getByRole('tab', { name: 'Models' }).click();
+    // It opens from the same link a second time.
+    await row.getByRole('button', { name: 'Privacy policy' }).click();
+    await expect(settings.getByRole('tab', { name: 'Privacy' })).toHaveAttribute('data-state', 'active');
+    await settings.getByRole('tab', { name: 'Models' }).click();
 
     await row.getByRole('button', { name: 'Continue with ChatGPT' }).click();
     await expect(row).toContainText('Finish signing in to ChatGPT in your browser.');
@@ -310,6 +319,29 @@ test.describe('the ChatGPT plan in the model picker', () => {
       "Signed in as ana@example.com. Plan use is off, so GlassWork can't use your ChatGPT plan yet."
     );
   });
+});
+
+test('a send with no model offers the ChatGPT sign-in, and keeps the draft', async ({ page }) => {
+  await launch(page, { defaultProvider: { providerType: 'glasswork_pro', model: 'glassrouter/auto' } });
+  await send(page, 'Summarise this sheet');
+  const setup = page.getByRole('dialog', { name: 'Connect a model to use AI' });
+  await expect(setup.getByRole('button', { name: 'Use my own API keys' })).toBeVisible();
+  await expect(setup.getByRole('button', { name: 'Use a model on this computer' })).toBeVisible();
+
+  // The policy takes the dialog's place, and closing it brings the dialog back.
+  await setup.getByRole('button', { name: 'Privacy policy' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settings.getByRole('heading', { name: 'Privacy policy' })).toBeVisible();
+  await expect(setup).toHaveCount(0);
+  await settings.getByRole('button', { name: 'Close settings' }).click();
+
+  await setup.getByRole('button', { name: 'Continue with ChatGPT' }).click();
+  await expect(setup.getByText('Finish signing in to ChatGPT in your browser.')).toBeVisible();
+  await endSignIn(page, SIGNED_IN);
+  await expect(setup).toHaveCount(0);
+  await expect(picker(page)).toHaveAccessibleName('Model: Plan Model One');
+  await expect(page.locator('main').getByRole('textbox', { name: /Ask anything/i })).toHaveValue('Summarise this sheet');
+  expect(await callsTo(page, 'agent_start')).toEqual([]);
 });
 
 test('a send while signed out keeps the draft, starts no run, and offers the sign-in', async ({ page }) => {

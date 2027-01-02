@@ -49,8 +49,8 @@ describe('unusableProviderMessage', () => {
     );
   });
 
-  it('guides users to their own keys or a local model without naming a managed service', () => {
-    expect(NO_MODEL_CONNECTED_MESSAGE).toMatch(/provider API key in Settings > Models/);
+  it('guides users to their ChatGPT plan, their own keys or a local model without naming a managed service', () => {
+    expect(NO_MODEL_CONNECTED_MESSAGE).toMatch(/your ChatGPT plan or add a provider API key in Settings > Models/);
     expect(NO_MODEL_CONNECTED_MESSAGE).toMatch(/local model in the composer's model picker/);
     expect(NO_MODEL_CONNECTED_MESSAGE).not.toMatch(/GlassRouter|GlassWork Pro|credit|account/i);
   });

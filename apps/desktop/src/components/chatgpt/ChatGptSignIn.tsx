@@ -2,12 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { ProblemNotice } from '@/components/common/ProblemNotice';
 import { Button } from '@/components/ui/button';
-import {
-  CHATGPT_CONNECTION_ENDED,
-  CHATGPT_PLAN_STOPPED_BY_OPENAI,
-  openPrivacyPolicy,
-} from '@/lib/chatgptPlan';
+import { CHATGPT_CONNECTION_ENDED, CHATGPT_PLAN_STOPPED_BY_OPENAI } from '@/lib/chatgptPlan';
 import type { FirstRunProblem } from '@/lib/firstRun';
+import { openPrivacyPolicy } from '@/lib/privacyPolicy';
 import { chatGptPlanReady, useChatGptStore } from '@/stores/chatgptStore';
 
 const PLANS = 'Only ChatGPT Plus and Pro plans supported.';
@@ -23,13 +20,13 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 /**
  * Sign in with ChatGPT, from the offer to a plan GlassWork can use, in the one
- * wording the first-run screen, Settings > Models and the model picker share.
+ * wording the first-run screen, Settings > Models, the model picker and a send
+ * with no model share.
  * Once the plan is in use it shows nothing. Leaving it does not end a sign-in
  * that waits for the browser: wherever it shows next, it shows that wait.
  *
- * The first-run screen and the picker's dialog give `onConnected`, called once
- * the plan has a model to run. They have no account row beside this, so it
- * names the account itself.
+ * All but Settings give `onConnected`, called once the plan has a model to
+ * run. They have no account row beside this, so it names the account itself.
  */
 export function ChatGptSignIn({ onConnected }: { onConnected?: () => void }) {
   const {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
-import { Search, MessageSquarePlus, Check, HardDrive, Key, X, Cable, LogOut, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Search, MessageSquarePlus, Check, HardDrive, Key, X, Cable, LogOut, Loader2, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { ProblemNotice } from '@/components/common/ProblemNotice';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -17,11 +17,15 @@ import { ChatGptPlanSettings } from './ChatGptPlanSettings';
 import { FeedbackSettings } from './FeedbackSettings';
 import { ConnectorsSettings } from './ConnectorsSettings';
 import { LocalModelSettings } from './LocalModelSettings';
+import { PrivacySettings } from './PrivacySettings';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
 
 interface SettingsPanelProps {
   onClose?: () => void;
+  /** The tab to show. A new value moves an open panel there. */
   defaultTab?: string;
+  /** Told of each tab the person opens, so `defaultTab` can follow it. */
+  onTabChange?: (tab: string) => void;
 }
 
 const sections = [
@@ -29,6 +33,7 @@ const sections = [
   { id: 'connectors', label: 'Connectors', icon: Cable, keywords: 'add disconnect mcp server tools services' },
   { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus, keywords: 'send feedback report a bug request a change crash reports github' },
   { id: 'models', label: 'Models', icon: Key, keywords: 'chatgpt plan sign in provider api keys keychain local models ollama' },
+  { id: 'privacy', label: 'Privacy', icon: ShieldCheck, keywords: 'privacy policy data what glasswork sends collects stores' },
   { id: 'storage', label: 'Storage', icon: HardDrive, keywords: 'compact database disk reclaimable space' },
 ];
 
@@ -162,7 +167,7 @@ function removedDefaultNote(providerId: string): string | undefined {
   return `${current.model} was your default model. Add a new key, or pick another model in the composer's model picker, before your next request.`;
 }
 
-export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) {
+export function SettingsPanel({ onClose, defaultTab, onTabChange }: SettingsPanelProps = {}) {
   const { settings, fetchSettings, _apiKeyStored, keyReadErrors, hasApiKey, setApiKey, deleteApiKey } =
     useSettingsStore();
 
@@ -183,6 +188,9 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
   useEffect(() => {
     fetchSettings();
   }, [fetchSettings]);
+
+  // A link inside Settings, like the sign-in's Privacy policy, names a tab too.
+  useEffect(() => setTab(resolveTab(defaultTab)), [defaultTab]);
 
   useEffect(() => {
     getVersion()
@@ -316,6 +324,7 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
   const navigate = (section: string, provider?: string) => {
     setQuery('');
     setTab(section);
+    onTabChange?.(section);
     if (provider) {
       requestAnimationFrame(() => document.getElementById(`settings-key-${provider}`)?.focus());
     }
@@ -495,6 +504,9 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
             );
           })}
           <LocalModelSettings reveal={defaultTab === 'local-models'} />
+        </TabsContent>
+        <TabsContent value="privacy" className="mt-0 h-full overflow-y-auto p-1">
+          <PrivacySettings />
         </TabsContent>
         <TabsContent value="storage" className="mt-0 h-full overflow-y-auto p-1">
           <StorageSettings />

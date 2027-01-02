@@ -2067,7 +2067,7 @@ test.describe('Workbench spreadsheet live grid', () => {
   // The modal gap the test above leaves open: the grid fallback standing
   // down on [aria-modal] kept grid cells unselected, but the webview's
   // NATIVE select-all then ran and highlighted the entire app behind the
-  // Settings overlay. MainLayout's modal guard preventDefaults mod+A while
+  // Settings overlay. SettingsOverlay's modal guard preventDefaults mod+A while
   // the modal is open unless the target is a text field, so the chord is a
   // deliberate no-op app-wide. Platform pinning is load-bearing in the
   // OPPOSITE direction from the other tests: the engine's native

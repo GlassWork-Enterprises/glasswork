@@ -13,7 +13,6 @@ vi.mock('@/lib/chatgptPlan', () => ({
   CHATGPT_CONNECTION_ENDED: 'CONNECTION ENDED',
   CHATGPT_PLAN_STOPPED_BY_OPENAI: 'PLAN STOPPED BY OPENAI',
   openChatGptUsage: () => {},
-  openPrivacyPolicy: () => {},
 }));
 vi.mock('@/lib/confirmAction', () => ({ confirmAction: async () => false }));
 
