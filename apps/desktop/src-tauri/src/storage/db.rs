@@ -552,7 +552,7 @@ pub(crate) fn init_at(db_path: &Path) -> Result<(), Box<dyn std::error::Error + 
 fn acquire_app_data_lock(
     db_path: &Path,
 ) -> Result<std::fs::File, Box<dyn std::error::Error + Send + Sync>> {
-    use std::io::{Read, Seek, SeekFrom, Write};
+    use std::io::{Seek, SeekFrom, Write};
     let parent = db_path.parent().ok_or("Database path has no parent")?;
     let lock_path = parent.join("glasswork.lock");
     let mut file = std::fs::OpenOptions::new()
@@ -564,66 +564,14 @@ fn acquire_app_data_lock(
     if let Err(error) = file.try_lock() {
         return Err(format!("Another GlassWork instance is already using {} ({}). Quit it before launching a second copy. Lock: {}", parent.display(), error, lock_path.display()).into());
     }
-    let mut previous = String::new();
-    file.read_to_string(&mut previous)?;
-    // Keep the legacy PID format so an older release also recognizes this
-    // owner. Our own released handle can be reacquired after a failed init;
-    // simultaneous callers in this process are still excluded by the OS lock.
-    if let Ok(pid) = previous.trim().parse::<u32>() {
-        if pid != std::process::id() && pid_alive(pid) {
-            return Err(format!("Another GlassWork instance (pid {pid}) is already using {}. Quit it before launching a second copy. Lock: {}", parent.display(), lock_path.display()).into());
-        }
-    }
+    // Older releases read this pid to recognize the owner. This one never
+    // does: it outlives its process, and the system gives the number to an
+    // unrelated program later. Only the lock above says who owns the folder.
     file.set_len(0)?;
     file.seek(SeekFrom::Start(0))?;
     write!(file, "{}", std::process::id())?;
     file.sync_all()?;
     Ok(file)
-}
-
-#[cfg(unix)]
-fn pid_alive(pid: u32) -> bool {
-    // `kill 0` returns 0 if the pid exists and we have permission to
-    // signal it; ESRCH (3) means no such process. Either way we don't
-    // actually deliver a signal.
-    let result = unsafe { libc::kill(pid as libc::pid_t, 0) };
-    if result == 0 {
-        return true;
-    }
-    let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
-    // EPERM means the process exists but we can't signal it; treat as
-    // alive to be safe.
-    errno == libc::EPERM
-}
-
-#[cfg(windows)]
-fn pid_alive(pid: u32) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, FALSE, STILL_ACTIVE};
-    use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-        if handle.is_null() {
-            return false;
-        }
-        // OpenProcess also succeeds on a TERMINATED process whose kernel
-        // object is pinned by someone else's open handle — exactly the
-        // crash-restart case, where the dead instance's parent shell or a
-        // crash reporter still holds one. Only a STILL_ACTIVE exit code
-        // means the pid is actually running.
-        let mut code: u32 = 0;
-        let alive = GetExitCodeProcess(handle, &mut code) != 0 && code == STILL_ACTIVE as u32;
-        CloseHandle(handle);
-        alive
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn pid_alive(_pid: u32) -> bool {
-    // Conservative fallback for unrecognized platforms.
-    true
 }
 
 /// The highest migration id `run_migrations` applies. Bump this with
@@ -3845,6 +3793,30 @@ mod tests {
         assert!(
             acquire_app_data_lock(&path).is_ok(),
             "released ownership is reclaimable without stale-file deletion"
+        );
+    }
+
+    /// A restart hands old process numbers to new programs, so the number in
+    /// the lock file can belong to anything that runs now.
+    #[test]
+    fn a_live_unrelated_pid_in_the_lock_file_does_not_block_startup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("glasswork.db");
+        let marker = path.with_file_name("glasswork.lock");
+        // The process that runs these tests: alive, and not this one.
+        #[cfg(unix)]
+        let other = std::os::unix::process::parent_id();
+        #[cfg(not(unix))]
+        let other = 4; // The Windows System process.
+        std::fs::write(&marker, other.to_string()).unwrap();
+
+        let owner = acquire_app_data_lock(&path).expect("an unlocked folder opens");
+        let error = acquire_app_data_lock(&path).unwrap_err().to_string();
+        assert!(error.contains("Another GlassWork instance"), "{error}");
+        drop(owner);
+        assert_eq!(
+            std::fs::read_to_string(&marker).unwrap(),
+            std::process::id().to_string()
         );
     }
 

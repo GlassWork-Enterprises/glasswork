@@ -6,7 +6,7 @@ use super::shell_tools::program_control_id;
 use super::tools::{Tool, ToolIntent, ToolResourceIntent};
 use super::types::{PermissionMode, ToolCategory};
 use crate::security::sandbox::{
-    AccessDecision, FileOperation, FileSandbox, ProtectedReference, ScriptLanguage,
+    is_git_metadata, AccessDecision, FileOperation, FileSandbox, ProtectedReference, ScriptLanguage,
 };
 use crate::security::{TrustDecision, TrustManager};
 use parking_lot::Mutex;
@@ -1169,6 +1169,20 @@ impl ToolGate {
             let decision = sandbox.lock().check_resolved(&resolved, target.operation);
             match decision {
                 AccessDecision::Allowed => {}
+                AccessDecision::Denied
+                    if target.operation.is_mutating() && is_git_metadata(&resolved) =>
+                {
+                    return Some((
+                        AccessDecision::Denied,
+                        format!(
+                            "file sandbox denied {:?} access to {}. File tools may read a \
+                             repository's .git folder but not change it. Use git commands \
+                             in the shell instead.",
+                            target.operation,
+                            resolved.display()
+                        ),
+                    ));
+                }
                 AccessDecision::Denied => {
                     return Some((
                         AccessDecision::Denied,
