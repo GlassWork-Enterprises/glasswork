@@ -90,3 +90,19 @@ test('replay reads the pinned attempt and comparison, with safe fallback on miss
   routes['actions/runs/123/attempts/1/jobs?per_page=100'].total_count = 101;
   assert.throws(() => replay('123', '1', read), /Incomplete job list/);
 });
+
+test('a run cancelled before any jobs started produces an inconclusive observation', () => {
+  const empty = { total_count: 0, jobs: [] };
+  const replayWith = (conclusion, jobs) => replay('123', '1', path => {
+    if (path === 'actions/runs/123/attempts/1') return { ...run, conclusion };
+    if (path.endsWith('/jobs?per_page=100')) return jobs;
+    assert.fail('No comparison is needed without jobs');
+  });
+  const report = replayWith('cancelled', empty);
+  assert.equal(report.verdict, 'inconclusive');
+  assert.equal(report.rule, 'keep all');
+  assert.deepEqual(report.results, []);
+  assert.match(summary(report), /cancelled.*no jobs/i);
+  assert.throws(() => replayWith('success', empty), /Incomplete job list/);
+  assert.throws(() => replayWith('cancelled', { ...empty, total_count: 1 }), /Incomplete job list/);
+});
