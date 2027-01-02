@@ -5,7 +5,7 @@ are cut by `.github/workflows/release.yml`, which ships a fixed `releaseBody`,
 so the entry for the version being cut is the text to paste into the GitHub
 release.
 
-## Next version — unreleased
+## v0.0.2-beta.4 — unreleased
 
 - **Use your ChatGPT plan.** Settings > Models > Continue with ChatGPT signs
   in with your own Plus or Pro plan, with no API key. Its models appear in the
@@ -22,15 +22,30 @@ release.
 - **Settings has a Privacy tab.** It is a short version of the privacy policy:
   what stays on your computer, and what goes to whom. Every ChatGPT sign-in
   links to it.
-
 - **Updating no longer cuts off running work without asking.** If an agent or
   a program is still running, **Update** asks whether to update when it has
   finished, update now, or cancel.
 - **Unsent messages survive an update.** Text in a message box is there again
   after the restart. Messages queued for a run come back above the message box
   for you to send or remove; none is sent on its own. Attachments are not kept.
+- **Preview files in Workroom.** Browse a workbook, PDF, document or slide deck
+  in the Output panel. Open it in Workbench to edit with the conversation
+  alongside it. You can move the floating chat out of the way.
+- **Move Workbench tabs between windows.** Drag a tab out to open its own
+  window, group tabs in that window, or return them to Workbench.
+- **Hold Space to dictate** in Workroom, Chat or Workbench. Release to insert
+  the text, then review it before sending. A quick tap still types a space.
+  Whisper Small English is available as a local dictation option.
+- **Choose how long a model thinks.** The Effort menu appears for supported
+  models and remembers your choice for each one.
+- **Claude replies with thinking** now work when shortening a conversation
+  and across tool calls.
+- **Safer text edits.** GlassWork keeps the previous version and stops if
+  another app changed the file since the agent read it.
+- **API key protection.** GlassWork checks for stored credentials without
+  keeping a plaintext copy of the keys in its redaction cache.
 
-## v0.0.2-beta.3 — unreleased
+## v0.0.2-beta.3 — January 2, 2027
 
 - **CSV exports keep every row.** Exporting a sheet to CSV, or saving a CSV
   over its original, stopped after 2,000 rows without saying so. Every row is
