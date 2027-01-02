@@ -215,7 +215,10 @@ fn release_preflight_repeats_cis_e2e_and_license_gates() {
     let ci = workflow("ci.yml");
     let release = workflow("release.yml");
     let ci_e2e = workflow_steps(&workflow_job(&ci, "e2e"));
-    let release_web = workflow_steps(&workflow_job(&release, "preflight-web"));
+    let web = workflow_job(&release, "preflight-web");
+    let suite = "run: pnpm --dir apps/desktop e2e --workers=2";
+    assert!(web.lines().any(|line| line.trim() == suite));
+    let release_web = workflow_steps(&web.replace(suite, "run: pnpm --dir apps/desktop e2e"));
     for name in [
         "Setup Rust",
         "Cache Cargo",
@@ -810,6 +813,45 @@ fn required_windows_check_counts_every_parallel_job() {
         assert!(check.lines().any(
             |line| line.trim() == format!(r#"test "${{{{ needs.{job}.result }}}}" = success"#)
         ));
+    }
+}
+
+#[test]
+fn release_uses_only_same_run_mac_dependencies_before_signing() {
+    let release = workflow("release.yml");
+    let compile = workflow("mac-dependencies.yml");
+    let rehearsal = workflow("mac-dependency-rehearsal.yml");
+    for source in [&compile, &rehearsal] {
+        assert!(source.contains("contents: read"));
+        assert!(source.contains("--no-bundle --no-sign"));
+        for forbidden in [
+            "secrets:",
+            "secrets.",
+            "environment:",
+            "contents: write",
+            "continue-on-error",
+        ] {
+            assert!(!source.contains(forbidden), "{forbidden}");
+        }
+    }
+    assert!(compile.contains("cargo clean --release --target \"$TARGET\" -p glasswork"));
+    let signing = workflow_job(&release, "tauri-release");
+    let restore = "uses: ./.github/actions/restore-mac-deps";
+    assert!(signing.find(restore).unwrap() < signing.find("secrets.APPLE_").unwrap());
+    assert!(signing.contains("-verify_arch arm64 x86_64"));
+    for (arch, target) in [
+        ("arm", "aarch64-apple-darwin"),
+        ("intel", "x86_64-apple-darwin"),
+    ] {
+        let id = format!("preflight-mac-{arch}");
+        for source in [&release, &rehearsal] {
+            let body = workflow_job(source, &id);
+            assert!(body.contains("uses: ./.github/workflows/mac-dependencies.yml"));
+            assert!(body.contains(&format!("target: {target}")));
+            for output in ["artifact", "checksum"] {
+                assert!(source.contains(&format!("needs.{id}.outputs.{output}")));
+            }
+        }
     }
 }
 
