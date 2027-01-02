@@ -12,6 +12,7 @@ import { api, apiKeyProviders, loadProviderInfo, PROVIDER_INFO, type ProviderInf
 import { showSuccess, showError } from '@/lib/toast';
 import { AccountSettings } from './AccountSettings';
 import { AppUpdateStatus } from './AppUpdateStatus';
+import { ChatGptPlanSettings } from './ChatGptPlanSettings';
 import { FeedbackSettings } from './FeedbackSettings';
 import { ConnectorsSettings } from './ConnectorsSettings';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
@@ -25,7 +26,7 @@ const sections = [
   { id: 'account', label: 'General', icon: SlidersHorizontal, keywords: 'about glasswork version updates third-party licenses keep working close window' },
   { id: 'connectors', label: 'Connectors', icon: Cable, keywords: 'add disconnect mcp server tools services' },
   { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus, keywords: 'send feedback report a bug request a change crash reports github' },
-  { id: 'models', label: 'Models', icon: Key, keywords: 'provider api keys keychain' },
+  { id: 'models', label: 'Models', icon: Key, keywords: 'chatgpt plan sign in provider api keys keychain' },
   { id: 'storage', label: 'Storage', icon: HardDrive, keywords: 'compact database disk reclaimable space' },
 ];
 
@@ -389,6 +390,7 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
           <FeedbackSettings />
         </TabsContent>
         <TabsContent value="models" className="mt-0 h-full space-y-6 overflow-y-auto p-1">
+          <ChatGptPlanSettings />
           <SectionHeader
             title="Provider API keys"
             description="GlassWork saves API keys only in your system’s credential vault. Model requests are sent to your selected provider, which may use third-party inference services."

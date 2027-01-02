@@ -34,6 +34,12 @@ impl ProviderRetryStopped {
         let detail = detail.trim_end().trim_end_matches('.');
         Self(format!("{provider} API error: {detail}. {reason}"))
     }
+
+    /// A stop whose adapter already wrote the whole sentence, credentials
+    /// scrubbed.
+    pub(super) fn verbatim(text: &str) -> Self {
+        Self(text.to_string())
+    }
 }
 
 /// The error a provider's rejected request ends with, for every adapter. A

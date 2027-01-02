@@ -1,7 +1,9 @@
 import type { ToolCallRecord } from '@/lib/ipc/agent';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, BookOpen, CheckCircle2, ChevronDown, Image, Loader2, Pencil, Terminal } from 'lucide-react';
+import { ChatGptLimitActions } from '@/components/agent/ChatGptPlan';
 import { MarkdownText } from '@/components/common/markdownText';
+import { CHATGPT_LIMIT_CODE } from '@/lib/chatgptPlan';
 import { listToolCalls } from '@/lib/services/conversationService';
 import { runHeadline, unfinishedRunEnding } from '@/lib/runPresentation';
 import {
@@ -401,6 +403,7 @@ export function RunActivityDisclosure({ turn }: { turn: WorkroomTurn }) {
           )}
         />
       </button>
+      {log.stopReason === CHATGPT_LIMIT_CODE && <ChatGptLimitActions />}
       {needsVerification && (
         <div role="status" data-testid="run-verification-warning" className="my-2 space-y-1 border-l-2 border-status-yellow pl-3 text-status-yellow">
           <p className="font-medium">Answer needs verification</p>

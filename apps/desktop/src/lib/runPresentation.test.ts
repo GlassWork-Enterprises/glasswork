@@ -366,6 +366,7 @@ describe('typed recoverable pauses', () => {
   it('distinguishes unbounded pricing from an exhausted allowance', () => {
     expect(runCompletionText('failed', 1_000, false, false, 'budget_admission_denied')).toContain('spending admission denied');
     expect(runCompletionText('failed', 1_000, false, false, 'budget_exhausted')).toContain('spending limit reached');
+    expect(runCompletionText('failed', 1_000, false, false, 'chatgpt_plan_limit')).toContain('ChatGPT limit reached');
     expect(runCompletionText('failed', 1_000, false, false, 'run_failed')).toContain('Run failed');
     expect(runCompletionText('failed', 1_000, false, false, 'toString')).toContain('Run failed');
   });

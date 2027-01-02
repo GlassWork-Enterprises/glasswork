@@ -1,4 +1,6 @@
 import type { ApiKeyCheck, LocalModelCatalog } from '@/lib/ipc/models';
+import { CHATGPT_PROVIDER_ID } from '@/lib/chatgptPlan';
+import type { ChatGptModel } from '@/lib/ipc/chatgpt';
 import type { AppSettings } from '@/lib/ipc/settings';
 import {
   isInstalledLocalOllamaChatModel,
@@ -60,6 +62,10 @@ export async function savedDefaultRuns(settings: AppSettings): Promise<boolean> 
   const { providerType, model } = settings.defaultProvider ?? {};
   if (!providerType?.trim() || !model?.trim()) return false;
   if (MANAGED_PROVIDER_IDS.has(providerType)) return managedProviderRuns(settings);
+  // Signed out or not, the plan is the person's own choice, and the pre-run
+  // check tells them to sign in. Replacing it with a stored key's model would
+  // spend money they chose not to spend.
+  if (providerType === CHATGPT_PROVIDER_ID) return true;
   if (providerType === 'ollama') {
     if (isOllamaCloudTag(model)) return false;
     const status = await api.localModelRuntimeStatus().catch(() => null);
@@ -94,6 +100,18 @@ export async function adoptSavedKeyAsDefault(providerIds: string[]): Promise<Ado
   if (!provider) return null;
   await setDefaultProvider(provider.id, provider.defaultModel);
   return { providerType: provider.id, providerName: provider.name, model: provider.defaultModel };
+}
+
+/**
+ * After a ChatGPT sign-in, make the plan's first model the app default, but
+ * only when the saved default cannot run. Returns that model, or null.
+ */
+export async function adoptChatGptModelAsDefault(models: ChatGptModel[]): Promise<ChatGptModel | null> {
+  const { settings, setDefaultProvider } = useSettingsStore.getState();
+  const [first] = models;
+  if (!first || !settings || (await savedDefaultRuns(settings))) return null;
+  await setDefaultProvider(CHATGPT_PROVIDER_ID, first.slug);
+  return first;
 }
 
 /** A model this computer can already run: the catalog default of the first

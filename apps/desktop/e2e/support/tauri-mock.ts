@@ -123,6 +123,12 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       defaultModel,
       source: 'tauri_mock',
     })),
+  // ChatGPT plan (commands/chatgpt.rs): signed out unless a spec says so.
+  chatgpt_status: () => ({ state: 'signed_out', email: null, planEnabled: false, ended: false, planStopped: false, models: [] }),
+  chatgpt_sign_in: () => ({ state: 'signed_out', email: null, planEnabled: false, ended: false, planStopped: false, models: [] }),
+  chatgpt_cancel_sign_in: () => null,
+  chatgpt_sign_out: () => ({ confirmed: true }),
+  chatgpt_models: () => ({ models: [], error: null }),
   // The first-run key check (llm/key_check.rs): every key works unless a
   // spec overrides this.
   llm_check_api_key: () => ({ outcome: 'ok', detail: null }),

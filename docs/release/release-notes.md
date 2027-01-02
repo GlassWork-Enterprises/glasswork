@@ -5,6 +5,14 @@ are cut by `.github/workflows/release.yml`, which ships a fixed `releaseBody`,
 so the entry for the version being cut is the text to paste into the GitHub
 release.
 
+## Next version — unreleased
+
+- **Use your ChatGPT plan.** Settings > Models > Continue with ChatGPT signs
+  in with your own Plus or Pro plan, with no API key. Its models appear in the
+  model picker, and requests go to OpenAI and count against your plan's
+  limits. At the limit the run stops and says so; GlassWork never switches to
+  an API key.
+
 ## v0.0.2-beta.3 — unreleased
 
 - **CSV exports keep every row.** Exporting a sheet to CSV, or saving a CSV

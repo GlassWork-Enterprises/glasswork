@@ -91,6 +91,7 @@ impl IncompleteReply {
 /// alternate-model retries by standalone callers such as history compaction.
 pub(crate) fn blocks_model_fallback(error: &(dyn std::error::Error + 'static)) -> bool {
     error.is::<IncompleteReply>()
+        || error.is::<crate::chatgpt::LimitReached>()
         || error.is::<openai_compat::ProviderRetryStopped>()
         || error.is::<crate::spending::SpendingDenied>()
 }
@@ -1753,6 +1754,7 @@ pub struct LlmManager {
     openai_compat: HashMap<String, openai_compat::OpenAiCompatibleAdapter>,
     anthropic: anthropic::AnthropicAdapter,
     ollama: ollama::OllamaAdapter,
+    chatgpt: openai_responses::ChatGptPlanAdapter,
     /// Live vision-capability results for gateway models the static catalog
     /// does not know. Arc so clones of the manager share one cache.
     vision_cache: std::sync::Arc<VisionCache>,
@@ -1770,15 +1772,28 @@ impl LlmManager {
             openai_compat,
             anthropic: anthropic::AnthropicAdapter::new(),
             ollama: ollama::OllamaAdapter::new(),
+            chatgpt: openai_responses::ChatGptPlanAdapter::new(crate::chatgpt::shared()),
             vision_cache: std::sync::Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        }
+    }
+
+    /// A manager whose ChatGPT plan is another sign-in, on a fake server.
+    #[cfg(test)]
+    pub(crate) fn with_chatgpt(session: std::sync::Arc<crate::chatgpt::Session>) -> Self {
+        Self {
+            chatgpt: openai_responses::ChatGptPlanAdapter::new(session),
+            ..Self::new()
         }
     }
 
     /// Reuse the app's HTTP connection pools without carrying one run's live
     /// capability discoveries into another run. Keys, models and base URLs
     /// are supplied per request; the adapters contain no account credentials.
+    /// The ChatGPT plan asks its sign-in for a token at each request, and the
+    /// run stays on the sign-in it started with.
     pub fn clone_for_run(&self) -> Self {
         Self {
+            chatgpt: self.chatgpt.for_run(),
             vision_cache: std::sync::Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             ..self.clone()
         }
@@ -1879,6 +1894,9 @@ impl LlmManager {
                 self.ollama
                     .chat(model, api_key, base_url, messages, tools)
                     .await
+            }
+            crate::chatgpt::PROVIDER_ID => {
+                self.chatgpt.chat(model, base_url, messages, tools).await
             }
             // Azure and custom route through OpenAI adapter
             "azure" | "custom" => {
@@ -2074,6 +2092,11 @@ impl ChatClient for LlmManager {
                 ));
                 self.ollama
                     .chat(model, api_key, base_url, messages, tools)
+                    .await
+            }
+            crate::chatgpt::PROVIDER_ID => {
+                self.chatgpt
+                    .chat_streamed(model, base_url, messages, tools, on_delta)
                     .await
             }
             "azure" | "custom" => {

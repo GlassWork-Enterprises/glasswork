@@ -415,7 +415,7 @@ async fn register_client(
 
 /// Generate a PKCE (verifier, S256 challenge) pair. The verifier is 64
 /// url-safe chars from 48 CSPRNG bytes (uuid v4 is getrandom-backed).
-fn pkce() -> (String, String) {
+pub(crate) fn pkce() -> (String, String) {
     let mut bytes = Vec::with_capacity(48);
     for _ in 0..3 {
         bytes.extend_from_slice(uuid::Uuid::new_v4().as_bytes());

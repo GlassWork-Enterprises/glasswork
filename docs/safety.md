@@ -135,5 +135,9 @@ an audit log in its local database. Nothing leaves your computer for this.
   the proxy's address, and the proxy decides where a name goes.
 - **Model providers and connectors are yours to choose.** The web policy
   does not apply to the model providers or the MCP connectors you configure.
+- **A ChatGPT sign-in can spend your plan.** GlassWork sends its tokens only
+  to OpenAI's own servers, and never to a tool, a script or a connector. While
+  you are signed in, any run you start on a ChatGPT plan model counts against
+  the plan.
 - **Windows and Linux are in beta.** PowerShell uploads, such as
   `Invoke-WebRequest -Method Post`, do not ask first.

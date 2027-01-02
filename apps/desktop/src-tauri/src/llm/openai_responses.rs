@@ -27,6 +27,9 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use tokio::time::{sleep, timeout_at, Duration, Instant};
 
+mod chatgpt_plan;
+pub(super) use chatgpt_plan::ChatGptPlanAdapter;
+
 const RESPONSES_MAX_OUTPUT_TOKENS: u32 = 32_768;
 const RESPONSES_FIRST_OUTPUT_TIMEOUT: Duration = Duration::from_secs(120);
 const RESPONSES_TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -385,77 +388,11 @@ impl OpenAiCompatibleAdapter {
                 ));
             };
 
-            use futures::StreamExt;
             let response_retry_after =
                 Self::retry_after_header(response.headers().get(RETRY_AFTER));
-            let mut byte_stream = response.bytes_stream();
-            // Event routing reads the JSON body's `type` field, so the
-            // `event:` lines are ignorable, same as the Anthropic adapter.
-            let mut lines = super::sse::SseLines::default();
-            let mut state = ResponsesStreamState::new(model);
-            let started_at = Instant::now();
-            let first_output_deadline = started_at + RESPONSES_FIRST_OUTPUT_TIMEOUT;
-            let total_deadline = turn_deadline;
-
-            'outer: loop {
-                let deadline = if state.has_model_output() {
-                    total_deadline
-                } else {
-                    first_output_deadline.min(total_deadline)
-                };
-                let next = timeout_at(deadline, byte_stream.next())
-                    .await
-                    .map_err(|_| {
-                        Box::new(if state.has_model_output() {
-                            ResponsesTimeoutError::total()
-                        } else {
-                            ResponsesTimeoutError::first_output()
-                        }) as Box<dyn std::error::Error + Send + Sync>
-                    })?;
-                let Some(chunk_result) = next else {
-                    break;
-                };
-                let chunk = chunk_result.map_err(|error| {
-                    let detail = super::transport_error::describe(
-                        &self.config.name,
-                        "Responses stream",
-                        error,
-                        api_key,
-                    );
-                    super::IncompleteReply::stream_read_error(
-                        &self.config.name,
-                        detail,
-                        &mut state.content,
-                    )
-                })?;
-                lines.push(&chunk);
-                while let Some(data) = lines.next_data(&self.config.name) {
-                    let data = data.map_err(|detail| {
-                        super::IncompleteReply::stream_read_error(
-                            &self.config.name,
-                            detail,
-                            &mut state.content,
-                        )
-                    })?;
-                    if data.trim().is_empty() {
-                        continue;
-                    }
-                    if data.trim() == "[DONE]" {
-                        break 'outer;
-                    }
-                    let event = serde_json::from_str::<Value>(&data).map_err(|_| {
-                        super::IncompleteReply::new(
-                            &self.config.name,
-                            "invalid Responses stream event",
-                            std::mem::take(&mut state.content),
-                        )
-                    })?;
-                    apply_responses_event(&event, &mut state, on_delta);
-                    if state.terminal {
-                        break 'outer;
-                    }
-                }
-            }
+            let mut state = self
+                .read_responses_stream(response, model, api_key, turn_deadline, on_delta)
+                .await?;
 
             #[cfg(feature = "eval-runner")]
             if state.terminal && state.error.is_none() {
@@ -528,6 +465,88 @@ impl OpenAiCompatibleAdapter {
                 state.incomplete_reason.as_deref(),
             );
         }
+    }
+
+    /// Read one accepted Responses stream to its terminal event, forwarding
+    /// deltas as they arrive. A stream that closes early comes back with
+    /// `terminal` unset: the caller decides what that means.
+    async fn read_responses_stream(
+        &self,
+        response: reqwest::Response,
+        model: &str,
+        api_key: Option<&str>,
+        turn_deadline: Instant,
+        on_delta: &mut (dyn for<'a> FnMut(StreamDelta<'a>) + Send),
+    ) -> Result<ResponsesStreamState, Box<dyn std::error::Error + Send + Sync>> {
+        use futures::StreamExt;
+        let mut byte_stream = response.bytes_stream();
+        // Event routing reads the JSON body's `type` field, so the
+        // `event:` lines are ignorable, same as the Anthropic adapter.
+        let mut lines = super::sse::SseLines::default();
+        let mut state = ResponsesStreamState::new(model);
+        let started_at = Instant::now();
+        let first_output_deadline = started_at + RESPONSES_FIRST_OUTPUT_TIMEOUT;
+
+        'outer: loop {
+            let deadline = if state.has_model_output() {
+                turn_deadline
+            } else {
+                first_output_deadline.min(turn_deadline)
+            };
+            let next = timeout_at(deadline, byte_stream.next())
+                .await
+                .map_err(|_| {
+                    Box::new(if state.has_model_output() {
+                        ResponsesTimeoutError::total()
+                    } else {
+                        ResponsesTimeoutError::first_output()
+                    }) as Box<dyn std::error::Error + Send + Sync>
+                })?;
+            let Some(chunk_result) = next else {
+                break;
+            };
+            let chunk = chunk_result.map_err(|error| {
+                let detail = super::transport_error::describe(
+                    &self.config.name,
+                    "Responses stream",
+                    error,
+                    api_key,
+                );
+                super::IncompleteReply::stream_read_error(
+                    &self.config.name,
+                    detail,
+                    &mut state.content,
+                )
+            })?;
+            lines.push(&chunk);
+            while let Some(data) = lines.next_data(&self.config.name) {
+                let data = data.map_err(|detail| {
+                    super::IncompleteReply::stream_read_error(
+                        &self.config.name,
+                        detail,
+                        &mut state.content,
+                    )
+                })?;
+                if data.trim().is_empty() {
+                    continue;
+                }
+                if data.trim() == "[DONE]" {
+                    break 'outer;
+                }
+                let event = serde_json::from_str::<Value>(&data).map_err(|_| {
+                    super::IncompleteReply::new(
+                        &self.config.name,
+                        "invalid Responses stream event",
+                        std::mem::take(&mut state.content),
+                    )
+                })?;
+                apply_responses_event(&event, &mut state, on_delta);
+                if state.terminal {
+                    break 'outer;
+                }
+            }
+        }
+        Ok(state)
     }
 }
 
@@ -933,6 +952,8 @@ struct ResponsesStreamState {
     status: Option<String>,
     incomplete_reason: Option<String>,
     error: Option<String>,
+    /// The structured code behind `error`, when the event carried one.
+    error_code: Option<String>,
     rate_limited: bool,
     account_action_required: bool,
     retry_after: Option<Duration>,
@@ -958,6 +979,7 @@ impl ResponsesStreamState {
             status: None,
             incomplete_reason: None,
             error: None,
+            error_code: None,
             rate_limited: false,
             account_action_required: false,
             retry_after: None,
@@ -1180,6 +1202,7 @@ fn apply_responses_event(
                 state.usage = Some(usage);
             }
             if event_type == "response.failed" {
+                state.error_code = provider_error_code(response).map(str::to_string);
                 state.rate_limited = stream_error_is_rate_limit(response);
                 state.account_action_required = requires_account_action(response);
                 state.retry_after =
@@ -1209,6 +1232,7 @@ fn apply_responses_event(
         }
         "error" => {
             state.terminal = true;
+            state.error_code = provider_error_code(event).map(str::to_string);
             state.rate_limited = stream_error_is_rate_limit(event);
             state.account_action_required = requires_account_action(event);
             state.retry_after =

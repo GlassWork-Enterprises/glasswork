@@ -997,9 +997,9 @@ export function friendlyRunError(error: string): string {
     .trim();
   // Limit handoffs are host-classified outcomes, not provider failures.
   if (stripped.startsWith('Run incomplete:') || stripped.includes('\n\nPartial answer:\n')) return stripped;
-  // The host already wrote this failure's copy, including why it did not
-  // retry. The rewrites below claim a retry, so they must not replace it.
-  if (/GlassWork did not retry/i.test(stripped)) return stripped;
+  // The host already wrote this failure's copy, including whether and why it
+  // retried. The rewrites below guess at that, so they must not replace it.
+  if (/GlassWork (?:did not retry|stopped after \d+ of \d+ tries)/i.test(stripped)) return stripped;
   if (/fallback model\(s\) also failed/i.test(stripped)) {
     return 'The selected model and fallback model were temporarily unavailable because the provider is overloaded. GlassWork retried both; try again in a moment or choose another provider.';
   }

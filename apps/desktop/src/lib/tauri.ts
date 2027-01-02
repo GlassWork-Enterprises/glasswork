@@ -8,6 +8,7 @@ import type {
   CrashReportRevealRequest,
   FrontendCrashReportRequest,
 } from '@/lib/ipc/crashReports';
+import type { ChatGptModelList, ChatGptSignedOut, ChatGptStatus } from '@/lib/ipc/chatgpt';
 import type { ProgramRequest, ProgramView } from '@/lib/ipc/programs';
 import type { LiveRunsSnapshot } from '@/lib/ipc/liveRuns';
 import type {
@@ -226,6 +227,7 @@ export const PROVIDER_INFO: Record<string, ProviderInfo> = {
   zai: { name: 'Z.ai', description: 'Z.ai GLM open models', requiresKey: true, defaultModel: catalogDefaultModel('zai') },
   kimi: { name: 'Kimi', description: 'Moonshot Kimi models', requiresKey: true, defaultModel: catalogDefaultModel('kimi') },
   qwen: { name: 'Qwen', description: 'Alibaba Model Studio Qwen and DeepSeek models (US endpoint; activate Model Studio for that region)', requiresKey: true, defaultModel: catalogDefaultModel('qwen') },
+  chatgpt: { name: 'ChatGPT plan', description: 'OpenAI models on your own ChatGPT plan', requiresKey: false, defaultModel: '' },
   ollama: { name: 'Ollama', description: 'Models served by your Ollama app', requiresKey: false, defaultModel: 'llama3.1' },
 };
 
@@ -603,6 +605,18 @@ export const api = {
     tauriInvoke<void>('set_api_key', { provider, apiKey }),
 
   deleteApiKey: (provider: string) => tauriInvoke<void>('delete_api_key', { provider }),
+
+  // ChatGPT plan sign-in (Settings > Models)
+  chatgptStatus: () => tauriInvoke<ChatGptStatus>('chatgpt_status'),
+
+  /** Answers once the browser part has ended, however it ended. */
+  chatgptSignIn: () => tauriInvoke<ChatGptStatus>('chatgpt_sign_in'),
+
+  chatgptCancelSignIn: () => tauriInvoke<void>('chatgpt_cancel_sign_in'),
+
+  chatgptSignOut: () => tauriInvoke<ChatGptSignedOut>('chatgpt_sign_out'),
+
+  chatgptModels: () => tauriInvoke<ChatGptModelList>('chatgpt_models'),
 
   // GlassWork account (dormant: PRODUCT_AVAILABILITY.cloudAccountUi)
   cloudSaveToken: (token: string) =>

@@ -6,6 +6,7 @@ import { LOCAL_MODEL_CATALOG_FALLBACK } from '@/lib/localModelCatalog';
 import { api } from '@/lib/tauri';
 import { useSettingsStore } from '@/stores/settingsStore';
 import {
+  adoptChatGptModelAsDefault,
   adoptSavedKeyAsDefault,
   defaultLocalModelTag,
   FIRST_RUN_KEY,
@@ -285,6 +286,52 @@ describe('a key saved in Settings > Models', () => {
     withDefault('glasswork_pro', 'glassrouter/auto');
     expect((await adoptSavedKeyAsDefault(['anthropic', 'openai']))?.providerType).toBe('anthropic');
     expect(saved.map((settings) => settings.defaultProvider?.providerType)).toEqual(['openai', 'anthropic']);
+  });
+});
+
+describe('a ChatGPT sign-in', () => {
+  const models = [
+    { slug: 'gpt-5.6-sol', displayName: 'GPT-5.6 Sol' },
+    { slug: 'gpt-5.6-terra', displayName: 'GPT-5.6 Terra' },
+  ];
+  const start = (providerType: string, model: string, keys: string[] = []) => {
+    useSettingsStore.setState({
+      _apiKeyStored: new Map(),
+      settings: { ...FRESH_INSTALL, defaultProvider: { providerType, model } } as AppSettings,
+      error: null,
+    });
+    vi.spyOn(api, 'llmProviderCatalog').mockRejectedValue(new Error('no host'));
+    vi.spyOn(api, 'hasApiKey').mockImplementation(async (provider) => keys.includes(provider));
+    return vi.spyOn(api, 'updateSettings').mockResolvedValue(undefined);
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("makes the plan's first model the default only when the saved one cannot run", async () => {
+    const save = start('glasswork_pro', 'glassrouter/auto');
+    expect(await adoptChatGptModelAsDefault(models)).toEqual(models[0]);
+    expect(save.mock.calls.at(-1)?.[0].defaultProvider).toEqual({ providerType: 'chatgpt', model: 'gpt-5.6-sol' });
+  });
+
+  it('leaves a default that runs alone, and does nothing with no models', async () => {
+    let save = start('openai', 'gpt-5.5', ['openai']);
+    expect(await adoptChatGptModelAsDefault(models)).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    save = start('chatgpt', 'gpt-5.6-terra');
+    expect(await adoptChatGptModelAsDefault(models)).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    save = start('glasswork_pro', 'glassrouter/auto');
+    expect(await adoptChatGptModelAsDefault([])).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('is never replaced by a paid key, even while signed out', async () => {
+    const save = start('chatgpt', 'gpt-5.6-sol', ['openai']);
+    expect(await savedDefaultRuns(useSettingsStore.getState().settings!)).toBe(true);
+    expect(await adoptSavedKeyAsDefault(['openai'])).toBeNull();
+    expect(save).not.toHaveBeenCalled();
   });
 });
 
