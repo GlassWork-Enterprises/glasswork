@@ -112,7 +112,7 @@ export function StreamingAnswerPreview({ sessionId }: StreamingAnswerPreviewProp
 export interface TurnViewProps {
   turn: WorkroomTurn;
   onOpenCitation?: (citation: ConversationCitation, claim?: string | null) => void;
-  onOpenFile?: (path: string) => void;
+  onOpenFile?: (path: string, modelId?: string | null) => void;
   onOpenInWorkbench?: (path: string, modelId?: string | null) => void | Promise<void>;
   /** Saved-file chips only: the surface's label and title for a chip's
    *  Workbench action (default "Workbench"). */

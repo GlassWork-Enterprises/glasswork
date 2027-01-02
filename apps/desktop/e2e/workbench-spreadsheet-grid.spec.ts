@@ -2067,7 +2067,7 @@ test.describe('Workbench spreadsheet live grid', () => {
   // The modal gap the test above leaves open: the grid fallback standing
   // down on [aria-modal] kept grid cells unselected, but the webview's
   // NATIVE select-all then ran and highlighted the entire app behind the
-  // Settings overlay. MainLayout's modal guard preventDefaults mod+A while
+  // Settings overlay. SettingsOverlay's modal guard preventDefaults mod+A while
   // the modal is open unless the target is a text field, so the chord is a
   // deliberate no-op app-wide. Platform pinning is load-bearing in the
   // OPPOSITE direction from the other tests: the engine's native
@@ -4906,19 +4906,19 @@ test.describe('Workbench spreadsheet live grid', () => {
 
     await code.getByRole('button', { name: 'Close the code panel' }).click();
     await expect(main.getByTestId('workmate-code-panel')).toHaveCount(0);
-    // The dock's padding animates back after the panel is gone.
+    // Closing Code returns the floating composer to its previous location.
     await expect
-      .poll(async () => (await chat.boundingBox())?.width ?? 0)
-      .toBeGreaterThan(openChatBox!.width);
+      .poll(async () => (await chat.boundingBox())?.x ?? 0)
+      .toBeCloseTo(closedChatBox!.x, 0);
   });
 
-  test('the GlassWork launcher gives the spreadsheet the chat space and restores a focused draft', async ({
+  test('the GlassWork launcher preserves grid size and restores a focused draft', async ({
     page,
   }) => {
     const main = await openSpreadsheetGrid(page);
 
     const artifactRegion = main.getByTestId('workbench-artifact-region');
-    const bottomWorkspace = main.getByTestId('workbench-bottom-workspace');
+    const popup = main.getByTestId('workmate-chat-popup');
     const composer = main.getByTestId('workmate-composer');
     const textarea = composer.locator('textarea');
     await textarea.fill('Keep this draft ready');
@@ -4938,7 +4938,7 @@ test.describe('Workbench spreadsheet live grid', () => {
 
     await main.getByRole('button', { name: 'Collapse Workmate' }).click();
 
-    await expect(bottomWorkspace).toBeHidden();
+    await expect(popup).toBeHidden();
     await expect(composer).toBeHidden();
     const launcher = main.getByRole('button', { name: 'Expand Workmate' });
     await expect(launcher).toBeVisible();
@@ -4947,7 +4947,7 @@ test.describe('Workbench spreadsheet live grid', () => {
     expect(collapsedOrbCentre.y).toBeCloseTo(dockedOrbCentre.y, 0);
     const expandedRegionBox = await artifactRegion.boundingBox();
     expect(expandedRegionBox).not.toBeNull();
-    expect(expandedRegionBox!.height).toBeGreaterThan(dockedRegionBox!.height + 40);
+    expect(expandedRegionBox).toEqual(dockedRegionBox);
 
     await launcher.click();
 
@@ -4960,7 +4960,7 @@ test.describe('Workbench spreadsheet live grid', () => {
     expect(restoredOrbCentre.y).toBeCloseTo(dockedOrbCentre.y, 0);
     const restoredRegionBox = await artifactRegion.boundingBox();
     expect(restoredRegionBox).not.toBeNull();
-    expect(restoredRegionBox!.height).toBeLessThan(expandedRegionBox!.height - 40);
+    expect(restoredRegionBox).toEqual(dockedRegionBox);
   });
 
   test('the row/column-header corner cell is blank', async ({ page }) => {

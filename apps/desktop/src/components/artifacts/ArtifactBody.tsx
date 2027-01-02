@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isFullTextDocument } from '@/lib/workroom/outputClassification';
 import { api } from '@/lib/tauri';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, MapPin, Users } from 'lucide-react';
 import { MarkdownText } from '@/components/common/markdownText';
@@ -301,7 +302,7 @@ function CalendarBody({ content }: { content: CalendarArtifactContent }) {
 }
 
 function DocumentBody({ content }: { content: DocumentArtifactContent }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => isFullTextDocument(content.target || content.title));
   const [exporting, setExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState('');
   const [exportFailed, setExportFailed] = useState(false);

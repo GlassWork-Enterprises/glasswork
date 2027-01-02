@@ -107,8 +107,8 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   has_api_key: ({ provider }) => provider !== 'glasswork_pro' && provider !== 'glasswork_cloud',
   set_api_key: () => null,
   delete_api_key: () => null,
-  // Defaults are the bundled catalog's default_model_id: the first-run
-  // screen tests and saves exactly this model.
+  // Defaults are the bundled catalog's default_model_id: a key saved in
+  // Settings > Models is tested with exactly this model.
   llm_provider_catalog: () =>
     Object.entries({
       openai: 'gpt-5.5',
@@ -123,7 +123,13 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       defaultModel,
       source: 'tauri_mock',
     })),
-  // The first-run key check (llm/key_check.rs): every key works unless a
+  // ChatGPT plan (commands/chatgpt.rs): signed out unless a spec says so.
+  chatgpt_status: () => ({ state: 'signed_out', email: null, planEnabled: false, ended: false, planStopped: false, models: [] }),
+  chatgpt_sign_in: () => ({ state: 'signed_out', email: null, planEnabled: false, ended: false, planStopped: false, models: [] }),
+  chatgpt_cancel_sign_in: () => null,
+  chatgpt_sign_out: () => ({ confirmed: true }),
+  chatgpt_models: () => ({ models: [], error: null }),
+  // The test of a key just saved (llm/key_check.rs): every key works unless a
   // spec overrides this.
   llm_check_api_key: () => ({ outcome: 'ok', detail: null }),
   // Slice of the Rust catalog lookup (commands/llm.rs
@@ -330,7 +336,9 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
     workspaceDirectory: `/tmp/glasswork-scratchpad/${date}`,
   }),
   keep_working_supported: () => false,
-  keep_working_may_restart: () => true,
+  keep_working_now: () => ({ runs: 0, programs: 0 }),
+  unsent_save: () => null,
+  unsent_take: () => null,
   db_compact_stats: () => ({ fileBytes: 291504128, reclaimableBytes: 161021952 }),
   db_compact: () => ({ freedBytes: 161021952, fileBytes: 130482176 }),
   open_third_party_licenses: () => null,

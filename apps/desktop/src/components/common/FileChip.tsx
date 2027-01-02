@@ -6,7 +6,6 @@ import {
   fileTypeLabel,
   openFile,
   revealFileInFolder,
-  type FileOpenOptions,
 } from '@/lib/fileOpen';
 import { cn } from '@/lib/utils';
 
@@ -32,17 +31,13 @@ export interface FileChipProps {
   /** Accessible name for an overridden primary action. */
   openLabel?: string;
   openTitle?: string;
-  /** In-app preview for TEXT files; binary/office files otherwise open via
-   * the OS (lib/fileOpen routing). */
-  onOpenTextPreview?: FileOpenOptions['openTextPreview'];
   className?: string;
 }
 
 /**
  * The one chip for opening a file from anywhere in GlassWork: file-type
  * icon + extension label + name, click opens via an explicit surface action
- * or lib/fileOpen (OS default with reveal fallback for binary/office, the
- * surface's text preview otherwise), plus a secondary affordance revealing
+ * or lib/fileOpen (OS default with reveal fallback), plus a secondary action revealing
  * the containing folder. Same chip family as the Workmate transcript/export
  * affordances.
  */
@@ -53,7 +48,6 @@ export function FileChip({
   onOpen,
   openLabel,
   openTitle,
-  onOpenTextPreview,
   className,
 }: FileChipProps) {
   const [pending, setPending] = useState(false);
@@ -74,7 +68,7 @@ export function FileChip({
           setPending(true);
           const action = onOpen
             ? Promise.resolve().then(() => onOpen(path))
-            : openFile(path, { projectId, openTextPreview: onOpenTextPreview });
+            : openFile(path, { projectId });
           void action.finally(() => setPending(false));
         }}
       >

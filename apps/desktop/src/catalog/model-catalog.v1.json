@@ -399,6 +399,16 @@
             "basis": "Anthropic API list rate before 5% GlassRouter markup; verify against the active Anthropic pricing page before launch; released 2026-09-01, supersedes Claude Fable 5",
             "cacheReadMultiplier": 0.025,
             "cacheWriteMultiplier": 1.25
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "high"
           }
         },
         {
@@ -478,6 +488,16 @@
             "basis": "Anthropic API list rate before 5% GlassRouter markup; verify against the active Anthropic pricing page before launch; released 2026-11-09, verified 2026-12-29 against https://platform.claude.com/docs/en/about-claude/pricing; cache read $0.20 per MTok (2.5% of input, not the usual 10%)",
             "cacheReadMultiplier": 0.025,
             "cacheWriteMultiplier": 1.25
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "high"
           }
         },
         {
@@ -488,7 +508,17 @@
           "context_window_tokens": 1000000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "high"
+          }
         },
         {
           "channel": "managed",
@@ -685,6 +715,16 @@
             "basis": "Anthropic API list rate before 5% GlassRouter markup; verify against the active Anthropic pricing page before launch; released 2026-10-07, verified 2026-12-29 against https://platform.claude.com/docs/en/about-claude/pricing; prompts above 100K tokens bill at $0.50/$2.50 (longContext)",
             "cacheReadMultiplier": 0.1,
             "cacheWriteMultiplier": 1.25
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
           }
         },
         {
@@ -695,7 +735,18 @@
           "context_window_tokens": 1000000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -779,6 +830,16 @@
             "basis": "Anthropic API list rate before 5% GlassRouter markup; verify against the active Anthropic pricing page before launch",
             "cacheReadMultiplier": 0.1,
             "cacheWriteMultiplier": 1.25
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "high"
           }
         },
         {
@@ -858,6 +919,16 @@
             "basis": "Anthropic API list rate before 5% GlassRouter markup; verify against the active Anthropic pricing page before launch",
             "cacheReadMultiplier": 0.1,
             "cacheWriteMultiplier": 1.25
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "high"
           }
         },
         {
@@ -868,7 +939,18 @@
           "context_window_tokens": 1000000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "high"
+          }
         },
         {
           "channel": "managed",
@@ -947,6 +1029,16 @@
             "basis": "Anthropic API list rate before 5% GlassRouter markup; verify against the active Anthropic pricing page before launch; released 2026-09-22, verified 2026-09-28 against Anthropic pricing and corroborated by OpenRouter; cache read $0.20 per MTok (a 5% multiplier, not the usual 10%). Models from Claude 4.7 on use a newer tokenizer that produces roughly 30% more tokens for the same text, so the 20% list-price cut against Opus 5 is not a 20% bill cut against a 4.6-era model",
             "cacheReadMultiplier": 0.05,
             "cacheWriteMultiplier": 1.25
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
           }
         },
         {
@@ -1026,6 +1118,16 @@
             "basis": "Anthropic API list rate before 5% GlassRouter markup; verify against the active Anthropic pricing page before launch; released 2026-12-21, verified 2026-12-29 against https://platform.claude.com/docs/en/about-claude/pricing; cache read $0.20 per MTok (5% of input, not the usual 10%)",
             "cacheReadMultiplier": 0.05,
             "cacheWriteMultiplier": 1.25
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
           }
         },
         {
@@ -1036,7 +1138,17 @@
           "context_window_tokens": 1000000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -1115,6 +1227,15 @@
             "basis": "Anthropic API list rate before 5% GlassRouter markup; verify against the active Anthropic pricing page before launch",
             "cacheReadMultiplier": 0.1,
             "cacheWriteMultiplier": 1.25
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "max"
+            ],
+            "default": "high"
           }
         },
         {
@@ -1194,6 +1315,16 @@
             "basis": "Anthropic API list rate before 5% GlassRouter markup; verify against the active Anthropic pricing page before launch; introductory Sonnet 5 rate made permanent — the scheduled Sep 2026 increase to $3/$15 per MTok was cancelled (official Anthropic pricing, 2026-08-19)",
             "cacheReadMultiplier": 0.1,
             "cacheWriteMultiplier": 1.25
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "high"
           }
         },
         {
@@ -1204,7 +1335,18 @@
           "context_window_tokens": 1000000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "high"
+          }
         },
         {
           "channel": "managed",
@@ -1283,6 +1425,16 @@
             "basis": "Anthropic API list rate before 5% GlassRouter markup; verify against the active Anthropic pricing page before launch; released 2026-09-28, verified 2026-12-29 against https://platform.claude.com/docs/en/about-claude/pricing; cache read $0.10 per MTok (5% of input, not the usual 10%)",
             "cacheReadMultiplier": 0.05,
             "cacheWriteMultiplier": 1.25
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "high"
           }
         },
         {
@@ -1362,6 +1514,16 @@
             "basis": "Anthropic API list rate before 5% GlassRouter markup; verify against the active Anthropic pricing page before launch; released 2026-12-21, verified 2026-12-29 against https://platform.claude.com/docs/en/about-claude/pricing; cache read $0.10 per MTok (5% of input, not the usual 10%)",
             "cacheReadMultiplier": 0.05,
             "cacheWriteMultiplier": 1.25
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
           }
         },
         {
@@ -1372,7 +1534,17 @@
           "context_window_tokens": 1000000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -1450,6 +1622,14 @@
             "outputUsdPerMillionTokens": 1.2,
             "currency": "USD",
             "basis": "DeepSeek API peak rate, verified 2026-12-29; off-peak is half"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "high"
           }
         },
         {
@@ -1460,7 +1640,16 @@
           "context_window_tokens": 1048576,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "high"
+          }
         },
         {
           "channel": "managed",
@@ -1538,6 +1727,14 @@
             "outputUsdPerMillionTokens": 3.96,
             "currency": "USD",
             "basis": "DeepSeek API peak rate, verified 2026-12-29; off-peak is half"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "high"
           }
         },
         {
@@ -1548,7 +1745,16 @@
           "context_window_tokens": 1048576,
           "supports_tools": true,
           "supports_vision": false,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "high"
+          }
         },
         {
           "channel": "byok",
@@ -1565,6 +1771,13 @@
             "outputUsdPerMillionTokens": 3.3,
             "currency": "USD",
             "basis": "Alibaba Cloud Model Studio US Virginia DeepSeek V4 Pro list rate before 5% GlassRouter markup; re-checked 2026-09-28 and left unchanged pending console verification of the region band; discounts and cached-token rates are not modeled in billing yet"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "high",
+              "max"
+            ],
+            "default": "high"
           }
         },
         {
@@ -1718,6 +1931,14 @@
             "outputUsdPerMillionTokens": 4.4,
             "currency": "USD",
             "basis": "Z.ai API list rate, verified 2026-12-29"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "high",
+              "max"
+            ],
+            "default": "max"
           }
         },
         {
@@ -1787,7 +2008,15 @@
           "context_window_tokens": 1048576,
           "supports_tools": true,
           "supports_vision": false,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "max"
+          }
         },
         {
           "channel": "byok",
@@ -1804,6 +2033,14 @@
             "outputUsdPerMillionTokens": 4.4,
             "currency": "USD",
             "basis": "Z.ai API list rate, verified 2026-12-29"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "max"
           }
         },
         {
@@ -1890,6 +2127,14 @@
             "outputUsdPerMillionTokens": 0.5,
             "currency": "USD",
             "basis": "Z.ai API list rate, verified 2026-12-29"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "max"
           }
         },
         {
@@ -1959,7 +2204,15 @@
           "context_window_tokens": 1048576,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "max"
+          }
         },
         {
           "channel": "byok",
@@ -1976,6 +2229,14 @@
             "outputUsdPerMillionTokens": 4.4,
             "currency": "USD",
             "basis": "Z.ai API list rate, verified 2026-12-29"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "max"
           }
         },
         {
@@ -2092,6 +2353,15 @@
             "outputUsdPerMillionTokens": 1.5,
             "currency": "USD",
             "basis": "official Google Gemini API pricing, verified 2026-09-28 — GA/stable, and cheaper than gemini-3.5-flash-lite ($0.30/$2.50) on both legs, which makes this the low-cost subagent tier; audio input is $0.50 per MTok. Note pricepertoken lists $0.125/$0.75 for this model, which is the batch rate, not list; Google Gemini API or Vertex AI list rate before 5% GlassRouter markup; verify against the active Google pricing page before launch"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "minimal",
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "minimal"
           }
         },
         {
@@ -2180,6 +2450,14 @@
             "currency": "USD",
             "basis": "Google Gemini API or Vertex AI list rate before 5% GlassRouter markup; verify against the active Google pricing page before launch; standard <=200k prompt rate; >200k prompts bill at $4/$18 (longContext, verified 2026-10-17 against https://ai.google.dev/gemini-api/docs/pricing)"
           },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "high"
+          },
           "fallback_model_ids": [
             "gemini-3.8-flash",
             "gemini-3.5-flash-lite"
@@ -2265,6 +2543,15 @@
             "outputUsdPerMillionTokens": 2.5,
             "currency": "USD",
             "basis": "official Google Gemini API pricing, 2026-08-19; Google Gemini API or Vertex AI list rate before 5% GlassRouter markup; verify against the active Google pricing page before launch"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "minimal",
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "minimal"
           }
         },
         {
@@ -2342,6 +2629,15 @@
             "outputUsdPerMillionTokens": 7.5,
             "currency": "USD",
             "basis": "Google Gemini API or Vertex AI list rate before 5% GlassRouter markup; verify against the active Google pricing page before launch; verified 2026-12-29 against https://ai.google.dev/gemini-api/docs/pricing. This is the rate from 2027-01-01; the $0.75/$3.75 promotional rate runs through 2026-12-31"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "minimal",
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "medium"
           },
           "fallback_model_ids": [
             "gemini-3.5-flash-lite"
@@ -2423,6 +2719,14 @@
             "currency": "USD",
             "basis": "Google Gemini API or Vertex AI list rate before 5% GlassRouter markup; verify against the active Google pricing page before launch; verified 2026-12-29 against https://ai.google.dev/gemini-api/docs/pricing. This is the rate from 2027-01-01; the $0.75/$3.75 promotional rate runs through 2026-12-31"
           },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "medium"
+          },
           "fallback_model_ids": [
             "gemini-3.5-flash-lite"
           ]
@@ -2435,7 +2739,15 @@
           "context_window_tokens": 1048576,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -2513,6 +2825,14 @@
             "currency": "USD",
             "basis": "Google Gemini API or Vertex AI list rate before 5% GlassRouter markup; verify against the active Google pricing page before launch; verified 2026-12-29 against https://ai.google.dev/gemini-api/docs/pricing"
           },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "medium"
+          },
           "fallback_model_ids": [
             "gemini-3.8-flash",
             "gemini-3.5-flash-lite"
@@ -2526,7 +2846,15 @@
           "context_window_tokens": 1048576,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -2603,6 +2931,15 @@
             "outputUsdPerMillionTokens": 7.5,
             "currency": "USD",
             "basis": "Google Gemini API or Vertex AI list rate before 5% GlassRouter markup; verify against the active Google pricing page before launch; verified 2026-12-29 against https://ai.google.dev/gemini-api/docs/pricing"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "high"
           },
           "fallback_model_ids": [
             "gemini-3.5-flash-lite"
@@ -2683,6 +3020,15 @@
             "outputUsdPerMillionTokens": 15,
             "currency": "USD",
             "basis": "Google Gemini API or Vertex AI list rate before 5% GlassRouter markup; verify against the active Google pricing page before launch; verified 2026-12-29 against https://ai.google.dev/gemini-api/docs/pricing"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "high"
           },
           "fallback_model_ids": [
             "gemini-3.8-flash",
@@ -2765,6 +3111,16 @@
             "currency": "USD",
             "basis": "Google Gemini API or Vertex AI list rate before 5% GlassRouter markup; verify against the active Google pricing page before launch; verified 2026-12-29 against https://ai.google.dev/gemini-api/docs/pricing"
           },
+          "reasoning_efforts": {
+            "supported": [
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "high"
+          },
           "fallback_model_ids": [
             "gemini-3.5-flash-lite"
           ]
@@ -2842,6 +3198,13 @@
             "outputUsdPerMillionTokens": 0.71,
             "currency": "USD",
             "basis": "Groq list rate, verified 2026-12-29"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high"
+            ]
           }
         },
         {
@@ -2852,7 +3215,15 @@
           "context_window_tokens": 131072,
           "supports_tools": true,
           "supports_vision": false,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -2908,6 +3279,13 @@
             "outputUsdPerMillionTokens": 0.36,
             "currency": "USD",
             "basis": "Groq list rate, verified 2026-12-29"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high"
+            ]
           }
         }
       ]
@@ -2949,6 +3327,14 @@
             "outputUsdPerMillionTokens": 4,
             "currency": "USD",
             "basis": "Groq list rate, verified 2026-12-29"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ]
           }
         }
       ]
@@ -3091,6 +3477,14 @@
             "currency": "USD",
             "basis": "Moonshot AI list rate, verified 2026-12-29"
           },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "max"
+          },
           "tool_schema_format": "moonshot"
         },
         {
@@ -3102,6 +3496,15 @@
           "supports_tools": true,
           "supports_vision": true,
           "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "max"
+          },
           "tool_schema_format": "moonshot"
         },
         {
@@ -3181,6 +3584,14 @@
             "currency": "USD",
             "basis": "Moonshot AI list rate, verified 2026-12-29"
           },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "max"
+          },
           "tool_schema_format": "moonshot"
         },
         {
@@ -3192,6 +3603,15 @@
           "supports_tools": true,
           "supports_vision": true,
           "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "max"
+            ],
+            "default": "low"
+          },
           "tool_schema_format": "moonshot"
         },
         {
@@ -3203,6 +3623,15 @@
           "supports_tools": true,
           "supports_vision": true,
           "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "max"
+          },
           "tool_schema_format": "moonshot"
         },
         {
@@ -3261,6 +3690,14 @@
             "currency": "USD",
             "basis": "Moonshot AI list rate, verified 2026-12-29"
           },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "max"
+          },
           "tool_schema_format": "moonshot"
         }
       ]
@@ -3295,6 +3732,16 @@
             "currency": "USD",
             "basis": "Moonshot AI list rate, verified 2026-12-29"
           },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "max"
+          },
           "tool_schema_format": "moonshot"
         },
         {
@@ -3306,6 +3753,16 @@
           "supports_tools": true,
           "supports_vision": true,
           "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "max"
+          },
           "tool_schema_format": "moonshot"
         }
       ]
@@ -4286,6 +4743,17 @@
             "outputUsdPerMillionTokens": 0.35,
             "currency": "USD",
             "basis": "Meta Model API list rate before 5% GlassRouter markup; verify against active Meta pricing and invoice before launch; released 2026-12-08, verified 2026-12-29"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "max"
           }
         },
         {
@@ -4363,6 +4831,16 @@
             "outputUsdPerMillionTokens": 4.25,
             "currency": "USD",
             "basis": "Meta Model API list rate before 5% GlassRouter markup; verify against active Meta pricing and invoice before launch"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "high"
           }
         },
         {
@@ -4440,6 +4918,16 @@
             "outputUsdPerMillionTokens": 4.25,
             "currency": "USD",
             "basis": "Meta Model API list rate before 5% GlassRouter markup; verify against active Meta pricing and invoice before launch; released 2026-08-05"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "high"
           }
         },
         {
@@ -4517,6 +5005,17 @@
             "outputUsdPerMillionTokens": 4.25,
             "currency": "USD",
             "basis": "Meta Model API list rate before 5% GlassRouter markup; verify against active Meta pricing and invoice before launch; listed 2026-09-02, verified 2026-09-28 against Meta's developer pricing page and corroborated by OpenRouter; same rate card as Muse Spark 1.1/1.2, cached input $0.15 per MTok. Meta also lists a \"contributor\" tier of these models at $0.10/$0.20 — review its eligibility terms before adopting it"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "high"
           }
         },
         {
@@ -4527,7 +5026,18 @@
           "context_window_tokens": 1048576,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -4654,7 +5164,17 @@
           "context_window_tokens": 1048576,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "max"
+          }
         }
       ]
     },
@@ -4681,7 +5201,17 @@
           "context_window_tokens": 1048576,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "max"
+          }
         }
       ]
     },
@@ -4801,6 +5331,14 @@
             "outputUsdPerMillionTokens": 2.1,
             "currency": "USD",
             "basis": "Mistral La Plateforme list rate before 5% GlassRouter markup; verify against https://mistral.ai/pricing/api/ and invoice before launch; verified 2026-12-29 against https://docs.mistral.ai/models/mistral-large-4-0"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "high"
           }
         },
         {
@@ -4811,7 +5349,14 @@
           "context_window_tokens": 1048576,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "high"
+            ],
+            "default": "high"
+          }
         },
         {
           "channel": "managed",
@@ -4929,6 +5474,14 @@
             "outputUsdPerMillionTokens": 2.1,
             "currency": "USD",
             "basis": "Mistral API list rate for Mistral Large 4, verified 2026-12-29"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "high"
           }
         }
       ]
@@ -4968,6 +5521,12 @@
             "outputUsdPerMillionTokens": 7.5,
             "currency": "USD",
             "basis": "Mistral API list rate for Mistral Medium 3.5, verified 2026-12-29; retires 2027-04-30"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "high"
+            ]
           }
         }
       ]
@@ -5007,6 +5566,12 @@
             "outputUsdPerMillionTokens": 0.6,
             "currency": "USD",
             "basis": "Mistral API list rate for Mistral Small 4, verified 2026-12-29"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "high"
+            ]
           }
         }
       ]
@@ -5473,6 +6038,18 @@
             },
             "currency": "USD",
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; prompts above 272K input tokens bill at $5/$22.50 (longContext, verified 2026-10-17 against https://developers.openai.com/api/docs/pricing)"
+          },
+          "api_surface": "openai-responses",
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "none"
           }
         },
         {
@@ -5556,7 +6133,18 @@
             "currency": "USD",
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch"
           },
+          "api_surface": "openai-responses",
           "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "none"
+          },
           "strict_pricing": {
             "input_usd_per_million_tokens": 0.75,
             "output_usd_per_million_tokens": 4.5,
@@ -5650,6 +6238,18 @@
             },
             "currency": "USD",
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; prompts above 272K input tokens bill at $10/$45 (longContext, verified 2026-10-17 against https://developers.openai.com/api/docs/pricing)"
+          },
+          "api_surface": "openai-responses",
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "medium"
           }
         },
         {
@@ -5744,7 +6344,18 @@
             "basis": "official OpenAI API pricing, 2026-08-19; OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; standard short-context rate; prompts above 272K input tokens bill at $0.40/$1.80 (longContext, verified 2026-10-17 against https://developers.openai.com/api/docs/pricing); priority rates are not modelled"
           },
           "api_surface": "openai-responses",
-          "reasoning_effort": "low"
+          "reasoning_effort": "low",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -5839,6 +6450,17 @@
           },
           "api_surface": "openai-responses",
           "reasoning_effort": "high",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          },
           "strict_pricing": {
             "input_usd_per_million_tokens": 5,
             "output_usd_per_million_tokens": 30,
@@ -5860,7 +6482,18 @@
           "context_window_tokens": 1050000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -5954,7 +6587,18 @@
             "basis": "official OpenAI API pricing, 2026-08-19; OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; standard short-context rate; prompts above 272K input tokens bill at $4/$18 (longContext, verified 2026-10-17 against https://developers.openai.com/api/docs/pricing); priority rates are not modelled"
           },
           "api_surface": "openai-responses",
-          "reasoning_effort": "medium"
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -6048,7 +6692,17 @@
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; released 2026-09-03; cached input billed at $1.00 per MTok; prompts above 272K input tokens bill at $20/$75 (longContext, verified 2026-10-17 against https://developers.openai.com/api/docs/pricing)"
           },
           "api_surface": "openai-responses",
-          "reasoning_effort": "medium"
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "byok",
@@ -6058,7 +6712,17 @@
           "context_window_tokens": 1050000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -6152,7 +6816,18 @@
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; released 2026-09-22, verified 2026-09-28 against OpenAI pricing and corroborated by OpenRouter; cached input $0.01 per MTok; max input 922K of the 1.05M window; above 272K input OpenAI bills $0.20/$0.75 (longContext, verified 2026-10-17 against https://developers.openai.com/api/docs/pricing)"
           },
           "api_surface": "openai-responses",
-          "reasoning_effort": "medium"
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "byok",
@@ -6162,7 +6837,18 @@
           "context_window_tokens": 1050000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -6256,7 +6942,18 @@
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; released 2026-09-22, verified 2026-09-28 against OpenAI pricing and corroborated by OpenRouter; cached input $0.20 and cache write $2.50 per MTok; prompts above 272K input tokens bill at $4/$15 (longContext, verified 2026-10-17 against https://developers.openai.com/api/docs/pricing)"
           },
           "api_surface": "openai-responses",
-          "reasoning_effort": "medium"
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -6350,7 +7047,17 @@
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; verified 2026-12-29 against https://developers.openai.com/api/docs/pricing; prompts above 272K input tokens bill at $4/$15 (longContext)"
           },
           "api_surface": "openai-responses",
-          "reasoning_effort": "medium"
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -6444,7 +7151,18 @@
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; verified 2026-12-29 against https://developers.openai.com/api/docs/pricing; prompts above 272K input tokens bill at $2/$7.5 (longContext)"
           },
           "api_surface": "openai-responses",
-          "reasoning_effort": "medium"
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -6538,7 +7256,17 @@
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; released 2026-11-17, verified 2026-12-29 against https://developers.openai.com/api/docs/pricing; prompts above 272K input tokens bill at $16/$60 (longContext)"
           },
           "api_surface": "openai-responses",
-          "reasoning_effort": "medium"
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "byok",
@@ -6548,7 +7276,17 @@
           "context_window_tokens": 1050000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -6642,7 +7380,17 @@
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; verified 2026-12-29 against https://developers.openai.com/api/docs/pricing; prompts above 272K input tokens bill at $4/$15 (longContext)"
           },
           "api_surface": "openai-responses",
-          "reasoning_effort": "medium"
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "byok",
@@ -6652,7 +7400,17 @@
           "context_window_tokens": 1050000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -6746,7 +7504,17 @@
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; released 2026-12-11, verified 2026-12-29 against https://developers.openai.com/api/docs/pricing; prompts above 272K input tokens bill at $16/$60 (longContext)"
           },
           "api_surface": "openai-responses",
-          "reasoning_effort": "medium"
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "byok",
@@ -6756,7 +7524,17 @@
           "context_window_tokens": 1050000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "default": "medium"
+          }
         },
         {
           "channel": "managed",
@@ -7205,6 +7983,15 @@
             "outputUsdPerMillionTokens": 0.47,
             "currency": "USD",
             "basis": "official Alibaba Cloud Model Studio pricing (Singapore/International rate) verified 2026-09-28 against https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash, corroborated by OpenRouter; input was catalogued at $0.16. Beijing and some other regions list a lower $0.113/$0.382 band, and cached-token rates are not modelled in billing yet"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "xhigh"
+            ],
+            "default": "xhigh"
           }
         },
         {
@@ -7282,6 +8069,15 @@
             "outputUsdPerMillionTokens": 6,
             "currency": "USD",
             "basis": "official Alibaba Cloud Model Studio API pricing before 5% GlassRouter markup; verify against the active Qwen pricing page before launch; discounts, cached-token rates, and lower short-context tiers are not modeled in billing yet"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "xhigh"
+            ],
+            "default": "xhigh"
           }
         },
         {
@@ -7352,7 +8148,16 @@
           "context_window_tokens": 1000000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "high",
+              "xhigh"
+            ],
+            "default": "high"
+          }
         },
         {
           "channel": "byok",
@@ -7369,6 +8174,15 @@
             "outputUsdPerMillionTokens": 4.5,
             "currency": "USD",
             "basis": "Alibaba Cloud Model Studio US Virginia list rate before 5% GlassRouter markup; discounts, cached-token rates, and lower short-context tiers are not modeled in billing yet; released 2026-11-16, verified 2026-12-29 against https://www.alibabacloud.com/help/en/model-studio/model-pricing (Virginia row)"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "high",
+              "xhigh"
+            ],
+            "default": "high"
           }
         },
         {
@@ -7516,6 +8330,14 @@
             },
             "currency": "USD",
             "basis": "xAI API list rate before 5% GlassRouter markup; verify against active xAI pricing and invoice before launch; list rate unchanged at 2026-09-28. Short-context rate — prompts of 200K+ tokens are billed at $4/$12 per MTok (longContext); cached input is $0.30 here versus $0.50 on 4.6/4.7"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "high"
           }
         },
         {
@@ -7608,6 +8430,15 @@
             },
             "currency": "USD",
             "basis": "xAI API list rate before 5% GlassRouter markup; verify against active xAI pricing and invoice before launch; short-context rate — prompts of 200K+ tokens are billed at $4/$12 per MTok (longContext)"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "high"
           }
         },
         {
@@ -7688,7 +8519,16 @@
           "context_window_tokens": 500000,
           "supports_tools": true,
           "supports_vision": true,
-          "supports_embeddings": false
+          "supports_embeddings": false,
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "high"
+          }
         },
         {
           "channel": "byok",
@@ -7710,6 +8550,15 @@
             },
             "currency": "USD",
             "basis": "xAI API list rate before 5% GlassRouter markup; verify against active xAI pricing and invoice before launch; released 2026-09-21, verified 2026-09-28 against xAI's pricing page; short-context rate — prompts of 200K+ tokens are billed at $4/$12 per MTok (longContext), and cached input is $0.50. OpenRouter lists $1.60/$4.80 for the same model; xAI's own list rate is used here"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "high"
           }
         },
         {
@@ -7855,6 +8704,14 @@
             "outputUsdPerMillionTokens": 1.25,
             "currency": "USD",
             "basis": "Z.ai API list rate, verified 2026-12-29"
+          },
+          "reasoning_efforts": {
+            "supported": [
+              "low",
+              "high",
+              "max"
+            ],
+            "default": "max"
           }
         }
       ]
@@ -7952,5 +8809,5 @@
       }
     ]
   },
-  "revision": "sha256:37213651e354fca562d2372f4a937014d4b05a93ab39f9dec945e4faccf24fe8"
+  "revision": "sha256:e5c0d070973df3279cd67e89ad746e62ed849709056e3cc27c64e77632098f92"
 }

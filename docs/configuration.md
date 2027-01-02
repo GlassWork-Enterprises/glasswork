@@ -4,7 +4,11 @@ Open Settings with the Settings button in the title bar.
 
 ## Models and provider keys
 
-In Settings > Models, enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork saves keys only in the operating system credential vault. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
+In Settings > Models, sign in with your [ChatGPT plan](providers.md#chatgpt-plan) or enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork then sends that provider one short test message with the key and says so if the provider refuses it; the key stays saved. GlassWork saves keys only in the operating system credential vault. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
+
+The green check confirms a vault entry exists. Only a request can confirm the provider accepts the key. Routine checks use item metadata on macOS and Linux. Windows returns the credential with its metadata, so GlassWork clears and releases that buffer without copying the key into a Rust string. A one-time import of older credentials can still read values to verify the transfer.
+
+After GlassWork saves or reads a key, it keeps a keyed fingerprint in memory until you quit. This lets it mask matching text in logs, crash reports and run traces even after you replace or delete the key. Checking presence alone adds no fingerprint. For keys GlassWork has yet to use this session, masking relies on recognizable patterns. Review reports before sharing them.
 
 Choose the active model in the Workroom or Workbench composer. When the default model cannot run, saving a key switches the default to that provider’s default model and tells you what changed. Removing a key leaves your model choice in place.
 
@@ -68,8 +72,14 @@ Before database migrations run, GlassWork creates a pre-migration SQLite backup 
 
 | Action | macOS | Windows/Linux |
 | --- | --- | --- |
+| Dictate in a focused message box | Hold `Space` | Hold `Space` |
+| Cancel held dictation | `Esc` | `Esc` |
 | Next Workbench tab | `Cmd+PageDown` | `Ctrl+PageDown` |
 | Previous Workbench tab | `Cmd+PageUp` | `Ctrl+PageUp` |
+
+In Workroom, Chat, or the Workmate panel, hold Space until the waveform appears. Release it to insert the transcript at the cursor or replace selected text. Review the draft and press Enter to send. Tapping Space types a space.
+
+The first time you dictate, GlassWork offers to download the English speech model and your system may ask for microphone access. Hold Space again after setup. Audio stays on your computer.
 
 The tab keys work from any surface and wrap around. Inside a spreadsheet the same keys move between sheets, as in Excel.
 

@@ -494,7 +494,9 @@ async function citeInWorkbench(page: Page, prompt: string, beforeCiting?: () => 
   const main = page.locator('main');
   await main.getByPlaceholder(/GlassWork can work natively in this document/i).fill(prompt);
   await main.getByRole('button', { name: 'Send to Workbench' }).click();
+  await main.getByRole('button', { name: 'Show conversation history' }).click();
   await main.getByTestId('workmate-chat-transcript').getByRole('button', { name: '1', exact: true }).click();
+  await main.getByRole('button', { name: 'Hide conversation history' }).click();
   return main.getByTestId('glass-slides-reader');
 }
 

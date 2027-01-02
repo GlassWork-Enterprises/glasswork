@@ -15,6 +15,15 @@ describe('file-backed output previews', () => {
     expect(html).not.toContain('Word');
     expect(html).not.toContain('<strong');
   });
+  it.each(['md', 'markdown', 'TXT'])('opens long .%s files expanded', (extension) => {
+    const html = renderToStaticMarkup(createElement(ArtifactDisplay, { content: {
+      kind: 'document', title: 'Notes', target: '/repo/notes.' + extension,
+      body: 'Paragraph. '.repeat(40) + 'Final sentence.',
+    } }));
+    expect(html).toContain('Final sentence.');
+    expect(html).toContain('Collapse');
+    expect(html).not.toContain('Show full body');
+  });
   it('retains the authored-document renderer for Markdown', () => {
     const html = renderToStaticMarkup(createElement(ArtifactDisplay, { content: {
       kind: 'document', title: 'Notes', target: '/repo/notes.md', body: '**important**',

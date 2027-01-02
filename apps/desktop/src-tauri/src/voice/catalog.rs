@@ -36,29 +36,40 @@ pub(crate) struct InstalledVoiceModel {
 
 // The first entry is recommended. Keep superseded compatible entries after it
 // so users can defer an update without losing dictation.
-const BUILT_IN_MODELS: &[BuiltInVoiceModel] = &[BuiltInVoiceModel {
-    id: "whisper-base-en-q5-1",
-    revision: "c521a4b02f422512d734391fdf08bb08c0862f68",
-    engine: VoiceModelEngine::WhisperCpp,
-    capability: VoiceModelCapability::SpeechRecognition,
-    display_name: "Whisper Base English (Q5)",
-    language: "en",
-    file: "ggml-base.en-q5_1.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/c521a4b02f422512d734391fdf08bb08c0862f68/ggml-base.en-q5_1.bin?download=true",
-    bytes: 59_721_011,
-    sha256: "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f",
-    license_name: "MIT",
-    license_url: "https://github.com/openai/whisper/blob/main/LICENSE",
-}];
+const BUILT_IN_MODELS: &[BuiltInVoiceModel] = &[
+    BuiltInVoiceModel {
+        id: "whisper-small-en-q5-1",
+        revision: "5359861c739e955e79d9a303bcbc70fb988958b1",
+        engine: VoiceModelEngine::WhisperCpp,
+        capability: VoiceModelCapability::SpeechRecognition,
+        display_name: "Whisper Small English (Q5)",
+        language: "en",
+        file: "ggml-small.en-q5_1.bin",
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.en-q5_1.bin?download=true",
+        bytes: 190_098_681,
+        sha256: "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30",
+        license_name: "MIT",
+        license_url: "https://github.com/openai/whisper/blob/main/LICENSE",
+    },
+    BuiltInVoiceModel {
+        id: "whisper-base-en-q5-1",
+        revision: "c521a4b02f422512d734391fdf08bb08c0862f68",
+        engine: VoiceModelEngine::WhisperCpp,
+        capability: VoiceModelCapability::SpeechRecognition,
+        display_name: "Whisper Base English (Q5)",
+        language: "en",
+        file: "ggml-base.en-q5_1.bin",
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/c521a4b02f422512d734391fdf08bb08c0862f68/ggml-base.en-q5_1.bin?download=true",
+        bytes: 59_721_011,
+        sha256: "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f",
+        license_name: "MIT",
+        license_url: "https://github.com/openai/whisper/blob/main/LICENSE",
+    },
+];
 
 fn recommended_model() -> &'static BuiltInVoiceModel {
     &BUILT_IN_MODELS[0]
 }
-
-#[cfg(test)]
-pub(crate) const MODEL_REVISION: &str = BUILT_IN_MODELS[0].revision;
-#[cfg(test)]
-pub(crate) const MODEL_BYTES: u64 = BUILT_IN_MODELS[0].bytes;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,18 +160,14 @@ impl VoiceModelStore {
     }
 
     pub fn status(&self, downloading: bool) -> VoiceModelStatus {
-        let recommended_ready = self.is_recommended_ready();
-        let any_older = self.root.read_dir().is_ok_and(|entries| {
-            entries.filter_map(Result::ok).any(|entry| {
-                entry.file_type().is_ok_and(|kind| kind.is_dir())
-                    && entry.file_name() != recommended_model().revision
-            })
-        });
         let state = if downloading {
             VoiceModelState::Downloading
-        } else if recommended_ready {
+        } else if self.is_recommended_ready() {
             VoiceModelState::Ready
-        } else if any_older {
+        } else if BUILT_IN_MODELS[1..]
+            .iter()
+            .any(|model| self.is_model_ready(model))
+        {
             VoiceModelState::UpdateAvailable
         } else {
             VoiceModelState::Missing
@@ -401,15 +408,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn download_urls_match_the_pinned_revisions_and_filenames() {
+        for model in BUILT_IN_MODELS {
+            assert_eq!(
+                model.url,
+                format!(
+                    "https://huggingface.co/ggerganov/whisper.cpp/resolve/{}/{}?download=true",
+                    model.revision, model.file
+                )
+            );
+        }
+    }
+
+    #[test]
     fn keeps_an_older_revision_until_the_recommended_model_is_ready() {
         let temp = tempfile::tempdir().expect("temp directory");
         let store = VoiceModelStore::new(temp.path().to_path_buf());
-        let old_revision = store.root.join("older-revision");
-        std::fs::create_dir_all(&old_revision).expect("old model directory");
-        std::fs::write(old_revision.join("model.bin"), b"old model").expect("old model");
-
+        let old = &BUILT_IN_MODELS[1];
+        let path = store.model_path(old);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"partial").unwrap();
+        assert_eq!(store.status(false).state, VoiceModelState::Missing);
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(old.bytes)
+            .unwrap();
         assert_eq!(store.status(false).state, VoiceModelState::UpdateAvailable);
-        assert!(old_revision.is_dir());
+        assert_eq!(store.active_model().unwrap().path, path);
+        store.install_placeholder_for_eval();
+        assert_eq!(store.status(false).state, VoiceModelState::Ready);
+        assert_eq!(store.active_model().unwrap().path, store.recommended_path());
     }
 
     #[test]
@@ -417,10 +445,7 @@ mod tests {
         let temp = tempfile::tempdir().expect("temp directory");
         let store = VoiceModelStore::new(temp.path().to_path_buf());
         let path = store.recommended_path();
-        std::fs::create_dir_all(path.parent().expect("model parent")).expect("model directory");
-        std::fs::File::create(&path)
-            .and_then(|file| file.set_len(MODEL_BYTES))
-            .expect("recommended model");
+        store.install_placeholder_for_eval();
 
         assert_eq!(store.status(false).state, VoiceModelState::Ready);
         store.invalidate_model(&path);

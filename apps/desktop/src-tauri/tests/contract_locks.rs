@@ -215,7 +215,10 @@ fn release_preflight_repeats_cis_e2e_and_license_gates() {
     let ci = workflow("ci.yml");
     let release = workflow("release.yml");
     let ci_e2e = workflow_steps(&workflow_job(&ci, "e2e"));
-    let release_web = workflow_steps(&workflow_job(&release, "preflight-web"));
+    let web = workflow_job(&release, "preflight-web");
+    let suite = "run: pnpm --dir apps/desktop e2e --workers=2";
+    assert!(web.lines().any(|line| line.trim() == suite));
+    let release_web = workflow_steps(&web.replace(suite, "run: pnpm --dir apps/desktop e2e"));
     for name in [
         "Setup Rust",
         "Cache Cargo",
@@ -225,7 +228,7 @@ fn release_preflight_repeats_cis_e2e_and_license_gates() {
     ] {
         assert_eq!(
             workflow_step(&release_web, name),
-            workflow_step(&ci_e2e, name).trim_end_matches(" --shard=${{ matrix.shard }}/2"),
+            workflow_step(&ci_e2e, name).trim_end_matches(" --workers=2"),
             "release.yml preflight-web `{name}` must match ci.yml e2e"
         );
     }
@@ -772,18 +775,24 @@ fn ci_compile_diagnostics_reuse_the_full_test_gate() {
 }
 
 #[test]
-fn ci_runs_both_playwright_shards_and_requires_platform_results() {
+fn ci_runs_full_playwright_suites_and_requires_platform_results() {
     let ci = workflow("ci.yml");
     for (job, step) in [
         ("e2e", "Run Playwright suite"),
         ("windows-web", "Run Playwright suite on Windows"),
     ] {
         let body = workflow_job(&ci, job);
-        assert!(body.contains("      fail-fast: false\n      matrix:\n        shard: [1, 2]\n"));
+        assert!(!body.contains("matrix:"));
         let steps = workflow_steps(&body);
-        assert!(workflow_step(&steps, step)
-            .ends_with("run: pnpm --dir apps/desktop e2e --shard=${{ matrix.shard }}/2"));
+        assert!(
+            workflow_step(&steps, step).ends_with("run: pnpm --dir apps/desktop e2e --workers=2")
+        );
     }
+    let windows = workflow_steps(&workflow_job(&ci, "windows-web"));
+    assert_eq!(
+        workflow_step(&windows, "Run frontend tests on Windows").trim(),
+        "run: pnpm --dir apps/desktop test"
+    );
     let linux = workflow_job(&ci, "e2e-required");
     assert!(linux.contains("    name: Playwright E2E\n    needs: [packaging-changes, e2e]\n"));
     assert!(linux.contains(r#"run: test "${{ needs.e2e.result }}" = success"#));
@@ -810,6 +819,45 @@ fn required_windows_check_counts_every_parallel_job() {
         assert!(check.lines().any(
             |line| line.trim() == format!(r#"test "${{{{ needs.{job}.result }}}}" = success"#)
         ));
+    }
+}
+
+#[test]
+fn release_uses_only_same_run_mac_dependencies_before_signing() {
+    let release = workflow("release.yml");
+    let compile = workflow("mac-dependencies.yml");
+    let rehearsal = workflow("mac-dependency-rehearsal.yml");
+    for source in [&compile, &rehearsal] {
+        assert!(source.contains("contents: read"));
+        assert!(source.contains("--no-bundle --no-sign"));
+        for forbidden in [
+            "secrets:",
+            "secrets.",
+            "environment:",
+            "contents: write",
+            "continue-on-error",
+        ] {
+            assert!(!source.contains(forbidden), "{forbidden}");
+        }
+    }
+    assert!(compile.contains("cargo clean --release --target \"$TARGET\" -p glasswork"));
+    let signing = workflow_job(&release, "tauri-release");
+    let restore = "uses: ./.github/actions/restore-mac-deps";
+    assert!(signing.find(restore).unwrap() < signing.find("secrets.APPLE_").unwrap());
+    assert!(signing.contains("-verify_arch arm64 x86_64"));
+    for (arch, target) in [
+        ("arm", "aarch64-apple-darwin"),
+        ("intel", "x86_64-apple-darwin"),
+    ] {
+        let id = format!("preflight-mac-{arch}");
+        for source in [&release, &rehearsal] {
+            let body = workflow_job(source, &id);
+            assert!(body.contains("uses: ./.github/workflows/mac-dependencies.yml"));
+            assert!(body.contains(&format!("target: {target}")));
+            for output in ["artifact", "checksum"] {
+                assert!(source.contains(&format!("needs.{id}.outputs.{output}")));
+            }
+        }
     }
 }
 
@@ -875,6 +923,7 @@ fn no_release_or_ci_gate_is_switched_off() {
         "release.yml: a job or step gained, lost or changed an `if:`"
     );
     let full = "needs.packaging-changes.outputs.readme != 'true'";
+    let delayed = "${{ !cancelled() && needs.packaging-changes.outputs.readme != 'true' }}";
     let aggregate = "always() && needs.packaging-changes.outputs.readme != 'true'";
     let packaging = "needs.packaging-changes.outputs.relevant == 'true'";
     assert_eq!(
@@ -883,8 +932,8 @@ fn no_release_or_ci_gate_is_switched_off() {
             ("cloud-api", "", full),
             ("lint-and-typecheck", "", full),
             ("test", "", full),
-            ("eval-grader", "", full),
-            ("build", "", full),
+            ("eval-grader", "", delayed),
+            ("build", "", delayed),
             ("cargo-check", "", full),
             ("cargo-test", "", full),
             (
@@ -903,11 +952,6 @@ fn no_release_or_ci_gate_is_switched_off() {
             ("e2e", "Upload Playwright artifacts", "always()"),
             ("e2e-required", "", aggregate),
             ("windows-web", "", full),
-            (
-                "windows-web",
-                "Run frontend tests on Windows",
-                "matrix.shard == 1"
-            ),
             (
                 "windows-web",
                 "Retain Windows Playwright attempt evidence",
@@ -937,8 +981,8 @@ fn no_release_or_ci_gate_is_switched_off() {
             ),
             ("rust-audit", "", full),
             ("rust-licenses", "", full),
-            ("third-party-licenses", "", full),
-            ("npm-licenses", "", full),
+            ("third-party-licenses", "", delayed),
+            ("npm-licenses", "", delayed),
         ]),
         "ci.yml: a job or step gained, lost or changed an `if:`"
     );
@@ -5582,6 +5626,77 @@ fn glasspdf_docs_name_exactly_the_run_records_kept_beside_them() {
     assert!(kept.len() >= 9, "only {} records kept", kept.len());
 }
 
+/// CHATGPT PLAN LOCK: the window picks the plan's picker group, setup message
+/// and limit buttons by the provider id and the stop code, and reads the
+/// sign-in's status by field name. A drifted id would show the plan as an API
+/// key provider; a drifted code would end a run at the limit with no way on.
+#[test]
+fn the_chatgpt_plan_agrees_across_the_boundary() {
+    let host = read("src/chatgpt/mod.rs");
+    let window = read("../src/lib/chatgptPlan.ts");
+    let id = host
+        .split_once("pub(crate) const PROVIDER_ID: &str = \"")
+        .and_then(|(_, rest)| rest.split('"').next())
+        .expect("chatgpt/mod.rs declares PROVIDER_ID");
+    assert!(
+        window.contains(&format!("export const CHATGPT_PROVIDER_ID = '{id}';")),
+        "chatgptPlan.ts must name the host's provider id {id:?}"
+    );
+    let code = glasswork_lib::agent::simple_loop::RunLimit::ChatGptPlan.code();
+    assert!(
+        window.contains(&format!("export const CHATGPT_LIMIT_CODE = '{code}';")),
+        "chatgptPlan.ts must name the host's stop code {code:?}"
+    );
+    assert!(
+        read("../src/lib/runStopReason.ts").contains(&format!("\n  {code}: '")),
+        "runStopReason.ts must label {code:?} as a pause, not a failure"
+    );
+
+    let session = read("src/chatgpt/session.rs");
+    let wire = read("src/chatgpt/wire.rs");
+    let ts = read("../src/lib/ipc/chatgpt.ts");
+    for (source, name, interface) in [
+        (&session, "Status", "ChatGptStatus"),
+        (&session, "SignedOut", "ChatGptSignedOut"),
+        (&session, "ModelList", "ChatGptModelList"),
+        (&wire, "PlanModel", "ChatGptModel"),
+    ] {
+        let (attributes, _) = source
+            .split_once(&format!("struct {name} {{"))
+            .unwrap_or_else(|| panic!("{name} must exist"));
+        assert!(
+            attributes
+                .trim_end_matches("pub(crate) ")
+                .ends_with("#[serde(rename_all = \"camelCase\")]\n"),
+            "{name} must cross as camelCase"
+        );
+        let rust: BTreeSet<String> = private_struct_fields(source, name)
+            .iter()
+            .map(|field| camel_case(field.trim_start_matches("pub(crate) ")))
+            .collect();
+        let window: BTreeSet<String> = ts_interface_fields(&ts, interface).into_iter().collect();
+        assert!(!rust.is_empty());
+        assert_eq!(rust, window, "{name} and {interface} differ");
+    }
+
+    let (_, states) = session
+        .split_once("pub(crate) enum SignInState {\n")
+        .expect("session.rs declares SignInState");
+    let rust: BTreeSet<String> = states
+        .split('}')
+        .next()
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.trim().strip_suffix(','))
+        .map(snake_case)
+        .collect();
+    let window: BTreeSet<String> = ts_union_members(&ts, "state")
+        .expect("ChatGptStatus.state is a union")
+        .into_iter()
+        .collect();
+    assert_eq!(rust, window, "SignInState and ChatGptStatus.state differ");
+}
+
 /// FIRST-RUN KEY LOCK: the e2e mock's `bypassOnboarding` writes the
 /// localStorage key the app's first-run gate reads (`src/lib/firstRun.ts`);
 /// drift would open every spec whose mock stores no provider key on the
@@ -5621,6 +5736,10 @@ const MODEL_NAME_EXCEPTIONS: &[(&str, &str)] = &[
     ("agent/code_mode_runner.rs", "eval runner default"),
     ("llm/mod.rs", "eval runner: routes its pinned model"),
     ("p0_safety/", "safety evals name the models they probe"),
+    (
+        "chatgpt/fake_openai.rs",
+        "tests only: the fake plan's model list",
+    ),
     (
         "gr/embed.rs",
         "a stored vector space is tied to its embedder",

@@ -30,6 +30,13 @@ export interface WorkroomQueuedMessage {
   runtimeId?: string;
 }
 
+/** A message that was queued when an update restarted GlassWork. No run
+ *  holds it: it waits for the user to send or remove it. */
+export interface WorkroomSavedMessage {
+  id: string;
+  text: string;
+}
+
 /** A sent message pulled back into the composer for editing. The next
  *  submit on this thread replaces that message instead of following it. */
 export interface WorkroomPendingEdit {
@@ -47,6 +54,8 @@ interface WorkroomRuntimeState {
   activeLanes: WorkroomRunLane[];
   /** Messages waiting to enter an active runtime, keyed by thread. */
   queuedMessages: Record<string, WorkroomQueuedMessage[]>;
+  /** Messages saved from before an update, keyed by thread. */
+  savedMessages: Record<string, WorkroomSavedMessage[]>;
   /** In-progress message edits, keyed by thread. */
   pendingEdits: Record<string, WorkroomPendingEdit>;
   setSubmitting: (scope: string, value: boolean) => void;
@@ -63,6 +72,8 @@ interface WorkroomRuntimeState {
   ) => void;
   removeQueuedMessage: (threadKey: string, id: string) => void;
   clearQueuedMessages: (threadKey: string) => void;
+  addSavedMessages: (threadKey: string, texts: string[]) => void;
+  removeSavedMessage: (threadKey: string, id: string) => void;
   beginEdit: (threadKey: string, edit: WorkroomPendingEdit) => void;
   clearEdit: (threadKey: string) => void;
   reset: () => void;
@@ -72,10 +83,11 @@ const initialRuntimeState = {
   submittingScopes: {},
   activeLanes: [],
   queuedMessages: {},
+  savedMessages: {},
   pendingEdits: {},
 } satisfies Pick<
   WorkroomRuntimeState,
-  'submittingScopes' | 'activeLanes' | 'queuedMessages' | 'pendingEdits'
+  'submittingScopes' | 'activeLanes' | 'queuedMessages' | 'savedMessages' | 'pendingEdits'
 >;
 
 /** Volatile Workroom coordination. Nothing in this store survives a restart. */
@@ -131,6 +143,23 @@ export const useWorkroomRuntimeStore = create<WorkroomRuntimeState>()((set) => (
       delete queuedMessages[threadKey];
       return { queuedMessages };
     }),
+  addSavedMessages: (threadKey, texts) =>
+    set((state) => ({
+      savedMessages: {
+        ...state.savedMessages,
+        [threadKey]: [
+          ...(state.savedMessages[threadKey] ?? []),
+          ...texts.map((text) => ({ id: crypto.randomUUID(), text })),
+        ],
+      },
+    })),
+  removeSavedMessage: (threadKey, id) =>
+    set((state) => ({
+      savedMessages: {
+        ...state.savedMessages,
+        [threadKey]: (state.savedMessages[threadKey] ?? []).filter((message) => message.id !== id),
+      },
+    })),
   beginEdit: (threadKey, edit) =>
     set((state) => ({ pendingEdits: { ...state.pendingEdits, [threadKey]: edit } })),
   clearEdit: (threadKey) =>

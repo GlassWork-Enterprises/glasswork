@@ -174,9 +174,6 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
           activeSessionId: status.activeSessionId,
           activeSpeechRequestId: null,
         });
-        if (status.model.state === 'missing') {
-          void get().installModel().catch(() => undefined);
-        }
         return status;
       })().catch((error) => {
         initialization = null;

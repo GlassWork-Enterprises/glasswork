@@ -6,6 +6,7 @@ mod artifact_source;
 mod background_process;
 pub mod calc;
 pub mod chart_render;
+mod chatgpt;
 pub mod cli;
 mod commands;
 pub mod conversation;
@@ -263,7 +264,9 @@ pub(crate) fn invoke_handler(
         commands::settings::db_compact,
         commands::settings::open_third_party_licenses,
         commands::keep_working::keep_working_supported,
-        commands::keep_working::keep_working_may_restart,
+        commands::keep_working::keep_working_now,
+        commands::unsent::unsent_save,
+        commands::unsent::unsent_take,
         // Local crash reports (Settings -> Feedback -> Crash reports)
         commands::crash_reports::crash_report_list,
         commands::crash_reports::crash_report_read,
@@ -341,6 +344,12 @@ pub(crate) fn invoke_handler(
         commands::git::git_worktree_run_copy_file_diff,
         commands::git::git_worktree_prepare_run_copy,
         commands::git::git_worktree_cleanup_run_copy,
+        // The person's ChatGPT plan (Settings -> Models)
+        commands::chatgpt::chatgpt_status,
+        commands::chatgpt::chatgpt_sign_in,
+        commands::chatgpt::chatgpt_cancel_sign_in,
+        commands::chatgpt::chatgpt_sign_out,
+        commands::chatgpt::chatgpt_models,
         // GlassWork account and the model catalog
         commands::cloud::cloud_save_token,
         commands::cloud::router_catalog_fetch,

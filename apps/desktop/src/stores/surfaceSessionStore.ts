@@ -121,6 +121,8 @@ export interface WorkroomRunLog {
    * requested identity with the model that actually completed it. */
   providerType?: string;
   model?: string;
+  /** The effort level the user chose, when the run's requests carried it. */
+  effort?: string;
   /** Actual tool executions, not the number of grouped activity rows. */
   toolUseCount?: number;
   /** The durable run trace could not be read, so `events` cannot say

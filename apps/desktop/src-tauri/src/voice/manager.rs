@@ -140,6 +140,19 @@ impl VoiceManager {
         })
     }
 
+    /// Only level information leaves the recorder while a take is live.
+    pub fn take_input_level(&self, session_id: &str) -> Option<f32> {
+        let state = self.state.lock();
+        match &*state {
+            RecordingState::Recording {
+                session_id: active, ..
+            } if active == session_id => {
+                Some(f32::from(self.recorder.lock().take_peak()) / 32768.0)
+            }
+            _ => None,
+        }
+    }
+
     pub fn begin_transcription(&self, session_id: &str) -> Result<RecordedAudio, VoiceError> {
         let mut state = self.state.lock();
         let current = std::mem::replace(&mut *state, RecordingState::Idle);
@@ -354,7 +367,6 @@ impl VoiceManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::voice::catalog::{MODEL_BYTES, MODEL_REVISION};
     use crate::voice::types::VoiceActivity;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -435,15 +447,7 @@ mod tests {
 
     fn test_manager() -> (tempfile::TempDir, VoiceManager, Arc<AtomicBool>) {
         let temp = tempfile::tempdir().expect("temp directory");
-        let model_dir = temp
-            .path()
-            .join("voice")
-            .join("models")
-            .join(MODEL_REVISION);
-        std::fs::create_dir_all(&model_dir).expect("model directory");
-        std::fs::File::create(model_dir.join("ggml-base.en-q5_1.bin"))
-            .and_then(|file| file.set_len(MODEL_BYTES))
-            .expect("fake model");
+        VoiceModelStore::new(temp.path().to_path_buf()).install_placeholder_for_eval();
         let speaking = Arc::new(AtomicBool::new(false));
         let manager = VoiceManager::new_for_test(
             temp.path().to_path_buf(),
@@ -461,10 +465,13 @@ mod tests {
         let (_temp, manager, _speaking) = test_manager();
         let session = manager.start_recording().expect("start recording");
         assert_eq!(manager.status().activity, VoiceActivity::Recording);
+        assert_eq!(manager.take_input_level(&session.session_id), Some(0.0));
+        assert_eq!(manager.take_input_level("other"), None);
         let audio = manager
             .begin_transcription(&session.session_id)
             .expect("begin transcription");
         assert_eq!(manager.status().activity, VoiceActivity::Transcribing);
+        assert_eq!(manager.take_input_level(&session.session_id), None);
         let transcript = manager
             .transcribe(&session.session_id, audio)
             .expect("transcribe");

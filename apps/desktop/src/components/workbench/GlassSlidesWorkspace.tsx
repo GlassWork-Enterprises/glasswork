@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useDocumentDrafts } from '@/hooks/useDocumentDrafts';
 import { DocumentRecoveryNotice } from '@/components/common/DocumentRecoveryNotice';
 import { useEarlierVersionRecovery, type FindEarlierVersion } from '@/hooks/useEarlierVersionRecovery';
-import type { SlideRender, SlideShape, SlidesAnchor as SlidesAnchorRef, SlidesApplyResponse, SlidesAssertionPredicate, SlidesAssertionResult, SlidesChartSpec, SlidesDescriptor, SlidesOperation, SlidesOracleReport, SlidesPdfExport, SlidesPresetGeometry, SlidesRevision, SlidesTableCellRef, SlidesZOrder } from '@/lib/ipc/glassSlides';
+import type { SlideShape, SlidesAnchor as SlidesAnchorRef, SlidesApplyResponse, SlidesAssertionPredicate, SlidesAssertionResult, SlidesChartSpec, SlidesDescriptor, SlidesOperation, SlidesOracleReport, SlidesPdfExport, SlidesPresetGeometry, SlidesRevision, SlidesTableCellRef, SlidesZOrder } from '@/lib/ipc/glassSlides';
 import { fontSizeRefusal, geometryInheritedFrom, glassSlidesService, inheritedFontSizeLabel, layoutRemapSummary, openFailure, searchSlides, slideShapeFontSize, slideShapeMirror, slideShapeText, textFitNotice } from '@/lib/services/glassSlidesService';
 import type { SlidesAnchor } from '@/lib/artifactAnchors';
 import { cn } from '@/lib/utils';
@@ -20,7 +20,7 @@ import { MissingFileRecovery } from './MissingFileRecovery';
 import { SlidesCheckList } from './SlidesCheckList';
 import { SlidesCommentList } from './SlidesCommentList';
 import { TableInsertMenu } from './TableInsertMenu';
-import { SlideImages, SLIDE_IMAGES_KEPT } from './slideImages';
+import { loadSlideImage, releaseSlideImage, type SlideImage, SlideImages, SLIDE_IMAGES_KEPT } from './slideImages';
 import {
   capitalized, chartSummary, checkLabel, checkScope, editBlocker, newCheckId, emptyTableRows, historyStepBlocker, newChartRect, newObjectRect, newTableRect, notesLockReason, slideSelectionLabel, slideTextFormat, stagedFor, stagedLabel, stagedTextFormat,
   stageSlidesEdit, stageTextFormat, tableCellBoxes, textFormatSummary, zOrderRefusal, Z_ORDER_SUMMARIES, type SlidesCheckTarget, type SlidesTextFormatValues, type StagedSlidesEdit,
@@ -40,35 +40,6 @@ function messageOf(cause: unknown): string {
 function slidesFormat(path: string): SlidesFormat {
   const suffix = path.split('.').pop()?.toLowerCase();
   return suffix === 'pptm' ? 'pptm' : suffix === 'potx' ? 'potx' : 'pptx';
-}
-
-/** A slide rendered and decoded: what the stage shows, kept in `SlideImages`. */
-interface SlideImage { render: SlideRender; url: string; decoded: HTMLImageElement }
-
-// A Blob URL, not a percent-encoded data URL: encoding and decoding the
-// embedded faces doubled the webview's cost of showing a slide.
-async function loadSlideImage(path: string, descriptor: SlidesDescriptor, slideIndex: number): Promise<SlideImage> {
-  const render = await glassSlidesService.render(path, descriptor, slideIndex);
-  const url = URL.createObjectURL(new Blob([render.svg], { type: 'image/svg+xml' }));
-  const decoded = new Image();
-  decoded.src = url;
-  const image = { render, url, decoded };
-  // Decode before publishing: WebKit can otherwise paint the SVG's shapes
-  // before its embedded font/image resources and leave text blank. The
-  // decoded element is kept with the URL, so showing the slide again finds
-  // it decoded.
-  try {
-    await decoded.decode();
-  } catch (cause) {
-    releaseSlideImage(image);
-    throw new Error(`The slide preview could not be displayed: ${messageOf(cause)}`);
-  }
-  return image;
-}
-
-function releaseSlideImage({ url, decoded }: SlideImage) {
-  decoded.removeAttribute('src');
-  URL.revokeObjectURL(url);
 }
 
 type SlidesRibbonTab = 'file' | 'home' | 'insert' | 'layout' | 'review' | 'view';

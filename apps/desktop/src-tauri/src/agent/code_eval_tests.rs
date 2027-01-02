@@ -716,6 +716,9 @@ async fn run_code_trial_with_gate(
     );
 
     let (_scratch, root) = task.materialize();
+    // Where `text_edit` keeps a copy of each file it replaces.
+    let app_data = tempfile::tempdir().expect("app data dir");
+    let _app_data = crate::storage::run_results::test_app_data_dir::set(app_data.path());
     let workspace = root.to_string_lossy().into_owned();
     let session_id = format!("eval-{}", task.id);
     let sandbox = Arc::new(Mutex::new(FileSandbox::for_workspace(vec![root.clone()])));

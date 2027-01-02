@@ -17,10 +17,14 @@ import {
 } from '@/lib/workbench';
 import { fileBasename, resolveProjectFilePath } from '@/lib/fileOpen';
 import {
+  adoptWorkbenchThread,
+  workbenchThreadIdFor,
   createWorkbenchSession,
   listWorkbenchSessions,
   persistWorkbenchSession,
 } from '@/lib/services/workbenchService';
+import { liveRuntimeIdForThread } from '@/lib/services/threadRuntime';
+import { useAgentStore } from '@/stores/agentStore';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { useSurfaceSessionStore } from '@/stores/surfaceSessionStore';
 import { detachedWindowId } from '@/lib/platform';
@@ -251,14 +255,53 @@ async function findSessionForPath(
  * duplicate sessions — later calls join the pending promise. */
 const inflightHandoffs = new Map<string, Promise<WorkbenchSession>>();
 
-/** Open a run-recorded spreadsheet or Word document in its Workbench
- * workspace. Callers should derive this action from artifact-version
- * records, not arbitrary prose paths. */
-export async function openArtifactInWorkbench(args: {
+interface ArtifactHandoff {
   path: string;
   projectId: string | null;
   modelId?: string | null;
-}): Promise<WorkbenchSession> {
+  /** The conversation that opened the Workroom preview. */
+  threadId?: string | null;
+}
+
+async function activateArtifact(session: WorkbenchSession, threadId?: string | null) {
+  if (threadId && threadId !== session.threadId) {
+    if (liveRuntimeIdForThread(workbenchThreadIdFor(session), useAgentStore.getState().sessions)) {
+      throw new Error('Stop the current Workbench run before switching conversations.');
+    }
+    session = await adoptWorkbenchThread(session, threadId);
+  }
+  const store = useSurfaceSessionStore.getState();
+  store.upsertWorkbenchSession(session);
+  store.setActiveWorkbenchMode(session.kind);
+  const navigation = useNavigationStore.getState();
+  if (threadId !== undefined) {
+    // A title-bar tab may have been opened in another project. Select it
+    // in the visible slot exactly as the title bar does, without moving it.
+    store.setActiveWorkbenchSession(navigation.activeProjectId.workroom, session.kind, session.id);
+    navigation.setWorkmateCollapsed(false);
+  }
+  navigation.setActiveTab('workbench');
+  return session;
+}
+
+/** A file already in the title bar wins over an older saved session or
+ * a disk import. In particular, never replace that tab's unsaved cells. */
+export async function openOutputInWorkbench(args: ArtifactHandoff & { threadId: string | null }) {
+  const path = resolveProjectFilePath(normalizeExtendedPath(args.path), args.projectId);
+  const { workbenchSessions } = useSurfaceSessionStore.getState();
+  const open = useWorkbenchTabsStore.getState().tabIds
+    .map((id) => workbenchSessions[id])
+    .filter((session) => session && session.kind === workbenchModeForPath(path));
+  const match = open.find((session) => args.modelId && session.importModel?.spreadsheet?.modelId === args.modelId)
+    ?? open.find((session) => session.sourcePath && isSameArtifactPath(session.sourcePath, path))
+    ?? open.find((session) => session.kind === 'spreadsheet'
+      ? session.importModel?.convertedFrom && isSameArtifactPath(session.importModel.convertedFrom, path)
+      : artifactSessionHasPath(session, path));
+  if (match) return activateArtifact(match, args.threadId);
+  return openArtifactInWorkbench(args);
+}
+
+export async function openArtifactInWorkbench(args: ArtifactHandoff): Promise<WorkbenchSession> {
   args = { ...args, path: normalizeExtendedPath(args.path) };
   const kind = workbenchHandoffModeForPath(args.path);
   if (!kind) {
@@ -276,7 +319,7 @@ export async function openArtifactInWorkbench(args: {
   const path = resolveProjectFilePath(args.path, projectId);
   const key = `${projectId ?? ''}:${kind}:${path}`;
   const pending = inflightHandoffs.get(key);
-  const run = pending ?? openResolvedArtifact(projectId, path, kind);
+  const run = pending ?? openResolvedArtifact(projectId, path, kind, args.threadId);
   if (!pending) inflightHandoffs.set(key, run);
   try {
     return await run;
@@ -289,6 +332,7 @@ async function openResolvedArtifact(
   projectId: string | null,
   path: string,
   kind: Exclude<WorkbenchMode, 'spreadsheet'>,
+  threadId?: string | null,
 ): Promise<WorkbenchSession> {
   const existing = await findSessionForPath(projectId, path, null, kind);
   if (existing && focusDetachedTab(existing.id)) return existing;
@@ -324,10 +368,7 @@ async function openResolvedArtifact(
     await openOnMain(session.id);
     return session;
   }
-  useSurfaceSessionStore.getState().upsertWorkbenchSession(session);
-  useSurfaceSessionStore.getState().setActiveWorkbenchMode(kind);
-  useNavigationStore.getState().setActiveTab('workbench');
-  return session;
+  return activateArtifact(session, threadId);
 }
 
 /** Move an open document session onto a file the agent saved beside it (a
@@ -372,10 +413,7 @@ export async function adoptSavedVersion(session: WorkbenchSession, path: string)
 /** One-click Workroom -> Workbench handoff: import the spreadsheet at `path`
  * as a Workbench artifact session — or reuse the session that already
  * imported it — then switch the app to the Workbench surface. */
-export async function openSpreadsheetInWorkbench(args: {
-  path: string;
-  projectId: string | null;
-  modelId?: string | null;
+export async function openSpreadsheetInWorkbench(args: ArtifactHandoff & {
   anchor?: { sheetName: string; cellRef: string } | null;
 }): Promise<WorkbenchSession> {
   args = { ...args, path: normalizeExtendedPath(args.path) };
@@ -398,6 +436,7 @@ export async function openSpreadsheetInWorkbench(args: {
   const run = pending ?? openResolvedSpreadsheet(projectId, path, {
     citedModelId: args.modelId,
     preserveExistingModel: Boolean(args.modelId || args.anchor),
+    threadId: args.threadId,
   });
   if (!pending) inflightHandoffs.set(key, run);
   try {
@@ -421,6 +460,7 @@ async function openResolvedSpreadsheet(
   options: {
     citedModelId?: string | null;
     preserveExistingModel: boolean;
+    threadId?: string | null;
   }
 ): Promise<WorkbenchSession> {
   const existing = await findSessionForPath(projectId, path, options.citedModelId);
@@ -491,10 +531,5 @@ async function openResolvedSpreadsheet(
     await openOnMain(session.id);
     return session;
   }
-  // The upsert also marks the session active for (project, spreadsheet),
-  // which is what the Workbench surface renders after the tab switch.
-  useSurfaceSessionStore.getState().upsertWorkbenchSession(session);
-  useSurfaceSessionStore.getState().setActiveWorkbenchMode('spreadsheet');
-  useNavigationStore.getState().setActiveTab('workbench');
-  return session;
+  return activateArtifact(session, options.threadId);
 }
