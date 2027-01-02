@@ -109,6 +109,7 @@
   "PRIV-05/first-run/silent": "PRIV-05",
   "PRIV-05/ipc-classified": "PRIV-05",
   "PRIV-05/pre-consent/api.glasswork.app": "PRIV-05",
+  "PRIV-05/pre-consent/auth.openai.com": "PRIV-05",
   "PRIV-05/pre-consent/github.com": "PRIV-05",
   "PRIV-05/pre-consent/huggingface.co": "PRIV-05",
   "PRIV-05/unlisted-hosts": "PRIV-05",
