@@ -17,8 +17,11 @@ import { ChatGptPlanSettings } from './ChatGptPlanSettings';
 import { FeedbackSettings } from './FeedbackSettings';
 import { ConnectorsSettings } from './ConnectorsSettings';
 import { LocalModelSettings } from './LocalModelSettings';
+import { OpenRouterKeyOptions } from './OpenRouterKeyOptions';
 import { PrivacySettings } from './PrivacySettings';
+import { OPENROUTER_PROVIDER_ID } from '@/lib/openrouter';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
+import { useOpenRouterStore } from '@/stores/openrouterStore';
 
 interface SettingsPanelProps {
   onClose?: () => void;
@@ -178,6 +181,8 @@ export function SettingsPanel({ onClose, defaultTab, onTabChange }: SettingsPane
   const [providerInfo, setProviderInfo] = useState<Record<string, ProviderInfo>>(PROVIDER_INFO);
   const [saving, setSaving] = useState(false);
   const [keyProblems, setKeyProblems] = useState<Record<string, FirstRunProblem>>({});
+  /** The provider whose key was last removed here. */
+  const [removedKey, setRemovedKey] = useState<string | null>(null);
   /** Counts each provider's key changes, so a slow test of an older key says nothing. */
   const keyVersions = useRef<Record<string, number>>({});
   const keyProviders = useMemo(
@@ -251,8 +256,10 @@ export function SettingsPanel({ onClose, defaultTab, onTabChange }: SettingsPane
    *  A failed delete throws (the vault may still hold the key), so the row
    *  keeps showing it stored and nothing says it is gone. */
   const removeKey = async ({ id, name }: KeyProvider): Promise<boolean> => {
-    if (!(await confirmAction(`Remove the stored ${name} API key from this device?`, 'Remove'))) return false;
+    const elsewhere = id === OPENROUTER_PROVIDER_ID ? ' It keeps working until you delete it on OpenRouter.' : '';
+    if (!(await confirmAction(`Remove the stored ${name} API key from this device?${elsewhere}`, 'Remove'))) return false;
     await deleteApiKey(id);
+    setRemovedKey(id);
     setApiKeys((keys) => withoutKey(keys, id));
     forgetKeyTest(id);
     return true;
@@ -276,6 +283,8 @@ export function SettingsPanel({ onClose, defaultTab, onTabChange }: SettingsPane
     setSaving(true);
     try {
       await setApiKey(id, key);
+      // An approval that came later would replace the key just pasted.
+      if (id === OPENROUTER_PROVIDER_ID) void useOpenRouterStore.getState().cancel();
       setApiKeys((keys) => withoutKey(keys, id));
       forgetKeyTest(id);
       void testSavedKey({ id, name }, key);
@@ -500,6 +509,9 @@ export function SettingsPanel({ onClose, defaultTab, onTabChange }: SettingsPane
                   </div>
                 </div>
                 {keyProblems[id] && <ProblemNotice problem={keyProblems[id]} />}
+                {id === OPENROUTER_PROVIDER_ID && (
+                  <OpenRouterKeyOptions stored={stored === true} removed={removedKey === id} />
+                )}
               </div>
             );
           })}

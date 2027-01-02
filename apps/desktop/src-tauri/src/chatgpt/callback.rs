@@ -3,20 +3,14 @@
 //! One request ends the wait: the one for `/auth/callback`. Its `state` is
 //! compared before anything else in it is believed, an error included, and a
 //! wrong one always gets the same refusal. The browser then shows one of three
-//! fixed pages ([`ReturnPage`]), never text from the address.
+//! fixed pages ([`ReturnPage`]), never text from the address. The listener and
+//! the page's frame are `crate::loopback`'s.
 
 use super::session::SignInError;
 use super::wire;
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine;
-use sha2::{Digest, Sha256};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::time::{timeout, Duration};
+use crate::loopback::{self, Badge, Page, Query};
 
-/// A browser may open a connection early and send nothing on it.
-const READ_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_REQUEST_BYTES: usize = 16 * 1024;
+pub(super) use crate::loopback::ReturnTab;
 
 /// No `Debug`: the code can be exchanged for tokens.
 pub(super) struct Callback {
@@ -36,194 +30,83 @@ pub(super) enum ReturnPage {
     Failed,
 }
 
-const CHECK: &str = "M2.5 8.5 6 12 13.5 4";
-const EXCLAMATION: &str = "M8 2.5v6.5M8 13.2v.1";
-
-impl ReturnPage {
-    /// White in every theme, so it reads on from OpenAI's pages before it.
-    /// Self-contained: its policy lets it load nothing and run only the one
-    /// line that takes the sign-in code out of the address bar.
-    fn html(self) -> String {
-        let (heading, detail, badge) = match self {
-            Self::SignedIn => (
+impl From<ReturnPage> for Page {
+    fn from(page: ReturnPage) -> Self {
+        let (heading, detail, badge) = match page {
+            ReturnPage::SignedIn => (
                 "You’re signed in with ChatGPT",
                 "GlassWork can now use your ChatGPT plan. You can close this tab and return to GlassWork.",
-                CHECK,
+                Badge::Check,
             ),
-            Self::PlanOff => (
+            ReturnPage::PlanOff => (
                 "ChatGPT connection succeeded",
                 "Please turn on access inside the GlassWork app by going to Settings &gt; Models &gt; Turn on plan use.",
-                EXCLAMATION,
+                Badge::Exclamation,
             ),
-            Self::Failed => (
+            ReturnPage::Failed => (
                 "Sign-in didn’t finish",
                 "Nothing changed in GlassWork. Return to the app to see why and try again.",
-                EXCLAMATION,
+                Badge::Exclamation,
             ),
         };
-        let template = include_str!("return_page.html");
-        let script_hash = format!(
-            "sha256-{}",
-            STANDARD.encode(Sha256::digest(script_of(template).as_bytes()))
-        );
-        template
-            .replace("{{script_hash}}", &script_hash)
-            .replace("{{heading}}", heading)
-            .replace("{{detail}}", detail)
-            .replace("{{badge}}", badge)
-            .replace(
-                "{{icon}}",
-                &STANDARD.encode(include_bytes!("../../icons/32x32.png")),
-            )
-            .replace(
-                "{{logo}}",
-                &STANDARD.encode(include_bytes!("../../icons/128x128.png")),
-            )
+        Self {
+            heading,
+            detail,
+            badge,
+            failed: page == ReturnPage::Failed,
+        }
     }
 }
 
-/// The text of the page's one script, which is one line so that a checkout
-/// with Windows line endings hashes the same.
-fn script_of(page: &str) -> &str {
-    page.split_once("<script>")
-        .and_then(|(_, rest)| rest.split_once("</script>"))
-        .map_or("", |(script, _)| script)
-}
-
-/// The browser tab that came back. It waits for its page until the sign-in
-/// is saved or refused, so it never claims one that failed after the return.
-pub(super) struct ReturnTab(TcpStream);
-
-impl ReturnTab {
-    /// A courtesy: the sign-in does not depend on it.
-    pub(super) async fn show(self, page: ReturnPage) {
-        let status = match page {
-            ReturnPage::Failed => "400 Bad Request",
-            _ => "200 OK",
-        };
-        respond(self.0, status, "text/html", &page.html()).await;
-    }
-}
-
-pub(super) struct Loopback {
-    listener: TcpListener,
-    port: u16,
-}
+pub(super) struct Loopback(loopback::Loopback);
 
 impl Loopback {
     /// Open before the browser is, on a port the system picks.
     pub(super) async fn bind() -> Result<Self, SignInError> {
-        let listener = TcpListener::bind("127.0.0.1:0")
+        loopback::Loopback::bind()
             .await
-            .map_err(|_| SignInError::NoLoopback)?;
-        let port = listener
-            .local_addr()
-            .map_err(|_| SignInError::NoLoopback)?
-            .port();
-        Ok(Self { listener, port })
+            .map(Self)
+            .map_err(|_| SignInError::NoLoopback)
     }
 
     pub(super) fn redirect_uri(&self) -> String {
-        format!("http://127.0.0.1:{}{}", self.port, wire::CALLBACK_PATH)
+        self.0.address(wire::CALLBACK_PATH)
     }
 
-    /// Wait for the browser. Each connection is read on its own task, so a
-    /// silent one cannot hold up the real callback.
     pub(super) async fn wait(self, state: &str) -> Result<(Callback, ReturnTab), SignInError> {
-        let (requests, mut arrived) = tokio::sync::mpsc::channel::<(String, TcpStream)>(8);
-        let mut readers = tokio::task::JoinSet::new();
-        loop {
-            tokio::select! {
-                accepted = self.listener.accept() => match accepted {
-                    Ok((stream, _)) => {
-                        let requests = requests.clone();
-                        readers.spawn(async move {
-                            if let Ok(Some(request)) = timeout(READ_TIMEOUT, read_target(stream)).await {
-                                let _ = requests.send(request).await;
-                            }
-                        });
-                    }
-                    Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
-                },
-                Some((target, stream)) = arrived.recv() => match judge(&target, state) {
-                    None => respond(stream, "404 Not Found", "text/plain", "Nothing here.").await,
-                    Some(Ok(callback)) => return Ok((callback, ReturnTab(stream))),
-                    Some(Err(error)) => {
-                        ReturnTab(stream).show(ReturnPage::Failed).await;
-                        return Err(error);
-                    }
-                },
-            }
-        }
+        self.0
+            .wait(ReturnPage::Failed, |target| judge(target, state))
+            .await
     }
-}
-
-/// The request target of a GET, or nothing for any other request.
-async fn read_target(mut stream: TcpStream) -> Option<(String, TcpStream)> {
-    let mut request = Vec::new();
-    let mut chunk = [0_u8; 2048];
-    while !request.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
-        let read = stream.read(&mut chunk).await.ok()?;
-        if read == 0 || request.len() + read > MAX_REQUEST_BYTES {
-            return None;
-        }
-        request.extend_from_slice(&chunk[..read]);
-    }
-    let head = String::from_utf8(request).ok()?;
-    let mut line = head.lines().next()?.split_whitespace();
-    (line.next() == Some("GET")).then_some(())?;
-    Some((line.next()?.to_string(), stream))
 }
 
 /// `None` for a request that is not the callback (a favicon, say).
 fn judge(target: &str, expected_state: &str) -> Option<Result<Callback, SignInError>> {
-    let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    if path != wire::CALLBACK_PATH {
-        return None;
-    }
-    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
-        .into_owned()
-        .collect();
-    // A repeated parameter has no one meaning, so it counts as missing.
-    let only = |name: &str| {
-        let mut values = pairs.iter().filter(|(key, _)| key == name);
-        match (values.next(), values.next()) {
-            (Some((_, value)), None) if !value.is_empty() => Some(value.clone()),
-            _ => None,
-        }
-    };
-    Some(if only("state").as_deref() != Some(expected_state) {
+    let query = Query::of(target, wire::CALLBACK_PATH)?;
+    Some(if query.only("state") != Some(expected_state) {
         Err(SignInError::StateMismatch)
-    } else if pairs.iter().any(|(key, _)| key == "error") {
-        Err(match only("error").as_deref() {
+    } else if query.has("error") {
+        Err(match query.only("error") {
             Some("access_denied") => SignInError::Declined,
             code => SignInError::Refused(wire::known_auth_code(code.unwrap_or_default())),
         })
-    } else if let Some(code) = only("code") {
+    } else if let Some(code) = query.only("code") {
         Ok(Callback {
-            code,
-            client_id: only("client_id"),
+            code: code.to_string(),
+            client_id: query.only("client_id").map(str::to_string),
         })
     } else {
         Err(SignInError::Incomplete("no sign-in code"))
     })
 }
 
-async fn respond(mut stream: TcpStream, status: &str, content_type: &str, body: &str) {
-    let answer = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = timeout(READ_TIMEOUT, async {
-        let _ = stream.write_all(answer.as_bytes()).await;
-        let _ = stream.shutdown().await;
-    })
-    .await;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::loopback::script_of;
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
 
     fn judged(target: &str) -> Option<Result<Callback, SignInError>> {
         judge(target, "right")
@@ -292,7 +175,7 @@ mod tests {
             ReturnPage::PlanOff,
             ReturnPage::Failed,
         ] {
-            let html = page.html();
+            let html = Page::from(page).html();
             assert!(!html.contains("{{"), "{page:?} has an unfilled place");
             assert!(!html.contains("://"), "{page:?} names an address");
             assert!(html.contains("default-src 'none'"), "{page:?}");

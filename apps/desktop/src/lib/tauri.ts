@@ -631,6 +631,12 @@ export const api = {
 
   chatgptModels: () => tauriInvoke<ChatGptModelList>('chatgpt_models'),
 
+  /** Get an OpenRouter key through the browser. Answers once that has ended:
+   *  true when a key is saved, false when it was cancelled. Never the key. */
+  openrouterConnect: () => tauriInvoke<boolean>('openrouter_connect'),
+
+  openrouterCancelConnect: () => tauriInvoke<void>('openrouter_cancel_connect'),
+
   // GlassWork account (dormant: PRODUCT_AVAILABILITY.cloudAccountUi)
   cloudSaveToken: (token: string) =>
     tauriInvoke<CloudAccount>('cloud_save_token', { token }),

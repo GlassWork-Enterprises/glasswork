@@ -47,6 +47,8 @@ interface SettingsState {
   setReasoningEffort: (providerType: string, model: string, level?: RouterEffortLevel) => Promise<void>;
   hasApiKey: (provider: string) => Promise<boolean>;
   setApiKey: (provider: string, apiKey: string) => Promise<void>;
+  /** The host itself saved a key for `provider` (Connect OpenRouter). */
+  noteApiKeySaved: (provider: string) => void;
   deleteApiKey: (provider: string) => Promise<void>;
 }
 
@@ -275,6 +277,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       set({ error: String(e) });
       throw e;
     }
+  },
+
+  noteApiKeySaved: (provider) => {
+    set((state) => ({ ...keyStatus(state, provider, true), apiKeyVersion: state.apiKeyVersion + 1 }));
   },
 
   deleteApiKey: async (provider) => {

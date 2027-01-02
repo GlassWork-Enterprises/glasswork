@@ -1702,7 +1702,7 @@ const OPENROUTER_BUDGET: &str = r#"{"error":{"code":403,"message":"Budget limit 
 /// Local HTTP responder for adapter tests: answers each accepted connection
 /// with the next canned raw response and reports the request it read.
 #[cfg(test)]
-mod test_http {
+pub(crate) mod test_http {
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpListener, TcpStream};
     use std::sync::mpsc;

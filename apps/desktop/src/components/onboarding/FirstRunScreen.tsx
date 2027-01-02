@@ -8,12 +8,12 @@ import { ConnectModelOptions, type ModelSettingsTab } from './ConnectModelOption
 export type FirstRunNext = 'workroom' | ModelSettingsTab;
 
 /**
- * First-run "Connect a model" screen: sign in with an account whose plan runs
- * models, or go to Settings > Models to add provider keys or pick a local
+ * First-run "Connect a model" screen: sign in with an account whose plan or
+ * credits run models, or go to Settings > Models to add provider keys or pick a local
  * Ollama model. Skip for now lands in Workroom with nothing set. A sign-in
  * still waiting for the browser goes on in all three, and Settings > Models
- * and the model picker show it. No GlassWork account, credits, folders or
- * projects. When it shows: lib/firstRun.ts.
+ * and the model picker show it. No GlassWork account, GlassWork credits, folders
+ * or projects. When it shows: lib/firstRun.ts.
  * Its privacy link opens Settings > Privacy over it (App.tsx), which leaves
  * the screen unanswered. That policy names github.com, which the update check
  * (lib/appUpdates.ts) reaches once the screen is answered (PRIV-05).

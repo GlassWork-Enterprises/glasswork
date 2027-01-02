@@ -4,7 +4,7 @@ Open Settings with the Settings button in the title bar.
 
 ## Models and provider keys
 
-In Settings > Models, sign in with your [ChatGPT plan](providers.md#chatgpt-plan) or enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork then sends that provider one short test message with the key and says so if the provider refuses it; the key stays saved. GlassWork saves keys only in the operating system credential vault. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
+In Settings > Models, sign in with your [ChatGPT plan](providers.md#chatgpt-plan), [connect OpenRouter](providers.md#openrouter) in your browser, or enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork then sends that provider one short test message with the key and says so if the provider refuses it; the key stays saved. GlassWork saves keys only in the operating system credential vault. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
 
 The green check confirms a vault entry exists. Only a request can confirm the provider accepts the key. Routine checks use item metadata on macOS and Linux. Windows returns the credential with its metadata, so GlassWork clears and releases that buffer without copying the key into a Rust string. A one-time import of older credentials can still read values to verify the transfer.
 

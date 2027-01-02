@@ -129,6 +129,9 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   chatgpt_cancel_sign_in: () => null,
   chatgpt_sign_out: () => ({ confirmed: true }),
   chatgpt_models: () => ({ models: [], error: null }),
+  // Connect OpenRouter (commands/openrouter.rs): cancelled unless a spec says so.
+  openrouter_connect: () => false,
+  openrouter_cancel_connect: () => null,
   // The test of a key just saved (llm/key_check.rs): every key works unless a
   // spec overrides this.
   llm_check_api_key: () => ({ outcome: 'ok', detail: null }),

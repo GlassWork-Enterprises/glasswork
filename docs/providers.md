@@ -1,6 +1,6 @@
 # Providers
 
-GlassWork runs model calls through your own provider API keys, your own ChatGPT plan, or local models with Ollama. It needs no GlassWork account.
+GlassWork runs model calls through your own provider API keys, your own OpenRouter account, your own ChatGPT plan, or local models with Ollama. It needs no GlassWork account.
 
 ## Connected Provider Keys
 
@@ -44,6 +44,31 @@ What to know:
 
 OpenAI's support for plan use in other apps is new, and OpenAI decides which
 plans, workspaces and models it covers.
+
+## OpenRouter
+
+With an [OpenRouter](https://openrouter.ai) account you can connect it without
+copying a key:
+
+1. Choose **Connect OpenRouter** on the first-launch screen, under OpenRouter
+   in Settings > Models, or beside OpenRouter in the model picker.
+2. Approve GlassWork on OpenRouter's page, then return to GlassWork. That page
+   names GlassWork by its address on your computer, which starts with
+   `127.0.0.1`. You can set a credit limit there.
+3. Choose a model under **OpenRouter** in the model picker. Connecting changes
+   your model only when the one you had cannot run.
+
+What to know:
+
+- OpenRouter creates an API key for your account, labelled GlassWork, and
+  sends it to the app. GlassWork saves it in the OS credential vault and never
+  shows it. Pasting a key of your own works as before.
+- Runs spend your OpenRouter credits. You can change the key's limit later on
+  [OpenRouter's keys page](https://openrouter.ai/keys).
+- GlassWork asks before it replaces a key that is already saved.
+- Removing the key in GlassWork deletes it from this computer only. Delete it
+  on OpenRouter's keys page to stop the key itself.
+- GlassWork waits five minutes for your approval. Cancel ends the wait.
 
 ## Effort
 
@@ -238,6 +263,7 @@ vectors" notice rather than silently worse answers.
 - If authentication fails, confirm the key is active in the provider dashboard and save it again under Settings > Models.
 - If a model call fails, confirm the model id is available to that account and region.
 - If a run says that your ChatGPT connection has ended, reconnect under Settings > Models. If it says that OpenAI no longer lets GlassWork use your plan, the decision was OpenAI's, not GlassWork's: check that your plan is still Plus or Pro, then turn on plan use again under Settings > Models. Until it works, use an API key or a local model.
+- If OpenRouter says that an approval has expired, choose **Connect OpenRouter** again and approve it within five minutes.
 - If a key was rotated, paste the new key under Settings > Models and save; it replaces the old one.
 - If a local Ollama model is missing, run `ollama list` and pull the model before using it in GlassWork.
 - If local embeddings fail, check `ollama list` for the embedder tag and that the Ollama service is running; the model picker's retrieval-embedder column reports per-model install status.

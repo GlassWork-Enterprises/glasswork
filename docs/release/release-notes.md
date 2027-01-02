@@ -18,7 +18,13 @@ release.
   one. Settings > Models and the model picker have the same sign-in. Settings >
   Models also lists your local models, and tests each key you save and says if
   the provider refuses it. A message sent with no model connected offers the
-  same three choices and keeps your draft.
+  same choices and keeps your draft.
+- **Connect OpenRouter without copying a key.** Approve GlassWork in your
+  browser, and the app saves the key OpenRouter sends in your system's
+  credential vault. Runs spend your OpenRouter credits, and you can set a
+  limit on OpenRouter's page. It is on the first-launch screen, in Settings >
+  Models, in the model picker, and beside a message sent with no model.
+  GlassWork asks before it replaces a saved key.
 - **Settings has a Privacy tab.** It is a short version of the privacy policy:
   what stays on your computer, and what goes to whom. Every ChatGPT sign-in
   links to it.
