@@ -2640,7 +2640,7 @@ dependencies = [
 
 [[package]]
 name = "glasswork"
-version = "0.0.2-beta.3"
+version = "0.0.2-beta.4"
 dependencies = [
  "aes-gcm",
  "alacritty_terminal",

@@ -577,12 +577,10 @@ async fn delete_merged_run_copy_branch(
 
 /// Reap run copies whose run can no longer be driven.
 ///
-/// A run copy's owner is in-memory frontend state (`surfaceSessionStore`'s
-/// `runCopies`), which is reset on reload and lost on crash — nothing durable
-/// records one. So every run-copy worktree present at startup belongs to a run
-/// that no longer exists, and without this sweep it stays in the user's
-/// repository forever, with no UI able to find it. Same reasoning as
-/// `headless::sweep_orphaned_sessions`.
+/// A run settles its own copy when it ends (`commands/run_copy.rs`), but a quit
+/// or a crash ends a run without that. Every run is over at startup, so without
+/// this sweep a copy left that way stays in the user's repository forever. Same
+/// reasoning as `headless::sweep_orphaned_sessions`.
 ///
 /// SAFETY: each copy goes through `worktree_cleanup_run`, the one rule for
 /// removing a run copy, which never forces anything. A copy that still
