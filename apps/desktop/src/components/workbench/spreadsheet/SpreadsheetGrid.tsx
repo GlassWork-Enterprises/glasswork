@@ -4266,7 +4266,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     if (target?.closest('[role="dialog"],[role="menu"],[role="listbox"]')) return;
     // A MODAL dialog (Settings) owns the window while open even when focus
     // sits on body — target scoping alone would still select grid cells
-    // underneath it. Standing down is all this handler does: MainLayout's
+    // underneath it. Standing down is all this handler does: SettingsOverlay's
     // modal guard preventDefaults the chord so the webview's native
     // select-all cannot highlight the app behind the overlay.
     if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;

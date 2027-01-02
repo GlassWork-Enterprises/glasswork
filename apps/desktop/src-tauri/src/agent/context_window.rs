@@ -176,7 +176,8 @@ pub fn shrink_history_to_estimate(messages: &mut [Message], target_tokens: usize
 /// `DEFAULT_CONTEXT_WINDOW_TOKENS` and trigger conservatively. GlassRouter's
 /// generated catalog owns provider-specific limits.
 pub fn context_window_tokens(provider_type: &str, model: &str) -> Option<u32> {
-    crate::model_catalog::model_facts(provider_type, model).map(|facts| facts.context_window_tokens)
+    crate::model_catalog::model_facts(crate::chatgpt::catalog_provider(provider_type), model)
+        .map(|facts| facts.context_window_tokens)
 }
 
 /// When the model isn't in the registry, assume a 128k window. This

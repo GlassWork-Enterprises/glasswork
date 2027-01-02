@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/tauri';
 import { useSettingsStore } from '@/stores/settingsStore';
+import type { ChatGptStatus } from '@/lib/ipc/chatgpt';
 import {
   guideToUsableModel,
+  isChatGptSetupMessage,
+  needsChatGptSignIn,
   managedProviderRuns,
   missingKeyProviderName,
   NO_MODEL_CONNECTED_MESSAGE,
@@ -46,8 +49,8 @@ describe('unusableProviderMessage', () => {
     );
   });
 
-  it('guides users to their own keys or a local model without naming a managed service', () => {
-    expect(NO_MODEL_CONNECTED_MESSAGE).toMatch(/provider API key in Settings > Models/);
+  it('guides users to their ChatGPT plan, their own keys or a local model without naming a managed service', () => {
+    expect(NO_MODEL_CONNECTED_MESSAGE).toMatch(/your ChatGPT plan or add a provider API key in Settings > Models/);
     expect(NO_MODEL_CONNECTED_MESSAGE).toMatch(/local model in the composer's model picker/);
     expect(NO_MODEL_CONNECTED_MESSAGE).not.toMatch(/GlassRouter|GlassWork Pro|credit|account/i);
   });
@@ -86,6 +89,61 @@ describe('unusableProviderMessage', () => {
     // Neither Ollama nor an unknown provider takes a key, so none is read.
     expect(await missingKeyProviderName('custom-endpoint')).toBeNull();
     expect(hasApiKey.mock.calls).toEqual([['anthropic']]);
+  });
+});
+
+describe('a model on the ChatGPT plan', () => {
+  const plan = { providerType: 'chatgpt', model: 'gpt-5.6-sol' };
+  const signedIn: ChatGptStatus = {
+    state: 'signed_in', email: 'ana@example.com', planEnabled: true, ended: false, planStopped: false, models: [],
+  };
+
+  it('runs while signed in with plan use on, without asking for a key', async () => {
+    const hasApiKey = storedKeys([]);
+    vi.spyOn(api, 'chatgptStatus').mockResolvedValue(signedIn);
+    expect(await unusableProviderMessage(plan, settings())).toBeNull();
+    expect(hasApiKey).not.toHaveBeenCalled();
+  });
+
+  it('asks for a sign-in while signed out, still waiting, or unreadable, even with an OpenAI key stored', async () => {
+    const hasApiKey = storedKeys(['openai']);
+    const status = vi.spyOn(api, 'chatgptStatus');
+    const signedOut: ChatGptStatus = { ...signedIn, state: 'signed_out', email: null, planEnabled: false };
+    for (const answer of [
+      () => Promise.resolve(signedOut),
+      () => Promise.resolve<ChatGptStatus>({ ...signedOut, state: 'signing_in' }),
+      () => Promise.reject(new Error('vault locked')),
+    ]) {
+      status.mockImplementation(answer);
+      const message = await unusableProviderMessage(plan, settings());
+      expect(message).toMatch(/signed out of ChatGPT\. Sign in again/);
+      expect(isChatGptSetupMessage(message)).toBe(true);
+    }
+    expect(hasApiKey).not.toHaveBeenCalled();
+  });
+
+  it('asks for a new sign-in when that is enough, and says when OpenAI took plan use back', async () => {
+    const status = vi.spyOn(api, 'chatgptStatus');
+    for (const [answer, words, signInIsEnough] of [
+      [{ ...signedIn, state: 'signed_out', email: null, planEnabled: false, ended: true }, /^Your ChatGPT connection has ended\. Reconnect to keep using your plan/, true],
+      [{ ...signedIn, planEnabled: false, planStopped: true }, /^OpenAI no longer lets GlassWork use your ChatGPT plan\./, false],
+    ] as [ChatGptStatus, RegExp, boolean][]) {
+      status.mockResolvedValue(answer);
+      const message = await unusableProviderMessage(plan, settings());
+      expect(message).toMatch(words);
+      expect(needsChatGptSignIn(message)).toBe(signInIsEnough);
+      expect(isChatGptSetupMessage(message)).toBe(true);
+    }
+  });
+
+  it('says when plan use is off, and opens the setup message instead of a run', async () => {
+    vi.spyOn(api, 'chatgptStatus').mockResolvedValue({ ...signedIn, planEnabled: false });
+    expect(await guideToUsableModel(plan, settings())).toBe(true);
+    const { message } = useModelSetupPrompt.getState();
+    expect(message).toMatch(/plan use is off\. Turn it on in Settings > Models/);
+    expect(isChatGptSetupMessage(message)).toBe(true);
+    expect(isChatGptSetupMessage(NO_MODEL_CONNECTED_MESSAGE)).toBe(false);
+    expect(isChatGptSetupMessage(null)).toBe(false);
   });
 });
 

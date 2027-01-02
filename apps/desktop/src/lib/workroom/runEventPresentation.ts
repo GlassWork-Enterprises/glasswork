@@ -875,19 +875,21 @@ export function agentSessionToRunLog(
 function modelIdentityFromRunEvents(
   events: ConversationRunEvent[],
   lane: WorkroomRunLane,
-): Pick<WorkroomRunLog, 'providerType' | 'model'> {
+): Pick<WorkroomRunLog, 'providerType' | 'model' | 'effort'> {
   let providerType = lane.providerType;
   let model = lane.model;
+  let effort: string | undefined;
   for (const event of events) {
     if (event.eventType === 'model_usage') {
       providerType = cleanDetailValue(event.detail?.providerType) ?? providerType;
       model = cleanDetailValue(event.detail?.model) ?? model;
+      effort = cleanDetailValue(event.detail?.reasoningEffort) ?? effort;
     } else if (event.eventType === 'model_fallback') {
       providerType = cleanDetailValue(event.detail?.toProviderType) ?? providerType;
       model = cleanDetailValue(event.detail?.toModel) ?? model;
     }
   }
-  return modelIdentityFields(providerType, model);
+  return { ...modelIdentityFields(providerType, model), ...(effort ? { effort } : {}) };
 }
 
 function modelIdentityFromAgentSteps(
@@ -997,9 +999,9 @@ export function friendlyRunError(error: string): string {
     .trim();
   // Limit handoffs are host-classified outcomes, not provider failures.
   if (stripped.startsWith('Run incomplete:') || stripped.includes('\n\nPartial answer:\n')) return stripped;
-  // The host already wrote this failure's copy, including why it did not
-  // retry. The rewrites below claim a retry, so they must not replace it.
-  if (/GlassWork did not retry/i.test(stripped)) return stripped;
+  // The host already wrote this failure's copy, including whether and why it
+  // retried. The rewrites below guess at that, so they must not replace it.
+  if (/GlassWork (?:did not retry|stopped after \d+ of \d+ tries)/i.test(stripped)) return stripped;
   if (/fallback model\(s\) also failed/i.test(stripped)) {
     return 'The selected model and fallback model were temporarily unavailable because the provider is overloaded. GlassWork retried both; try again in a moment or choose another provider.';
   }

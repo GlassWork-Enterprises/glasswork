@@ -508,6 +508,19 @@ fn delete_os_keychain_secret(
     .into())
 }
 
+pub(crate) fn storage_dir() -> Result<PathBuf, Box<dyn std::error::Error + Send + Sync>> {
+    let dir = match smoke_storage_dir()? {
+        Some(dir) => dir,
+        None => dirs::home_dir()
+            .ok_or("Could not determine home directory")?
+            .join(".glasswork"),
+    };
+    if !dir.exists() {
+        fs::create_dir_all(&dir)?;
+    }
+    Ok(dir)
+}
+
 type Secrets = HashMap<String, String>;
 
 const VAULT_ERROR: &str = if cfg!(target_os = "linux") {

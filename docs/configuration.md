@@ -4,7 +4,7 @@ Open Settings with the Settings button in the title bar.
 
 ## Models and provider keys
 
-In Settings > Models, enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork saves keys only in the operating system credential vault. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
+In Settings > Models, sign in with your [ChatGPT plan](providers.md#chatgpt-plan) or enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork then sends that provider one short test message with the key and says so if the provider refuses it; the key stays saved. GlassWork saves keys only in the operating system credential vault. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
 
 Choose the active model in the Workroom or Workbench composer. When the default model cannot run, saving a key switches the default to that provider’s default model and tells you what changed. Removing a key leaves your model choice in place.
 

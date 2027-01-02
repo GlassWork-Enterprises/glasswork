@@ -17,9 +17,11 @@ import {
   Download,
   ExternalLink,
   KeyRound,
+  Loader2,
   Search,
   Square,
 } from 'lucide-react';
+import { CHATGPT_PROVIDER_ID, MODEL_PICKER_TRIGGER_ATTRIBUTE, OPEN_MODEL_PICKER_EVENT } from '@/lib/chatgptPlan';
 import { api, loadProviderInfo, PROVIDER_INFO, tauriListen, type ProviderInfo } from '@/lib/tauri';
 import {
   byokProviderModelGroups,
@@ -38,6 +40,8 @@ import {
   normalizedGroundedResearchEmbedder,
   nativeEmbedderAvailability,
 } from '@/lib/grEmbedders';
+import { ChatGptPlanIndicator } from '@/components/agent/ChatGptPlan';
+import { ChatGptConnectDialog } from '@/components/chatgpt/ChatGptConnectDialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -50,6 +54,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { openInBrowser } from '@/lib/shell';
+import { chatGptPlanReady, useChatGptStore } from '@/stores/chatgptStore';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { showError, showSuccess } from '@/lib/toast';
@@ -86,8 +91,9 @@ type PullProgress = Pick<LocalModelPullEvent, 'status' | 'message' | 'progress'>
 
 /// Grouped model picker.
 ///
-/// Your API keys lead the picker, then local models. The launch is BYOK and
-/// local models only: a stored `glasswork_pro` selection is not offered and
+/// The person's ChatGPT plan leads the picker, or one row that connects it,
+/// then their API keys, then local models. GlassWork sells no models at
+/// launch: a stored `glasswork_pro` selection is not offered and
 /// shows as "Choose model" so the user picks a usable one.
 export function ModelPicker({
   providerType,
@@ -121,6 +127,8 @@ export function ModelPicker({
   const [nativeInstalling, setNativeInstalling] = useState<string | null>(null);
   const [nativeCancelling, setNativeCancelling] = useState<string | null>(null);
   const [pendingEmbedder, setPendingEmbedder] = useState<string | null>(null);
+  const [connectingPlan, setConnectingPlan] = useState(false);
+  const closeConnectPlan = useCallback(() => setConnectingPlan(false), []);
   const showEmbedderPicker = Boolean(groundedResearchEmbedder);
 
   const searchRef = useRef<HTMLInputElement>(null);
@@ -130,6 +138,16 @@ export function ModelPicker({
   const setShowSettings = useNavigationStore((state) => state.setShowSettings);
   const hasApiKey = useSettingsStore((state) => state.hasApiKey);
   const apiKeyVersion = useSettingsStore((state) => state.apiKeyVersion);
+  const planStatus = useChatGptStore((state) => state.status);
+  const planReady = chatGptPlanReady(planStatus);
+  const planModels = useChatGptStore((state) => state.models);
+  const planModelsError = useChatGptStore((state) => state.modelsError);
+  const refreshPlan = useChatGptStore((state) => state.refresh);
+  const loadPlanModels = useChatGptStore((state) => state.loadModels);
+
+  useEffect(() => {
+    void refreshPlan();
+  }, [refreshPlan]);
 
   const refreshNativeStatus = useCallback(async () => {
     const request = ++nativeStatusRequest.current;
@@ -274,11 +292,12 @@ export function ModelPicker({
   const localEntries = useMemo(() => localCatalog?.models ?? [], [localCatalog]);
 
   /** Providers that belong in the "Your API keys" section: everything
-   *  that isn't the Pro proxy or the local runtime. */
+   *  that isn't the Pro proxy, the ChatGPT plan or the local runtime. */
   const keyProviders = useMemo(
     () =>
       providers.filter(
-        (p) => p !== 'glasswork_pro' && p !== 'glasswork_cloud' && p !== 'ollama'
+        (p) =>
+          p !== 'glasswork_pro' && p !== 'glasswork_cloud' && p !== CHATGPT_PROVIDER_ID && p !== 'ollama'
       ),
     [providers]
   );
@@ -340,6 +359,10 @@ export function ModelPicker({
     return models.length > 0 ? { ...group, models } : null;
   };
 
+  const visiblePlanModels = planReady
+    ? planModels.filter((entry) => matchesQuery(entry.displayName, entry.slug) || matchesQuery('ChatGPT plan', ''))
+    : [];
+  const showConnectPlan = !planReady && matchesQuery('Connect ChatGPT Plus or Pro plan', '');
   const visibleLocal = localEntries.filter((m) => matchesQuery(m.displayName, m.model));
   const visibleKeyProviderGroups = keyProviderGroups
     .map(providerGroupMatchesQuery)
@@ -349,6 +372,7 @@ export function ModelPicker({
 
   const totalEntries =
     localEntries.length +
+    (planReady ? planModels.length : 0) +
     keyProviderGroups.reduce((n, group) => n + group.models.length + 1, 0);
   const showSearch = totalEntries > SEARCH_THRESHOLD;
 
@@ -364,9 +388,13 @@ export function ModelPicker({
       .find((group) => group.providerType === providerType)
       ?.models.find((entry) => entry.model === model)?.label;
   }, [keyProviderGroups, providerType, model]);
+  const isPlanSelection = providerType === CHATGPT_PROVIDER_ID;
+  const planSelectionLabel = isPlanSelection
+    ? planModels.find((entry) => entry.slug === model)?.displayName
+    : undefined;
   const label = isProSelection
     ? 'Choose model'
-    : localSelectionLabel ?? byokSelectionLabel ?? model ?? 'Choose model';
+    : planSelectionLabel ?? localSelectionLabel ?? byokSelectionLabel ?? model ?? 'Choose model';
   const embedderStatusById = useMemo(() => {
     const byId = new Map<string, LocalEmbeddingModelStatus>();
     for (const status of localRuntime?.embeddingModels ?? []) {
@@ -820,8 +848,22 @@ export function ModelPicker({
     void loadProviderKeyStatus()
       .then(setProviderKeyStatus)
       .catch(() => {});
+    void refreshPlan().then((status) => (chatGptPlanReady(status) ? loadPlanModels() : undefined));
     requestAnimationFrame(() => searchRef.current?.focus());
   };
+
+  // "Choose another model" on a run that met the plan's limit opens this menu.
+  const openMenu = useRef(() => {});
+  openMenu.current = () => {
+    setMenuOpen(true);
+    handleOpenChange(true);
+  };
+  useEffect(() => {
+    const trigger = triggerRef.current;
+    const open = () => openMenu.current();
+    trigger?.addEventListener(OPEN_MODEL_PICKER_EVENT, open);
+    return () => trigger?.removeEventListener(OPEN_MODEL_PICKER_EVENT, open);
+  }, []);
 
   return (
     <>
@@ -844,6 +886,7 @@ export function ModelPicker({
           )}
           title={error ? `Model picker error: ${error}` : 'Pick model'}
           aria-label={`Model: ${label}`}
+          {...{ [MODEL_PICKER_TRIGGER_ATTRIBUTE]: '' }}
         >
           {triggerVariant === 'default' && <Box className="h-3.5 w-3.5" />}
           <span className="max-w-[180px] truncate">{label}</span>
@@ -892,6 +935,56 @@ export function ModelPicker({
                   {appModelChoice.scope === 'task' ? 'This task' : 'New research tasks'}
                 </span>
               </DropdownMenuCheckboxItem>
+            )}
+            {planReady && (visiblePlanModels.length > 0 || (!trimmedQuery && planModels.length === 0)) && (
+              <>
+                <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground">
+                  ChatGPT plan
+                </DropdownMenuLabel>
+                {planModels.length === 0 && (
+                  <DropdownMenuItem disabled className="whitespace-normal">
+                    {planModelsError ?? 'Loading your plan’s models...'}
+                  </DropdownMenuItem>
+                )}
+                {visiblePlanModels.map((entry) => (
+                  <DropdownMenuItem
+                    key={`${CHATGPT_PROVIDER_ID}/${entry.slug}`}
+                    onClick={() => onChange(CHATGPT_PROVIDER_ID, entry.slug)}
+                    className={cn(
+                      !appModelChoice?.selected && isPlanSelection && model === entry.slug && 'bg-accent/10 text-accent'
+                    )}
+                  >
+                    <span className="truncate">{entry.displayName}</span>
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+              </>
+            )}
+            {showConnectPlan && (
+              <>
+                <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground">
+                  ChatGPT plan
+                </DropdownMenuLabel>
+                <DropdownMenuItem
+                  className="whitespace-normal"
+                  onSelect={() => {
+                    setMenuOpen(false);
+                    setConnectingPlan(true);
+                  }}
+                >
+                  {planStatus?.state === 'signing_in' ? (
+                    <>
+                      <Loader2 className="mr-2 h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+                      Finish signing in to ChatGPT in your browser.
+                    </>
+                  ) : planStatus?.state === 'signed_in' ? (
+                    'Turn on plan use'
+                  ) : (
+                    'Connect ChatGPT Plus or Pro'
+                  )}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
             )}
             {(!trimmedQuery || visibleKeyProviderGroups.length > 0) && (
               <>
@@ -963,6 +1056,8 @@ export function ModelPicker({
         </div>
       </DropdownMenuContent>
     </DropdownMenu>
+    {isPlanSelection && planReady && <ChatGptPlanIndicator />}
+    <ChatGptConnectDialog open={connectingPlan} onClose={closeConnectPlan} returnFocus={triggerRef} />
     <Dialog open={pendingEmbedder !== null} onOpenChange={(open) => { if (!open) setPendingEmbedder(null); }}>
       <DialogContent className="max-w-md gap-4 p-5" onCloseAutoFocus={(event) => {
         event.preventDefault();

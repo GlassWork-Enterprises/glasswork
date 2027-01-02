@@ -1104,6 +1104,18 @@ describe('run event presentation', () => {
     expect(log?.events.map((event) => runActivityDetailsForDisplay(event))).toEqual([[], []]);
   });
 
+  it('keeps the effort level the run recorded', () => {
+    const usage = (detail: Record<string, unknown>) =>
+      runEventsToRunLog(
+        [runEvent({ id: 'usage-1', eventType: 'model_usage', summary: 'Recorded model usage', detail })],
+        lane,
+        'done',
+        2_000,
+      );
+    expect(usage({ reasoningEffort: 'high' })?.effort).toBe('high');
+    expect(usage({ reasoningEffort: null })?.effort).toBeUndefined();
+  });
+
   it('does not surface model usage bookkeeping as a visible activity row', () => {
     const log = runEventsToRunLog(
       [
@@ -1791,6 +1803,18 @@ describe('run event presentation', () => {
       runEvent({ eventType: 'error', status: 'failed', summary: interrupted, detail: { error: interrupted } }),
     ]);
     expect(failure.map((event) => event.tone)).toEqual(['error']);
+  });
+
+  it('keeps what the host said after its last try on the ChatGPT plan', () => {
+    // llm::openai_responses::chatgpt_plan after_refusal: the plan's own copy
+    // says the sign-in stands, which the generic rewrite would drop.
+    const refused =
+      'ChatGPT plan use is unavailable right now. OpenAI said: Direct routing is temporarily unavailable. ' +
+      '(request id req_503) GlassWork stopped after 3 of 3 tries. Your sign-in is unchanged: try again later, ' +
+      'or choose another model.';
+    expect(friendlyRunError(`SimpleLoop run failed: ${refused}`)).toBe(refused);
+    const limit = 'GlassWork has reached its ChatGPT limit.';
+    expect(friendlyRunError(`SimpleLoop run failed: ${limit}`)).toBe(limit);
   });
 
   it('keeps a BYOK provider\'s billing stop instead of GlassRouter\'s credits copy', () => {
