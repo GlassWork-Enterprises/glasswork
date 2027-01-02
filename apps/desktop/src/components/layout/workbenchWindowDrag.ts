@@ -273,12 +273,13 @@ export function useWorkbenchWindowDrag(sessionId: string) {
     const listening = getCurrentWindow().listen<WindowDrop>('workbench:window-drop', ({ payload }) => {
       const { dragId, phase, tabIndex } = payload;
       if (active.current !== dragId || (payload.targetLabel && payload.targetLabel !== 'main')) return;
-      setDropHint(phase === 'move' && tabIndex !== null
-        ? payload.hint ?? 'Release to return to Workbench'
-        : null);
+      const count = dockedTabIds().length;
+      let hint = payload.hint ?? 'Release to return to Workbench';
+      if (count > 1) hint = `${count} tabs · ${hint}`;
+      setDropHint(phase === 'move' && tabIndex !== null ? hint : null);
       if (phase === 'move') return;
       active.current = null;
-      if (phase === 'drop' && tabIndex !== null) void closeWorkbenchWindow(sessionId, 'return', tabIndex);
+      if (phase === 'drop' && tabIndex !== null) void closeWorkbenchWindow(sessionId, 'return-all', tabIndex);
     });
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('blur', cancel);

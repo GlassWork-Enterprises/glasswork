@@ -2,10 +2,12 @@ import { emitTo } from '@tauri-apps/api/event';
 import { getAllWindows, getCurrentWindow, Window } from '@tauri-apps/api/window';
 import { documentViews, prepareWindowMove } from '@/components/workbench/windowMove';
 import { confirmWorkbookClose } from '@/components/workbench/workbookSave';
+import type { WorkbenchCloseRequest } from '@/lib/ipc/artifacts';
 import { detachedWindowId, WORKBENCH_WINDOW_PREFIX } from '@/lib/platform';
 import { api } from '@/lib/tauri';
 import { showError } from '@/lib/toast';
 import { workbenchProjectKey, type WorkbenchSession } from '@/lib/workbench';
+import { computeWorkbenchTabGroups } from '@/lib/workbenchTabGroups';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useProjectStore } from '@/stores/projectStore';
@@ -88,13 +90,11 @@ async function createEditor(id: string) {
   }
 }
 
-interface WindowClosed {
+interface WindowClosed extends WorkbenchCloseRequest {
   sessionId: string;
-  returnToWorkbench: boolean;
-  tabIndex?: number;
 }
 
-async function finishTabs(ids: string[], returnToWorkbench: boolean, tabIndex?: number) {
+async function finishTabs(ids: string[], returnToWorkbench: boolean, tabIndex?: number, selected = ids[0]) {
   if (!ids.length) return;
   if (!returnToWorkbench) for (const id of ids) tabs().closeDetachedTab(id);
   try {
@@ -103,20 +103,27 @@ async function finishTabs(ids: string[], returnToWorkbench: boolean, tabIndex?: 
   } catch (error) {
     showError(error, 'Could not refresh the Workbench session', { force: true });
   }
+  if (returnToWorkbench) {
+    tabs().returnTabs(ids, tabIndex);
+    const session = surfaceState().workbenchSessions[selected];
+    if (session) activate(session, true);
+  }
   for (const id of ids) {
     const session = surfaceState().workbenchSessions[id];
-    if (returnToWorkbench) {
-      tabs().setDetached(id, null);
-      if (tabIndex != null) tabs().moveTab(id, tabIndex);
-      if (session) activate(session, true);
-    }
     if (session) void resumeWorkbenchRun(workbenchRuntimeIdFor(session)).catch(console.warn);
   }
 }
 
-function onWindowClosed({ sessionId: windowId, returnToWorkbench, tabIndex }: WindowClosed) {
+function onWindowClosed({ sessionId: windowId, returnToWorkbench, tabIndex, group }: WindowClosed) {
   opening.delete(windowId);
-  return finishTabs(members(windowId), returnToWorkbench, tabIndex);
+  const owned = members(windowId);
+  // The closing window supplies order and selection. Only main knows
+  // membership, so a stale order must never claim a different window's tabs.
+  if (returnToWorkbench && group && group.tabIds.length === owned.length &&
+      owned.every((id) => group.tabIds.includes(id)) && owned.includes(group.activeTabId)) {
+    return finishTabs(group.tabIds, true, tabIndex, group.activeTabId);
+  }
+  return finishTabs(owned, returnToWorkbench, tabIndex);
 }
 
 export function focusDetachedTab(id: string): boolean {
@@ -386,13 +393,17 @@ export async function moveWorkbenchTab(id: string, destination: string, tabIndex
   }
 }
 
-// The red control closes the whole group. A tab's X and the Return button
-// act on that tab only. Ask every save question before removing any tabs.
-export async function closeWorkbenchWindow(id: string, action: 'close' | 'return' | 'close-all', tabIndex?: number) {
+// Title-bar drags and native closes act on the whole window. A tab drag,
+// the tab's X and the Return button act on one document.
+export async function closeWorkbenchWindow(
+  id: string,
+  action: 'close' | 'return' | 'close-all' | 'return-all',
+  tabIndex?: number
+) {
   if (busy) return;
   const all = tabs().tabIds;
-  const ids = action === 'close-all' ? all : [id];
-  const returning = action === 'return';
+  const ids = action === 'close-all' || action === 'return-all' ? all : [id];
+  const returning = action === 'return' || action === 'return-all';
   busy = true;
   let destroying = false;
   try {
@@ -407,7 +418,13 @@ export async function closeWorkbenchWindow(id: string, action: 'close' | 'return
     for (const current of ids) {
       if (surfaceState().workbenchSessions[current]) await emitTo('main', 'workbench:view', snapshot(current));
     }
-    await api.workbenchCloseWindow({ returnToWorkbench: returning, tabIndex });
+    const request: WorkbenchCloseRequest = { returnToWorkbench: returning, tabIndex };
+    if (action === 'return-all' && ids.length > 1) {
+      const groups = computeWorkbenchTabGroups(ids, surfaceState().workbenchSessions);
+      const tabIds = groups ? groups.flatMap((group) => group.tabIds) : ids;
+      request.group = { tabIds, activeTabId: id };
+    }
+    await api.workbenchCloseWindow(request);
     destroying = true;
   } catch (error) {
     showError(error, returning ? 'Could not return tab to Workbench' : 'Could not close the window', { force: true });

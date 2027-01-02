@@ -442,20 +442,23 @@ function ArtifactModeWorkspace({
       setSpreadsheetCitationTarget(null);
       return;
     }
-    if (pendingSpreadsheetCitationTarget?.sessionId !== session.id) {
+    // A background workbook returned with its window mounts only when its
+    // tab is selected. A new citation takes precedence over the saved cell.
+    if (pendingSpreadsheetCitationTarget?.sessionId !== session.id && !documentViewState?.selection) {
       setSpreadsheetCitationTarget((current) =>
         current?.sessionId === session.id ? current : null
       );
       return;
     }
-    const target = takePendingSpreadsheetCitationTarget(session.id);
+    const target = takePendingSpreadsheetCitationTarget(session.id) ?? documentViewState?.selection;
     if (!target) return;
+    if (documentViewState) delete documentViewState.selection;
     setActiveSpreadsheetSheets((current) => ({
       ...current,
       [session.id]: target.sheetName,
     }));
     setSpreadsheetCitationTarget(target);
-  }, [pendingSpreadsheetCitationTarget, session, takePendingSpreadsheetCitationTarget]);
+  }, [documentViewState, pendingSpreadsheetCitationTarget, session, takePendingSpreadsheetCitationTarget]);
   useEffect(() => {
     if (!session) {
       setArtifactCitationTarget(null);

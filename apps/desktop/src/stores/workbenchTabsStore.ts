@@ -19,6 +19,8 @@ interface WorkbenchTabsState {
   /** Main records the live window for each reserved tab. Persist only tab order. */
   detached: ReadonlyMap<string, string>;
   setDetached: (id: string, windowId: string | null) => void;
+  /** Dock one or more tabs in a single update, in the order the editor shows them. */
+  returnTabs: (ids: string[], toIndex?: number) => void;
   /** Drop one reserved tab without briefly docking it. */
   closeDetachedTab: (id: string) => void;
   /**
@@ -59,6 +61,13 @@ try {
   // Storage unavailable (tests, headless): start empty like any first run.
 }
 
+// Put visible tabs into the available slots, leaving the positions reserved
+// by other windows untouched.
+function withVisibleOrder(tabIds: string[], detached: ReadonlyMap<string, string>, visible: string[]) {
+  let index = 0;
+  return tabIds.map((id) => detached.has(id) ? id : visible[index++]);
+}
+
 export const useWorkbenchTabsStore = create<WorkbenchTabsState>()(
   persist(
     (set) => ({
@@ -70,6 +79,19 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>()(
         if (windowId) next.set(id, windowId);
         else next.delete(id);
         return { detached: next };
+      }),
+      returnTabs: (ids, toIndex) => set((state) => {
+        if (!ids.length) return state;
+        const detached = new Map(state.detached);
+        for (const id of ids) {
+          if (!detached.delete(id)) return state;
+        }
+        // The button restores the reserved position. A drag inserts at the
+        // marker measured before any returning tabs became visible.
+        if (toIndex == null) return { detached };
+        const visible = state.tabIds.filter((id) => !state.detached.has(id));
+        visible.splice(Math.max(0, toIndex), 0, ...ids);
+        return { detached, tabIds: withVisibleOrder(state.tabIds, detached, visible) };
       }),
       closeDetachedTab: (id) => set((state) => {
         const detached = new Map(state.detached);
@@ -105,11 +127,7 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>()(
           const reordered = [...visible];
           reordered.splice(from, 1);
           reordered.splice(to, 0, sessionId);
-          let index = 0;
-          const tabIds = state.tabIds.map((id) =>
-            state.detached.has(id) ? id : reordered[index++]
-          );
-          return { tabIds };
+          return { tabIds: withVisibleOrder(state.tabIds, state.detached, reordered) };
         }),
       toggleGroupCollapsed: (groupId) =>
         set((state) => {

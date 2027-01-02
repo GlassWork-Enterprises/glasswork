@@ -4,7 +4,7 @@
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use tauri::{utils::config::WindowConfig, AppHandle, Emitter, Manager, WebviewWindowBuilder};
 
 const PREFIX: &str = "workbench-";
@@ -17,11 +17,19 @@ pub struct WorkbenchDetachRequest {
     window_id: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReturnGroup {
+    tab_ids: Vec<String>,
+    active_tab_id: String,
+}
+
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkbenchCloseRequest {
     return_to_workbench: bool,
     tab_index: Option<usize>,
+    group: Option<ReturnGroup>,
 }
 
 #[derive(Clone, Serialize)]
@@ -33,28 +41,43 @@ struct EditorClosed<'a> {
     return_to_workbench: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     tab_index: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group: Option<ReturnGroup>,
 }
 
 // destroy() queues an OS event. Remember only explicit returns until that
 // event arrives, so a window closed before its page loads defaults to close.
 #[derive(Default)]
-pub struct PendingReturns(Mutex<HashMap<String, Option<usize>>>);
+pub struct PendingReturns(Mutex<HashMap<String, WorkbenchCloseRequest>>);
 
 impl PendingReturns {
-    fn record(&self, session_id: &str, request: WorkbenchCloseRequest) {
-        if request.return_to_workbench {
-            self.0
-                .lock()
-                .insert(session_id.to_owned(), request.tab_index);
+    fn record(&self, session_id: &str, request: WorkbenchCloseRequest) -> Result<(), String> {
+        if let Some(group) = &request.group {
+            let mut ids = HashSet::new();
+            if !request.return_to_workbench
+                || request.tab_index.is_none()
+                || !group
+                    .tab_ids
+                    .iter()
+                    .all(|id| valid_id(id) && ids.insert(id))
+                || !ids.contains(&group.active_tab_id)
+            {
+                return Err("Invalid Workbench tab group or drop position.".into());
+            }
         }
+        if request.return_to_workbench {
+            self.0.lock().insert(session_id.to_owned(), request);
+        }
+        Ok(())
     }
 
     fn finish<'a>(&self, session_id: &'a str) -> EditorClosed<'a> {
-        let pending = self.0.lock().remove(session_id);
+        let pending = self.0.lock().remove(session_id).unwrap_or_default();
         EditorClosed {
             session_id,
-            return_to_workbench: pending.is_some(),
-            tab_index: pending.flatten(),
+            return_to_workbench: pending.return_to_workbench,
+            tab_index: pending.tab_index,
+            group: pending.group,
         }
     }
 }
@@ -143,7 +166,7 @@ pub async fn workbench_close_window(
 ) -> Result<(), String> {
     let id = editor_session(window.label())
         .ok_or("Only a detached Workbench editor can close itself.")?;
-    returns.record(id, request);
+    returns.record(id, request)?;
     window.destroy().map_err(|error| {
         returns.0.lock().remove(id);
         format!("Could not close Workbench window: {error}")
@@ -265,7 +288,7 @@ mod tests {
         .is_err());
 
         let pending = PendingReturns::default();
-        pending.record("deck", request);
+        pending.record("deck", request).unwrap();
         let close = pending.finish("sheet");
         assert_eq!(
             serde_json::to_value(&close).unwrap(),
@@ -290,7 +313,9 @@ mod tests {
         let pending = PendingReturns::default();
         for returning in [true, false] {
             let request = serde_json::json!({"returnToWorkbench": returning, "tabIndex": 0});
-            pending.record("sheet", serde_json::from_value(request).unwrap());
+            pending
+                .record("sheet", serde_json::from_value(request).unwrap())
+                .unwrap();
             let closed = serde_json::to_value(pending.finish("sheet")).unwrap();
             assert_eq!(closed["returnToWorkbench"], returning);
             assert_eq!(
@@ -298,6 +323,46 @@ mod tests {
                 returning.then_some(&serde_json::json!(0))
             );
             assert_eq!(pending.finish("sheet").tab_index, None);
+        }
+    }
+
+    #[test]
+    fn group_returns_preserve_order_and_selection_for_one_destruction() {
+        let pending = PendingReturns::default();
+        let group = serde_json::json!({"tabIds": ["sheet", "deck"], "activeTabId": "deck"});
+        let request = serde_json::json!({"returnToWorkbench": true, "tabIndex": 0, "group": group});
+        pending
+            .record("editor", serde_json::from_value(request).unwrap())
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(pending.finish("editor")).unwrap(),
+            serde_json::json!({
+                "sessionId": "editor", "returnToWorkbench": true, "tabIndex": 0, "group": group
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(pending.finish("editor")).unwrap(),
+            serde_json::json!({"sessionId": "editor", "returnToWorkbench": false})
+        );
+    }
+
+    #[test]
+    fn invalid_group_drops_are_rejected_before_destroying_the_editor() {
+        let pending = PendingReturns::default();
+        for (returning, slot, ids) in [
+            (false, Some(0), vec!["sheet", "deck"]),
+            (true, None, vec!["sheet", "deck"]),
+            (true, Some(0), vec!["sheet", "sheet"]),
+            (true, Some(0), vec!["sheet", "../deck"]),
+            (true, Some(0), vec!["deck"]),
+            (true, Some(0), vec![]),
+        ] {
+            let request = serde_json::json!({"returnToWorkbench": returning, "tabIndex": slot,
+                "group": {"tabIds": ids, "activeTabId": "sheet"}});
+            assert!(pending
+                .record("editor", serde_json::from_value(request).unwrap())
+                .is_err());
+            assert!(!pending.finish("editor").return_to_workbench);
         }
     }
 
@@ -347,7 +412,26 @@ mod tests {
         let service = std::fs::read_to_string("../src/lib/services/workbenchWindow.ts").unwrap();
         assert!(platform.contains(&format!("WORKBENCH_WINDOW_PREFIX = '{PREFIX}'")));
         assert!(service.contains(&format!("'{CLOSED}'")));
-        assert!(service.contains("tabIndex?: number"));
+        let ipc = std::fs::read_to_string("../src/lib/ipc/artifacts.ts").unwrap();
+        let close = ipc
+            .split_once("interface WorkbenchCloseRequest {")
+            .unwrap()
+            .1
+            .split_once("\n}")
+            .unwrap()
+            .0;
+        for field in [
+            "returnToWorkbench: boolean",
+            "tabIndex?: number",
+            "group?:",
+            "tabIds: string[]",
+            "activeTabId: string",
+        ] {
+            assert!(
+                close.contains(field),
+                "missing {field} in WorkbenchCloseRequest"
+            );
+        }
         let capabilities: serde_json::Value =
             serde_json::from_str(include_str!("../../capabilities/workbench.json")).unwrap();
         assert_eq!(

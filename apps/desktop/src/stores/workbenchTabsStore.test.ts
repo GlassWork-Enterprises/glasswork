@@ -59,6 +59,35 @@ describe('workbenchTabsStore', () => {
     expect(dockedTabIds()).toEqual(['b', 'a', 'd']);
   });
 
+  it('inserts a reordered group at one visible slot without shifting another window’s reservation', () => {
+    const { openTab, setDetached, returnTabs } = useWorkbenchTabsStore.getState();
+    for (const id of ['a', 'b', 'c', 'd', 'e']) openTab(id);
+    setDetached('a', 'group');
+    setDetached('c', 'other');
+    setDetached('e', 'group');
+    const observed: string[][] = [];
+    const stop = useWorkbenchTabsStore.subscribe(() => observed.push(dockedTabIds()));
+    returnTabs(['e', 'a'], 1);
+    stop();
+    expect(observed).toEqual([['b', 'e', 'a', 'd']]);
+    expect(useWorkbenchTabsStore.getState().detached).toEqual(new Map([['c', 'other']]));
+    returnTabs(['c']);
+    expect(dockedTabIds()).toEqual(['b', 'e', 'c', 'a', 'd']);
+  });
+
+  it('returns a whole window into an empty strip and ignores stale duplicate releases', () => {
+    const { openTab, setDetached, returnTabs } = useWorkbenchTabsStore.getState();
+    for (const id of ['a', 'b', 'c']) {
+      openTab(id);
+      setDetached(id, 'group');
+    }
+    returnTabs(['b', 'b', 'a'], 0);
+    expect(dockedTabIds()).toEqual([]);
+    returnTabs(['b', 'c', 'a'], 0);
+    returnTabs(['a', 'b', 'c'], 0);
+    expect(dockedTabIds()).toEqual(['b', 'c', 'a']);
+  });
+
   it('keeps ownership separate from the first tab and preserves each reserved position', () => {
     const { openTab, setDetached, closeDetachedTab } = useWorkbenchTabsStore.getState();
     for (const id of ['a', 'b', 'c', 'd']) openTab(id);

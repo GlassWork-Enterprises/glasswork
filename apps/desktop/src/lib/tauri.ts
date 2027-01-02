@@ -57,6 +57,7 @@ import type {
   ArtifactVersionListRequest,
   ArtifactVersionRecord,
   WorkbenchAppendCommandRequest,
+  WorkbenchCloseRequest,
   WorkbenchDeleteSessionRequest,
   WorkbenchListSessionsRequest,
   WorkbenchSpreadsheetPreview,
@@ -587,7 +588,7 @@ export const api = {
   workbenchTrackWindowDrag: (request: { dragId: number; sessionId?: string }) =>
     tauriInvoke<void>('workbench_track_window_drag', { request }),
 
-  workbenchCloseWindow: (request: { returnToWorkbench: boolean; tabIndex?: number }) =>
+  workbenchCloseWindow: (request: WorkbenchCloseRequest) =>
     tauriInvoke<void>('workbench_close_window', { request }),
 
   workbenchListSessions: <T = unknown>(request: WorkbenchListSessionsRequest) =>

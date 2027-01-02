@@ -4,6 +4,7 @@ import { mockDefaults } from './support/workbench-window-fixtures';
 
 const alpha = 'tabs-e2e-alpha';
 const beta = 'tabs-e2e-beta';
+const gamma = 'tabs-e2e-gamma';
 const editor = 'workbench-' + alpha;
 const tabs = (page: Page) => page.locator('header').getByTestId('workbench-title-tab');
 const tab = (page: Page, id: string) => page.locator(`header [data-session-id="${id}"]`);
@@ -19,12 +20,12 @@ type Host = typeof window & {
 async function openPage(page: Page, label: string) {
   await bypassOnboarding(page);
   await installTauriMock(page, { defaults: mockDefaults() });
-  await page.addInitScript(({ label, editor, alpha, beta }) => {
+  await page.addInitScript(({ label, editor, alpha, beta, gamma }) => {
     const host = window as Host;
     host.__TAURI_INTERNALS__.metadata.currentWindow.label = label;
     if (label === 'main' && !localStorage.getItem('glasswork.workbenchTabs')) {
       localStorage.setItem('glasswork.workbenchTabs', JSON.stringify({
-        state: { tabIds: [alpha, beta, 'tabs-e2e-gamma'] }, version: 0,
+        state: { tabIds: [alpha, beta, gamma] }, version: 0,
       }));
     }
     const bus = new BroadcastChannel('test-window-events');
@@ -39,10 +40,11 @@ async function openPage(page: Page, label: string) {
     }
     mock('workbench_open_window', () => null);
     mock('workbench_close_window', () => null);
+    mock('workbench_track_window_drag', () => null);
     mock('workbench_tab_drag_targets', () => [
-      { label: editor, x: 0, y: 120, width: innerWidth, height: innerHeight, scale: 1 },
+      { label: label === 'main' ? editor : 'main', x: 0, y: 120, width: innerWidth, height: innerHeight, scale: 1 },
     ]);
-  }, { label, editor, alpha, beta });
+  }, { label, editor, alpha, beta, gamma });
   await page.goto('/');
 }
 
@@ -77,6 +79,70 @@ async function groupTabs(main: Page) {
   expect((await getTauriCalls(main)).filter((call) => call.cmd === 'workbench_open_window')).toHaveLength(1);
   return child;
 }
+
+async function afterGamma(main: Page) {
+  const box = await tab(main, gamma).boundingBox();
+  if (!box) throw new Error('Missing destination tab');
+  return { x: box.x + box.width - 12, y: box.y + box.height / 2 };
+}
+
+test('dragging the window grip returns every tab at the marker in editor order', async ({ page }) => {
+  const child = await groupTabs(page);
+  await child.bringToFront();
+  await tabs(child).last().click();
+  await expect(tabs(child).last()).toHaveAttribute('aria-pressed', 'true');
+  await child.locator('main [data-spreadsheet-cell="D4"]').click();
+  await expect(child.getByTestId('spreadsheet-selection-label')).toHaveText('D4');
+  await child.getByTestId('workmate-composer').locator('textarea').fill('Check Alpha totals');
+  await tabs(child).first().click();
+  await expect(tabs(child).first()).toHaveAttribute('aria-pressed', 'true');
+
+  await child.locator('[title="Drag to move window"]').hover();
+  await child.mouse.down();
+  const track = (await getTauriCalls(child)).find((c) => c.cmd === 'workbench_track_window_drag');
+  expect(track?.args.request).toMatchObject({ sessionId: beta, dragId: expect.any(Number) });
+  const { dragId } = track!.args.request as { dragId: number };
+  const point = await afterGamma(page);
+  const drag = (phase: 'move' | 'drop') => page.evaluate((payload) => {
+    (window as Host).__TAURI_MOCK_EMIT__('workbench:window-drag', payload);
+  }, { ...point, sourceLabel: editor, sessionId: beta, dragId, phase });
+  await drag('move');
+  await expect(page.getByTestId('workbench-drop-marker')).toBeVisible();
+  await expect(child.locator('header').getByRole('status')).toHaveText('2 tabs · Release after Gamma Consolidated Forecast Model.xlsx');
+  await child.mouse.up();
+  await drag('drop');
+
+  const request = { returnToWorkbench: true, tabIndex: 1, group: { tabIds: [beta, alpha], activeTabId: beta } };
+  await expect.poll(async () => (await getTauriCalls(child)).filter((c) => c.cmd === 'workbench_close_window')
+    .map((c) => c.args.request)).toEqual([request]);
+  await expect(tabs(page)).toHaveText(['Gamma Consolidated Forecast Model.xlsx']);
+  await page.evaluate((payload) => (window as Host).__TAURI_MOCK_EMIT__('workbench:window-closed', payload),
+    { ...request, sessionId: alpha });
+  await expect(tabs(page)).toHaveText(['Gamma Consolidated Forecast Model.xlsx', 'Beta Model.xlsx', 'Alpha Model.xlsx']);
+  await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('glasswork.workbenchTabs')!).state.tabIds))
+    .toEqual([gamma, beta, alpha]);
+  await tabs(page).last().click();
+  await expect(page.getByTestId('workmate-composer').locator('textarea')).toHaveValue('Check Alpha totals');
+  await expect(page.getByTestId('spreadsheet-selection-label')).toHaveText('D4');
+});
+
+test('dragging one editor tab back leaves its sibling open in the same window', async ({ page }) => {
+  const child = await groupTabs(page);
+  const point = await afterGamma(page);
+  await child.bringToFront();
+  await tabs(child).first().hover();
+  await child.mouse.down();
+  await child.mouse.move(point.x, 120 + point.y, { steps: 10 });
+  await expect(page.getByTestId('workbench-drop-marker')).toBeVisible();
+  await child.mouse.up();
+  await expect(tabs(page)).toHaveText(['Gamma Consolidated Forecast Model.xlsx', 'Beta Model.xlsx']);
+  await expect(tabs(page).last()).toHaveAttribute('aria-pressed', 'true');
+  await expect(tabs(child)).toHaveText(['Alpha Model.xlsx']);
+  await expect(tabs(child)).toHaveAttribute('aria-pressed', 'true');
+  expect((await getTauriCalls(child)).some((c) =>
+    c.cmd === 'workbench_track_window_drag' || c.cmd === 'workbench_close_window')).toBe(false);
+});
 
 test('a second tab joins an existing window and the first tab can leave and detach again', async ({ page }) => {
   const child = await groupTabs(page);
@@ -149,7 +215,7 @@ test('a native close can be cancelled on the second workbook without losing eith
   }), alpha);
   await expect.poll(() => page.evaluate(() =>
     JSON.parse(localStorage.getItem('glasswork.workbenchTabs')!).state.tabIds
-  )).toEqual(['tabs-e2e-gamma']);
+  )).toEqual([gamma]);
 });
 
 test('main reload rediscovers the group and a rejected transfer leaves the source open', async ({ page }) => {
