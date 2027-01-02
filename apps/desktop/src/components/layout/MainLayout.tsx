@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { TopTabs } from './TopTabs';
+import { UpdateRelaunchDialog } from './UpdateRelaunchDialog';
 import { GeneralChatPopup } from '@/components/chat/GeneralChatPopup';
 import { SettingsOverlay } from '../settings/SettingsOverlay';
 import { normalizeSurfaceId } from '@/lib/surfaces';
@@ -58,6 +59,7 @@ export function MainLayout() {
         </main>
         <GeneralChatPopup />
       </div>
+      <UpdateRelaunchDialog />
 
       <SettingsOverlay />
     </div>

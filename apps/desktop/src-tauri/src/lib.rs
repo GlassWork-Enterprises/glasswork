@@ -264,7 +264,9 @@ pub(crate) fn invoke_handler(
         commands::settings::db_compact,
         commands::settings::open_third_party_licenses,
         commands::keep_working::keep_working_supported,
-        commands::keep_working::keep_working_may_restart,
+        commands::keep_working::keep_working_now,
+        commands::unsent::unsent_save,
+        commands::unsent::unsent_take,
         // Local crash reports (Settings -> Feedback -> Crash reports)
         commands::crash_reports::crash_report_list,
         commands::crash_reports::crash_report_read,

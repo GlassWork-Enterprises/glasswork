@@ -27,6 +27,8 @@ import { showLastSessionCrashNotice } from './lib/crashReports';
 import { showLeftOverProgramsNotice } from './lib/leftOverPrograms';
 import { initWaitingThreadListener } from './lib/waitingThread';
 import { initLiveRuns } from '@/lib/services/liveRuns';
+import { restoreUnsent } from '@/lib/unsentAfterUpdate';
+import { showError } from '@/lib/toast';
 
 function AppContent() {
   const { initialized, initialize } = useNavigationStore();
@@ -140,6 +142,9 @@ function AppContent() {
   const mainLayoutShown = initialized && firstRun === 'done';
   useEffect(() => {
     if (!mainLayoutShown) return;
+    void restoreUnsent().catch((error) =>
+      showError(error, 'Could not bring back unsent messages', { force: true })
+    );
     void showLastSessionCrashNotice();
     void showLeftOverProgramsNotice();
   }, [mainLayoutShown]);

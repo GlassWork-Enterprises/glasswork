@@ -1,6 +1,7 @@
 import { continueComposerNumberedList } from './composerNumberedList';
 import { EditingMessageBanner } from './EditingMessageBanner';
 import { RunQueueStrip } from './RunQueueStrip';
+import { SavedMessages } from './SavedMessages';
 import type { ThreadComposer } from './useThreadComposer';
 
 export interface ThreadComposerControlsProps {
@@ -13,13 +14,14 @@ export interface ThreadComposerControlsProps {
    *  item there, so the chord hint must not promise that Enter steers. */
   numberedLists?: boolean;
   className?: string;
-  /** `<prefix>-editing-banner` and `<prefix>-run-queue`. */
+  /** `<prefix>-editing-banner`, `<prefix>-saved-messages` and
+   *  `<prefix>-run-queue`. */
   testIdPrefix: string;
 }
 
 /**
  * Everything that sits between the transcript and the composer field:
- * the pending-edit notice and the queue strip. One component so the three
+ * the pending-edit notice, messages saved across an update and the queue strip. One component so the three
  * surfaces cannot wire them differently.
  */
 export function ThreadComposerControls({
@@ -41,6 +43,14 @@ export function ThreadComposerControls({
         onCancel={composer.edit.cancel}
         className={className}
         testId={`${testIdPrefix}-editing-banner`}
+      />
+      <SavedMessages
+        messages={composer.saved}
+        canSend={draft.trim().length === 0}
+        onSend={(message) => void composer.sendSaved(message)}
+        onRemove={composer.removeSaved}
+        className={className}
+        testId={`${testIdPrefix}-saved-messages`}
       />
       <RunQueueStrip
         chips={composer.queue.chips}
