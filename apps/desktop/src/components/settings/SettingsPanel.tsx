@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
-import { Search, MessageSquarePlus, Check, HardDrive, Key, X, Cable, LogOut, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Search, MessageSquarePlus, Check, HardDrive, Key, X, Cable, LogOut, Loader2, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ProblemNotice } from '@/components/common/ProblemNotice';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { adoptSavedKeyAsDefault } from '@/lib/firstRun';
+import { adoptSavedKeyAsDefault, keyCheckProblem, type FirstRunProblem } from '@/lib/firstRun';
 import { confirmAction } from '@/lib/confirmAction';
 import { api, apiKeyProviders, loadProviderInfo, PROVIDER_INFO, type ProviderInfo } from '@/lib/tauri';
 import { showSuccess, showError } from '@/lib/toast';
@@ -15,23 +16,29 @@ import { AppUpdateStatus } from './AppUpdateStatus';
 import { ChatGptPlanSettings } from './ChatGptPlanSettings';
 import { FeedbackSettings } from './FeedbackSettings';
 import { ConnectorsSettings } from './ConnectorsSettings';
+import { LocalModelSettings } from './LocalModelSettings';
+import { PrivacySettings } from './PrivacySettings';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
 
 interface SettingsPanelProps {
   onClose?: () => void;
+  /** The tab to show. A new value moves an open panel there. */
   defaultTab?: string;
+  /** Told of each tab the person opens, so `defaultTab` can follow it. */
+  onTabChange?: (tab: string) => void;
 }
 
 const sections = [
   { id: 'account', label: 'General', icon: SlidersHorizontal, keywords: 'about glasswork version updates third-party licenses keep working close window' },
   { id: 'connectors', label: 'Connectors', icon: Cable, keywords: 'add disconnect mcp server tools services' },
   { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus, keywords: 'send feedback report a bug request a change crash reports github' },
-  { id: 'models', label: 'Models', icon: Key, keywords: 'chatgpt plan sign in provider api keys keychain' },
+  { id: 'models', label: 'Models', icon: Key, keywords: 'chatgpt plan sign in provider api keys keychain local models ollama' },
+  { id: 'privacy', label: 'Privacy', icon: ShieldCheck, keywords: 'privacy policy data what glasswork sends collects stores' },
   { id: 'storage', label: 'Storage', icon: HardDrive, keywords: 'compact database disk reclaimable space' },
 ];
 
 function resolveTab(tab?: string) {
-  if (tab === 'api') return 'models';
+  if (tab === 'api' || tab === 'local-models') return 'models';
   return sections.find(({ id }) => id === tab)?.id ?? 'account';
 }
 
@@ -149,7 +156,7 @@ function WindowSettings({
 
 type KeyProvider = { id: string; name: string };
 
-const withoutKey = (keys: Record<string, string>, id: string) =>
+const withoutKey = <T,>(keys: Record<string, T>, id: string): Record<string, T> =>
   Object.fromEntries(Object.entries(keys).filter(([provider]) => provider !== id));
 
 /** What a removed key leaves behind when the default model needs it: the
@@ -160,7 +167,7 @@ function removedDefaultNote(providerId: string): string | undefined {
   return `${current.model} was your default model. Add a new key, or pick another model in the composer's model picker, before your next request.`;
 }
 
-export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) {
+export function SettingsPanel({ onClose, defaultTab, onTabChange }: SettingsPanelProps = {}) {
   const { settings, fetchSettings, _apiKeyStored, keyReadErrors, hasApiKey, setApiKey, deleteApiKey } =
     useSettingsStore();
 
@@ -170,6 +177,9 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
   const [providerInfo, setProviderInfo] = useState<Record<string, ProviderInfo>>(PROVIDER_INFO);
   const [saving, setSaving] = useState(false);
+  const [keyProblems, setKeyProblems] = useState<Record<string, FirstRunProblem>>({});
+  /** Counts each provider's key changes, so a slow test of an older key says nothing. */
+  const keyVersions = useRef<Record<string, number>>({});
   const keyProviders = useMemo(
     () => apiKeyProviders(providerInfo).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })),
     [providerInfo]
@@ -178,6 +188,9 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
   useEffect(() => {
     fetchSettings();
   }, [fetchSettings]);
+
+  // A link inside Settings, like the sign-in's Privacy policy, names a tab too.
+  useEffect(() => setTab(resolveTab(defaultTab)), [defaultTab]);
 
   useEffect(() => {
     getVersion()
@@ -211,6 +224,29 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
     return () => { cancelled = true; };
   }, [keyProviders, hasApiKey]);
 
+  const forgetKeyTest = (id: string) => {
+    keyVersions.current[id] = (keyVersions.current[id] ?? 0) + 1;
+    setKeyProblems((problems) => withoutKey(problems, id));
+  };
+
+  /** One short message with a key just saved. It reports and never blocks: a
+   *  provider also refuses a good key whose account lacks its default model. */
+  const testSavedKey = async ({ id, name }: KeyProvider, apiKey: string) => {
+    const model = providerInfo[id]?.defaultModel;
+    if (!model) return;
+    const version = keyVersions.current[id];
+    let problem: FirstRunProblem;
+    try {
+      const check = await api.llmCheckApiKey({ providerType: id, model, apiKey });
+      if (check.outcome === 'ok') return;
+      problem = keyCheckProblem(name, model, check);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      problem = { headline: 'The key is saved, but GlassWork could not test it.', detail, tone: 'caution' };
+    }
+    if (keyVersions.current[id] === version) setKeyProblems((problems) => ({ ...problems, [id]: problem }));
+  };
+
   /** Delete one stored key once the user confirms; false when they decline.
    *  A failed delete throws (the vault may still hold the key), so the row
    *  keeps showing it stored and nothing says it is gone. */
@@ -218,6 +254,7 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
     if (!(await confirmAction(`Remove the stored ${name} API key from this device?`, 'Remove'))) return false;
     await deleteApiKey(id);
     setApiKeys((keys) => withoutKey(keys, id));
+    forgetKeyTest(id);
     return true;
   };
 
@@ -240,6 +277,8 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
     try {
       await setApiKey(id, key);
       setApiKeys((keys) => withoutKey(keys, id));
+      forgetKeyTest(id);
+      void testSavedKey({ id, name }, key);
     } catch (e) {
       showError(e, `Could not save the ${name} key`, { force: true });
       setSaving(false);
@@ -285,6 +324,7 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
   const navigate = (section: string, provider?: string) => {
     setQuery('');
     setTab(section);
+    onTabChange?.(section);
     if (provider) {
       requestAnimationFrame(() => document.getElementById(`settings-key-${provider}`)?.focus());
     }
@@ -393,7 +433,7 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
           <ChatGptPlanSettings />
           <SectionHeader
             title="Provider API keys"
-            description="GlassWork saves API keys only in your system’s credential vault. Model requests are sent to your selected provider, which may use third-party inference services."
+            description="GlassWork saves API keys only in your system’s credential vault. Model requests are sent to your selected provider, which may use third-party inference services. Saving a key sends that provider one short test message."
           />
           {keyReadErrors.size > 0 && (
             <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-status-yellow">
@@ -459,9 +499,14 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
                     )}
                   </div>
                 </div>
+                {keyProblems[id] && <ProblemNotice problem={keyProblems[id]} />}
               </div>
             );
           })}
+          <LocalModelSettings reveal={defaultTab === 'local-models'} />
+        </TabsContent>
+        <TabsContent value="privacy" className="mt-0 h-full overflow-y-auto p-1">
+          <PrivacySettings />
         </TabsContent>
         <TabsContent value="storage" className="mt-0 h-full overflow-y-auto p-1">
           <StorageSettings />

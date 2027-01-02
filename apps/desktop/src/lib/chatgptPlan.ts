@@ -26,17 +26,6 @@ export function openChatGptUsage(): void {
   );
 }
 
-/** The policy's public home: the copy on `main`, which the README links. */
-const PRIVACY_POLICY_URL = 'https://github.com/GlassWork-Enterprises/glasswork/blob/main/docs/legal/PRIVACY.md';
-
-/** Beside every Continue with ChatGPT: OpenAI's terms ask that a person can
- *  read the app's privacy policy before they sign in. */
-export function openPrivacyPolicy(): void {
-  void openInBrowser(PRIVACY_POLICY_URL).catch((error) =>
-    showError(error, 'Could not open the privacy policy', { force: true })
-  );
-}
-
 /** A model picker's trigger answers this event by opening its menu. */
 export const OPEN_MODEL_PICKER_EVENT = 'glasswork:open-model-picker';
 export const MODEL_PICKER_TRIGGER_ATTRIBUTE = 'data-model-picker-trigger';

@@ -19,7 +19,8 @@ Saving keys requires access to the OS credential vault. With connected keys, the
 
 With a ChatGPT Plus or Pro plan you can run OpenAI's models with no API key:
 
-1. Open Settings > Models and choose **Continue with ChatGPT**.
+1. Choose **Continue with ChatGPT** on the first-launch screen or in
+   Settings > Models, or **Connect ChatGPT Plus or Pro** in the model picker.
 2. Sign in and allow plan use in your browser, then return to GlassWork.
 3. Choose a model under **ChatGPT plan** in the model picker. Signing in
    changes your model only when the one you had cannot run.
@@ -72,7 +73,8 @@ models — if a settings screen asks for one on the local path, that is a bug.
 
 1. Install Ollama from https://ollama.com/download and start the service.
 2. In GlassWork, open the model picker and choose a local model; GlassWork
-   downloads it with progress shown up front.
+   downloads it with progress shown up front. Settings > Models lists the
+   models you have, at the bottom, and makes one your default.
 
 `OLLAMA_HOST` overrides the endpoint for everything GlassWork asks Ollama —
 chat, runtime status, downloads, and embeddings — so the four can never

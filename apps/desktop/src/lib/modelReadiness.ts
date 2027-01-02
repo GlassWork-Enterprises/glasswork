@@ -8,7 +8,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 
 // All interactive surfaces use this preflight before creating a run.
 export const NO_MODEL_CONNECTED_MESSAGE =
-  "No model provider is connected yet. Add a provider API key in Settings > Models, or pick a local model in the composer's model picker, then send your request again.";
+  "No model provider is connected yet. Connect your ChatGPT plan or add a provider API key in Settings > Models, or pick a local model in the composer's model picker, then send your request again.";
 
 function missingKeyMessage(providerName: string): string {
   return `GlassWork has no ${providerName} API key. Add one in Settings > Models, or pick another model in the composer's model picker, then send your request again.`;

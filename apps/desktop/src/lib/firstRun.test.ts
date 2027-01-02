@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChatGptStatus } from '@/lib/ipc/chatgpt';
 import type { LocalModelRuntimeStatus } from '@/lib/ipc/models';
 import type { AppSettings } from '@/lib/ipc/settings';
 import { LOCAL_MODEL_CATALOG_FALLBACK } from '@/lib/localModelCatalog';
@@ -28,6 +29,15 @@ function runtime(
   return { reachable, installedModels, chatModels } as LocalModelRuntimeStatus;
 }
 
+const signedIn: ChatGptStatus = {
+  state: 'signed_in',
+  email: 'ana@example.com',
+  planEnabled: true,
+  ended: false,
+  planStopped: false,
+  models: [{ slug: 'plan-model-one', displayName: 'Plan Model One' }],
+};
+
 const FRESH_INSTALL: AppSettings = {
   defaultProvider: { providerType: 'glasswork_pro', model: 'glassrouter/auto' },
 } as AppSettings;
@@ -52,6 +62,7 @@ describe('first-run gate', () => {
     });
     useSettingsStore.setState({ _apiKeyStored: new Map(), keyReadErrors: new Map(), settings: null, error: null });
     vi.spyOn(api, 'llmProviderCatalog').mockRejectedValue(new Error('no host'));
+    vi.spyOn(api, 'chatgptStatus').mockResolvedValue({ ...signedIn, state: 'signed_out', planEnabled: false, models: [] });
     vi.spyOn(api, 'updateSettings').mockImplementation(async (settings) => void saved.push(settings));
   });
 
@@ -69,7 +80,7 @@ describe('first-run gate', () => {
     expect(saved).toEqual([]);
   });
 
-  it('opens when no key is stored and Ollama has no chat model, and changes nothing', async () => {
+  it('opens when no key is stored, and changes nothing', async () => {
     const hasApiKey = vi.spyOn(api, 'hasApiKey').mockResolvedValue(false);
     vi.spyOn(api, 'localModelRuntimeStatus').mockResolvedValue(runtime(true, ['nomic-embed-text:latest']));
 
@@ -94,36 +105,34 @@ describe('first-run gate', () => {
     expect(useSettingsStore.getState().settings?.defaultProvider?.providerType).toBe('anthropic');
   });
 
-  it('never opens when Ollama already serves a chat model: the first one becomes the default', async () => {
+  it('opens for a new install even when Ollama serves a chat model, and picks nothing for them', async () => {
     vi.spyOn(api, 'hasApiKey').mockResolvedValue(false);
-    vi.spyOn(api, 'localModelRuntimeStatus').mockResolvedValue(
-      runtime(true, ['nomic-embed-text:latest', 'qwen3:14b', 'gemma4:e4b'])
-    );
+    const status = vi.spyOn(api, 'localModelRuntimeStatus').mockResolvedValue(runtime(true, ['qwen3:14b', 'gemma4:e4b']));
 
-    expect(await needsFirstRun(loaded())).toBe(false);
-    expect(readFirstRunOutcome()).toBe('connected');
-    expect(savedDefault()).toEqual({ providerType: 'ollama', model: 'qwen3:14b' });
-  });
-
-  it('never auto-picks an embedding model, even one Ollama lists first under a custom name', async () => {
-    vi.spyOn(api, 'hasApiKey').mockResolvedValue(false);
-    vi.spyOn(api, 'localModelRuntimeStatus').mockResolvedValue(
-      runtime(true, ['mxbai-embed-large:latest', 'team-retriever:latest', 'qwen3:14b'], ['qwen3:14b'])
-    );
-
-    expect(await needsFirstRun(loaded())).toBe(false);
-    expect(savedDefault()).toEqual({ providerType: 'ollama', model: 'qwen3:14b' });
-  });
-
-  it('does not adopt a cloud-only inventory and skips the cloud entry when local is available', async () => {
-    vi.spyOn(api, 'hasApiKey').mockResolvedValue(false);
-    const status = vi.spyOn(api, 'localModelRuntimeStatus');
-    status.mockResolvedValue(runtime(true, ['kimi-k2.5:cloud']));
     expect(await needsFirstRun(loaded())).toBe(true);
+    expect(status).not.toHaveBeenCalled();
+    expect(readFirstRunOutcome()).toBeNull();
     expect(saved).toEqual([]);
-    status.mockResolvedValue(runtime(true, ['kimi-k2.5:cloud', 'qwen3:14b']));
+  });
+
+  it('never opens for a signed-in ChatGPT plan: its first model becomes the default, before any stored key', async () => {
+    const hasApiKey = vi.spyOn(api, 'hasApiKey').mockResolvedValue(true);
+    vi.spyOn(api, 'chatgptStatus').mockResolvedValue(signedIn);
+
     expect(await needsFirstRun(loaded())).toBe(false);
-    expect(savedDefault()).toEqual({ providerType: 'ollama', model: 'qwen3:14b' });
+    expect(hasApiKey).not.toHaveBeenCalled();
+    expect(savedDefault()).toEqual({ providerType: 'chatgpt', model: 'plan-model-one' });
+    expect(readFirstRunOutcome()).toBe('connected');
+  });
+
+  it('opens when the ChatGPT plan cannot run: signed out, plan use off, or no models', async () => {
+    vi.spyOn(api, 'hasApiKey').mockResolvedValue(false);
+    const plan = vi.spyOn(api, 'chatgptStatus');
+    for (const change of [{ state: 'signed_out' as const }, { planEnabled: false }, { models: [] }]) {
+      plan.mockResolvedValue({ ...signedIn, ...change });
+      expect(await needsFirstRun(loaded()), JSON.stringify(change)).toBe(true);
+    }
+    expect(saved).toEqual([]);
   });
 
   it('preserves valid keyed defaults and explicit local defaults when Ollama is down', async () => {

@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const axe = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 // Candidate UX-08 screen registry. Mock IPC isolates React accessibility;
 // native interaction and required human VoiceOver evidence are separate.
-const screens = ['Workroom', 'Workbench home', 'Spreadsheet', 'DOCX', 'PDF', 'General Chat', 'Settings General', 'Settings Models', 'Settings Connectors', 'Settings Feedback', 'Settings Storage', 'Version history'] as const;
+const screens = ['Workroom', 'Workbench home', 'Spreadsheet', 'DOCX', 'PDF', 'General Chat', 'Settings General', 'Settings Models', 'Settings Connectors', 'Settings Feedback', 'Settings Privacy', 'Settings Storage', 'Version history'] as const;
 /** Serious or critical violations accepted on purpose, as `screen: rule-id`,
  * each with a comment saying why. Empty: nothing is deferred. */
 const KNOWN: string[] = [];

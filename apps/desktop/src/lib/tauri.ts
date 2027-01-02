@@ -259,8 +259,7 @@ export async function loadProviderInfo(): Promise<Record<string, ProviderInfo>> 
  *  runs on a signed-in account's token, not a provider key. */
 export const MANAGED_PROVIDER_IDS: ReadonlySet<string> = new Set(['glasswork_pro', 'glasswork_cloud']);
 
-/** Providers that take a user's own API key: Settings > Models lists them,
- *  and the first-run screen offers them. */
+/** Providers that take a user's own API key: Settings > Models lists them. */
 export function apiKeyProviders(providerInfo: Record<string, ProviderInfo>) {
   return Object.entries(providerInfo)
     .filter(([id, info]) => info.requiresKey && !MANAGED_PROVIDER_IDS.has(id))

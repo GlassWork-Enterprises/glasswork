@@ -12,6 +12,16 @@ release.
   model picker, and requests go to OpenAI and count against your plan's
   limits. At the limit the run stops and says so; GlassWork never switches to
   an API key.
+- **Sign in with ChatGPT on first launch.** A new install offers it first,
+  with your own API keys (Settings > Models) and a local model as the other
+  choices. A new install that finds Ollama models now asks instead of picking
+  one. Settings > Models and the model picker have the same sign-in. Settings >
+  Models also lists your local models, and tests each key you save and says if
+  the provider refuses it. A message sent with no model connected offers the
+  same three choices and keeps your draft.
+- **Settings has a Privacy tab.** It is a short version of the privacy policy:
+  what stays on your computer, and what goes to whom. Every ChatGPT sign-in
+  links to it.
 
 ## v0.0.2-beta.3 — unreleased
 

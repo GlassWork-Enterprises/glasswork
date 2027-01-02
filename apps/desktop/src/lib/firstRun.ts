@@ -16,12 +16,14 @@ export { ollamaChatModels };
 
 /**
  * The first-run "Connect a model" screen's one rule: it shows at launch
- * until the user finishes it once — by connecting a model or by choosing
- * Skip for now — or until a launch finds a model already usable (a saved
- * default that runs, a stored provider key, or an Ollama chat model).
- * Either way the outcome is recorded here and GlassWork never opens the
- * screen on its own again; Settings > Models and the composer's model
- * picker change models after. A key saved in Settings > Models applies the
+ * until the user answers it once — by connecting a model, by going to
+ * Settings > Models for their own keys, or by choosing Skip for now — or
+ * until a launch finds a model they already set up (a saved default that
+ * runs, a signed-in ChatGPT plan, or a stored provider key). Ollama being
+ * on this computer is not such a choice: the screen offers it. Either way
+ * the outcome is recorded here and GlassWork never opens the screen on its
+ * own again; Settings > Models and the composer's model picker change
+ * models after. A key saved in Settings > Models applies the
  * gate's rule too (`adoptSavedKeyAsDefault`).
  */
 export const FIRST_RUN_KEY = 'glasswork:first-run';
@@ -114,18 +116,21 @@ export async function adoptChatGptModelAsDefault(models: ChatGptModel[]): Promis
   return first;
 }
 
-/** A model this computer can already run: the catalog default of the first
- *  provider with a stored key, else Ollama's first installed chat model. */
+/** A model the person already set up: the first model of a signed-in ChatGPT
+ *  plan, which costs nothing beyond the plan, else the catalog default of the
+ *  first provider with a stored key. */
 async function detectUsableModel(): Promise<{ providerType: string; model: string } | null> {
+  const plan = await api.chatgptStatus().catch(() => null);
+  if (plan?.state === 'signed_in' && plan.planEnabled && plan.models[0]) {
+    return { providerType: CHATGPT_PROVIDER_ID, model: plan.models[0].slug };
+  }
   const providers = apiKeyProviders(await loadProviderInfo()).filter((provider) => provider.defaultModel);
   // The store's reader caches each answer, so the composer's model picker
   // reuses these reads instead of asking the keychain again.
   const hasApiKey = useSettingsStore.getState().hasApiKey;
   const stored = await Promise.all(providers.map(({ id }) => hasApiKey(id)));
   const keyed = providers.find((_, index) => stored[index]);
-  if (keyed) return { providerType: keyed.id, model: keyed.defaultModel };
-  const [local] = ollamaChatModels(await api.localModelRuntimeStatus().catch(() => null));
-  return local ? { providerType: 'ollama', model: local } : null;
+  return keyed ? { providerType: keyed.id, model: keyed.defaultModel } : null;
 }
 
 /**
@@ -133,7 +138,7 @@ async function detectUsableModel(): Promise<{ providerType: string; model: strin
  * launch's own settings fetch: the gate may save a new default model, and
  * the store saves the whole settings object, so it must hold the real
  * settings first. A saved default that runs needs no screen; otherwise a
- * detected key or Ollama model becomes the default, so the first send works.
+ * detected plan or key becomes the default, so the first send works.
  * A failed check counts as "no model": the screen offers Skip, so it can
  * never trap.
  */
@@ -163,9 +168,9 @@ export interface FirstRunProblem {
   tone: 'error' | 'caution';
 }
 
-/** What the first-run screen says about a key check of `model` that did
- *  not pass. A refusal names the model too: some providers refuse a good
- *  key whose account cannot use it, and the check cannot tell the two apart. */
+/** What Settings > Models says about a key check of `model` that did not
+ *  pass. A refusal names the model too: some providers refuse a good key
+ *  whose account cannot use it, and the check cannot tell the two apart. */
 export function keyCheckProblem(providerName: string, model: string, check: ApiKeyCheck): FirstRunProblem {
   const detail = check.detail;
   switch (check.outcome) {
