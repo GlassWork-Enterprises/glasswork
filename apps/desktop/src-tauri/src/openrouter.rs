@@ -15,6 +15,7 @@ use crate::mcp::oauth;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::Notify;
 use tokio::time::{timeout, Duration};
+use zeroize::Zeroizing;
 
 /// The provider whose key this saves.
 const PROVIDER_ID: &str = "openrouter";
@@ -173,7 +174,7 @@ impl OpenRouter {
     async fn approve(
         &self,
         open_browser: impl FnOnce(&str) -> Result<(), ConnectError> + Send,
-    ) -> Result<(String, ReturnTab), ConnectError> {
+    ) -> Result<(Zeroizing<String>, ReturnTab), ConnectError> {
         let loopback = Loopback::bind()
             .await
             .map_err(|_| ConnectError::NoLoopback)?;
@@ -204,8 +205,12 @@ impl OpenRouter {
         }
     }
 
-    /// Trade the code for the key.
-    async fn exchange(&self, code: &str, verifier: &str) -> Result<String, ConnectError> {
+    /// Trade the code for the key, which is wiped from memory once saved.
+    async fn exchange(
+        &self,
+        code: &str,
+        verifier: &str,
+    ) -> Result<Zeroizing<String>, ConnectError> {
         let response = self
             .http
             .post(&self.endpoints.exchange)
@@ -227,7 +232,7 @@ impl OpenRouter {
             .await
             .map_err(|_| ConnectError::Unreachable)?;
         let key = serde_json::from_slice::<Issued>(&body)
-            .map(|issued| issued.key)
+            .map(|issued| Zeroizing::new(issued.key))
             .ok()
             .filter(|key| !key.trim().is_empty())
             .ok_or(ConnectError::Incomplete("no key"))?;
