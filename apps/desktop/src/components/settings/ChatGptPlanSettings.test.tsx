@@ -14,7 +14,7 @@ vi.mock('@/lib/confirmAction', () => ({ confirmAction: async () => false }));
 
 import { ChatGptPlanSettings } from './ChatGptPlanSettings';
 
-const signedOut: ChatGptStatus = { state: 'signed_out', email: null, planEnabled: false, ended: false, models: [] };
+const signedOut: ChatGptStatus = { state: 'signed_out', email: null, planEnabled: false, ended: false, planStopped: false, models: [] };
 const row = (status: ChatGptStatus | null, problem: string | null = null) => {
   mocks.state = { status, problem };
   return renderToStaticMarkup(<ChatGptPlanSettings />);

@@ -17,9 +17,9 @@ const MODELS: ChatGptModel[] = [
   { slug: 'plan-model-one', displayName: 'Plan Model One' },
   { slug: 'plan-model-two', displayName: 'Plan Model Two' },
 ];
-const SIGNED_OUT: ChatGptStatus = { state: 'signed_out', email: null, planEnabled: false, ended: false, models: [] };
+const SIGNED_OUT: ChatGptStatus = { state: 'signed_out', email: null, planEnabled: false, ended: false, planStopped: false, models: [] };
 const SIGNED_IN: ChatGptStatus = {
-  state: 'signed_in', email: 'ana@example.com', planEnabled: true, ended: false, models: MODELS,
+  state: 'signed_in', email: 'ana@example.com', planEnabled: true, ended: false, planStopped: false, models: MODELS,
 };
 
 interface Start {
@@ -76,7 +76,7 @@ async function launch(page: Page, start: Start = {}) {
       },
       chatgpt_sign_out: () => {
         const host = window as any;
-        host.__CHATGPT__ = { state: 'signed_out', email: null, planEnabled: false, ended: false, models: [] };
+        host.__CHATGPT__ = { state: 'signed_out', email: null, planEnabled: false, ended: false, planStopped: false, models: [] };
         return { confirmed: host.__REVOKE_FAILS__ !== true };
       },
       chatgpt_models: () => ({ models: (window as any).__CHATGPT_MODELS__, error: null }),

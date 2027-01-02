@@ -364,7 +364,7 @@ async fn every_final_refusal_sends_one_request_and_keeps_the_sign_in() {
         (
             403,
             "subscription_sharing_user_not_eligible",
-            "account or workspace can't use its plan",
+            "OpenAI does not let GlassWork use this account's ChatGPT plan",
         ),
         (
             400,
@@ -415,7 +415,7 @@ async fn a_disconnected_plan_asks_for_a_new_sign_in_once() {
     fake.disconnect();
     let error = ask(&client).await.unwrap_err();
     assert_stopped(&error);
-    assert!(error.to_string().contains("sign-in has ended"), "{error}");
+    assert!(error.to_string().contains("OpenAI ended"), "{error}");
     assert_eq!(fake.count(RESPONSES), 1);
     // Nothing more goes out until the person signs in.
     assert_stopped(&ask(&client).await.unwrap_err());

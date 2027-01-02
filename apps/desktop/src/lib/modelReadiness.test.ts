@@ -94,7 +94,7 @@ describe('unusableProviderMessage', () => {
 describe('a model on the ChatGPT plan', () => {
   const plan = { providerType: 'chatgpt', model: 'gpt-5.6-sol' };
   const signedIn: ChatGptStatus = {
-    state: 'signed_in', email: 'ana@example.com', planEnabled: true, ended: false, models: [],
+    state: 'signed_in', email: 'ana@example.com', planEnabled: true, ended: false, planStopped: false, models: [],
   };
 
   it('runs while signed in with plan use on, without asking for a key', async () => {
@@ -110,7 +110,6 @@ describe('a model on the ChatGPT plan', () => {
     const signedOut: ChatGptStatus = { ...signedIn, state: 'signed_out', email: null, planEnabled: false };
     for (const answer of [
       () => Promise.resolve(signedOut),
-      () => Promise.resolve({ ...signedOut, ended: true }),
       () => Promise.resolve<ChatGptStatus>({ ...signedOut, state: 'signing_in' }),
       () => Promise.reject(new Error('vault locked')),
     ]) {
@@ -120,6 +119,19 @@ describe('a model on the ChatGPT plan', () => {
       expect(isChatGptSetupMessage(message)).toBe(true);
     }
     expect(hasApiKey).not.toHaveBeenCalled();
+  });
+
+  it('names OpenAI when OpenAI ended the sign-in or took plan use back', async () => {
+    const status = vi.spyOn(api, 'chatgptStatus');
+    for (const [answer, words] of [
+      [{ ...signedIn, state: 'signed_out', email: null, planEnabled: false, ended: true }, /^OpenAI ended GlassWork's ChatGPT sign-in\./],
+      [{ ...signedIn, planEnabled: false, planStopped: true }, /^OpenAI no longer lets GlassWork use your ChatGPT plan\./],
+    ] as [ChatGptStatus, RegExp][]) {
+      status.mockResolvedValue(answer);
+      const message = await unusableProviderMessage(plan, settings());
+      expect(message).toMatch(words);
+      expect(isChatGptSetupMessage(message)).toBe(true);
+    }
   });
 
   it('says when plan use is off, and opens the setup message instead of a run', async () => {

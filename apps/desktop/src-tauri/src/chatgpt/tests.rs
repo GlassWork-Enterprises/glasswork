@@ -249,7 +249,7 @@ async fn a_sign_in_without_plan_use_stays_but_runs_nothing() {
         .await
         .unwrap();
     assert_eq!(status.state, SignInState::SignedIn);
-    assert!(!status.plan_enabled);
+    assert!(!status.plan_enabled && !status.plan_stopped);
     assert_eq!(
         session.token(None).await.unwrap_err(),
         SessionError::PlanOff
@@ -607,11 +607,63 @@ async fn the_model_list_keeps_openais_order_and_only_listed_models() {
 
 #[tokio::test]
 async fn a_disconnect_in_chatgpt_shows_as_an_ended_sign_in() {
-    let (fake, _, session, _) = signed_in().await;
+    let (fake, store, session, _) = signed_in().await;
     fake.disconnect();
     let list = session.models().await;
     assert_eq!(list.error, Some(SessionError::Ended.to_string()));
     assert!(session.status().await.unwrap().ended);
+    // The next launch still says that it was OpenAI, until a new sign-in.
+    drop(session);
+    let (session, _) = super::fake_openai::session(&fake, &store);
+    assert!(session.status().await.unwrap().ended);
+    assert_eq!(session.token(None).await.unwrap_err(), SessionError::Ended);
+    session
+        .sign_in(fake.browser(Reply::default()))
+        .await
+        .unwrap();
+    session.sign_out().await.unwrap();
+    assert!(!session.status().await.unwrap().ended);
+    assert_eq!(
+        session.token(None).await.unwrap_err(),
+        SessionError::SignedOut
+    );
+}
+
+#[tokio::test]
+async fn plan_use_that_openai_takes_back_is_told_from_one_never_allowed() {
+    let (fake, store, session, clock) = signed_in().await;
+    clock.advance(3_600);
+    fake.behavior.lock().scopes = "openid profile email offline_access".into();
+    for _ in 0..2 {
+        assert_eq!(
+            session.token(None).await.unwrap_err(),
+            SessionError::PlanStopped
+        );
+    }
+    // A restart keeps the answer.
+    drop(session);
+    let (session, _) = super::fake_openai::session(&fake, &store);
+    let status = session.status().await.unwrap();
+    assert_eq!(status.state, SignInState::SignedIn);
+    assert!(status.plan_stopped && !status.plan_enabled && !status.ended);
+
+    // Signing in again without allowing it is the person's own choice.
+    let status = session
+        .sign_in(fake.browser(Reply::default()))
+        .await
+        .unwrap();
+    assert!(!status.plan_enabled && !status.plan_stopped);
+    assert_eq!(
+        session.token(None).await.unwrap_err(),
+        SessionError::PlanOff
+    );
+
+    fake.behavior.lock().scopes = PLAN_SCOPES.into();
+    let status = session
+        .sign_in(fake.browser(Reply::default()))
+        .await
+        .unwrap();
+    assert!(status.plan_enabled && !status.plan_stopped);
 }
 
 /// The two addresses OpenAI's discovery document names receive a token or
@@ -682,6 +734,7 @@ fn signing_out_forgets_everything_but_the_registration() {
         email: Some("e".into()),
         signed_in: true,
         plan_enabled: true,
+        stopped_by_openai: true,
         models: vec![wire::PlanModel {
             slug: "s".into(),
             display_name: "S".into(),

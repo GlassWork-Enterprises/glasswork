@@ -30,6 +30,9 @@ pub(crate) struct Account {
     pub(super) signed_in: bool,
     /// Whether the person let GlassWork use their plan.
     pub(super) plan_enabled: bool,
+    /// OpenAI ended the sign-in, or took plan use back, and the person has
+    /// not signed in or out since. Kept, so a restart still says who did it.
+    pub(super) stopped_by_openai: bool,
     /// The last good model list.
     pub(super) models: Vec<PlanModel>,
 }
