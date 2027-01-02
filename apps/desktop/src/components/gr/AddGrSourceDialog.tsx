@@ -39,7 +39,7 @@ import { isMacShell } from '@/lib/platform';
 import { useGrStore } from '@/stores/grStore';
 import { formatImportSize, isLargePastedText } from '@/lib/grImport';
 import { normalizeSourceUrl, sourceUrlInputError } from '@/lib/sourceUrlInput';
-import { describeErrorSafely, showInfo } from '@/lib/toast';
+import { categorizeError, describeErrorSafely, showInfo } from '@/lib/toast';
 import { describeKnownArtifactImportError } from '@/lib/artifactImportError';
 import { requestWorkbookRecovery } from '@/lib/workbookRecovery';
 import {
@@ -469,7 +469,8 @@ export function AddGrSourceDialog({
     (mode === 'folder' && !folderPath.trim());
   const showsManualAdd = mode === 'text' || mode === 'folder';
   const knownImportError = describeKnownArtifactImportError(message);
-  const recoverableSelection = !loading && message && knownImportError?.recoveryEligible !== false && retrySelections.length === 1
+  const recoverableSelection = !loading && message && knownImportError?.recoveryEligible !== false
+    && categorizeError(message) !== 'not_found' && retrySelections.length === 1
     && !retrySelections[0].isDirectory && /\.(xlsx|xlsm)$/i.test(retrySelections[0].path)
     ? retrySelections[0] : null;
   const recoverCopy = async () => {

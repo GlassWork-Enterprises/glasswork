@@ -1211,6 +1211,26 @@ test.describe('Workbench home', () => {
     ).toHaveLength(1);
   });
 
+  for (const [error, expected] of [
+    ['Could not create spreadsheet model database: GW-IMPORT-XLSX-MISSING-WORKBOOK: The package is missing xl/workbook.xml.', 'This spreadsheet is missing its main workbook part.'],
+    ['No such file or directory', 'The file or folder was not found.'],
+  ]) {
+    test(`withholds namespace repair when the import reports "${expected}"`, async ({ page }) => {
+      await page.addInitScript((value) => { (window as any).__INVALID_IMPORT_ERROR__ = value; }, error);
+      await installTauriMock(page, { defaults: {
+        ...PROJECT_DEFAULTS,
+        'plugin:dialog|open': () => ['/tmp/incomplete.xlsx'],
+        artifact_mode_import: () => { throw new Error((window as any).__INVALID_IMPORT_ERROR__); },
+      } });
+      const main = await openWorkbench(page);
+      await main.getByRole('button', { name: /Add Sources/i }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: 'Upload files' }).click();
+      await expect(dialog).toContainText(expected);
+      await expect(dialog.getByRole('button', { name: 'Recover a copy' })).toHaveCount(0);
+    });
+  }
+
   test('explicit workbook recovery saves a copy without automatically importing it', async ({ page }) => {
     await installTauriMock(page, { defaults: {
       ...PROJECT_DEFAULTS,
