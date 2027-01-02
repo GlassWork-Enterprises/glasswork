@@ -398,4 +398,8 @@ pub struct GrAnalysis {
     /// The provider/model that actually produced this answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_by: Option<String>,
+    /// The check on a model-written answer returned no verdict, so `answer`
+    /// holds source passages instead. The answer card says so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub answer_check_failed: bool,
 }
