@@ -75,7 +75,7 @@ corepack pnpm tauri build
 
 ## Quick Start
 
-1. Launch GlassWork. Until a model is connected it opens on Connect a model: paste a provider API key, pick a local Ollama model, or skip to Workroom.
+1. Launch GlassWork. Until a model is connected it opens on Connect a model: sign in with your ChatGPT plan, add your own API keys in Settings > Models, pick a local Ollama model, or skip to Workroom.
 2. To change models later, add a provider API key under Settings > Models, or install [Ollama](https://ollama.com/download) and choose a local model from the model picker.
 3. Use Workroom for delegated work and project depth.
 4. Switch Workroom mode to Plan, Code, or Grounded Research when the task needs a plan, focused work in a code project, or source-grounded answers with citations.

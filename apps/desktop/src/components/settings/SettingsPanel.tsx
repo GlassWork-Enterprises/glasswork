@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { Search, MessageSquarePlus, Check, HardDrive, Key, X, Cable, LogOut, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ProblemNotice } from '@/components/common/ProblemNotice';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { adoptSavedKeyAsDefault } from '@/lib/firstRun';
+import { adoptSavedKeyAsDefault, keyCheckProblem, type FirstRunProblem } from '@/lib/firstRun';
 import { confirmAction } from '@/lib/confirmAction';
 import { api, apiKeyProviders, loadProviderInfo, PROVIDER_INFO, type ProviderInfo } from '@/lib/tauri';
 import { showSuccess, showError } from '@/lib/toast';
@@ -149,7 +150,7 @@ function WindowSettings({
 
 type KeyProvider = { id: string; name: string };
 
-const withoutKey = (keys: Record<string, string>, id: string) =>
+const withoutKey = <T,>(keys: Record<string, T>, id: string): Record<string, T> =>
   Object.fromEntries(Object.entries(keys).filter(([provider]) => provider !== id));
 
 /** What a removed key leaves behind when the default model needs it: the
@@ -170,6 +171,9 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
   const [providerInfo, setProviderInfo] = useState<Record<string, ProviderInfo>>(PROVIDER_INFO);
   const [saving, setSaving] = useState(false);
+  const [keyProblems, setKeyProblems] = useState<Record<string, FirstRunProblem>>({});
+  /** Counts each provider's key changes, so a slow test of an older key says nothing. */
+  const keyVersions = useRef<Record<string, number>>({});
   const keyProviders = useMemo(
     () => apiKeyProviders(providerInfo).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })),
     [providerInfo]
@@ -211,6 +215,29 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
     return () => { cancelled = true; };
   }, [keyProviders, hasApiKey]);
 
+  const forgetKeyTest = (id: string) => {
+    keyVersions.current[id] = (keyVersions.current[id] ?? 0) + 1;
+    setKeyProblems((problems) => withoutKey(problems, id));
+  };
+
+  /** One short message with a key just saved. It reports and never blocks: a
+   *  provider also refuses a good key whose account lacks its default model. */
+  const testSavedKey = async ({ id, name }: KeyProvider, apiKey: string) => {
+    const model = providerInfo[id]?.defaultModel;
+    if (!model) return;
+    const version = keyVersions.current[id];
+    let problem: FirstRunProblem;
+    try {
+      const check = await api.llmCheckApiKey({ providerType: id, model, apiKey });
+      if (check.outcome === 'ok') return;
+      problem = keyCheckProblem(name, model, check);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      problem = { headline: 'The key is saved, but GlassWork could not test it.', detail, tone: 'caution' };
+    }
+    if (keyVersions.current[id] === version) setKeyProblems((problems) => ({ ...problems, [id]: problem }));
+  };
+
   /** Delete one stored key once the user confirms; false when they decline.
    *  A failed delete throws (the vault may still hold the key), so the row
    *  keeps showing it stored and nothing says it is gone. */
@@ -218,6 +245,7 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
     if (!(await confirmAction(`Remove the stored ${name} API key from this device?`, 'Remove'))) return false;
     await deleteApiKey(id);
     setApiKeys((keys) => withoutKey(keys, id));
+    forgetKeyTest(id);
     return true;
   };
 
@@ -240,6 +268,8 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
     try {
       await setApiKey(id, key);
       setApiKeys((keys) => withoutKey(keys, id));
+      forgetKeyTest(id);
+      void testSavedKey({ id, name }, key);
     } catch (e) {
       showError(e, `Could not save the ${name} key`, { force: true });
       setSaving(false);
@@ -393,7 +423,7 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
           <ChatGptPlanSettings />
           <SectionHeader
             title="Provider API keys"
-            description="GlassWork saves API keys only in your system’s credential vault. Model requests are sent to your selected provider, which may use third-party inference services."
+            description="GlassWork saves API keys only in your system’s credential vault. Model requests are sent to your selected provider, which may use third-party inference services. Saving a key sends that provider one short test message."
           />
           {keyReadErrors.size > 0 && (
             <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-status-yellow">
@@ -459,6 +489,7 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
                     )}
                   </div>
                 </div>
+                {keyProblems[id] && <ProblemNotice problem={keyProblems[id]} />}
               </div>
             );
           })}

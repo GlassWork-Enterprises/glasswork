@@ -1,44 +1,54 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { AlertTriangle, Cpu, Download, Eye, EyeOff, KeyRound, Loader2, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { ArrowLeft, ChevronRight, Cpu, Download, KeyRound, Loader2, RefreshCw, type LucideIcon } from 'lucide-react';
 import glassWorkLogo from '@/assets/logo.png';
 import { CopyableBlock } from '@/components/common/CopyableBlock';
 import { WindowControls } from '@/components/layout/WindowControls';
+import { ChatGptSignIn } from '@/components/onboarding/ChatGptSignIn';
+import { ProblemNotice } from '@/components/common/ProblemNotice';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  defaultLocalModelTag,
-  keyCheckProblem,
-  ollamaChatModels,
-  recordFirstRunOutcome,
-  type FirstRunProblem,
-} from '@/lib/firstRun';
-import type { ApiKeyCheck, LocalModelCatalog, LocalModelRuntimeStatus } from '@/lib/ipc/models';
+import { defaultLocalModelTag, ollamaChatModels, recordFirstRunOutcome, type FirstRunProblem } from '@/lib/firstRun';
+import type { LocalModelCatalog, LocalModelRuntimeStatus } from '@/lib/ipc/models';
 import { LOCAL_MODEL_CATALOG_FALLBACK } from '@/lib/localModelCatalog';
 import { openInBrowser } from '@/lib/shell';
-import { api, apiKeyProviders, loadProviderInfo, PROVIDER_INFO } from '@/lib/tauri';
+import { api } from '@/lib/tauri';
 import { cn } from '@/lib/utils';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 const OLLAMA_DOWNLOAD_URL = 'https://ollama.com/download';
+
+/**
+ * The accounts a person can sign in with, in the order shown. To add one,
+ * write its component and list it here. The component owns its button, its
+ * waiting and failed states, and calls `onConnected` once one of its models
+ * is the app default.
+ */
+const SIGN_INS: { id: string; SignIn: ComponentType<{ onConnected: () => void }> }[] = [
+  { id: 'chatgpt', SignIn: ChatGptSignIn },
+];
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 /**
- * First-run "Connect a model" screen for a BYOK launch: paste a provider key
- * (tested before it is saved) or pick a local Ollama model. Either path sets
- * the app default model; Skip for now lands in Workroom with nothing set.
- * No account, credits, folders or projects. When it shows: lib/firstRun.ts.
+ * First-run "Connect a model" screen: sign in with an account whose plan runs
+ * models, go to Settings > Models to add provider keys, or pick a local
+ * Ollama model. Skip for now lands in Workroom with nothing set. No GlassWork
+ * account, credits, folders or projects. When it shows: lib/firstRun.ts.
  * It names github.com, which the update check (lib/appUpdates.ts) reaches
  * once the screen is answered (PRIV-05).
  */
-export function FirstRunScreen({ onDone }: { onDone: () => void }) {
-  const finish = (outcome: 'connected' | 'skipped') => {
-    recordFirstRunOutcome(outcome);
-    onDone();
+export function FirstRunScreen({ onDone }: { onDone: (next: 'workroom' | 'model-settings') => void }) {
+  const [view, setView] = useState<'choices' | 'local'>('choices');
+  const connected = () => {
+    recordFirstRunOutcome('connected');
+    onDone('workroom');
+  };
+  // Settings > Models takes over from here, so this screen is answered even
+  // if no key is saved there: a send with no model says what to do.
+  const leaveWithoutModel = (next: 'workroom' | 'model-settings') => {
+    recordFirstRunOutcome('skipped');
+    onDone(next);
   };
 
   return (
@@ -52,41 +62,57 @@ export function FirstRunScreen({ onDone }: { onDone: () => void }) {
             <img src={glassWorkLogo} alt="" className="h-10 w-10 rounded-lg object-contain" />
             <div className="min-w-0">
               <h1 className="text-xl font-semibold">Connect a model</h1>
-              <p className="text-sm text-foreground-secondary">
-                GlassWork runs on your own provider key or a model on this computer.
-              </p>
+              <p className="text-sm text-foreground-secondary">GlassWork runs on a model you choose.</p>
             </div>
           </div>
 
           <div className="rounded-lg border border-border bg-card p-5">
-            <Tabs defaultValue="key">
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="key" className="gap-2">
-                  <KeyRound className="h-4 w-4" aria-hidden />
-                  API key
-                </TabsTrigger>
-                <TabsTrigger value="local" className="gap-2">
-                  <Cpu className="h-4 w-4" aria-hidden />
-                  Local model
-                </TabsTrigger>
-              </TabsList>
-              <TabsContent value="key" className="mt-5">
-                <ApiKeyPanel onConnected={() => finish('connected')} />
-              </TabsContent>
-              <TabsContent value="local" className="mt-5">
-                <LocalModelPanel onConnected={() => finish('connected')} />
-              </TabsContent>
-            </Tabs>
+            {view === 'choices' ? (
+              <>
+                <div className="space-y-4">
+                  {SIGN_INS.map(({ id, SignIn }) => (
+                    <SignIn key={id} onConnected={connected} />
+                  ))}
+                </div>
+                <div className="my-4 flex items-center gap-3 text-xs text-foreground-muted">
+                  <span className="h-px flex-1 bg-border" />
+                  or
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+                <div className="space-y-2">
+                  <Choice icon={KeyRound} hint={<>Opens Settings &gt; Models</>} onClick={() => leaveWithoutModel('model-settings')}>
+                    Use my own API keys
+                  </Choice>
+                  <Choice icon={Cpu} hint="Runs locally with Ollama" onClick={() => setView('local')}>
+                    Use a model on this computer
+                  </Choice>
+                </div>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="-ml-3 -mt-2 mb-2 gap-2 text-foreground-secondary hover:bg-background-hover hover:text-foreground"
+                  onClick={() => setView('choices')}
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden />
+                  Back
+                </Button>
+                <LocalModelPanel onConnected={connected} />
+              </>
+            )}
           </div>
 
           <div className="mt-4 flex items-center justify-between gap-3">
-            <p className="text-xs text-foreground-muted">You can add a key later in Settings &gt; Models.</p>
+            <p className="text-xs text-foreground-muted">You can change this later in Settings &gt; Models.</p>
             <Button
               type="button"
               variant="ghost"
               size="sm"
               className="shrink-0 text-foreground-secondary hover:bg-background-hover hover:text-foreground"
-              onClick={() => finish('skipped')}
+              onClick={() => leaveWithoutModel('workroom')}
             >
               Skip for now
             </Button>
@@ -98,167 +124,25 @@ export function FirstRunScreen({ onDone }: { onDone: () => void }) {
   );
 }
 
-function ProblemNotice({ problem }: { problem: FirstRunProblem }) {
+function Choice({ icon: Icon, hint, onClick, children }: {
+  icon: LucideIcon;
+  hint: ReactNode;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
-    <div
-      role="alert"
-      className={cn(
-        'rounded-md border px-3 py-2 text-sm',
-        problem.tone === 'error'
-          ? 'border-status-red/40 bg-status-red/10 text-status-red'
-          : 'border-status-yellow/40 bg-status-yellow/10 text-status-yellow'
-      )}
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-3 rounded-md border border-border px-3 py-2.5 text-left text-sm transition-colors hover:bg-background-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <div className="flex items-start gap-2">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-        <span>{problem.headline}</span>
-      </div>
-      {problem.detail && (
-        <p className="mt-1 break-words pl-6 text-xs text-foreground-secondary">{problem.detail}</p>
-      )}
-    </div>
-  );
-}
-
-function ApiKeyPanel({ onConnected }: { onConnected: () => void }) {
-  const setApiKey = useSettingsStore((state) => state.setApiKey);
-  const setDefaultProvider = useSettingsStore((state) => state.setDefaultProvider);
-  const [providers, setProviders] = useState(() => apiKeyProviders(PROVIDER_INFO));
-  const [providerId, setProviderId] = useState('');
-  const [keyText, setKeyText] = useState('');
-  const [showKey, setShowKey] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [problem, setProblem] = useState<FirstRunProblem | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void loadProviderInfo().then((info) => {
-      if (!cancelled) setProviders(apiKeyProviders(info));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const provider = providers.find((entry) => entry.id === providerId);
-  const apiKey = keyText.trim();
-  const canSubmit = Boolean(provider?.defaultModel && apiKey) && !testing;
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!provider || !canSubmit) return;
-    setTesting(true);
-    setProblem(null);
-    try {
-      let check: ApiKeyCheck;
-      try {
-        check = await api.llmCheckApiKey({ providerType: provider.id, model: provider.defaultModel, apiKey });
-      } catch (error) {
-        setProblem({ headline: 'Could not test the key.', detail: errorText(error), tone: 'error' });
-        return;
-      }
-      if (check.outcome !== 'ok') {
-        setProblem(keyCheckProblem(provider.name, provider.defaultModel, check));
-        return;
-      }
-      try {
-        await setApiKey(provider.id, apiKey);
-      } catch (error) {
-        setProblem({ headline: 'The key works, but GlassWork could not save it.', detail: errorText(error), tone: 'error' });
-        return;
-      }
-      try {
-        await setDefaultProvider(provider.id, provider.defaultModel);
-      } catch (error) {
-        setProblem({
-          headline: `The key is saved, but GlassWork could not make ${provider.defaultModel} the default model.`,
-          detail: errorText(error),
-          tone: 'error',
-        });
-        return;
-      }
-      onConnected();
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  return (
-    <form className="space-y-4" onSubmit={(event) => void submit(event)}>
-      <div className="space-y-1.5">
-        <label htmlFor="first-run-provider" className="text-xs font-medium text-foreground-secondary">
-          Provider
-        </label>
-        <Select
-          value={providerId}
-          onValueChange={(value) => {
-            setProviderId(value);
-            setProblem(null);
-          }}
-        >
-          <SelectTrigger id="first-run-provider" aria-label="Provider">
-            <SelectValue placeholder="Choose a provider" />
-          </SelectTrigger>
-          <SelectContent>
-            {providers.map((entry) => (
-              <SelectItem key={entry.id} value={entry.id}>
-                {entry.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="space-y-1.5">
-        <label htmlFor="first-run-api-key" className="text-xs font-medium text-foreground-secondary">
-          API key
-        </label>
-        <div className="flex gap-2">
-          <Input
-            id="first-run-api-key"
-            type={showKey ? 'text' : 'password'}
-            value={keyText}
-            onChange={(event) => {
-              setKeyText(event.target.value);
-              setProblem(null);
-            }}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={provider ? `Paste your ${provider.name} key` : 'Paste your key'}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="shrink-0"
-            aria-label={showKey ? 'Hide key' : 'Show key'}
-            title={showKey ? 'Hide key' : 'Show key'}
-            onClick={() => setShowKey((shown) => !shown)}
-          >
-            {showKey ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
-          </Button>
-        </div>
-        {provider && (
-          <p className="text-xs text-foreground-muted">
-            Sends one short test message to <span className="font-mono">{provider.defaultModel}</span>; the key
-            is saved only if it answers.
-          </p>
-        )}
-      </div>
-
-      {problem && <ProblemNotice problem={problem} />}
-
-      <Button type="submit" className="w-full" disabled={!canSubmit}>
-        {testing ? (
-          <>
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
-            Testing…
-          </>
-        ) : (
-          'Test and save'
-        )}
-      </Button>
-    </form>
+      <Icon className="h-4 w-4 shrink-0 text-foreground-secondary" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">{children}</span>
+        <span className="block text-xs text-foreground-muted">{hint}</span>
+      </span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-foreground-muted" aria-hidden />
+    </button>
   );
 }
 

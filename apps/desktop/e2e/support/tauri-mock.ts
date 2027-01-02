@@ -107,8 +107,8 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   has_api_key: ({ provider }) => provider !== 'glasswork_pro' && provider !== 'glasswork_cloud',
   set_api_key: () => null,
   delete_api_key: () => null,
-  // Defaults are the bundled catalog's default_model_id: the first-run
-  // screen tests and saves exactly this model.
+  // Defaults are the bundled catalog's default_model_id: a key saved in
+  // Settings > Models is tested with exactly this model.
   llm_provider_catalog: () =>
     Object.entries({
       openai: 'gpt-5.5',
@@ -129,7 +129,7 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   chatgpt_cancel_sign_in: () => null,
   chatgpt_sign_out: () => ({ confirmed: true }),
   chatgpt_models: () => ({ models: [], error: null }),
-  // The first-run key check (llm/key_check.rs): every key works unless a
+  // The test of a key just saved (llm/key_check.rs): every key works unless a
   // spec overrides this.
   llm_check_api_key: () => ({ outcome: 'ok', detail: null }),
   // Slice of the Rust catalog lookup (commands/llm.rs

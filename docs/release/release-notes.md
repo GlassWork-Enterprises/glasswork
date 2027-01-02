@@ -20,6 +20,11 @@ release.
   model picker, and requests go to OpenAI and count against your plan's
   limits. At the limit the run stops and says so; GlassWork never switches to
   an API key.
+- **Sign in with ChatGPT on first launch.** A new install offers it first,
+  with your own API keys (Settings > Models) and a local model as the other
+  choices. A new install that finds Ollama models now asks instead of picking
+  one. Settings > Models tests each key you save and says if the provider
+  refuses it.
 - A damaged `.xls`, `.xlsb` or `.ods` file is less likely to crash the app.
   Old `.xls` workbooks with shared formulas now import. Editable imports of
   `.xls` or `.xlsb` workbooks with unsupported array or unresolved shared

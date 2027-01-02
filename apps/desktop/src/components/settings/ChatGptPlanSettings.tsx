@@ -1,30 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { openChatGptUsage } from '@/lib/chatgptPlan';
 import { confirmAction } from '@/lib/confirmAction';
 import type { ChatGptStatus } from '@/lib/ipc/chatgpt';
-import { chatGptPlanReady, useChatGptStore } from '@/stores/chatgptStore';
-
-/** Set once the person has read what using their plan means. */
-const CHATGPT_WELCOME_KEY = 'glasswork:chatgpt-plan-welcome';
-
-function welcomeSeen(): boolean {
-  try {
-    return localStorage.getItem(CHATGPT_WELCOME_KEY) === 'seen';
-  } catch {
-    return false;
-  }
-}
-
-function recordWelcomeSeen(): void {
-  try {
-    localStorage.setItem(CHATGPT_WELCOME_KEY, 'seen');
-  } catch {
-    // Unrecorded, the dialog shows again; it never blocks anything.
-  }
-}
+import { useChatGptStore } from '@/stores/chatgptStore';
 
 function describe(status: ChatGptStatus | null): string {
   if (status?.state === 'signing_in') return 'Waiting for sign-in. Finish it in your browser.';
@@ -41,7 +21,6 @@ function describe(status: ChatGptStatus | null): string {
 export function ChatGptPlanSettings() {
   const { status, problem, refresh, signIn, cancelSignIn, signOut } = useChatGptStore();
   const [signingOut, setSigningOut] = useState(false);
-  const [welcomeDone, setWelcomeDone] = useState(welcomeSeen);
 
   useEffect(() => {
     void refresh();
@@ -52,11 +31,6 @@ export function ChatGptPlanSettings() {
     setSigningOut(true);
     await signOut();
     setSigningOut(false);
-  };
-
-  const closeWelcome = () => {
-    recordWelcomeSeen();
-    setWelcomeDone(true);
   };
 
   return (
@@ -99,17 +73,6 @@ export function ChatGptPlanSettings() {
           {problem}
         </p>
       )}
-      <Dialog open={chatGptPlanReady(status) && !welcomeDone} onOpenChange={(open) => { if (!open) closeWelcome(); }}>
-        <DialogContent className="max-w-md">
-          <DialogTitle>You&apos;re using your ChatGPT plan</DialogTitle>
-          <DialogDescription>
-            When you choose one of its models, your requests go to OpenAI and count against your plan&apos;s limits.
-          </DialogDescription>
-          <DialogFooter>
-            <Button onClick={closeWelcome}>Got it</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

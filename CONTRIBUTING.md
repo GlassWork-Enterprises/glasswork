@@ -399,8 +399,9 @@ new server.
    `apps/desktop/src-tauri/src/llm/providers.rs` if it speaks the OpenAI-compatible
    API.
 3. Add the provider to `PROVIDER_INFO` in `apps/desktop/src/lib/tauri.ts` so the
-   frontend can list it; Settings > Models and the first-run screen offer it
-   from there.
+   frontend can list it; Settings > Models offers it from there. An account
+   sign-in also goes in `SIGN_INS` in
+   `apps/desktop/src/components/onboarding/FirstRunScreen.tsx`.
 
 ## Questions?
 

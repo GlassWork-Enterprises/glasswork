@@ -15,7 +15,7 @@ To work on GlassWork itself, see [Build from source](../README.md#build-from-sou
 
 ## First Run
 
-1. Until a model is connected, GlassWork opens on Connect a model: paste a provider API key (GlassWork sends one short test message and saves the key only if it answers), or pick a model from a local Ollama. A launch that already finds a stored provider key or an Ollama model skips the screen and makes that model the default. Skip for now opens Workroom, and the screen does not return.
+1. Until a model is connected, GlassWork opens on Connect a model. Choose **Continue with ChatGPT** to sign in at OpenAI in your browser and use your [ChatGPT plan](providers.md#chatgpt-plan), **Use my own API keys** to add keys in Settings > Models, or **Use a model on this computer** to pick a local Ollama model. Skip for now opens Workroom. The screen does not return once you answer it. A launch that already finds a ChatGPT sign-in or a stored provider key skips the screen and makes its model the default.
 2. To change models later, add a provider API key under Settings > Models, or install [Ollama](https://ollama.com/download) and choose a local model from the model picker. GlassWork needs no account.
 3. Create or select a Workroom project when you want GlassWork to read or write files in a folder.
 4. Use Workroom for delegated work, terminal-backed tasks, approvals, and Plan mode.

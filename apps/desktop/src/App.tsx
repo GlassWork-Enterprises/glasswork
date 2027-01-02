@@ -3,6 +3,7 @@ import { MainLayout } from './components/layout/MainLayout';
 import { Toaster } from './components/ui/sonner-toaster';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingScreen } from './components/LoadingScreen';
+import { ChatGptWelcomeDialog } from './components/onboarding/ChatGptWelcomeDialog';
 import { FirstRunScreen } from './components/onboarding/FirstRunScreen';
 import { ModelSetupDialog } from './components/onboarding/ModelSetupDialog';
 import { InstantTitleTooltip } from './components/layout/InstantTitleTooltip';
@@ -39,6 +40,7 @@ function AppContent() {
   const fetchSettings = useSettingsStore((s) => s.fetchSettings);
   const setActiveProject = useNavigationStore((s) => s.setActiveProject);
   const setActiveTab = useNavigationStore((s) => s.setActiveTab);
+  const setShowSettings = useNavigationStore((s) => s.setShowSettings);
   const setRunMode = useSurfaceSessionStore((s) => s.setRunMode);
   const engageGroundedResearch = useCallback((projectId: string) => {
     setRunMode(workroomComposerKey(projectId), 'grounded_research');
@@ -132,12 +134,16 @@ function AppContent() {
 
   if (firstRun === 'show') {
     return (
-      <FirstRunScreen
-        onDone={() => {
-          setActiveTab('workroom');
-          setFirstRun('done');
-        }}
-      />
+      <>
+        <FirstRunScreen
+          onDone={(next) => {
+            setActiveTab('workroom');
+            if (next === 'model-settings') setShowSettings(true, 'models');
+            setFirstRun('done');
+          }}
+        />
+        <Toaster />
+      </>
     );
   }
 
@@ -145,6 +151,7 @@ function AppContent() {
     <div className="h-screen w-screen overflow-hidden bg-background text-foreground">
       <MainLayout />
       <ModelSetupDialog />
+      <ChatGptWelcomeDialog />
       <InstantTitleTooltip />
       <Toaster />
     </div>
