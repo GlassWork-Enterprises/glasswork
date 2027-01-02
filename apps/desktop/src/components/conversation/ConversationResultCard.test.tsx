@@ -29,6 +29,23 @@ describe('saved plan spreadsheet references', () => {
   });
 });
 
+describe('grounded answers', () => {
+  it('says when the answer check did not finish', () => {
+    const render = (answerCheckFailed?: boolean) => renderToStaticMarkup(
+      <ConversationResult turn={{
+        ...plan,
+        result: { kind: 'gr', analysis: {
+          query: 'What was billed?', mode: 'ask', answer: 'The invoice total is 125.',
+          citations: [], claims: [], contradictions: [], unsupported: false, answerCheckFailed,
+        } },
+      }} />,
+    );
+    expect(render(true)).toContain('The answer check did not finish');
+    expect(render(true)).toContain('The invoice total is 125.');
+    expect(render()).not.toContain('gr-answer-check-notice');
+  });
+});
+
 describe('changed-file previews', () => {
   it.each(['constructor', '__proto__'])('renders a change to a file named %s', (path) => {
     const turn: WorkroomTurn = {

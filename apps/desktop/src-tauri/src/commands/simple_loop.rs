@@ -434,6 +434,7 @@ async fn run_body(
         .and_then(|id| crate::storage::projects::get_project(id).ok().flatten())
         .is_some_and(|project| project.permission_level == "full_access");
     config.apply_ask_before_acting(agent_settings.ask_before_acting, project_full_access);
+    config.reasoning_effort = agent_settings.reasoning_effort(&config.provider_type, &config.model);
     // One allowance survives followups, compaction and concurrent requests.
     // This sidecar belongs to the disposable app identity in host evaluations.
     let prior_task_activity = if let Some(thread) = config.conversation_thread_id.as_deref() {

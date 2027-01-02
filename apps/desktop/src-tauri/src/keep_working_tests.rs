@@ -24,9 +24,9 @@ const TERMINAL: Work = Work {
 /// Every case there is: what leaves, whether the feature applies and is on,
 /// whether Keep Working was once chosen, and what goes on.
 #[test]
-fn closing_quitting_and_restarting_follow_the_table() {
+fn closing_and_quitting_follow_the_table() {
     use Decision::{AskAsBefore, AskToKeepWorking, AskToStopTheWork, Hide, Leave};
-    use Leaving::{CloseWindow, Quit, Restart};
+    use Leaving::{CloseWindow, Quit};
 
     // As before: only a close with a live run asks, and the answer Keep
     // Working, given on another day, changes nothing.
@@ -35,7 +35,6 @@ fn closing_quitting_and_restarting_follow_the_table() {
             let close = if work.runs > 0 { AskAsBefore } else { Leave };
             assert_eq!(decide(CloseWindow, false, agreed, work), close, "{work:?}");
             assert_eq!(decide(Quit, false, agreed, work), Leave, "{work:?}");
-            assert_eq!(decide(Restart, false, agreed, work), Leave, "{work:?}");
         }
     }
 
@@ -44,8 +43,6 @@ fn closing_quitting_and_restarting_follow_the_table() {
         (CloseWindow, true, Leave, Hide),
         (Quit, false, Leave, AskToStopTheWork),
         (Quit, true, Leave, AskToStopTheWork),
-        (Restart, false, Leave, AskToStopTheWork),
-        (Restart, true, Leave, AskToStopTheWork),
     ] {
         assert_eq!(decide(leaving, true, agreed, IDLE), idle, "{leaving:?}");
         for work in [RUN, WAITING_RUN, PROGRAM, TERMINAL] {

@@ -1,5 +1,7 @@
 import type { AppSettings } from '@/lib/ipc/settings';
 import { create } from 'zustand';import { api } from '@/lib/tauri';
+import { effortKey } from '@/lib/effortLevels';
+import type { RouterEffortLevel } from '@/lib/glassrouterCatalog';
 import {
   cloudEmbeddingsEnabledForEmbedder,
   DEFAULT_GR_EMBEDDING_MODEL,
@@ -41,6 +43,8 @@ interface SettingsState {
   setGroundedResearchEmbeddingModel: (embeddingModel: string) => Promise<void>;
   /** Persist the Glass Box auto ↔ ask switch (`agent.askBeforeActing`). */
   setAskBeforeActing: (ask: boolean) => Promise<void>;
+  /** Remember the effort level for one model; no level returns it to its default. */
+  setReasoningEffort: (providerType: string, model: string, level?: RouterEffortLevel) => Promise<void>;
   hasApiKey: (provider: string) => Promise<boolean>;
   setApiKey: (provider: string, apiKey: string) => Promise<void>;
   /** The host itself saved a key for `provider` (Connect OpenRouter). */
@@ -169,6 +173,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       set({ error: String(e) });
       throw e;
     }
+  },
+
+  setReasoningEffort: async (providerType, model, level) => {
+    const current = get().settings ?? DEFAULT_SETTINGS;
+    const reasoningEfforts = { ...current.agent.reasoningEfforts };
+    if (level) reasoningEfforts[effortKey(providerType, model)] = level;
+    else delete reasoningEfforts[effortKey(providerType, model)];
+    await get().updateSettings({ ...current, agent: { ...current.agent, reasoningEfforts } });
   },
 
   setDefaultProvider: async (providerType, model, baseUrl) => {

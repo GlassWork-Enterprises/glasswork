@@ -29,6 +29,13 @@ release.
   what stays on your computer, and what goes to whom. Every ChatGPT sign-in
   links to it.
 
+- **Updating no longer cuts off running work without asking.** If an agent or
+  a program is still running, **Update** asks whether to update when it has
+  finished, update now, or cancel.
+- **Unsent messages survive an update.** Text in a message box is there again
+  after the restart. Messages queued for a run come back above the message box
+  for you to send or remove; none is sent on its own. Attachments are not kept.
+
 ## v0.0.2-beta.3 — unreleased
 
 - **CSV exports keep every row.** Exporting a sheet to CSV, or saving a CSV

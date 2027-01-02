@@ -3,10 +3,15 @@ import { useCallback, useRef } from 'react';
 import type { Attachment } from '@/lib/workroom/attachments';
 import { useAgentStore } from '@/stores/agentStore';
 import type { WorkroomTurn } from '@/stores/surfaceSessionStore';
+import { useWorkroomRuntimeStore, type WorkroomSavedMessage } from '@/stores/workroomRuntimeStore';
 import type { ComposerSubmitOptions } from './ConversationComposer';
 import { resolveThreadComposerRuntime } from './threadComposerRuntime';
 import { useMessageEdit, type MessageEdit } from './useMessageEdit';
-import { draftWithReturnedText, useRunQueue, type RunQueue } from './useRunQueue';
+import { draftWithReturnedText } from './returnedText';
+import { useRunQueue, type RunQueue } from './useRunQueue';
+
+/** Stable empty array: a fresh literal would re-render every subscriber. */
+const NONE_SAVED: WorkroomSavedMessage[] = [];
 
 export interface ThreadComposerContext {
   edit: MessageEdit;
@@ -49,6 +54,11 @@ export interface ThreadComposer {
   /** A loop is running this thread, from this surface or another. */
   running: boolean;
   queue: RunQueue;
+  /** Messages queued before an update, waiting for the user. */
+  saved: WorkroomSavedMessage[];
+  /** Send one, as if typed. Only with an empty draft, which it replaces. */
+  sendSaved: (message: WorkroomSavedMessage) => Promise<void>;
+  removeSaved: (message: WorkroomSavedMessage) => void;
   edit: MessageEdit;
   /** Enter, the send button, or Alt/Option+Enter. Steers or queues while a
    *  run is live; starts one otherwise. */
@@ -159,6 +169,24 @@ export function useThreadComposer({
     [draft, edit, liveRuntimeId, queue, returnToDraft, start, writeDraft]
   );
 
+  const saved = useWorkroomRuntimeStore((state) => state.savedMessages[threadKey]) ?? NONE_SAVED;
+  const removeSaved = useCallback(
+    (message: WorkroomSavedMessage) =>
+      useWorkroomRuntimeStore.getState().removeSavedMessage(threadKey, message.id),
+    [threadKey]
+  );
+  const sendSaved = useCallback(
+    async (message: WorkroomSavedMessage) => {
+      if (draftRef.current.trim()) return;
+      // Through the draft, so a send that does not go out leaves the text
+      // there, as it does for a typed one.
+      writeDraft(message.text);
+      removeSaved(message);
+      await submit({ deferred: false }, message.text);
+    },
+    [removeSaved, submit, writeDraft]
+  );
+
   const stopRun = useCallback(async () => {
     // Stop drops the backend queue; hand undelivered text back to the draft.
     const dropped = queue.takeAll();
@@ -168,5 +196,5 @@ export function useThreadComposer({
     await stop(targets, { edit, liveRuntimeId });
   }, [edit, liveRuntimeId, queue, returnToDraft, stop]);
 
-  return { liveRuntimeId, foreignRuntimeId, running, queue, edit, submit, stop: stopRun };
+  return { liveRuntimeId, foreignRuntimeId, running, queue, saved, sendSaved, removeSaved, edit, submit, stop: stopRun };
 }

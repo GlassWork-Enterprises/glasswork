@@ -39,26 +39,26 @@ const RESPONSES_TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
 /// request without streaming would hide progress and double the user's wait.
 #[derive(Debug)]
 pub struct ResponsesTimeoutError {
-    message: &'static str,
+    message: String,
 }
 
 impl ResponsesTimeoutError {
-    fn first_output() -> Self {
+    fn first_output(waited: Duration) -> Self {
         Self {
-            message: "OpenAI Responses API produced no model output for 120 seconds. Try again or choose another model.",
+            message: format!("OpenAI Responses API produced no model output for {} seconds. Try again or choose another model.", waited.as_secs()),
         }
     }
 
-    fn total() -> Self {
+    fn total(limit: Duration) -> Self {
         Self {
-            message: "OpenAI Responses API exceeded the 5 minute turn limit. Try again or choose another model.",
+            message: format!("OpenAI Responses API exceeded the {} minute turn limit. Try again or choose another model.", limit.as_secs() / 60),
         }
     }
 }
 
 impl fmt::Display for ResponsesTimeoutError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.message)
+        formatter.write_str(&self.message)
     }
 }
 
@@ -71,15 +71,14 @@ struct ResponsesPolicy {
     max_output_tokens: u32,
 }
 
-fn responses_policy(model: &str) -> ResponsesPolicy {
+fn responses_policy(model: &str, chosen: Option<ReasoningEffort>) -> ResponsesPolicy {
+    let allowance = ReasoningEffort::output_allowance(chosen, RESPONSES_MAX_OUTPUT_TOKENS);
     match crate::model_catalog::model_facts("openai", model) {
         Some(facts) => ResponsesPolicy {
-            reasoning_effort: facts.reasoning_effort,
+            reasoning_effort: chosen.or(facts.reasoning_effort),
             max_output_tokens: facts
                 .max_output_tokens
-                .map_or(RESPONSES_MAX_OUTPUT_TOKENS, |limit| {
-                    limit.min(RESPONSES_MAX_OUTPUT_TOKENS)
-                }),
+                .map_or(allowance, |limit| limit.min(allowance)),
         },
         // Only the eval runner sends an unlisted id here: the dated snapshot
         // of a reasoning model.
@@ -131,7 +130,7 @@ impl OpenAiCompatibleAdapter {
         }
         let base_url = base_url.unwrap_or(&self.config.default_base_url);
         let url = format!("{}/responses", base_url);
-        let mut body = build_responses_body(model, &messages, tools, false);
+        let mut body = build_responses_body(model, &messages, tools, false, self.effort_for(model));
 
         let mut attempt = 0_u8;
         let (response, _eval_reservation, _product_reservation) = loop {
@@ -302,13 +301,16 @@ impl OpenAiCompatibleAdapter {
         }
         let base_url = base_url.unwrap_or(&self.config.default_base_url);
         let url = format!("{}/responses", base_url);
-        let mut body = build_responses_body(model, &messages, tools, true);
+        let effort = self.effort_for(model);
+        let waits = ReasoningEffort::wait_multiplier(effort);
+        let total_limit = RESPONSES_TOTAL_TIMEOUT * waits;
+        let mut body = build_responses_body(model, &messages, tools, true, effort);
 
         let mut attempt = 0;
-        let turn_deadline = Instant::now() + RESPONSES_TOTAL_TIMEOUT;
+        let turn_deadline = Instant::now() + total_limit;
         'retry: loop {
             if Instant::now() >= turn_deadline {
-                return Err(ResponsesTimeoutError::total().into());
+                return Err(ResponsesTimeoutError::total(total_limit).into());
             }
             let (response, _eval_reservation, _product_reservation) = loop {
                 #[cfg(feature = "eval-runner")]
@@ -485,7 +487,10 @@ impl OpenAiCompatibleAdapter {
         let mut lines = super::sse::SseLines::default();
         let mut state = ResponsesStreamState::new(model);
         let started_at = Instant::now();
-        let first_output_deadline = started_at + RESPONSES_FIRST_OUTPUT_TIMEOUT;
+        let waits = ReasoningEffort::wait_multiplier(self.effort_for(model));
+        let first_output_limit = RESPONSES_FIRST_OUTPUT_TIMEOUT * waits;
+        let total_limit = RESPONSES_TOTAL_TIMEOUT * waits;
+        let first_output_deadline = started_at + first_output_limit;
 
         'outer: loop {
             let deadline = if state.has_model_output() {
@@ -497,9 +502,9 @@ impl OpenAiCompatibleAdapter {
                 .await
                 .map_err(|_| {
                     Box::new(if state.has_model_output() {
-                        ResponsesTimeoutError::total()
+                        ResponsesTimeoutError::total(total_limit)
                     } else {
-                        ResponsesTimeoutError::first_output()
+                        ResponsesTimeoutError::first_output(first_output_limit)
                     }) as Box<dyn std::error::Error + Send + Sync>
                 })?;
             let Some(chunk_result) = next else {
@@ -555,8 +560,9 @@ fn build_responses_body(
     messages: &[Message],
     tools: Option<&[ToolDefinition]>,
     stream: bool,
+    chosen_effort: Option<ReasoningEffort>,
 ) -> Value {
-    let policy = responses_policy(model);
+    let policy = responses_policy(model, chosen_effort);
     let mut body = json!({
         "model": model,
         "input": build_input_items(messages, model),
@@ -1359,8 +1365,10 @@ mod tests {
         assert!(model_uses_responses_surface("gpt-6-sol"));
         assert!(model_uses_responses_surface("gpt-6.2-astra"));
         assert!(!model_uses_responses_surface("gpt-6-unlisted"));
-        assert!(!model_uses_responses_surface("gpt-5.5"));
-        assert!(!model_uses_responses_surface("gpt-5.4-mini"));
+        assert!(model_uses_responses_surface("gpt-5.5"));
+        assert!(model_uses_responses_surface("gpt-5.4"));
+        assert!(model_uses_responses_surface("gpt-5.4-mini"));
+        assert!(!model_uses_responses_surface("gpt-4o"));
         assert!(!model_uses_responses_surface("o4-mini"));
     }
 
@@ -1389,6 +1397,7 @@ mod tests {
                 &[Message::user("Read the workbook")],
                 Some(&definitions),
                 stream,
+                None,
             );
             assert_eq!(body["tools"][0]["strict"], json!(false));
             assert_eq!(body["tools"][0]["parameters"], parameters);
@@ -1429,6 +1438,7 @@ mod tests {
                 parameters: json!({ "type": "object", "properties": {} }),
             }]),
             false,
+            None,
         );
 
         assert_eq!(body["store"], json!(false));
@@ -1495,7 +1505,7 @@ mod tests {
                 data: "AAA".into(),
             }]),
         ];
-        let body = build_responses_body("gpt-5.6-terra", &messages, None, false);
+        let body = build_responses_body("gpt-5.6-terra", &messages, None, false, None);
         assert_eq!(
             body["input"][0]["content"],
             json!([
@@ -1515,12 +1525,17 @@ mod tests {
             "encrypted_content": "enc_sol",
         })]);
         // Replayed to the same model: the reasoning item survives.
-        let same =
-            build_responses_body("gpt-5.6-sol", std::slice::from_ref(&assistant), None, false);
+        let same = build_responses_body(
+            "gpt-5.6-sol",
+            std::slice::from_ref(&assistant),
+            None,
+            false,
+            None,
+        );
         assert_eq!(same["input"].as_array().expect("input array").len(), 2);
         // Mid-session switch to a different model: silently skipped —
         // another model's encrypted content would 400 with no repair path.
-        let switched = build_responses_body("gpt-5.6-terra", &[assistant], None, false);
+        let switched = build_responses_body("gpt-5.6-terra", &[assistant], None, false, None);
         let input = switched["input"].as_array().expect("input array");
         assert_eq!(input.len(), 1);
         assert_eq!(input[0]["role"], json!("assistant"));
@@ -1533,7 +1548,7 @@ mod tests {
             "id": "x",
             "encrypted_content": "y",
         })]);
-        let body = build_responses_body("gpt-5.6-terra", &[assistant], None, false);
+        let body = build_responses_body("gpt-5.6-terra", &[assistant], None, false, None);
         let input = body["input"].as_array().expect("input array");
         assert_eq!(input.len(), 1);
         assert_eq!(input[0]["role"], json!("assistant"));
@@ -1570,10 +1585,17 @@ mod tests {
             ("gpt-5.6-luna", Some(ReasoningEffort::Low)),
             ("gpt-4o", None),
         ] {
-            assert_eq!(responses_policy(model).reasoning_effort, effort, "{model}");
+            assert_eq!(
+                responses_policy(model, None).reasoning_effort,
+                effort,
+                "{model}"
+            );
         }
-        assert_eq!(responses_policy("gpt-5.6-terra").max_output_tokens, 32_768);
-        assert_eq!(responses_policy("gpt-4o").max_output_tokens, 16_384);
+        assert_eq!(
+            responses_policy("gpt-5.6-terra", None).max_output_tokens,
+            32_768
+        );
+        assert_eq!(responses_policy("gpt-4o", None).max_output_tokens, 16_384);
     }
 
     #[test]

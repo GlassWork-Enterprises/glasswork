@@ -83,6 +83,8 @@ const LOCAL_IPC = new Set([
   // chatgpt/session.rs: `status` reads the sign-in row and the credential
   // store. Tokens are refreshed only when a chat or a model list needs one.
   'chatgpt_status',
+  // commands/unsent.rs: reads one file in the app's own data folder.
+  'unsent_take',
   'workroom_tools_for_product',
   'voice_status',
 ]);

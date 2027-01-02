@@ -94,6 +94,7 @@ zip = { version = "9", default-features = false, features = ["deflate64", "defla
 quick-xml = "0.41"
 base64 = "0.21"
 sha2 = "0.10"
+zeroize = "1.8"
 # SHA-256 of a file on the ARMv8 SHA-256 instructions, for the host's
 # streamed file revisions (glass_pdf::file_revision): 4.7x faster than the
 # portable `sha2` in a release build. Already locked through rustls,
@@ -137,6 +138,9 @@ crossbeam-channel = "0.5.15"
 # export); the explicit features keep PNG and JPEG present in packaged
 # desktop builds as well as `cargo test`.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["event"] }

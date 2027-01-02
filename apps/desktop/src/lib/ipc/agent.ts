@@ -319,6 +319,9 @@ export interface AgentSettings {
   /// connector calls, and risky shell commands. Runtime face:
   /// `surfaceSessionStore.fullAccess`.
   askBeforeActing?: boolean;
+  /// The effort level chosen for a model, by `provider/model`
+  /// (`lib/effortLevels.ts`). No entry: the provider's default.
+  reasoningEfforts?: Record<string, string>;
 }
 
 /**

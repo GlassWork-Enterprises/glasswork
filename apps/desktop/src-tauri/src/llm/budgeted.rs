@@ -22,6 +22,14 @@ impl BudgetedChatClient {
         adapter.client = super::transport_error::budgeted_chat_client();
         Self { adapter, scope }
     }
+    fn adapter_for(
+        &self,
+        target: ModelTarget<'_>,
+    ) -> super::openai_compat::OpenAiCompatibleAdapter {
+        let mut adapter = self.adapter.clone();
+        adapter.effort = target.accepted_effort();
+        adapter
+    }
     pub(crate) fn validate_target(&self, target: ModelTarget<'_>) -> Result<(), Error> {
         if target.provider == "ollama" {
             return Err(denied("Ollama spending cannot be established from its provider name or endpoint: even a loopback daemon can forward to cloud models. This bounded task was not started. Use an independently verified on-device transport or a supported priced model; changing this conversation's allowance does not reset prior spending."));
@@ -47,7 +55,7 @@ impl ChatClient for BudgetedChatClient {
         tools: Option<&[ToolDefinition]>,
     ) -> Result<ChatResponse, Error> {
         self.validate_target(target)?;
-        self.adapter
+        self.adapter_for(target)
             .chat_responses_budgeted(
                 target.model,
                 target.api_key,
@@ -66,7 +74,7 @@ impl ChatClient for BudgetedChatClient {
         on_delta: &mut (dyn for<'a> FnMut(StreamDelta<'a>) + Send),
     ) -> Result<ChatResponse, Error> {
         self.validate_target(target)?;
-        self.adapter
+        self.adapter_for(target)
             .chat_streamed_responses_budgeted(
                 target.model,
                 target.api_key,

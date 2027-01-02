@@ -3,11 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const browser = ['Playwright Linux (1/2)', 'Playwright Linux (2/2)'];
+const browser = ['Playwright Linux'];
 const rust = ['Rust compile + clippy', 'Windows Rust compile + regressions'];
 const desktop = [
-  ...browser, ...rust, 'Windows frontend + Playwright (1/2)',
-  'Windows frontend + Playwright (2/2)', 'Windows NSIS build + smoke',
+  ...browser, ...rust, 'Windows frontend + Playwright', 'Windows NSIS build + smoke',
   'Lint + typecheck', 'Unit tests', 'Build (frontend)',
 ];
 
@@ -47,7 +46,15 @@ export function observe(run, files, jobs) {
   // names for required result checks, which must remain visible.
   const names = new Set(jobs.map(job => job.name));
   const skip = new Set(candidates);
-  if (skip.has(browser[0]) && !browser.some(name => names.has(name))) {
+  // Replays of the two-shard layout must still account for both halves.
+  for (const suite of ['Playwright Linux', 'Windows frontend + Playwright']) {
+    const shards = [suite + ' (1/2)', suite + ' (2/2)'];
+    if (skip.has(suite) && shards.some(name => names.has(name))) {
+      skip.delete(suite);
+      for (const name of shards) skip.add(name);
+    }
+  }
+  if (skip.has(browser[0]) && !names.has(browser[0])) {
     for (const name of browser) skip.delete(name);
     skip.add('Playwright E2E');
   }
@@ -82,6 +89,10 @@ export function replay(id, attempt, api) {
     throw new Error('Expected a completed CI attempt');
   }
   const { jobs, total_count } = api(`${endpoint}/jobs?per_page=100`);
+  // GitHub can cancel a queued attempt before it creates its first job.
+  if (run.conclusion === 'cancelled' && total_count === 0 && jobs.length === 0) {
+    return { ...observe(run, undefined, jobs), rule: 'keep all', verdict: 'inconclusive' };
+  }
   if (!jobs.length || jobs.length !== total_count) throw new Error('Incomplete job list');
   const pr = candidatePR(run);
   let files;
@@ -104,6 +115,8 @@ export function summary(report) {
     '',
     `**${report.rule}** — ${report.verdict}. Proposed skips: ${proposed.length} of ${report.results.length} jobs.`,
     '',
+    ...(report.conclusion === 'cancelled' && !report.results.length
+      ? ['Cancelled before any jobs started. No jobs to compare.'] : []),
     ...(proposed.length ? ['| Would skip | Actual result |', '|---|---|',
       ...proposed.map(job => `| ${job.name} | ${job.conclusion} |`)] : ['No proposed skips.']),
     '',

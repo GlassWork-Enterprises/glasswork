@@ -70,6 +70,14 @@ What to know:
   on OpenRouter's keys page to stop the key itself.
 - GlassWork waits five minutes for your approval. Cancel ends the wait.
 
+## Effort
+
+Some models let you choose how long they think before they answer. For those, an **Effort** menu sits beside the model picker in Workroom, Workbench and Chat. It lists only the levels that provider accepts for that model; **Default** leaves the choice to the model's usual level. Higher effort is slower and costs more.
+
+GlassWork remembers the level for each model on this computer and uses it from the next run. A finished run names the level you chose beside the model.
+
+Models without the menu take no level through GlassWork. Ollama models have no menu yet.
+
 ## Supported Providers
 
 The desktop app supports:

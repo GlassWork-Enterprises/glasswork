@@ -52,6 +52,7 @@ impl ChatGptPlanAdapter {
                 // Follows no redirect, so the token stays on one host.
                 client: transport_error::budgeted_chat_client(),
                 config: super::super::providers::chatgpt_config(),
+                effort: None,
             },
             session,
             run: None,
@@ -92,7 +93,7 @@ impl ChatGptPlanAdapter {
                 "The ChatGPT plan only works with OpenAI's own address, and this model is saved with another one. GlassWork sent nothing. Choose the model again in the model picker.",
             ));
         }
-        let mut body = wire::plan_body(build_responses_body(model, &messages, tools, true));
+        let mut body = wire::plan_body(build_responses_body(model, &messages, tools, true, None));
         let deadline = Instant::now() + RESPONSES_TOTAL_TIMEOUT;
         let mut attempt = 0;
         loop {
@@ -100,7 +101,7 @@ impl ChatGptPlanAdapter {
                 return Err(LimitReached.into());
             }
             if Instant::now() >= deadline {
-                return Err(ResponsesTimeoutError::total().into());
+                return Err(ResponsesTimeoutError::total(RESPONSES_TOTAL_TIMEOUT).into());
             }
             let bearer = self.bearer().await.map_err(session_stopped)?;
             let answer = tokio::select! {

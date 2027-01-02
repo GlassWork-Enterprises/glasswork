@@ -59,6 +59,9 @@ pub enum AgentEvent {
         session_id: String,
         model: String,
         provider_type: String,
+        /// The level the user chose, when the request carried it. None means
+        /// the model ran at its default.
+        reasoning_effort: Option<crate::model_catalog::ReasoningEffort>,
         prompt_tokens: u32,
         completion_tokens: u32,
         total_tokens: u32,
@@ -301,6 +304,7 @@ impl AgentEvent {
                 compaction_trigger_tokens,
                 compaction_trigger_fraction,
                 tool_evidence_budget_tokens,
+                ..
             } => json!({
                 "sessionId": session_id,
                 "model": model,
@@ -808,6 +812,7 @@ impl RunLedger {
             AgentEvent::Metrics {
                 model,
                 provider_type,
+                reasoning_effort,
                 prompt_tokens,
                 completion_tokens,
                 total_tokens,
@@ -827,6 +832,7 @@ impl RunLedger {
                 json!({
                     "model": model,
                     "providerType": provider_type,
+                    "reasoningEffort": reasoning_effort.map(|level| level.as_str()),
                     "promptTokens": prompt_tokens,
                     "completionTokens": completion_tokens,
                     "totalTokens": total_tokens,
@@ -2183,6 +2189,7 @@ mod tests {
             session_id: "session-1".to_string(),
             model: "gpt-test".to_string(),
             provider_type: "openai".to_string(),
+            reasoning_effort: Some(crate::model_catalog::ReasoningEffort::High),
             prompt_tokens: 12,
             completion_tokens: 3,
             total_tokens: 15,
@@ -2206,6 +2213,7 @@ mod tests {
 
         assert_eq!(usage.event_type, "model_usage");
         assert_eq!(usage.detail["cachedPromptTokens"], json!(4));
+        assert_eq!(usage.detail["reasoningEffort"], json!("high"));
         assert_eq!(usage.detail["toolEvidenceBudgetTokens"], json!(48_000));
         assert_eq!(approval.event_type, "approval_resolved");
         assert_eq!(approval.status.as_deref(), Some("failed"));

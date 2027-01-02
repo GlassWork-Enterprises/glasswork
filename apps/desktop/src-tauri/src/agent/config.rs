@@ -159,6 +159,10 @@ pub struct AgentConfig {
     /// into the system prompt every turn so they survive compaction.
     #[serde(default)]
     pub pinned_constraints: Vec<String>,
+    /// The effort level saved for this run's model. The run reads it from
+    /// settings when it starts (`commands/simple_loop.rs`), never from IPC.
+    #[serde(skip)]
+    pub reasoning_effort: Option<crate::model_catalog::ReasoningEffort>,
 }
 
 impl Default for AgentConfig {
@@ -195,6 +199,7 @@ impl Default for AgentConfig {
             attachments: Vec::new(),
             workbench_files: Vec::new(),
             pinned_constraints: Vec::new(),
+            reasoning_effort: None,
         }
     }
 }
