@@ -6038,6 +6038,18 @@
             },
             "currency": "USD",
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; prompts above 272K input tokens bill at $5/$22.50 (longContext, verified 2026-10-17 against https://developers.openai.com/api/docs/pricing)"
+          },
+          "api_surface": "openai-responses",
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "none"
           }
         },
         {
@@ -6121,7 +6133,18 @@
             "currency": "USD",
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch"
           },
+          "api_surface": "openai-responses",
           "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "none"
+          },
           "strict_pricing": {
             "input_usd_per_million_tokens": 0.75,
             "output_usd_per_million_tokens": 4.5,
@@ -6215,6 +6238,18 @@
             },
             "currency": "USD",
             "basis": "OpenAI API list rate before 5% GlassRouter markup; verify against the active OpenAI pricing page before launch; prompts above 272K input tokens bill at $10/$45 (longContext, verified 2026-10-17 against https://developers.openai.com/api/docs/pricing)"
+          },
+          "api_surface": "openai-responses",
+          "reasoning_effort": "medium",
+          "reasoning_efforts": {
+            "supported": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
+            "default": "medium"
           }
         },
         {
@@ -8774,5 +8809,5 @@
       }
     ]
   },
-  "revision": "sha256:0c34e0126440deecd9dd9db5343722d13acbd35a3a98b735ba895a79a319947f"
+  "revision": "sha256:e5c0d070973df3279cd67e89ad746e62ed849709056e3cc27c64e77632098f92"
 }

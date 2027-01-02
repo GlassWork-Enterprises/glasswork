@@ -33,7 +33,7 @@ export type RouterEffortLevel = (typeof EFFORT_LEVELS)[number];
 export interface RouterReasoningEfforts {
   /** Weakest first. */
   supported: RouterEffortLevel[];
-  /** What the provider uses when a request names no level, when published. */
+  /** What a run uses when no level is chosen, when known. */
   default?: RouterEffortLevel;
 }
 
@@ -341,13 +341,15 @@ function parseBinding(value: unknown): RouterCatalogBinding {
     supportsVision: input.supports_vision === true,
     supportsEmbeddings: input.supports_embeddings === true,
     pricing: parsePricing(input.pricing),
-    reasoningEfforts: parseReasoningEfforts(input.reasoning_efforts),
+    reasoningEfforts: parseReasoningEfforts(input.reasoning_efforts, input.reasoning_effort),
   };
 }
 
-function parseReasoningEfforts(value: unknown): RouterReasoningEfforts | undefined {
+function parseReasoningEfforts(value: unknown, sent: unknown): RouterReasoningEfforts | undefined {
   if (!isRecord(value) || !Array.isArray(value.supported)) return undefined;
-  const { supported, default: usual } = value;
+  const supported = value.supported;
+  // `sent` is the level GlassWork itself puts in a request with no choice.
+  const usual = sent ?? value.default;
   const levels = EFFORT_LEVELS.filter((level) => supported.includes(level));
   if (levels.length === 0) return undefined;
   return { supported: levels, default: levels.find((level) => level === usual) };

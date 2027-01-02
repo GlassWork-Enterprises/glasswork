@@ -536,7 +536,7 @@ mod tests {
         );
         assert_eq!(
             openai_request_surface("openai", "gpt-5.5"),
-            OpenAiRequestSurface::ChatCompletions
+            OpenAiRequestSurface::Responses
         );
         assert_eq!(
             openai_request_surface("openai", "gpt-4o"),
@@ -900,14 +900,14 @@ data: {"type":"response.completed","response":{"id":"resp_stream","model":"gpt-6
             ("anthropic", "claude-opus-5-6", None),
             ("anthropic", "claude-opus-5-6", Some(Minimal)),
             ("anthropic", "claude-haiku-4-5", Some(High)),
-            ("openai", "gpt-5.5", Some(High)),
+            ("openai", "gpt-4o", Some(High)),
             ("custom", "gpt-5.6-sol", Some(High)),
         ] {
             let sent = body(provider, model, effort).await;
             assert!(sent.get("output_config").is_none(), "{provider}/{model}");
             assert!(sent.get("reasoning_effort").is_none(), "{provider}/{model}");
         }
-        let gpt = body("openai", "gpt-5.6-sol", None).await;
+        let gpt = body("openai", "gpt-5.5", None).await;
         assert_eq!(gpt["reasoning"]["effort"], "medium");
     }
 
@@ -917,7 +917,7 @@ data: {"type":"response.completed","response":{"id":"resp_stream","model":"gpt-6
             "200 OK",
             &[("Content-Type", "application/json")],
             br#"{
-                "model":"gpt-5.5",
+                "model":"gpt-4o",
                 "choices":[{
                     "message":{"role":"assistant","content":"legacy route"},
                     "finish_reason":"stop"
@@ -930,7 +930,7 @@ data: {"type":"response.completed","response":{"id":"resp_stream","model":"gpt-6
         let result = super::LlmManager::new()
             .chat(
                 "openai",
-                "gpt-5.5",
+                "gpt-4o",
                 Some("test-key"),
                 Some(&base_url),
                 vec![Message::user("legacy")],
@@ -1388,7 +1388,7 @@ data: {"type":"response.completed","response":{"id":"resp_stream","model":"gpt-6
     async fn provider_retry_stop_reaches_the_host_as_its_type_through_llm_manager() {
         use super::{ChatClient, LlmManager, ModelTarget};
         let routes = [
-            ("openai", "gpt-5.4"),
+            ("openai", "gpt-4o"),
             ("openai", "gpt-5.6-luna"),
             ("custom", "gpt-5.4"),
         ];
@@ -1431,7 +1431,7 @@ data: {"type":"response.completed","response":{"id":"resp_stream","model":"gpt-6
             // OpenAI, on Chat Completions and on Responses.
             (
                 "openai",
-                "gpt-5.5",
+                "gpt-4o",
                 "429 Too Many Requests",
                 openai_quota,
                 Billing,
@@ -1444,10 +1444,10 @@ data: {"type":"response.completed","response":{"id":"resp_stream","model":"gpt-6
                 Billing,
             ),
             // The v1.1.13 known issue: insufficient quota at 403.
-            ("openai", "gpt-5.5", "403 Forbidden", openai_quota, Billing),
+            ("openai", "gpt-4o", "403 Forbidden", openai_quota, Billing),
             (
                 "openai",
-                "gpt-5.5",
+                "gpt-4o",
                 "401 Unauthorized",
                 r#"{"error":{"message":"Incorrect API key provided: sk-proj-****abcd. You can find your API key at https://platform.openai.com/account/api-keys.","type":"invalid_request_error","param":null,"code":"invalid_api_key"}}"#,
                 InvalidKey,

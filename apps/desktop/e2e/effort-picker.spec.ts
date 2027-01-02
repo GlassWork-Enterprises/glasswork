@@ -45,6 +45,11 @@ test('effort is chosen per model, saved, and hidden where the model takes none',
   await pick('Claude Haiku 4.5');
   await expect(model).toHaveAccessibleName('Model: Claude Haiku 4.5');
   await expect(effort).toHaveCount(0);
+  // The default named is the level GlassWork sends, not the provider's own.
+  await pick('OpenAI GPT-5.6 Sol');
+  await effort.click();
+  await expect(levels.first()).toHaveText(/^Default\s*High$/);
+  await page.keyboard.press('Escape');
   await pick('Claude Opus 5.6');
   await expect(effort).toHaveAccessibleName('Effort: Extra high');
 });

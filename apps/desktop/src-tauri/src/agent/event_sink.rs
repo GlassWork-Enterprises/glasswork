@@ -292,7 +292,6 @@ impl AgentEvent {
                 session_id,
                 model,
                 provider_type,
-                reasoning_effort,
                 prompt_tokens,
                 completion_tokens,
                 total_tokens,
@@ -305,11 +304,11 @@ impl AgentEvent {
                 compaction_trigger_tokens,
                 compaction_trigger_fraction,
                 tool_evidence_budget_tokens,
+                ..
             } => json!({
                 "sessionId": session_id,
                 "model": model,
                 "providerType": provider_type,
-                "reasoningEffort": reasoning_effort.map(|level| level.as_str()),
                 "promptTokens": prompt_tokens,
                 "completionTokens": completion_tokens,
                 "totalTokens": total_tokens,

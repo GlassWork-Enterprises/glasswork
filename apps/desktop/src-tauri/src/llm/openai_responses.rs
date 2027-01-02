@@ -1339,8 +1339,10 @@ mod tests {
         assert!(model_uses_responses_surface("gpt-6-sol"));
         assert!(model_uses_responses_surface("gpt-6.2-astra"));
         assert!(!model_uses_responses_surface("gpt-6-unlisted"));
-        assert!(!model_uses_responses_surface("gpt-5.5"));
-        assert!(!model_uses_responses_surface("gpt-5.4-mini"));
+        assert!(model_uses_responses_surface("gpt-5.5"));
+        assert!(model_uses_responses_surface("gpt-5.4"));
+        assert!(model_uses_responses_surface("gpt-5.4-mini"));
+        assert!(!model_uses_responses_surface("gpt-4o"));
         assert!(!model_uses_responses_surface("o4-mini"));
     }
 
