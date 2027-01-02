@@ -84,6 +84,36 @@ test('Enter splits the paragraph in place and asks the host for a split at that 
   expect(await dirty(page)).toEqual([{ ordinal: ordinal + 1, text: 'new  beta' }]);
 });
 
+// The browser skips the layout of a page until it knows the page is on
+// screen: for a moment on any page, always at the end of a long document. Each
+// case runs in one task, so the page never comes on screen in between.
+for (const { act, offset, reads } of [
+  { act: 'Enter', offset: 5, reads: ['Page ', 'NEW200 paragraph 2'] },
+  { act: 'Backspace at the start', offset: 0, reads: ['re-parse.NEWPage 200 paragraph 2'] },
+  { act: 'a paste of two lines', offset: 5, reads: ['Page one', 'twoNEW200 paragraph 2'] },
+]) {
+  test(`typing goes on at the caret after ${act} on a page not laid out yet`, async ({ page }) => {
+    await open(page, 'long.docx');
+    const texts = await page.evaluate(({ action, at }) => {
+      const texts = () => Array.from(document.querySelectorAll<HTMLElement>('article p[data-docx-editable]'));
+      const node = texts().find((candidate) => candidate.textContent?.startsWith('Page 200 paragraph 2'))!;
+      window.editing!.placeCaret({ ordinal: Number(node.dataset.docxOrdinal), offset: at });
+      if (action === 'Enter') document.execCommand('insertParagraph');
+      else if (action === 'Backspace at the start') document.execCommand('delete');
+      else {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', 'one\ntwo');
+        node.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      }
+      document.execCommand('insertText', false, 'NEW');
+      return texts().map((candidate) => candidate.textContent ?? '');
+    }, { action: act, at: offset });
+    const typed = texts.findIndex((text) => text.includes('NEW'));
+    const around = texts.slice(typed + 1 - reads.length, typed + 1);
+    expect(around).toEqual(reads.map((part) => expect.stringContaining(part)));
+  });
+}
+
 test('Enter at the end gives an empty paragraph the caret can sit in', async ({ page }) => {
   await open(page);
   await caretToEnd(page, 'Bulleted gamma');

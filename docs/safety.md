@@ -41,6 +41,8 @@ In every mode, Auto included, GlassWork refuses to read or write:
 - credential stores, such as the macOS keychain through `security
   find-generic-password`.
 
+File tools can read a repository's `.git` folder and never change it.
+
 [Configuration](configuration.md#file-access) lists every entry.
 
 ### Web fetches
