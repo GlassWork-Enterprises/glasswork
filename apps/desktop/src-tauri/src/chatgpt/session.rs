@@ -13,7 +13,7 @@
 //!   started with, so a sign-out ends it and it never moves to another
 //!   sign-in.
 
-use super::callback::Loopback;
+use super::callback::{Callback, Loopback, ReturnPage, ReturnTab};
 use super::error::{Refusal, SessionError};
 use super::id_token::{self, Expected, Keys};
 use super::store::{Account, Store};
@@ -464,16 +464,23 @@ impl Session {
         open_browser: impl FnOnce(&str) -> Result<(), SignInError> + Send,
     ) -> Result<Status, SignInError> {
         let waiting = Waiting::start(self)?;
-        let proven = tokio::select! {
+        let (proven, tab) = tokio::select! {
             biased;
             () = waiting.cancelled() => return Err(SignInError::Cancelled),
             proven = self.prove(open_browser) => proven?,
         };
         let session = Arc::clone(self);
         // Its own task: a half-saved sign-in must not be left behind.
-        tokio::spawn(async move { session.adopt(proven).await })
+        let ended = tokio::spawn(async move { session.adopt(proven).await })
             .await
-            .unwrap_or_else(|_| Err(SignInError::Storage("it stopped unexpectedly".into())))
+            .unwrap_or_else(|_| Err(SignInError::Storage("it stopped unexpectedly".into())));
+        tab.show(match &ended {
+            Ok(status) if status.plan_enabled => ReturnPage::SignedIn,
+            Ok(_) => ReturnPage::PlanOff,
+            Err(_) => ReturnPage::Failed,
+        })
+        .await;
+        ended
     }
 
     pub(crate) fn cancel_sign_in(&self) {
@@ -485,7 +492,7 @@ impl Session {
     async fn prove(
         &self,
         open_browser: impl FnOnce(&str) -> Result<(), SignInError> + Send,
-    ) -> Result<Proven, SignInError> {
+    ) -> Result<(Proven, ReturnTab), SignInError> {
         let (host_id, known, account_id, reconsent) = {
             let mut state = self.loaded_state().await.map_err(storage_error)?;
             let host_id = match state.account.host_id.clone() {
@@ -529,10 +536,34 @@ impl Session {
                 reconsent,
             },
         ))?;
-        let callback = timeout(SIGN_IN_TIMEOUT, loopback.wait(&state))
+        let (callback, tab) = timeout(SIGN_IN_TIMEOUT, loopback.wait(&state))
             .await
             .map_err(|_| SignInError::TimedOut)??;
+        let attempt = Attempt {
+            known,
+            account_id,
+            verifier,
+            redirect_uri,
+            nonce,
+        };
+        match self.exchange(callback, attempt).await {
+            Ok(proven) => Ok((proven, tab)),
+            Err(error) => {
+                tab.show(ReturnPage::Failed).await;
+                Err(error)
+            }
+        }
+    }
 
+    /// Trade the code for tokens, and check who they belong to.
+    async fn exchange(&self, callback: Callback, attempt: Attempt) -> Result<Proven, SignInError> {
+        let Attempt {
+            known,
+            account_id,
+            verifier,
+            redirect_uri,
+            nonce,
+        } = attempt;
         let client_id = match (known, callback.client_id) {
             (Some(known), Some(returned)) if returned != known => {
                 return Err(SignInError::OtherClient)
@@ -753,6 +784,17 @@ impl Session {
         }
         Ok(())
     }
+}
+
+/// What a sign-in's answer is checked against. No `Debug`: the verifier
+/// proves that the code is ours.
+struct Attempt {
+    /// The client id and account an earlier sign-in here was issued.
+    known: Option<String>,
+    account_id: Option<String>,
+    verifier: String,
+    redirect_uri: String,
+    nonce: String,
 }
 
 /// A sign-in whose every check passed, not yet saved.

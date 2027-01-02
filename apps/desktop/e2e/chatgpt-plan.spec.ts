@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
 import type { ChatGptModel, ChatGptStatus } from '../src/lib/ipc/chatgpt';
 import { bypassOnboarding, getTauriCalls, installTauriMock, type CommandHandler } from './support/tauri-mock';
@@ -7,6 +11,7 @@ import { bypassOnboarding, getTauriCalls, installTauriMock, type CommandHandler 
 // mock host stands in for commands/chatgpt.rs; no OpenAI server is involved.
 
 const USAGE_URL = 'https://chatgpt.com/settings/usage';
+const PRIVACY_URL = 'https://github.com/GlassWork-Enterprises/glasswork/blob/main/docs/legal/PRIVACY.md';
 const WELCOME_KEY = 'glasswork:chatgpt-plan-welcome';
 const MODELS: ChatGptModel[] = [
   { slug: 'plan-model-one', displayName: 'Plan Model One' },
@@ -117,6 +122,9 @@ test.describe('the ChatGPT plan row in Settings > Models', () => {
     const keys = page.getByRole('heading', { name: 'Provider API keys' });
     expect((await row.boundingBox())!.y).toBeLessThan((await keys.boundingBox())!.y);
 
+    await row.getByRole('button', { name: 'privacy policy' }).click();
+    await expect.poll(async () => (await callsTo(page, 'plugin:shell|open')).map((args) => args.path)).toEqual([PRIVACY_URL]);
+
     await row.getByRole('button', { name: 'Continue with ChatGPT' }).click();
     await expect(row).toContainText('Waiting for sign-in');
     await expect(row.getByRole('button', { name: 'Cancel' })).toBeVisible();
@@ -130,7 +138,7 @@ test.describe('the ChatGPT plan row in Settings > Models', () => {
     await expect(row.getByRole('button', { name: 'Sign out' })).toBeVisible();
 
     await row.getByRole('button', { name: 'Manage usage' }).click();
-    await expect.poll(async () => (await callsTo(page, 'plugin:shell|open')).map((args) => args.path)).toEqual([USAGE_URL]);
+    await expect.poll(async () => (await callsTo(page, 'plugin:shell|open')).map((args) => args.path)).toEqual([PRIVACY_URL, USAGE_URL]);
     // The model that worked before the sign-in stays the default.
     const defaults = (await callsTo(page, 'update_settings')).map(
       (args) => (args.settings as { defaultProvider?: { providerType?: string } }).defaultProvider?.providerType
@@ -290,4 +298,41 @@ test('a run at the plan limit pauses, and offers Manage usage and another model'
   // Nothing moved to another model or ran again by itself.
   expect(await callsTo(page, 'agent_start')).toHaveLength(1);
   await expect(main.locator('[data-model-picker-trigger]').first()).toHaveAttribute('aria-label', 'Model: Plan Model One');
+});
+
+// The page GlassWork's own loopback server sends at the end of a sign-in. The
+// words come from chatgpt/callback.rs; a browser has to show that the page's
+// policy lets its one script run, and nothing else load.
+test('the last page of a sign-in takes the code out of the address bar', async ({ page }, testInfo) => {
+  const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src-tauri');
+  const template = readFileSync(path.join(source, 'src/chatgpt/return_page.html'), 'utf8');
+  const script = template.split('<script>')[1].split('</script>')[0];
+  const png = (name: string) => readFileSync(path.join(source, 'icons', name)).toString('base64');
+  const places: Record<string, string> = {
+    script_hash: `sha256-${createHash('sha256').update(script).digest('base64')}`,
+    heading: 'You’re signed in with ChatGPT',
+    detail: 'GlassWork can now use your ChatGPT plan. You can close this tab and return to GlassWork.',
+    badge: 'M2.5 8.5 6 12 13.5 4',
+    icon: png('32x32.png'),
+    logo: png('128x128.png'),
+  };
+  const body = template.replace(/\{\{(\w+)\}\}/g, (_, place: string) => places[place]);
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (!request.url().startsWith('data:')) requests.push(request.url());
+  });
+  const address = 'http://127.0.0.1:61234/auth/callback';
+  await page.route(`${address}*`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body }));
+
+  for (const [colorScheme, background] of [['light', 'rgb(255, 255, 255)'], ['dark', 'rgb(24, 24, 24)']] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${address}?code=secret&state=s`);
+    await expect(page.getByRole('heading', { name: 'You’re signed in with ChatGPT' })).toBeVisible();
+    await expect(page).toHaveURL(address);
+    await expect(page.locator('body')).toHaveCSS('background-color', background);
+    const logo = page.getByRole('img', { name: 'GlassWork' });
+    expect(await logo.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(128);
+    await page.screenshot({ path: testInfo.outputPath(`last-page-${colorScheme}.png`) });
+  }
+  expect(requests).toEqual([`${address}?code=secret&state=s`, `${address}?code=secret&state=s`]);
 });

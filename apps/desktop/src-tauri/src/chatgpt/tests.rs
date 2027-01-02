@@ -271,6 +271,48 @@ async fn a_sign_in_without_plan_use_stays_but_runs_nothing() {
 }
 
 #[tokio::test]
+async fn the_browser_is_told_how_the_sign_in_really_ended() {
+    let told = |fake: &FakeOpenAi, heading: &str| {
+        let page = fake.shown();
+        assert!(page.contains(heading), "expected {heading:?} in {page}");
+        // Neither the code nor a token is in what the browser keeps.
+        assert!(!page.contains(MARK), "{page}");
+    };
+
+    let fake = FakeOpenAi::start();
+    let store = MemoryStore::beside(&fake);
+    let (session, _) = session(&fake, &store);
+    session
+        .sign_in(fake.browser(Reply::default()))
+        .await
+        .unwrap();
+    told(&fake, "<h1>You’re signed in with ChatGPT</h1>");
+
+    // Refused after the browser came back with a genuine code.
+    fake.behavior.lock().signed_by_stranger = true;
+    session
+        .sign_in(fake.browser(Reply::default()))
+        .await
+        .unwrap_err();
+    told(&fake, "<h1>Sign-in didn’t finish</h1>");
+    fake.behavior.lock().signed_by_stranger = false;
+
+    let declined = Reply {
+        error: Some("access_denied"),
+        ..Reply::default()
+    };
+    session.sign_in(fake.browser(declined)).await.unwrap_err();
+    told(&fake, "<h1>Sign-in didn’t finish</h1>");
+
+    fake.behavior.lock().scopes = "openid profile email offline_access".into();
+    session
+        .sign_in(fake.browser(Reply::default()))
+        .await
+        .unwrap();
+    told(&fake, "<h1>ChatGPT plan use is off</h1>");
+}
+
+#[tokio::test]
 async fn one_sign_in_waits_at_a_time_and_cancel_ends_it() {
     let fake = FakeOpenAi::start();
     let store = MemoryStore::beside(&fake);

@@ -2,11 +2,14 @@
 //!
 //! One request ends the wait: the one for `/auth/callback`. Its `state` is
 //! compared before anything else in it is believed, an error included, and a
-//! wrong one always gets the same refusal. The page shown in the browser is a
-//! fixed sentence, never text from the address.
+//! wrong one always gets the same refusal. The browser then shows one of three
+//! fixed pages ([`ReturnPage`]), never text from the address.
 
 use super::session::SignInError;
 use super::wire;
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{timeout, Duration};
@@ -20,6 +23,85 @@ pub(super) struct Callback {
     pub(super) code: String,
     /// Always present after a first sign-in; may be left out later.
     pub(super) client_id: Option<String>,
+}
+
+/// The page that ends a sign-in in the browser. It carries GlassWork's name
+/// and logo and none of OpenAI's: their terms and brand rules ask an app to use
+/// its own name while a person signs in, and not to look like ChatGPT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ReturnPage {
+    SignedIn,
+    /// Signed in, but the person did not let GlassWork use their plan.
+    PlanOff,
+    Failed,
+}
+
+const CHECK: &str = "M2.5 8.5 6 12 13.5 4";
+const EXCLAMATION: &str = "M8 2.5v6.5M8 13.2v.1";
+
+impl ReturnPage {
+    /// Self-contained: its policy lets it load nothing and run only the one
+    /// line that takes the sign-in code out of the address bar.
+    fn html(self) -> String {
+        let (heading, detail, badge) = match self {
+            Self::SignedIn => (
+                "You’re signed in with ChatGPT",
+                "GlassWork can now use your ChatGPT plan. You can close this tab and return to GlassWork.",
+                CHECK,
+            ),
+            Self::PlanOff => (
+                "ChatGPT plan use is off",
+                "You’re signed in, but GlassWork can’t use your plan until you allow it. Turn it on in Settings &gt; Models.",
+                EXCLAMATION,
+            ),
+            Self::Failed => (
+                "Sign-in didn’t finish",
+                "Nothing changed in GlassWork. Return to the app to see why and try again.",
+                EXCLAMATION,
+            ),
+        };
+        let template = include_str!("return_page.html");
+        let script_hash = format!(
+            "sha256-{}",
+            STANDARD.encode(Sha256::digest(script_of(template).as_bytes()))
+        );
+        template
+            .replace("{{script_hash}}", &script_hash)
+            .replace("{{heading}}", heading)
+            .replace("{{detail}}", detail)
+            .replace("{{badge}}", badge)
+            .replace(
+                "{{icon}}",
+                &STANDARD.encode(include_bytes!("../../icons/32x32.png")),
+            )
+            .replace(
+                "{{logo}}",
+                &STANDARD.encode(include_bytes!("../../icons/128x128.png")),
+            )
+    }
+}
+
+/// The text of the page's one script, which is one line so that a checkout
+/// with Windows line endings hashes the same.
+fn script_of(page: &str) -> &str {
+    page.split_once("<script>")
+        .and_then(|(_, rest)| rest.split_once("</script>"))
+        .map_or("", |(script, _)| script)
+}
+
+/// The browser tab that came back. It waits for its page until the sign-in
+/// is saved or refused, so it never claims one that failed after the return.
+pub(super) struct ReturnTab(TcpStream);
+
+impl ReturnTab {
+    /// A courtesy: the sign-in does not depend on it.
+    pub(super) async fn show(self, page: ReturnPage) {
+        let status = match page {
+            ReturnPage::Failed => "400 Bad Request",
+            _ => "200 OK",
+        };
+        respond(self.0, status, "text/html", &page.html()).await;
+    }
 }
 
 pub(super) struct Loopback {
@@ -46,7 +128,7 @@ impl Loopback {
 
     /// Wait for the browser. Each connection is read on its own task, so a
     /// silent one cannot hold up the real callback.
-    pub(super) async fn wait(self, state: &str) -> Result<Callback, SignInError> {
+    pub(super) async fn wait(self, state: &str) -> Result<(Callback, ReturnTab), SignInError> {
         let (requests, mut arrived) = tokio::sync::mpsc::channel::<(String, TcpStream)>(8);
         let mut readers = tokio::task::JoinSet::new();
         loop {
@@ -63,13 +145,10 @@ impl Loopback {
                     Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
                 },
                 Some((target, stream)) = arrived.recv() => match judge(&target, state) {
-                    None => respond(stream, "404 Not Found", "Nothing here.").await,
-                    Some(Ok(callback)) => {
-                        respond(stream, "200 OK", "You can close this tab and return to GlassWork.").await;
-                        return Ok(callback);
-                    }
+                    None => respond(stream, "404 Not Found", "text/plain", "Nothing here.").await,
+                    Some(Ok(callback)) => return Ok((callback, ReturnTab(stream))),
                     Some(Err(error)) => {
-                        respond(stream, "400 Bad Request", "GlassWork did not sign in. You can close this tab.").await;
+                        ReturnTab(stream).show(ReturnPage::Failed).await;
                         return Err(error);
                     }
                 },
@@ -129,15 +208,11 @@ fn judge(target: &str, expected_state: &str) -> Option<Result<Callback, SignInEr
     })
 }
 
-async fn respond(mut stream: TcpStream, status: &str, sentence: &str) {
-    let body = format!(
-        "<!doctype html><meta charset=\"utf-8\"><title>GlassWork</title><p style=\"font-family:system-ui;padding:2rem\">{sentence}</p>"
-    );
+async fn respond(mut stream: TcpStream, status: &str, content_type: &str, body: &str) {
     let answer = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    // The browser page is a courtesy: the sign-in does not depend on it.
     let _ = timeout(READ_TIMEOUT, async {
         let _ = stream.write_all(answer.as_bytes()).await;
         let _ = stream.shutdown().await;
@@ -207,5 +282,26 @@ mod tests {
             judged("/auth/callback?state=right"),
             Some(Err(SignInError::Incomplete(_)))
         ));
+    }
+
+    #[test]
+    fn every_return_page_is_complete_and_loads_nothing() {
+        for page in [
+            ReturnPage::SignedIn,
+            ReturnPage::PlanOff,
+            ReturnPage::Failed,
+        ] {
+            let html = page.html();
+            assert!(!html.contains("{{"), "{page:?} has an unfilled place");
+            assert!(!html.contains("://"), "{page:?} names an address");
+            assert!(html.contains("default-src 'none'"), "{page:?}");
+            // The policy names the one script, so the browser runs it.
+            assert_eq!(html.matches("<script").count(), 1);
+            let script = script_of(&html);
+            assert!(script.contains("history.replaceState"), "{script}");
+            assert!(!script.contains('\n'), "{script}");
+            let hash = STANDARD.encode(Sha256::digest(script.as_bytes()));
+            assert!(html.contains(&format!("script-src 'sha256-{hash}'")));
+        }
     }
 }

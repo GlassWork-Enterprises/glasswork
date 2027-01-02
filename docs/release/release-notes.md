@@ -5,6 +5,14 @@ are cut by `.github/workflows/release.yml`, which ships a fixed `releaseBody`,
 so the entry for the version being cut is the text to paste into the GitHub
 release.
 
+## Next version — unreleased
+
+- **Use your ChatGPT plan.** Settings > Models > Continue with ChatGPT signs
+  in with your own Plus or Pro plan, with no API key. Its models appear in the
+  model picker, and requests go to OpenAI and count against your plan's
+  limits. At the limit the run stops and says so; GlassWork never switches to
+  an API key.
+
 ## v0.0.2-beta.2 — unreleased
 
 - **File search reads documents.** It searches the text of Word, Excel,
@@ -15,11 +23,6 @@ release.
   models their providers have retired. Prices, limits and defaults now all
   come from GlassRouter's list, so a new model works without an app change
   to recognize its name.
-- **Use your ChatGPT plan.** Settings > Models > Continue with ChatGPT signs
-  in with your own Plus or Pro plan, with no API key. Its models appear in the
-  model picker, and requests go to OpenAI and count against your plan's
-  limits. At the limit the run stops and says so; GlassWork never switches to
-  an API key.
 - A damaged `.xls`, `.xlsb` or `.ods` file is less likely to crash the app.
   Old `.xls` workbooks with shared formulas now import. Editable imports of
   `.xls` or `.xlsb` workbooks with unsupported array or unresolved shared
