@@ -4334,6 +4334,35 @@ fn the_live_run_record_agrees_across_the_boundary() {
     assert!(read("src/app_runtime.rs").contains(r#"json!({ "number": number })"#));
 }
 
+/// CHAT START LOCK: the page starts a Chat with one request. A field the
+/// engine reads and the page leaves out would fail every Chat in the built
+/// app alone, because the e2e mock takes whatever it is sent. Both sides also
+/// name the run's session id the same way, or the page would hear none of the
+/// run's events.
+#[test]
+fn the_chat_start_request_agrees_across_the_boundary() {
+    let engine = read("src/commands/general_chat.rs");
+    let page = read("../src/lib/services/generalChatService.ts");
+    let sent = page
+        .split("'general_chat_start', {\n      request: {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n      },").next())
+        .expect("the page sends general_chat_start an object literal");
+    let sent: BTreeSet<String> = sent
+        .lines()
+        .filter_map(|line| line.trim().split([':', ',']).next())
+        .filter(|field| !field.is_empty())
+        .map(str::to_string)
+        .collect();
+    let taken: BTreeSet<String> = serde_wire_fields(&engine, "GeneralChatStartRequest")
+        .into_iter()
+        .collect();
+    assert_eq!(sent, taken);
+    assert!(engine.contains("RUNTIME_PREFIX: &str = \"general-chat:\";"));
+    assert!(read("../src/lib/services/threadRuntime.ts")
+        .contains("CHAT_RUNTIME_PREFIX = 'general-chat:';"));
+}
+
 /// A tool's input can hold secrets, so the record of live runs keeps it in
 /// memory alone: no log, no file, no database, and no `Debug` through which a
 /// log line elsewhere could print it.

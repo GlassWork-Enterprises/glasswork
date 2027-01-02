@@ -25,21 +25,33 @@ export type GetState = () => AgentSessionsState;
 /// caller that believed it awaited the loop reported every scheduled routine
 /// as completed the instant it launched.
 export function queueAgentRunAction(set: SetState) {
+  const startRun = startRunAction(set);
   return async (sessionId: string, task: string, config: AgentConfig) => {
+    const strippedTask = task.replace(
+      /\n\n<terminal_context>[\s\S]*<\/terminal_context>$/,
+      ''
+    );
+    const workroomRequest = strippedTask.match(/User request:\n([\s\S]*)$/);
+    const workroomTask = workroomRequest?.[1] ?? strippedTask;
+    const currentRequest = workroomTask.match(/Current request:\n([\s\S]*)$/);
+    const displayTask = (currentRequest?.[1] ?? workroomTask)
+      .replace(/\s*<attachments>[\s\S]*?<\/attachments>\s*/gi, '\n')
+      .trim();
+    await startRun(sessionId, displayTask, () => api.agentStart(sessionId, task, config));
+  };
+}
+
+/** Show a run as live, then have the engine start it with `start`. In this
+ *  order, because the run's first events can arrive before `start` answers. */
+export function startRunAction(set: SetState) {
+  return async <T>(
+    sessionId: string,
+    displayTask: string,
+    start: () => Promise<T>
+  ): Promise<T> => {
     const runtimeGeneration = crypto.randomUUID();
     set((state) => {
-      const existing = state.sessions[sessionId];
-      const prevSteps = existing?.steps ?? [];
-      const strippedTask = task.replace(
-        /\n\n<terminal_context>[\s\S]*<\/terminal_context>$/,
-        ''
-      );
-      const workroomRequest = strippedTask.match(/User request:\n([\s\S]*)$/);
-      const workroomTask = workroomRequest?.[1] ?? strippedTask;
-      const currentRequest = workroomTask.match(/Current request:\n([\s\S]*)$/);
-      const displayTask = (currentRequest?.[1] ?? workroomTask)
-        .replace(/\s*<attachments>[\s\S]*?<\/attachments>\s*/gi, '\n')
-        .trim();
+      const prevSteps = state.sessions[sessionId]?.steps ?? [];
       return {
         sessions: {
           ...state.sessions,
@@ -64,7 +76,7 @@ export function queueAgentRunAction(set: SetState) {
       };
     });
     try {
-      await api.agentStart(sessionId, task, config);
+      return await start();
     } catch (error) {
       // `isRunning: true` was written optimistically above. Without this
       // rollback a failed start left the session marked running forever and

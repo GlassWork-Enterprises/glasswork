@@ -1,10 +1,6 @@
-import type { AgentConfig } from '@/lib/ipc/agent';
 import type { AppSettings } from '@/lib/ipc/settings';
-import { api, tauriListen } from '@/lib/tauri';
+import { tauriInvoke, tauriListen } from '@/lib/tauri';
 import {
-  appendUserMessage,
-  buildContextForRun,
-  createThread,
   deleteThread,
   finalizeRun,
   listThreadRuns,
@@ -12,7 +8,6 @@ import {
   loadTranscriptWindow,
   renameThread,
   selectThread,
-  startRun,
   type ConversationRun,
   type ConversationThread,
 } from '@/lib/services/conversationService';
@@ -24,10 +19,17 @@ import { useGeneralChatStore } from '@/stores/generalChatStore';
 import { DEFAULT_PROVIDER, useSettingsStore } from '@/stores/settingsStore';
 
 const CHAT_MODE = 'chat' as const;
-const CHAT_MAX_TOOL_CALLS = 4;
 const CHAT_HISTORY_RETRY_DELAYS_MS = [0, 150, 400, 800] as const;
 
-let chatToolsPromise: Promise<string[]> | null = null;
+/** Threads whose start the engine has not answered yet. */
+const starting = new Map<string, Promise<unknown>>();
+
+/** `GeneralChatStarted` in `commands/general_chat.rs`. */
+interface GeneralChatStarted {
+  thread: ConversationThread;
+  /** `failed`, with the reason, when the run could not start. */
+  run: ConversationRun;
+}
 
 export function generalChatAgentSessionId(threadId: string): string {
   return `${CHAT_RUNTIME_PREFIX}${threadId}`;
@@ -54,14 +56,6 @@ export function generalChatProvider(
   settings: AppSettings | null | undefined
 ): { providerType: string; model: string; baseUrl?: string } {
   return settings?.chat?.defaultProvider ?? settings?.defaultProvider ?? DEFAULT_PROVIDER;
-}
-
-export function generalChatTitle(content: string): string {
-  const compact = content.replace(/\s+/g, ' ').trim();
-  if (compact.length <= 64) return compact || 'New chat';
-  const prefix = compact.slice(0, 64);
-  const lastSpace = prefix.lastIndexOf(' ');
-  return `${(lastSpace >= 40 ? prefix.slice(0, lastSpace) : prefix).trim()}...`;
 }
 
 export async function listGeneralChatThreads(): Promise<ConversationThread[]> {
@@ -124,26 +118,6 @@ export async function renameGeneralChatThread(
   return renameThread({ threadId, title: normalizedTitle });
 }
 
-async function chatTools(): Promise<string[]> {
-  chatToolsPromise ??= api.workroomToolsForProduct('chat');
-  return chatToolsPromise;
-}
-
-async function resolveThread(threadId: string | null, content: string) {
-  if (!threadId) {
-    return createThread({
-      projectId: null,
-      title: generalChatTitle(content),
-      mode: CHAT_MODE,
-    });
-  }
-  const selection = await selectThread({ threadId, limit: 1 });
-  if (selection.thread.mode !== CHAT_MODE || selection.thread.projectId != null) {
-    throw new Error('The selected conversation is not a project-independent Chat thread.');
-  }
-  return selection.thread;
-}
-
 async function persistChatError(
   runId: string,
   error: unknown,
@@ -177,69 +151,44 @@ export async function startGeneralChatTurn(args: {
     throw new Error('Configure a model in Settings -> Models before starting Chat.');
   }
 
-  const thread = await resolveThread(args.threadId, content);
-  const agentSessionId = generalChatAgentSessionId(thread.id);
-  const currentAgent = useAgentStore.getState().sessions[agentSessionId];
-  if (currentAgent?.isRunning) {
+  // The page names a new thread, so that it knows the run's first events as
+  // its own: they can arrive before the engine answers.
+  const threadId = args.threadId ?? `thread_${crypto.randomUUID()}`;
+  const agentSessionId = generalChatAgentSessionId(threadId);
+  const agent = useAgentStore.getState();
+  if (agent.sessions[agentSessionId]?.isRunning) {
     throw new Error('This Chat is already responding.');
   }
 
-  const userMessage = await appendUserMessage({
-    threadId: thread.id,
-    content,
-    mode: CHAT_MODE,
-    editOfMessageId: args.editOfMessageId ?? null,
-  });
-  const run = await startRun({
-    threadId: thread.id,
-    userMessageId: userMessage.id,
-    mode: CHAT_MODE,
-    provider: provider.providerType,
-    model: provider.model,
-  });
-  const startedAt = Date.parse(run.startedAt) || Date.now();
-  useGeneralChatStore.getState().selectThread(thread.id);
-  useGeneralChatStore.getState().setActiveRun(thread.id, {
-    runId: run.id,
-    startedAt,
-    providerType: provider.providerType,
-    model: provider.model,
-  });
-
-  try {
-    const [tools, builtContext] = await Promise.all([
-      chatTools(),
-      buildContextForRun({
-        threadId: thread.id,
+  const start = agent.startRun(agentSessionId, content, async () => {
+    const { thread, run } = await tauriInvoke<GeneralChatStarted>('general_chat_start', {
+      request: {
+        threadId,
+        newThread: args.threadId === null,
+        content,
+        editOfMessageId: args.editOfMessageId ?? null,
+        providerType: provider.providerType,
+        model: provider.model,
+        baseUrl: provider.baseUrl ?? null,
+      },
+    });
+    const chat = useGeneralChatStore.getState();
+    chat.selectThread(thread.id);
+    if (run.status === 'failed') throw new Error(run.errorMessage ?? 'The run could not start.');
+    // A short run can end before this answer arrives. Nothing would clear it
+    // after that.
+    if (useAgentStore.getState().sessions[agentSessionId]?.isRunning) {
+      chat.setActiveRun(thread.id, {
         runId: run.id,
-        userMessageId: userMessage.id,
-        mode: CHAT_MODE,
-        currentPrompt: content,
-      }),
-    ]);
-    const config: AgentConfig = {
-      providerType: provider.providerType,
-      model: provider.model,
-      baseUrl: provider.baseUrl,
-      maxIterations: 0, // No turn-count cap; cancellation and budgets remain active.
-      maxToolCalls: CHAT_MAX_TOOL_CALLS,
-      tools,
-      permissionMode: 'dont_ask',
-      projectId: null,
-      profile: CHAT_MODE,
-      conversationThreadId: thread.id,
-      conversationRunId: run.id,
-      attachments: [],
-      pinnedConstraints: [],
-    };
-    await useAgentStore.getState().queueAgentRun(agentSessionId, builtContext.prompt, config);
-  } catch (error) {
-    useGeneralChatStore.getState().clearActiveRun(thread.id);
-    await persistChatError(run.id, error, 'start_failed');
-    throw error;
-  }
-
-  return { thread, runId: run.id, agentSessionId };
+        startedAt: Date.parse(run.startedAt) || Date.now(),
+        providerType: provider.providerType,
+        model: provider.model,
+      });
+    }
+    return { thread, runId: run.id, agentSessionId };
+  });
+  starting.set(threadId, start);
+  return start.finally(() => starting.delete(threadId));
 }
 
 async function activeLedgerRun(threadId: string): Promise<ConversationRun | null> {
@@ -257,6 +206,8 @@ async function activeLedgerRun(threadId: string): Promise<ConversationRun | null
 }
 
 export async function stopGeneralChatRun(threadId: string): Promise<void> {
+  // The engine can only stop a run it has.
+  await starting.get(threadId)?.catch(() => undefined);
   const agentSessionId = generalChatAgentSessionId(threadId);
   await useAgentStore.getState().stopAgent(agentSessionId);
   const run = await activeLedgerRun(threadId);

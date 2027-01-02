@@ -356,28 +356,6 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   update_project: ({ project }) => project,
   delete_project: () => null,
   reorder_projects: () => null,
-  conversation_create_thread: ({ request }) => {
-    const state = (window as any).__TAURI_MOCK_CONVERSATION_STATE__();
-    const now = new Date().toISOString();
-    const id = request?.threadId ?? (window as any).__TAURI_MOCK_ID__('thread');
-    const existing = state.threads[id] ?? {};
-    const thread = {
-      id,
-      projectId: request?.projectId ?? existing.projectId ?? null,
-      title: request?.title ?? existing.title ?? 'Mock thread',
-      mode: request?.mode ?? existing.mode ?? 'work',
-      pinned: existing.pinned ?? false,
-      sortOrder: existing.sortOrder ?? 0,
-      createdAt: existing.createdAt ?? now,
-      updatedAt: now,
-      archivedAt: existing.archivedAt ?? null,
-      activeLeafMessageId: existing.activeLeafMessageId ?? null,
-      lastRunId: existing.lastRunId ?? null,
-    };
-    state.threads[id] = thread;
-    state.messages[id] ??= [];
-    return thread;
-  },
   conversation_ensure_thread: ({ request }) => {
     const state = (window as any).__TAURI_MOCK_CONVERSATION_STATE__();
     const now = new Date().toISOString();
@@ -967,6 +945,27 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       });
     }, 0);
     return null;
+  },
+  // The engine writes the thread, the message and the run, then starts the run
+  // itself (commands/general_chat.rs). The run goes through `agent_start`'s
+  // handler here, so a spec that overrides it decides a Chat answer too.
+  general_chat_start: async ({ request }) => {
+    const invoke = (window as any).__TAURI_INTERNALS__.invoke;
+    const threadId = request.threadId;
+    const thread = request.newThread
+      ? await invoke('conversation_ensure_thread', { request: { threadId, title: request.content, mode: 'chat' } })
+      : (await invoke('conversation_select_thread', { request: { threadId } })).thread;
+    const message = await invoke('conversation_append_user_message', {
+      request: { threadId, content: request.content, mode: 'chat', editOfMessageId: request.editOfMessageId },
+    });
+    const run = await invoke('conversation_start_run', {
+      request: { threadId, userMessageId: message.id, mode: 'chat', provider: request.providerType, model: request.model },
+    });
+    await invoke('agent_start', {
+      sessionId: `general-chat:${threadId}`,
+      config: { conversationThreadId: threadId, conversationRunId: run.id },
+    });
+    return { thread, run };
   },
   agent_stop: () => null,
   // Programs the Code agent left running (commands/programs.rs): none.

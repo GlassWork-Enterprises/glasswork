@@ -12,21 +12,13 @@ use crate::agent::spreadsheet_model_tools::{
 };
 use crate::conversation::context::{self, BuildContextInput, BuiltContext};
 use crate::conversation::store::{
-    self, AppendMessageInput, AppendRunEventInput, Citation, ConversationThread, CreateThreadInput,
+    self, AppendMessageInput, AppendRunEventInput, Citation, ConversationThread,
     CreateThreadOutputInput, EnsureThreadInput, ForkThreadInput, PersistRunTerminalInput,
     ProjectThreadListing, RunEvent, SetThreadModeInput, SourceRef, StartRunInput,
     TerminalAssistantMessage, ThreadMessage, ThreadOutput, ThreadRun, ToolCallRecord,
 };
 use crate::llm::MessageRole;
 use tauri::{AppHandle, Emitter};
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConversationCreateThreadRequest {
-    pub project_id: Option<String>,
-    pub title: Option<String>,
-    pub mode: Option<String>,
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -281,21 +273,6 @@ struct ConversationLedgerEventNotification {
 }
 
 #[tauri::command]
-pub async fn conversation_create_thread(
-    app: AppHandle,
-    request: ConversationCreateThreadRequest,
-) -> Result<ConversationThread, String> {
-    let thread = store::create_thread(CreateThreadInput {
-        project_id: request.project_id,
-        title: request.title,
-        mode: request.mode,
-    })
-    .map_err(|error| error.to_string())?;
-    emit_conversation_projection_changed(&app, &thread.id, None, Some("thread.created"), None);
-    Ok(thread)
-}
-
-#[tauri::command]
 pub async fn conversation_ensure_thread(
     request: ConversationEnsureThreadRequest,
 ) -> Result<ConversationThread, String> {
@@ -460,6 +437,20 @@ pub async fn conversation_append_user_message(
     app: AppHandle,
     request: ConversationAppendUserMessageRequest,
 ) -> Result<ThreadMessage, String> {
+    let message = append_user_message(request)?;
+    emit_conversation_projection_changed(
+        &app,
+        &message.thread_id,
+        message.run_id.as_deref(),
+        Some("message.appended"),
+        None,
+    );
+    Ok(message)
+}
+
+pub(crate) fn append_user_message(
+    request: ConversationAppendUserMessageRequest,
+) -> Result<ThreadMessage, String> {
     let thread = require_thread(&request.thread_id)?;
     let content = request.content.trim().to_string();
     if content.is_empty() {
@@ -490,7 +481,7 @@ pub async fn conversation_append_user_message(
         }
         None => None,
     };
-    let message = store::append_message(AppendMessageInput {
+    store::append_message(AppendMessageInput {
         id: None,
         thread_id: thread.id,
         project_id: thread.project_id,
@@ -512,15 +503,7 @@ pub async fn conversation_append_user_message(
         retry_of_message_id: edited.map(|replaced| replaced.id),
         metadata,
     })
-    .map_err(|error| error.to_string())?;
-    emit_conversation_projection_changed(
-        &app,
-        &message.thread_id,
-        message.run_id.as_deref(),
-        Some("message.appended"),
-        None,
-    );
-    Ok(message)
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -528,10 +511,22 @@ pub async fn conversation_start_run(
     app: AppHandle,
     request: ConversationStartRunRequest,
 ) -> Result<ThreadRun, String> {
+    let run = start_run(request)?;
+    emit_conversation_projection_changed(
+        &app,
+        &run.thread_id,
+        Some(&run.id),
+        Some("run.started"),
+        None,
+    );
+    Ok(run)
+}
+
+pub(crate) fn start_run(request: ConversationStartRunRequest) -> Result<ThreadRun, String> {
     let thread = require_thread(&request.thread_id)?;
     store::set_active_leaf_message(&thread.id, &request.user_message_id)
         .map_err(|error| error.to_string())?;
-    let run = store::start_run(StartRunInput {
+    store::start_run(StartRunInput {
         id: None,
         thread_id: thread.id,
         project_id: thread.project_id,
@@ -542,15 +537,7 @@ pub async fn conversation_start_run(
         retry_of_run_id: None,
         metadata: request.metadata.unwrap_or_else(|| json!({})),
     })
-    .map_err(|error| error.to_string())?;
-    emit_conversation_projection_changed(
-        &app,
-        &run.thread_id,
-        Some(&run.id),
-        Some("run.started"),
-        None,
-    );
-    Ok(run)
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -4,7 +4,7 @@ import type { AgentConfig, AgentRuntimeQueueMode } from '@/lib/ipc/agent';
  * Block 6c into:
  *
  *   - `agent/types.ts`       — AgentStep, AgentSession, factories
- *   - `agent/lifecycle.ts`   — queueAgentRun/approveAction/stopAgent
+ *   - `agent/lifecycle.ts`   — queueAgentRun/startRun/approveAction/stopAgent
  *   - `agent/events.ts`      — Tauri event listener wiring
  *
  * This file is the public API: it composes the slices into a single
@@ -21,6 +21,7 @@ import {
   approveActionAction,
   queueAgentMessageAction,
   queueAgentRunAction,
+  startRunAction,
   stopAgentAction,
 } from './agent/lifecycle';
 import { installAgentEventListeners } from './agent/events';
@@ -31,6 +32,7 @@ export { emptyAgentSession };
 interface AgentState {
   sessions: Record<string, AgentSession>;
   queueAgentRun: (sessionId: string, task: string, config: AgentConfig) => Promise<void>;
+  startRun: <T>(sessionId: string, displayTask: string, start: () => Promise<T>) => Promise<T>;
   approveAction: (
     sessionId: string,
     approved: boolean,
@@ -48,6 +50,7 @@ interface AgentState {
 export const useAgentStore = create<AgentState>((set, get) => ({
   sessions: {},
   queueAgentRun: queueAgentRunAction(set),
+  startRun: startRunAction(set),
   approveAction: approveActionAction(set, get),
   stopAgent: stopAgentAction(set, get),
   queueAgentMessage: queueAgentMessageAction(set),

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { approveActionAction, queueAgentRunAction, stopAgentAction, type AgentSessionsState, type SetState } from './lifecycle';
+import { approveActionAction, queueAgentRunAction, startRunAction, stopAgentAction, type AgentSessionsState, type SetState } from './lifecycle';
 import type { AgentConfig } from '@/lib/ipc/agent';
 import { emptyAgentSession } from './types';
 
@@ -71,5 +71,18 @@ describe('run acknowledgements', () => {
     reject(new Error('late failure'));
     await rejection;
     expect(get().sessions.s.isRunning).toBe(true);
+  });
+
+  it('shows a run as live before the engine answers, and keeps an end that came first', async () => {
+    const { get, set } = harness();
+    const answer = await startRunAction(set)('s', 'Hello', async () => {
+      expect(get().sessions.s).toMatchObject({ isRunning: true, pendingApproval: null });
+      expect(get().sessions.s.steps.at(-1)).toMatchObject({ type: 'user_message', content: 'Hello' });
+      // `agent:done` of a short run.
+      get().sessions.s = { ...get().sessions.s, isRunning: false };
+      return 'run-1';
+    });
+    expect(answer).toBe('run-1');
+    expect(get().sessions.s.isRunning).toBe(false);
   });
 });
