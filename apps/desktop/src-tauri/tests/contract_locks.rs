@@ -225,7 +225,7 @@ fn release_preflight_repeats_cis_e2e_and_license_gates() {
     ] {
         assert_eq!(
             workflow_step(&release_web, name),
-            workflow_step(&ci_e2e, name).trim_end_matches(" --shard=${{ matrix.shard }}/2"),
+            workflow_step(&ci_e2e, name).trim_end_matches(" --workers=2"),
             "release.yml preflight-web `{name}` must match ci.yml e2e"
         );
     }
@@ -772,18 +772,24 @@ fn ci_compile_diagnostics_reuse_the_full_test_gate() {
 }
 
 #[test]
-fn ci_runs_both_playwright_shards_and_requires_platform_results() {
+fn ci_runs_full_playwright_suites_and_requires_platform_results() {
     let ci = workflow("ci.yml");
     for (job, step) in [
         ("e2e", "Run Playwright suite"),
         ("windows-web", "Run Playwright suite on Windows"),
     ] {
         let body = workflow_job(&ci, job);
-        assert!(body.contains("      fail-fast: false\n      matrix:\n        shard: [1, 2]\n"));
+        assert!(!body.contains("matrix:"));
         let steps = workflow_steps(&body);
-        assert!(workflow_step(&steps, step)
-            .ends_with("run: pnpm --dir apps/desktop e2e --shard=${{ matrix.shard }}/2"));
+        assert!(
+            workflow_step(&steps, step).ends_with("run: pnpm --dir apps/desktop e2e --workers=2")
+        );
     }
+    let windows = workflow_steps(&workflow_job(&ci, "windows-web"));
+    assert_eq!(
+        workflow_step(&windows, "Run frontend tests on Windows").trim(),
+        "run: pnpm --dir apps/desktop test"
+    );
     let linux = workflow_job(&ci, "e2e-required");
     assert!(linux.contains("    name: Playwright E2E\n    needs: [packaging-changes, e2e]\n"));
     assert!(linux.contains(r#"run: test "${{ needs.e2e.result }}" = success"#));
@@ -875,6 +881,7 @@ fn no_release_or_ci_gate_is_switched_off() {
         "release.yml: a job or step gained, lost or changed an `if:`"
     );
     let full = "needs.packaging-changes.outputs.readme != 'true'";
+    let delayed = "${{ !cancelled() && needs.packaging-changes.outputs.readme != 'true' }}";
     let aggregate = "always() && needs.packaging-changes.outputs.readme != 'true'";
     let packaging = "needs.packaging-changes.outputs.relevant == 'true'";
     assert_eq!(
@@ -883,8 +890,8 @@ fn no_release_or_ci_gate_is_switched_off() {
             ("cloud-api", "", full),
             ("lint-and-typecheck", "", full),
             ("test", "", full),
-            ("eval-grader", "", full),
-            ("build", "", full),
+            ("eval-grader", "", delayed),
+            ("build", "", delayed),
             ("cargo-check", "", full),
             ("cargo-test", "", full),
             (
@@ -903,11 +910,6 @@ fn no_release_or_ci_gate_is_switched_off() {
             ("e2e", "Upload Playwright artifacts", "always()"),
             ("e2e-required", "", aggregate),
             ("windows-web", "", full),
-            (
-                "windows-web",
-                "Run frontend tests on Windows",
-                "matrix.shard == 1"
-            ),
             (
                 "windows-web",
                 "Retain Windows Playwright attempt evidence",
@@ -937,8 +939,8 @@ fn no_release_or_ci_gate_is_switched_off() {
             ),
             ("rust-audit", "", full),
             ("rust-licenses", "", full),
-            ("third-party-licenses", "", full),
-            ("npm-licenses", "", full),
+            ("third-party-licenses", "", delayed),
+            ("npm-licenses", "", delayed),
         ]),
         "ci.yml: a job or step gained, lost or changed an `if:`"
     );
