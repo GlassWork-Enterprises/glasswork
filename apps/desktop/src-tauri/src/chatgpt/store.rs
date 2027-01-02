@@ -9,7 +9,13 @@ use std::path::PathBuf;
 
 /// The credential-store slot of the refresh token.
 pub(crate) const REFRESH_TOKEN_SLOT: &str = "chatgpt::refresh_token";
-const ACCOUNT_FILE: &str = "chatgpt.json";
+/// GlassWork Dev keeps its token in its own vault, so its account needs its
+/// own file: with one between them, each would show the other's sign-in.
+const ACCOUNT_FILE: &str = if crate::identity::DEVELOPMENT {
+    "chatgpt-dev.json"
+} else {
+    "chatgpt.json"
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

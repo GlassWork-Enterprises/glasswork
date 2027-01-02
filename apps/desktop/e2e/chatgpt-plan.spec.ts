@@ -167,8 +167,8 @@ test.describe('the ChatGPT plan row in Settings > Models', () => {
     const row = await openModels(page);
     await row.getByRole('button', { name: 'Continue with ChatGPT' }).click();
     await expect(row).toContainText('Waiting for sign-in');
-    await endSignIn(page, null, 'ChatGPT sign-in was declined, so nothing changed.');
-    await expect(row.getByRole('alert')).toHaveText('ChatGPT sign-in was declined, so nothing changed.');
+    await endSignIn(page, null, 'ChatGPT sign-in was declined.');
+    await expect(row.getByRole('alert')).toHaveText('ChatGPT sign-in was declined.');
     await expect(row.getByRole('button', { name: 'Continue with ChatGPT' })).toBeVisible();
   });
 
@@ -324,12 +324,13 @@ test('the last page of a sign-in takes the code out of the address bar', async (
   const address = 'http://127.0.0.1:61234/auth/callback';
   await page.route(`${address}*`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body }));
 
-  for (const [colorScheme, background] of [['light', 'rgb(255, 255, 255)'], ['dark', 'rgb(24, 24, 24)']] as const) {
+  // White whatever the computer's theme.
+  for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto(`${address}?code=secret&state=s`);
     await expect(page.getByRole('heading', { name: 'You’re signed in with ChatGPT' })).toBeVisible();
     await expect(page).toHaveURL(address);
-    await expect(page.locator('body')).toHaveCSS('background-color', background);
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     const logo = page.getByRole('img', { name: 'GlassWork' });
     expect(await logo.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(128);
     await page.screenshot({ path: testInfo.outputPath(`last-page-${colorScheme}.png`) });

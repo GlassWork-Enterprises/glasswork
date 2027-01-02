@@ -76,11 +76,11 @@ describe('the ChatGPT plan sign-in', () => {
   });
 
   it('shows why a sign-in failed over what the host still holds', async () => {
-    mocks.api.chatgptSignIn.mockRejectedValue('ChatGPT sign-in was declined, so nothing changed.');
+    mocks.api.chatgptSignIn.mockRejectedValue('ChatGPT sign-in was declined.');
     await store().signIn();
     expect(store()).toMatchObject({
       status: signedOut,
-      problem: 'ChatGPT sign-in was declined, so nothing changed.',
+      problem: 'ChatGPT sign-in was declined.',
     });
   });
 

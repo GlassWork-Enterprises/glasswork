@@ -54,7 +54,7 @@ pub(crate) enum SignInError {
     NoLoopback,
     #[error("GlassWork refused a sign-in answer it did not ask for, and signed in to nothing. Start again from Settings > Models.")]
     StateMismatch,
-    #[error("ChatGPT sign-in was declined, so nothing changed.")]
+    #[error("ChatGPT sign-in was declined.")]
     Declined,
     #[error("OpenAI refused the ChatGPT sign-in ({0}). Try again.")]
     Refused(&'static str),

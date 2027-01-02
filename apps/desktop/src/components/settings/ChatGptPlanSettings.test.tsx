@@ -55,7 +55,7 @@ describe('the ChatGPT plan row', () => {
   });
 
   it('announces a problem', () => {
-    expect(row(signedOut, 'ChatGPT sign-in was declined, so nothing changed.')).toMatch(
+    expect(row(signedOut, 'ChatGPT sign-in was declined.')).toMatch(
       /role="alert"[^>]*>ChatGPT sign-in was declined/
     );
   });

@@ -40,6 +40,7 @@ const CHECK: &str = "M2.5 8.5 6 12 13.5 4";
 const EXCLAMATION: &str = "M8 2.5v6.5M8 13.2v.1";
 
 impl ReturnPage {
+    /// White in every theme, so it reads on from OpenAI's pages before it.
     /// Self-contained: its policy lets it load nothing and run only the one
     /// line that takes the sign-in code out of the address bar.
     fn html(self) -> String {
@@ -50,8 +51,8 @@ impl ReturnPage {
                 CHECK,
             ),
             Self::PlanOff => (
-                "ChatGPT plan use is off",
-                "You’re signed in, but GlassWork can’t use your plan until you allow it. Turn it on in Settings &gt; Models.",
+                "ChatGPT connection succeeded",
+                "Please turn on access inside the GlassWork app by going to Settings &gt; Models &gt; Turn on plan use.",
                 EXCLAMATION,
             ),
             Self::Failed => (

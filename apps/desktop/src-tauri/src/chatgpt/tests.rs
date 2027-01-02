@@ -309,7 +309,7 @@ async fn the_browser_is_told_how_the_sign_in_really_ended() {
         .sign_in(fake.browser(Reply::default()))
         .await
         .unwrap();
-    told(&fake, "<h1>ChatGPT plan use is off</h1>");
+    told(&fake, "<h1>ChatGPT connection succeeded</h1>");
 }
 
 #[tokio::test]
