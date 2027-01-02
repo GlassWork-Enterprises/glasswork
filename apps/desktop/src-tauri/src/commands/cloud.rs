@@ -39,6 +39,13 @@ const KEYCHAIN_TOKEN_KEY: &str = "glasswork_cloud_token";
 /// together.
 pub(crate) const ACCOUNT_SERVICE_ENABLED: bool = false;
 
+pub(super) fn has_account_token() -> Result<bool, String> {
+    if !ACCOUNT_SERVICE_ENABLED {
+        return Ok(false);
+    }
+    keychain::has_api_key(KEYCHAIN_TOKEN_KEY).map_err(|e| e.to_string())
+}
+
 /// The saved account token, or `None` when there is none or this build ships
 /// without accounts. Every reader of the token goes through here.
 pub(crate) fn stored_account_token() -> Result<Option<String>, String> {

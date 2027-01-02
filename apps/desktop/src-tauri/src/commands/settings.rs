@@ -39,19 +39,29 @@ pub(crate) fn stored_provider_key(provider: &str) -> Result<Option<String>, Stri
     storage::keychain::get_api_key(provider).map_err(|e| e.to_string())
 }
 
-/// Whether a non-blank credential for `provider` is stored.
+/// Whether a credential entry exists. Only authentication can verify usability.
 #[tauri::command]
 pub async fn has_api_key(provider: String) -> Result<bool, String> {
     #[cfg(feature = "eval-runner")]
     if let Some(present) = crate::desktop_eval::ui_credential_presence(&provider) {
         return Ok(present);
     }
-    Ok(stored_provider_key(&provider)?.is_some_and(|key| !key.trim().is_empty()))
+    if provider == "ollama" {
+        return Ok(false);
+    }
+    if crate::llm::is_managed_provider(&provider) {
+        return super::cloud::has_account_token();
+    }
+    storage::keychain::has_api_key(&provider).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn set_api_key(provider: String, api_key: String) -> Result<(), String> {
+    let api_key = zeroize::Zeroizing::new(api_key);
     refuse_chatgpt_credential(&provider)?;
+    if api_key.trim().is_empty() {
+        return Err("Enter a non-empty API key.".into());
+    }
     storage::keychain::set_api_key(&provider, &api_key).map_err(|e| e.to_string())
 }
 

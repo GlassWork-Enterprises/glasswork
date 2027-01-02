@@ -2655,6 +2655,7 @@ dependencies = [
  "crossbeam-channel",
  "csv",
  "ctor 0.2.9",
+ "dbus",
  "dirs 5.0.1",
  "duckdb",
  "encoding_rs",
@@ -2717,6 +2718,7 @@ dependencies = [
  "uuid",
  "whisper-rs",
  "windows-sys 0.61.2",
+ "zeroize",
  "zip",
 ]
 

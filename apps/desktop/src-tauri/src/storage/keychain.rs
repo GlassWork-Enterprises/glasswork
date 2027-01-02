@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
 
 type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -52,6 +53,31 @@ fn macos_item_not_found(status: Option<i32>, stderr: &[u8]) -> bool {
             .contains("could not be found")
 }
 
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn macos_has_item(security: &Path, provider: &str) -> StoreResult<bool> {
+    // Omit both password output switches (-g and -w).
+    let output = std::process::Command::new(security)
+        .args([
+            "find-generic-password",
+            "-a",
+            &account_name(provider),
+            "-s",
+            SERVICE_NAME,
+        ])
+        .stdout(std::process::Stdio::null())
+        .output()?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(44) => Ok(false),
+        _ => Err(VAULT_ERROR.into()),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn has_os_keychain_item(provider: &str) -> StoreResult<bool> {
+    macos_has_item(Path::new("/usr/bin/security"), provider)
+}
+
 #[cfg(target_os = "macos")]
 fn get_os_keychain_secret(
     provider: &str,
@@ -71,7 +97,7 @@ fn get_os_keychain_secret(
         ])
         .stdout(std::process::Stdio::null())
         .output()?;
-    macos_read_outcome(output.status.code(), &output.stderr)
+    macos_read_outcome(output.status.code(), &Zeroizing::new(output.stderr))
 }
 
 /// Classifies a `find-generic-password -g` run. Only a successful run
@@ -214,7 +240,7 @@ fn add_generic_password_line(
         "add-generic-password -a {} -s {} -w {} -U\n",
         security_quote(account),
         security_quote(SERVICE_NAME),
-        security_quote(secret),
+        Zeroizing::new(security_quote(secret)).as_str(),
     );
     if line.len() > SECURITY_LINE_MAX {
         return Err(format!(
@@ -238,7 +264,7 @@ fn macos_add_generic_password(
     use std::io::Write;
     use std::process::Stdio;
 
-    let line = add_generic_password_line(account, secret)?;
+    let line = Zeroizing::new(add_generic_password_line(account, secret)?);
     let mut child = std::process::Command::new(security)
         .arg("-i")
         .stdin(Stdio::piped())
@@ -297,6 +323,35 @@ fn secret_tool_item_not_found(stderr: &[u8]) -> bool {
     stderr.trim().is_empty() || stderr.to_lowercase().contains("no such secret item")
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn search_result(unlocked: bool, locked: bool) -> StoreResult<bool> {
+    match (unlocked, locked) {
+        (true, _) => Ok(true),
+        (false, false) => Ok(false),
+        (false, true) => Err(VAULT_ERROR.into()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn has_os_keychain_item(provider: &str) -> StoreResult<bool> {
+    // SearchItems returns only object paths. Never unlock or call GetSecret here.
+    type Items = Vec<dbus::Path<'static>>;
+    let bus = dbus::blocking::Connection::new_session()?;
+    let proxy = bus.with_proxy(
+        "org.freedesktop.secrets",
+        "/org/freedesktop/secrets",
+        std::time::Duration::from_secs(5),
+    );
+    let account = account_name(provider);
+    let attributes = HashMap::from([("service", SERVICE_NAME), ("account", account.as_str())]);
+    let (unlocked, locked): (Items, Items) = proxy.method_call(
+        "org.freedesktop.Secret.Service",
+        "SearchItems",
+        (attributes,),
+    )?;
+    search_result(!unlocked.is_empty(), !locked.is_empty())
+}
+
 #[cfg(target_os = "linux")]
 fn get_os_keychain_secret(
     provider: &str,
@@ -307,7 +362,8 @@ fn get_os_keychain_secret(
         .output()?;
 
     if output.status.success() {
-        let secret = String::from_utf8(output.stdout)?
+        let bytes = Zeroizing::new(output.stdout);
+        let secret = std::str::from_utf8(&bytes)?
             .trim_end_matches(['\n', '\r'])
             .to_string();
         return Ok((!secret.is_empty()).then_some(secret));
@@ -399,9 +455,23 @@ fn credential_target(provider: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn get_os_keychain_secret(
-    provider: &str,
-) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+fn has_os_keychain_item(provider: &str) -> StoreResult<bool> {
+    Ok(with_credential(provider, |_| ())?.is_some())
+}
+
+#[cfg(target_os = "windows")]
+fn get_os_keychain_secret(provider: &str) -> StoreResult<Option<String>> {
+    with_credential(provider, |bytes| {
+        std::str::from_utf8(bytes).map(str::to_owned)
+    })?
+    .transpose()
+    .map_err(Into::into)
+}
+
+// CredReadW returns the blob even for a presence check. Borrow it only
+// inside the callback, then wipe and free the native allocation on drop.
+#[cfg(target_os = "windows")]
+fn with_credential<T>(provider: &str, read: impl FnOnce(&[u8]) -> T) -> StoreResult<Option<T>> {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_NOT_FOUND};
     use windows_sys::Win32::Security::Credentials::{
         CredFree, CredReadW, CREDENTIALW, CRED_TYPE_GENERIC,
@@ -423,24 +493,34 @@ fn get_os_keychain_secret(
         .into());
     }
 
-    let bytes = unsafe {
-        let credential_ref = &*credential;
-        if credential_ref.CredentialBlob.is_null() || credential_ref.CredentialBlobSize == 0 {
-            Vec::new()
-        } else {
-            std::slice::from_raw_parts(
-                credential_ref.CredentialBlob,
-                credential_ref.CredentialBlobSize as usize,
-            )
-            .to_vec()
+    struct Credential(*mut CREDENTIALW);
+    impl Drop for Credential {
+        fn drop(&mut self) {
+            use zeroize::Zeroize;
+            // SAFETY: the successful CredReadW allocation is exclusively ours.
+            unsafe {
+                let item = &*self.0;
+                if !item.CredentialBlob.is_null() {
+                    std::slice::from_raw_parts_mut(
+                        item.CredentialBlob,
+                        item.CredentialBlobSize as usize,
+                    )
+                    .zeroize();
+                }
+                CredFree(self.0.cast());
+            }
         }
-    };
-    unsafe { CredFree(credential.cast()) };
-
-    if bytes.is_empty() {
+    }
+    let owned = Credential(credential);
+    // SAFETY: the buffer remains live until the guard drops after read.
+    let item = unsafe { &*owned.0 };
+    if item.CredentialBlob.is_null() || item.CredentialBlobSize == 0 {
         return Ok(None);
     }
-    Ok(Some(String::from_utf8(bytes)?))
+    let bytes = unsafe {
+        std::slice::from_raw_parts(item.CredentialBlob, item.CredentialBlobSize as usize)
+    };
+    Ok(Some(read(bytes)))
 }
 
 #[cfg(target_os = "windows")]
@@ -455,7 +535,7 @@ fn set_os_keychain_secret(
 
     let mut target = wide_string(&credential_target(provider));
     let mut username = wide_string(&account_name(provider));
-    let mut blob = api_key.as_bytes().to_vec();
+    let mut blob = Zeroizing::new(api_key.as_bytes().to_vec());
     let credential = CREDENTIALW {
         Flags: 0,
         Type: CRED_TYPE_GENERIC,
@@ -551,14 +631,17 @@ fn migrate_legacy(
     if store.is_symlink() || key_path.is_symlink() {
         return Err("Refusing to import credentials through a symbolic link".into());
     }
-    let key: [u8; 32] = fs::read(&key_path)?
+    let key_bytes = Zeroizing::new(fs::read(&key_path)?);
+    let key: &[u8; 32] = key_bytes
+        .as_slice()
         .try_into()
         .map_err(|_| "Invalid legacy key")?;
-    let entries = decrypt_store(&key, &fs::read(&store)?)?;
+    let entries = decrypt_store(key, &fs::read(&store)?)?;
     for (slot, secret) in entries {
-        if vault(read(&slot))?.is_none() {
+        let secret = Zeroizing::new(secret);
+        if vault(read(&slot))?.map(Zeroizing::new).is_none() {
             vault(save(&slot, &secret))?;
-            if vault(read(&slot))?.as_ref() != Some(&secret) {
+            if vault(read(&slot))?.map(Zeroizing::new).as_deref() != Some(&*secret) {
                 return Err(VAULT_ERROR.into());
             }
         }
@@ -592,6 +675,18 @@ pub(crate) static TEST_SECRETS: std::sync::LazyLock<parking_lot::Mutex<Secrets>>
 
 fn isolated(provider: &str) -> StoreResult<bool> {
     Ok(smoke_storage_dir()?.is_some() || (cfg!(test) && provider.starts_with("connector::")))
+}
+
+/// Presence only. Legacy import can separately require a one-time verification read.
+pub fn has_api_key(provider: &str) -> StoreResult<bool> {
+    if isolated(provider)? {
+        #[cfg(test)]
+        return Ok(TEST_SECRETS.lock().contains_key(provider));
+        #[cfg(not(test))]
+        return Ok(false);
+    }
+    prepare_vault()?;
+    vault(has_os_keychain_item(provider))
 }
 
 pub fn get_api_key(provider: &str) -> StoreResult<Option<String>> {
@@ -653,7 +748,7 @@ fn decrypt_store(key: &[u8; 32], data: &[u8]) -> Result<Secrets, &'static str> {
     let plaintext = Aes256Gcm::new(key.into())
         .decrypt(Nonce::from_slice(nonce), ciphertext)
         .map_err(|_| "it does not decrypt with the current key")?;
-    serde_json::from_slice(&plaintext).map_err(|_| "its contents are not valid")
+    serde_json::from_slice(&Zeroizing::new(plaintext)).map_err(|_| "its contents are not valid")
 }
 
 // Connector credentials use the same vault in a separate namespace.
@@ -671,6 +766,10 @@ pub fn set_connector_secret(
     value: &str,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     set_api_key(&connector_slot(instance_id, field), value)
+}
+
+pub fn has_connector_secret(instance_id: &str, field: &str) -> StoreResult<bool> {
+    has_api_key(&connector_slot(instance_id, field))
 }
 
 pub fn get_connector_secret(
@@ -807,6 +906,14 @@ mod migration_tests {
 #[cfg(test)]
 mod deletion_tests {
     use super::*;
+
+    #[test]
+    fn secret_service_locked_only_is_unavailable() {
+        assert!(search_result(false, true).is_err());
+        assert!(!search_result(false, false).unwrap());
+        assert!(search_result(true, false).unwrap());
+        assert!(search_result(true, true).unwrap());
+    }
 
     /// A missing item is already deleted; every other failure is real.
     #[test]
@@ -1005,6 +1112,20 @@ mod macos_write_tests {
         .unwrap();
         fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
         fake
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn presence_never_requests_a_password_and_distinguishes_denial() {
+        let dir = tempfile::tempdir().unwrap();
+        for (status, expected) in [(0, Some(true)), (44, Some(false)), (1, None)] {
+            let fake = fake_security(dir.path(), status, "");
+            assert_eq!(macos_has_item(&fake, "sample").ok(), expected);
+            assert_eq!(
+                fs::read_to_string(dir.path().join("argv")).unwrap(),
+                format!("find-generic-password\n-a\nglasswork:sample\n-s\n{SERVICE_NAME}\n")
+            );
+        }
     }
 
     /// The key went to `security` as an argument, where `ps` and exec
