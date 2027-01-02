@@ -80,7 +80,7 @@ pub enum PermissionMode {
     /// every would-be approval into a DENIAL: see `tool_gate::decision`, where
     /// each juncture demotes `NeedsApproval` under this mode, and destructive
     /// tool calls are refused outright. It exists for surfaces with no
-    /// approval UI to show — `generalChatService` sets it for Chat, which is
+    /// approval UI to show — `commands/general_chat.rs` sets it for Chat, which is
     /// correct and is why Chat cannot be talked into a destructive call.
     ///
     /// The variant is not renamed because the string is persisted in saved run

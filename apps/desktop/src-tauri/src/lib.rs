@@ -157,7 +157,6 @@ pub(crate) fn invoke_handler(
         commands::sessions::list_sessions,
         commands::sessions::delete_session,
         commands::sessions::update_session,
-        commands::conversation::conversation_create_thread,
         commands::conversation::conversation_ensure_thread,
         commands::conversation::conversation_select_thread,
         commands::conversation::conversation_list_threads,
@@ -306,6 +305,7 @@ pub(crate) fn invoke_handler(
         commands::artifact_modes::spreadsheet_script_run,
         // Agent commands
         commands::agent::agent_start,
+        commands::general_chat::general_chat_start,
         commands::agent::agent_approve,
         commands::agent::agent_live_runs,
         commands::agent::agent_stop,

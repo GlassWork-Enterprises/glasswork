@@ -182,14 +182,31 @@ pub async fn agent_start(
     agent_state: tauri::State<'_, Arc<AgentState>>,
     trust_manager: tauri::State<'_, Arc<Mutex<TrustManager>>>,
 ) -> Result<(), String> {
+    start_agent_run(
+        session_id,
+        task,
+        config,
+        app,
+        agent_state.inner(),
+        trust_manager.inner(),
+    )
+}
+
+/// Every run starts here, prepared by the page or by the engine.
+pub(crate) fn start_agent_run(
+    session_id: String,
+    task: String,
+    config: AgentConfig,
+    app: tauri::AppHandle,
+    agent_state: &Arc<AgentState>,
+    trust_manager: &Arc<Mutex<TrustManager>>,
+) -> Result<(), String> {
     #[cfg(feature = "eval-runner")]
     let config = {
         let mut config = config;
         crate::desktop_eval::prepare_ui_config(&app, &mut config, &session_id)?;
         config
     };
-    let agent_state_arc = agent_state.inner().clone();
-    let trust_manager_arc = trust_manager.inner().clone();
     let profile = config.profile.unwrap_or_default();
     let pinned_constraints = config.pinned_constraints.clone();
     crate::commands::simple_loop::spawn_simple_loop_task(
@@ -198,8 +215,8 @@ pub async fn agent_start(
         config,
         pinned_constraints,
         app,
-        agent_state_arc,
-        trust_manager_arc,
+        agent_state.clone(),
+        trust_manager.clone(),
         profile,
     );
 

@@ -8,6 +8,7 @@ pub mod context_ledger;
 pub mod conversation;
 pub mod crash_reports;
 pub(crate) mod document_conversion;
+pub mod general_chat;
 pub mod git;
 pub mod glass_docx;
 pub(crate) mod glass_docx_history;
