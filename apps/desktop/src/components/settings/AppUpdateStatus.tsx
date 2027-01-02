@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { isDevelopmentBuild } from '@/lib/buildIdentity';
 import {
   cancelWaitingRelaunch,
   getAppUpdateState,
@@ -13,6 +14,7 @@ import {
 export function AppUpdateStatus() {
   const state = useSyncExternalStore(subscribeToAppUpdateState, getAppUpdateState);
   const waits = useSyncExternalStore(subscribeToAppUpdateState, isWaitingToRelaunch);
+  if (isDevelopmentBuild()) return <span>GlassWork Dev · Updates disabled</span>;
   const version = getAppUpdateVersion();
   const outcome = {
     idle: null,

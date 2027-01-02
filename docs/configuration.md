@@ -4,7 +4,7 @@ Open Settings with the Settings button in the title bar.
 
 ## Models and provider keys
 
-In Settings > Models, enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork saves keys only in the operating system credential vault. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
+In Settings > Models, sign in with your [ChatGPT plan](providers.md#chatgpt-plan) or enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork then sends that provider one short test message with the key and says so if the provider refuses it; the key stays saved. GlassWork saves keys only in the operating system credential vault. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
 
 Choose the active model in the Workroom or Workbench composer. When the default model cannot run, saving a key switches the default to that provider’s default model and tells you what changed. Removing a key leaves your model choice in place.
 
@@ -32,7 +32,7 @@ Some files outside stay readable without asking, because you gave them to the ru
 
 The file sandbox blocks protected locations in every permission mode:
 
-- Credential folders in your home directory: `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/gcloud`, `Library/Keychains`, `.local/share/keyrings`, `.password-store`, and GlassWork's own `.glasswork`.
+- Credential folders in your home directory: `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/gcloud`, `Library/Keychains`, `.local/share/keyrings`, `.password-store`, and GlassWork's own `.glasswork` and `.glasswork-dev`.
 - Key and secret files anywhere, by exact name or extension: `id_rsa`, `id_ed25519`, `id_ecdsa`, `id_dsa`, `.env`, `.env.local`, `.env.production`, `.netrc`, `.npmrc`, `.pypirc`, `.htpasswd`, `credentials`, `authorized_keys`, and `.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore` files. The sandbox does not guess from other filenames.
 - Changes inside a repository's `.git` folder. File tools can read it; use git commands to change it.
 
@@ -59,6 +59,8 @@ Default data locations:
 - macOS: `~/Library/Application Support/com.glasswork.app/`
 - Windows: `%APPDATA%\com.glasswork.app\`
 - Linux: `~/.local/share/com.glasswork.app/`
+
+Development builds use [separate data and credentials](../CONTRIBUTING.md#development-identity).
 
 Before database migrations run, GlassWork creates a pre-migration SQLite backup in the app data `backups` folder.
 

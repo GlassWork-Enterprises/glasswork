@@ -9,7 +9,7 @@ use crate::document_extract::url_fetch_text;
 use crate::gr::answer::{
     build_grounded_answer_messages_for_provider, claims_for_citations,
     deterministic_grounded_answer, local_evidence_rerank, rerank_evidence, resolve_gr_provider,
-    verified_candidate,
+    verified_candidate, CandidateCheck,
 };
 use crate::gr::embed::{query_embedding_if_indexed_with_policy, EmbeddingPolicy};
 use crate::gr::source_policy::validate_source_policy;
@@ -502,7 +502,7 @@ async fn run_gr_analysis(
         }
     };
 
-    if let Some(answer) = verified_candidate(
+    match verified_candidate(
         manager.as_ref(),
         &provider,
         trimmed_query,
@@ -512,8 +512,12 @@ async fn run_gr_analysis(
     .await
     .map_err(|error| error.to_string())?
     {
-        analysis.answer = answer.to_owned();
-        analysis.answered_by = Some(format!("{}/{}", provider.provider_type, response.model));
+        CandidateCheck::Supported(answer) => {
+            analysis.answer = answer.to_owned();
+            analysis.answered_by = Some(format!("{}/{}", provider.provider_type, response.model));
+        }
+        CandidateCheck::Rejected => {}
+        CandidateCheck::NotChecked => analysis.answer_check_failed = true,
     }
 
     record_gr_work_tree(&request, &analysis);

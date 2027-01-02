@@ -107,8 +107,8 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   has_api_key: ({ provider }) => provider !== 'glasswork_pro' && provider !== 'glasswork_cloud',
   set_api_key: () => null,
   delete_api_key: () => null,
-  // Defaults are the bundled catalog's default_model_id: the first-run
-  // screen tests and saves exactly this model.
+  // Defaults are the bundled catalog's default_model_id: a key saved in
+  // Settings > Models is tested with exactly this model.
   llm_provider_catalog: () =>
     Object.entries({
       openai: 'gpt-5.5',
@@ -123,7 +123,13 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
       defaultModel,
       source: 'tauri_mock',
     })),
-  // The first-run key check (llm/key_check.rs): every key works unless a
+  // ChatGPT plan (commands/chatgpt.rs): signed out unless a spec says so.
+  chatgpt_status: () => ({ state: 'signed_out', email: null, planEnabled: false, ended: false, planStopped: false, models: [] }),
+  chatgpt_sign_in: () => ({ state: 'signed_out', email: null, planEnabled: false, ended: false, planStopped: false, models: [] }),
+  chatgpt_cancel_sign_in: () => null,
+  chatgpt_sign_out: () => ({ confirmed: true }),
+  chatgpt_models: () => ({ models: [], error: null }),
+  // The test of a key just saved (llm/key_check.rs): every key works unless a
   // spec overrides this.
   llm_check_api_key: () => ({ outcome: 'ok', detail: null }),
   // Slice of the Rust catalog lookup (commands/llm.rs
@@ -2589,6 +2595,7 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
           modelId: request.modelId,
           actor: 'user',
           operations: [{ type: 'add_sheet', name: sheetName, index: request.index }],
+          expectedLedgerSeq: request.expectedLedgerSeq,
         },
       }
     );
@@ -2651,24 +2658,23 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   // apply/undo/redo — matching the backend contract in
   // src-tauri/src/spreadsheet/ (one event per batch; refetch:true with
   // empty sheets when a batch changes more than 2000 cells).
-  // A spec that sets __TAURI_MOCK_SLOW_APPLY_MS__ gets the host's timing and
-  // its revision check: an edit drafted before another one landed is refused.
+  // Like the host, an edit that names any ledger sequence but the current one
+  // is refused. A spec that applies edits itself may leave the sequence out.
+  // Setting __TAURI_MOCK_SLOW_APPLY_MS__ makes each edit take that long.
   spreadsheet_apply_operations: async (args) => {
     const request = (args as { request: Record<string, unknown> }).request as {
       modelId: string;
       actor: string;
       operations: any[];
-      expectedLedgerSeq: number;
+      expectedLedgerSeq?: number;
     };
     const state = (window as any).__TAURI_MOCK_SPREADSHEET_STATE__();
     const slow = (window as any).__TAURI_MOCK_SLOW_APPLY_MS__ as number | undefined;
-    if (slow !== undefined) {
-      await new Promise((resolve) => setTimeout(resolve, slow));
-      if (request.expectedLedgerSeq !== state.sequence) {
-        throw new Error(
-          `SPREADSHEET_REVISION_CONFLICT: expected ${request.expectedLedgerSeq}, current ${state.sequence}`
-        );
-      }
+    if (slow !== undefined) await new Promise((resolve) => setTimeout(resolve, slow));
+    if (request.expectedLedgerSeq !== undefined && request.expectedLedgerSeq !== state.sequence) {
+      throw new Error(
+        `SPREADSHEET_REVISION_CONFLICT: expected ${request.expectedLedgerSeq}, current ${state.sequence}`
+      );
     }
     state.changeBatches = state.changeBatches ?? [];
     const parseRef = (window as any).__TAURI_MOCK_SPREADSHEET_PARSE_REF__;
@@ -3705,8 +3711,10 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
       for (const letter of match[1].toUpperCase()) c = c * 26 + (letter.charCodeAt(0) - 64);
       return { r: Number(match[2]), c };
     };
-    // Fires spreadsheet_model:cells_updated one tick after the invoke
-    // resolves, grouped by sheet — the same shape and refetch bound
+    // Fires spreadsheet_model:cells_updated just before the invoke
+    // resolves, naming the new snapshot, as the host does: the grid moves on
+    // to it, so an edit after an undo or an inserted row is not refused.
+    // Grouped by sheet — the same shape and refetch bound
     // (> 2000 cells => refetch:true, sheets empty) as the backend event.
     // `charts` is the full post-batch chart list, riding along ONLY when a
     // batch touched charts (the backend contract: absent = unchanged).
@@ -3769,11 +3777,12 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
         columns: 0,
         ...sheet.freezePanes,
       }));
-      setTimeout(() => {
+      queueMicrotask(() => {
         (window as any).__TAURI_MOCK_EMIT__?.('spreadsheet_model:cells_updated', {
           modelId,
           actor,
           sequence,
+          snapshotId: `mock-snapshot-${sequence}`,
           refetch,
           sheets,
           sheetNames,
@@ -3783,7 +3792,7 @@ export async function installTauriMock(page: Page, opts: TauriMockOptions = {}):
           rowHeights: changedHeights,
           ...(charts ? { charts } : {}),
         });
-      }, 0);
+      });
     };
 
     // Restore handlers from JSON-safe form. Tests can replace any

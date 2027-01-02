@@ -5,7 +5,23 @@ are cut by `.github/workflows/release.yml`, which ships a fixed `releaseBody`,
 so the entry for the version being cut is the text to paste into the GitHub
 release.
 
-## v0.0.2-beta.3 — unreleased
+## Next version — unreleased
+
+- **Use your ChatGPT plan.** Settings > Models > Continue with ChatGPT signs
+  in with your own Plus or Pro plan, with no API key. Its models appear in the
+  model picker, and requests go to OpenAI and count against your plan's
+  limits. At the limit the run stops and says so; GlassWork never switches to
+  an API key.
+- **Sign in with ChatGPT on first launch.** A new install offers it first,
+  with your own API keys (Settings > Models) and a local model as the other
+  choices. A new install that finds Ollama models now asks instead of picking
+  one. Settings > Models and the model picker have the same sign-in. Settings >
+  Models also lists your local models, and tests each key you save and says if
+  the provider refuses it. A message sent with no model connected offers the
+  same three choices and keeps your draft.
+- **Settings has a Privacy tab.** It is a short version of the privacy policy:
+  what stays on your computer, and what goes to whom. Every ChatGPT sign-in
+  links to it.
 
 - **Updating no longer cuts off running work without asking.** If an agent or
   a program is still running, **Update** asks whether to update when it has
@@ -14,7 +30,29 @@ release.
   after the restart. Messages queued for a run come back above the message box
   for you to send or remove; none is sent on its own. Attachments are not kept.
 
-## v0.0.2-beta.2 — unreleased
+## v0.0.2-beta.3 — unreleased
+
+- **CSV exports keep every row.** Exporting a sheet to CSV, or saving a CSV
+  over its original, stopped after 2,000 rows without saying so. Every row is
+  now written, and an export that comes up short fails and leaves the existing
+  file as it was. If you saved a CSV of more than 2,000 rows over its original
+  in an earlier version, check that file and restore it from a backup.
+- **The agent cannot change a project's `.git` folder with its file tools.**
+  They can still read it, and git commands still change it. GlassWork's own
+  Git calls no longer run programs that a project's Git settings name.
+- **A refused spreadsheet entry stays out of other sheets.** If you switched
+  sheets or workbooks before an edit was refused, its text could land in the
+  sheet then showing. GlassWork now names the text, the cell and the sheet
+  instead.
+- Typing right after Enter, Backspace or a multi-line paste in a Word document
+  no longer lands in the wrong paragraph on a Mac.
+- GlassWork no longer refuses to open after a restart because another program
+  has the process number it used before. A real second copy is still refused.
+- **Mac beta.** To install it by hand, download the signed DMG and replace the
+  app in Applications. Intel and Ventura runtime acceptance remains
+  outstanding, and Windows and Linux will follow later.
+
+## v0.0.2-beta.2 — January 1, 2027
 
 - **File search reads documents.** It searches the text of Word, Excel,
   PowerPoint and PDF files, says which page, slide, row or paragraph matched,

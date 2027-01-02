@@ -340,3 +340,22 @@ describe('whatUpdatingStops', () => {
     expect(whatUpdatingStops({ runs, programs })).toBe(text);
   });
 });
+
+it('never schedules, downloads or installs public updates in GlassWork Dev', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', { __TAURI_INTERNALS__: {}, __GLASSWORK_DEV__: true });
+  const updates = await freshModule();
+  const stop = updates.startAppUpdateChecks();
+  await updates.runAppUpdateCheck();
+  expect(mocks.check).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+  stop();
+});
+
+it('keeps release updates enabled when the development marker is explicitly false', async () => {
+  vi.stubGlobal('window', { __TAURI_INTERNALS__: {}, __GLASSWORK_DEV__: false });
+  const { runAppUpdateCheck } = await freshModule();
+  mocks.check.mockResolvedValue(null);
+  await expect(runAppUpdateCheck()).resolves.toBe('current');
+  expect(mocks.check).toHaveBeenCalledTimes(1);
+});

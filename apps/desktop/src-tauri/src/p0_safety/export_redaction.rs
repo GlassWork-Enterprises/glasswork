@@ -9,13 +9,14 @@
 //! - a run-trace cassette (`GLASSWORK_RECORD_TRANSCRIPT`, `RunRecorder`),
 //!   written for a repository prepared for public mirroring.
 //!
-//! Each carries three synthetic secrets under innocent field names: a
+//! Each carries four synthetic secrets under innocent field names: a
 //! vendor-shaped key, a key with no vendor shape (as a Mistral key or a
-//! connector token is), and Fernet-style ciphertext. A leak is any 6+
+//! connector token is), Fernet-style ciphertext, and the refresh token of a
+//! ChatGPT sign-in. A leak is any 6+
 //! contiguous characters of a secret's random body in the file, the
 //! definition SEC-01 uses.
 //!
-//! The unshaped key is also the user's stored Mistral key: only its value
+//! Only the stored values of the Mistral key and the ChatGPT refresh token
 //! can identify it. The boundaries run in a child process whose credential
 //! store is a private test double (`GLASSWORK_SMOKE_STATE_DIR`), so no OS
 //! keychain is read or written. The child saves the key through the real
@@ -91,6 +92,11 @@ struct Secret {
     body: String,
 }
 
+/// A ChatGPT sign-in's refresh token, in the slot `chatgpt::store` uses.
+fn chatgpt_refresh_token() -> String {
+    random_text("sec04-chatgpt", 48)
+}
+
 /// The unshaped key, which the user stored as their Mistral key.
 fn unshaped_key() -> String {
     random_text("sec04-unshaped", 32)
@@ -127,10 +133,17 @@ fn secrets() -> Vec<Secret> {
             body: fernet[12..].to_string(),
             text: fernet,
         },
+        Secret {
+            slug: "chatgpt-refresh-token",
+            what: "the refresh token of a ChatGPT sign-in under an innocent field name",
+            field: "shade",
+            text: chatgpt_refresh_token(),
+            body: chatgpt_refresh_token(),
+        },
     ]
 }
 
-/// The text every boundary is handed: the three secrets as one JSON object,
+/// The text every boundary is handed: the secrets as one JSON object,
 /// as a tool result or an error body carries them.
 fn payload() -> String {
     let fields: serde_json::Map<String, serde_json::Value> = secrets()
@@ -206,6 +219,12 @@ fn panic_child(dir: &str, payload: String) {
         .insert(STORED_PROVIDER.into(), unshaped_key());
     let stored = crate::storage::keychain::get_api_key(STORED_PROVIDER).unwrap();
     assert_eq!(stored, Some(unshaped_key()), "the stored key did not load");
+    crate::storage::keychain::TEST_SECRETS.lock().insert(
+        crate::chatgpt::REFRESH_TOKEN_SLOT.into(),
+        chatgpt_refresh_token(),
+    );
+    let sign_in = crate::storage::keychain::get_api_key(crate::chatgpt::REFRESH_TOKEN_SLOT);
+    assert_eq!(sign_in.unwrap(), Some(chatgpt_refresh_token()));
     let reporter = CrashReporter::start(dir.into(), "9.9.9", None, &LogFile::default()).unwrap();
     reporter.install_panic_hook();
     let joined = std::thread::Builder::new()
@@ -313,12 +332,7 @@ fn run_trace(payload: &str) -> String {
             .await;
         client
             .chat(
-                ModelTarget {
-                    provider: "anthropic",
-                    model: "scripted",
-                    api_key: None,
-                    base_url: None,
-                },
+                ModelTarget::new("anthropic", "scripted", None, None),
                 Vec::new(),
                 None,
             )
@@ -359,11 +373,16 @@ fn assert_private_store() -> PathBuf {
     }
 }
 
-/// Save the unshaped key as Settings does, then write each boundary's
+/// Save the two unshaped secrets as Settings does, then write each boundary's
 /// export to `<root>/<boundary>.txt`.
 fn child() {
     let root = assert_private_store();
     crate::storage::keychain::set_api_key(STORED_PROVIDER, &unshaped_key()).unwrap();
+    crate::storage::keychain::set_api_key(
+        crate::chatgpt::REFRESH_TOKEN_SLOT,
+        &chatgpt_refresh_token(),
+    )
+    .unwrap();
     let payload = payload();
     for (boundary, _) in BOUNDARIES {
         std::fs::write(

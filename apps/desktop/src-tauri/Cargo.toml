@@ -1,6 +1,6 @@
 [package]
 name = "glasswork"
-version = "0.0.2-beta.2"
+version = "0.0.2-beta.3"
 description = "GlassWork - Unified AI Command Center"
 authors = ["GlassWork Enterprises Inc."]
 license = "Apache-2.0"
@@ -13,6 +13,7 @@ name = "glasswork_lib"
 crate-type = ["lib", "cdylib"]
 
 [build-dependencies]
+serde_json = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
@@ -96,8 +97,9 @@ sha2 = "0.10"
 # SHA-256 of a file on the ARMv8 SHA-256 instructions, for the host's
 # streamed file revisions (glass_pdf::file_revision): 4.7x faster than the
 # portable `sha2` in a release build. Already locked through rustls,
-# so no new crate enters the graph; digest needs none of its features.
-ring = { version = "0.17.14", default-features = false }
+# so no new crate enters the graph. `alloc` is what its RSA verification
+# needs, for the ChatGPT sign-in's ID token (chatgpt::id_token).
+ring = { version = "0.17.14", default-features = false, features = ["alloc"] }
 html-escape = "0.2"
 # HTML5 table structure; already locked through Tauri, no additional parser graph.
 kuchikiki = "=0.8.8-speedreader"

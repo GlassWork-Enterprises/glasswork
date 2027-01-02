@@ -17,6 +17,17 @@ test.describe('App updates', () => {
     await bypassOnboarding(page);
   });
 
+  test('GlassWork Dev identifies itself and never offers production updates', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, '__GLASSWORK_DEV__', { value: true }));
+    await installTauriMock(page, { defaults: { ...UPDATER, 'plugin:updater|check': newerVersion } });
+    await page.goto('/');
+    await page.locator('header').getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(page.getByText('GlassWork Dev · Updates disabled')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Check for updates' })).toHaveCount(0);
+    await expect(updateButton(page)).toHaveCount(0);
+    expect(await calls(page, 'plugin:updater|check')).toBe(0);
+  });
+
   test('an update found at launch lights up the title bar button, which relaunches', async ({ page }) => {
     await installTauriMock(page, { defaults: { ...UPDATER, 'plugin:updater|check': newerVersion } });
     await page.goto('/');

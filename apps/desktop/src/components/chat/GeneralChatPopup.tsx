@@ -8,6 +8,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
+import { EffortPicker } from '@/components/agent/EffortPicker';
 import { ModelPicker } from '@/components/agent/ModelPicker';
 import {
   CitationInspector,
@@ -762,19 +763,26 @@ export function GeneralChatPopup() {
                 className="mx-auto w-full max-w-4xl"
                 testId="general-chat-composer"
                 error={error ? <ConversationError message={error} className="mb-2 px-2 text-xs" /> : null}
-                toolbar={<ModelPicker
-                  providerType={provider.providerType}
-                  model={provider.model}
-                  baseUrl={provider.baseUrl}
-                  onChange={(providerType, model) => {
-                    const baseUrl = providerType === provider.providerType ? provider.baseUrl : undefined;
-                    void setChatDefaultProvider(providerType, model, baseUrl).catch((cause) => {
-                      showError(cause, 'Could not save Chat model');
-                    });
-                  }}
-                  triggerVariant="compact"
-                  className="max-w-[14rem]"
-                />}
+                toolbar={<>
+                  <ModelPicker
+                    providerType={provider.providerType}
+                    model={provider.model}
+                    baseUrl={provider.baseUrl}
+                    onChange={(providerType, model) => {
+                      const baseUrl = providerType === provider.providerType ? provider.baseUrl : undefined;
+                      void setChatDefaultProvider(providerType, model, baseUrl).catch((cause) => {
+                        showError(cause, 'Could not save Chat model');
+                      });
+                    }}
+                    triggerVariant="compact"
+                    className="max-w-[14rem]"
+                  />
+                  <EffortPicker
+                    providerType={provider.providerType}
+                    model={provider.model}
+                    className="h-8 rounded-full bg-background-tertiary px-2.5 hover:bg-background-hover"
+                  />
+                </>}
                 actions={<VoiceInputButton
                     controller={voiceComposer}
                     disabled={submitting || (Boolean(activeRun) && !running)}

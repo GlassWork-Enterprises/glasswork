@@ -149,6 +149,11 @@ impl Shown {
                 "✓".to_string()
             }
         });
+        let badge = match (crate::identity::DEVELOPMENT, badge) {
+            (true, Some(status)) => Some(format!("DEV {status}")),
+            (true, None) => Some("DEV".into()),
+            (false, status) => status,
+        };
         let activity = if work.runs > work.waiting {
             Activity::KeepingAwake
         } else if work.any() {
@@ -242,6 +247,12 @@ pub fn install(app: &tauri::App, agent: Arc<AgentState>, enabled: bool) {
         changed: tokio::sync::Notify::new(),
     });
     app.manage(keep.clone());
+    // Show the identity even on older Macs without background activity support.
+    if crate::identity::DEVELOPMENT {
+        if let Some(window) = main_window(app.handle()) {
+            platform::set_dock_badge(&window, Shown::of(false, Work::default(), 0).badge);
+        }
+    }
     if !keep.supported {
         return;
     }

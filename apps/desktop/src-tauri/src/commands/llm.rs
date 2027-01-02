@@ -53,6 +53,15 @@ fn provider_catalog() -> Vec<ProviderCatalogEntry> {
         source: "custom_adapter".to_string(),
     });
 
+    // Its models come from the person's plan, so it has no default here.
+    entries.push(ProviderCatalogEntry {
+        id: crate::chatgpt::PROVIDER_ID.to_string(),
+        name: crate::chatgpt::PROVIDER_NAME.to_string(),
+        requires_api_key: false,
+        default_model: String::new(),
+        source: "chatgpt_sign_in".to_string(),
+    });
+
     entries.sort_by(|left, right| left.id.cmp(&right.id));
     entries.dedup_by(|left, right| left.id == right.id);
     entries
@@ -78,8 +87,8 @@ pub struct LlmCheckApiKeyRequest {
     pub api_key: String,
 }
 
-/// The first-run screen's "Test and save": one short request with a pasted
-/// key, before the frontend stores it with `set_api_key`. Only providers
+/// Settings > Models' test of a key just saved: one short request with it, so
+/// a key the provider refuses is named before the first run. Only providers
 /// that take a user key qualify; GlassWork's managed routing and Ollama
 /// have no key to check.
 #[tauri::command]

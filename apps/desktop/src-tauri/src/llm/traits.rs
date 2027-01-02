@@ -1,3 +1,4 @@
+use crate::model_catalog::ReasoningEffort;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -262,7 +263,9 @@ pub enum StreamDelta<'a> {
     /// Assistant answer text.
     Answer(&'a str),
     /// Model reasoning/thinking text. Preview-only: never part of the
-    /// returned [`ChatResponse::content`].
+    /// returned [`ChatResponse::content`]. Empty when the provider reports
+    /// thinking without its text: nothing to show, but the model is working,
+    /// so it refreshes the stall clock.
     Reasoning(&'a str),
     /// The model started writing a tool call with this function name.
     /// Emitted once per tool call, when the name first arrives.
@@ -296,6 +299,9 @@ pub struct ModelTarget<'a> {
     pub model: &'a str,
     pub api_key: Option<&'a str>,
     pub base_url: Option<&'a str>,
+    /// The level the user chose. Sent only where the catalog says this
+    /// provider/model pair takes it.
+    pub effort: Option<ReasoningEffort>,
 }
 
 /// True when `provider` routes through the hosted GlassWork account
@@ -318,7 +324,18 @@ impl<'a> ModelTarget<'a> {
             model,
             api_key,
             base_url,
+            effort: None,
         }
+    }
+
+    pub fn with_effort(mut self, effort: Option<ReasoningEffort>) -> Self {
+        self.effort = effort;
+        self
+    }
+
+    /// The chosen level if this provider/model pair takes it.
+    pub fn accepted_effort(&self) -> Option<ReasoningEffort> {
+        crate::model_catalog::accepted_effort(self.provider, self.model, self.effort)
     }
 
     /// True when this target routes through the hosted GlassWork account

@@ -421,6 +421,64 @@ mod tests {
         assert_eq!(history.len(), 40);
     }
 
+    /// One real, billed request. Compaction tries the provider's cheaper
+    /// model first; the wrapper refuses it unsent, so the run model writes
+    /// the summary.
+    #[tokio::test]
+    #[ignore = "paid: sends one real Anthropic request; needs ANTHROPIC_API_KEY"]
+    async fn live_anthropic_run_model_writes_a_compaction_summary() {
+        use crate::llm::{ChatResponse, LlmManager, ToolDefinition};
+        const RUN_MODEL: &str = "claude-opus-5";
+        struct RunModelOnly(LlmManager);
+        #[async_trait::async_trait]
+        impl ChatClient for RunModelOnly {
+            async fn chat(
+                &self,
+                target: ModelTarget<'_>,
+                messages: Vec<Message>,
+                tools: Option<&[ToolDefinition]>,
+            ) -> Result<ChatResponse, Box<dyn std::error::Error + Send + Sync>> {
+                if target.model != RUN_MODEL {
+                    return Err("this test bills only the run model".into());
+                }
+                self.0
+                    .chat_one_shot(
+                        target.provider,
+                        target.model,
+                        target.api_key,
+                        target.base_url,
+                        messages,
+                        tools,
+                    )
+                    .await
+            }
+        }
+        let key = std::env::var("ANTHROPIC_API_KEY").expect("set ANTHROPIC_API_KEY");
+        let compactor = Compactor::new(
+            Arc::new(RunModelOnly(LlmManager::new())),
+            "anthropic",
+            RUN_MODEL,
+            Some(&key),
+            None,
+            Some(4_000),
+        );
+        let mut history: Vec<_> = (0..40)
+            .map(|month| {
+                Message::user(format!(
+                    "Month {month}: revenue was {} dollars. {}",
+                    1_000 + month * 37,
+                    "No other change. ".repeat(40)
+                ))
+            })
+            .collect();
+        let mut calls = Vec::new();
+        let result = compactor.compact(&mut history, &mut calls).await;
+        assert!(result.compacted, "{:?}", calls.last().map(|c| &c.error));
+        let summary = result.summary.expect("a summary");
+        assert!(!summary.trim().is_empty());
+        println!("{}: {summary}", calls[0].model);
+    }
+
     #[tokio::test]
     async fn incomplete_summaries_preserve_every_original_message() {
         use crate::agent::transcript::ReplayChatClient;

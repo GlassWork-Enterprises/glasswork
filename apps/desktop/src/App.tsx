@@ -3,8 +3,10 @@ import { MainLayout } from './components/layout/MainLayout';
 import { Toaster } from './components/ui/sonner-toaster';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingScreen } from './components/LoadingScreen';
+import { ChatGptWelcomeDialog } from './components/chatgpt/ChatGptWelcomeDialog';
 import { FirstRunScreen } from './components/onboarding/FirstRunScreen';
 import { ModelSetupDialog } from './components/onboarding/ModelSetupDialog';
+import { SettingsOverlay } from './components/settings/SettingsOverlay';
 import { InstantTitleTooltip } from './components/layout/InstantTitleTooltip';
 import { useNavigationStore } from './stores/navigationStore';
 import { usePtyStatusMonitor } from './hooks/usePtyStatusMonitor';
@@ -41,6 +43,8 @@ function AppContent() {
   const fetchSettings = useSettingsStore((s) => s.fetchSettings);
   const setActiveProject = useNavigationStore((s) => s.setActiveProject);
   const setActiveTab = useNavigationStore((s) => s.setActiveTab);
+  const setShowSettings = useNavigationStore((s) => s.setShowSettings);
+  const showSettings = useNavigationStore((s) => s.showSettings);
   const setRunMode = useSurfaceSessionStore((s) => s.setRunMode);
   const engageGroundedResearch = useCallback((projectId: string) => {
     setRunMode(workroomComposerKey(projectId), 'grounded_research');
@@ -71,6 +75,20 @@ function AppContent() {
     const cleanup = initAgentListeners();
     return cleanup;
   }, [initAgentListeners]);
+
+  // The first-run screen's privacy link opens all of Settings. Back from it,
+  // a model set up there answers the screen.
+  const settingsOverFirstRun = firstRun === 'show' && showSettings;
+  useEffect(() => {
+    if (!settingsOverFirstRun) return;
+    return () => {
+      void needsFirstRun(Promise.resolve())
+        .catch(() => true)
+        .then((show) => {
+          if (!show) setFirstRun('done');
+        });
+    };
+  }, [settingsOverFirstRun]);
 
   useEffect(() => initGeneralChatRunListeners(), []);
   useEffect(() => initWorkbenchRunListeners(), []);
@@ -137,12 +155,17 @@ function AppContent() {
 
   if (firstRun === 'show') {
     return (
-      <FirstRunScreen
-        onDone={() => {
-          setActiveTab('workroom');
-          setFirstRun('done');
-        }}
-      />
+      <>
+        <FirstRunScreen
+          onDone={(next) => {
+            setActiveTab('workroom');
+            if (next !== 'workroom') setShowSettings(true, next);
+            setFirstRun('done');
+          }}
+        />
+        <SettingsOverlay />
+        <Toaster />
+      </>
     );
   }
 
@@ -150,6 +173,7 @@ function AppContent() {
     <div className="h-screen w-screen overflow-hidden bg-background text-foreground">
       <MainLayout />
       <ModelSetupDialog />
+      <ChatGptWelcomeDialog />
       <InstantTitleTooltip />
       <Toaster />
     </div>
