@@ -9,7 +9,7 @@ import { useChatGptStore } from '@/stores/chatgptStore';
 /** Settings > Models, above the API keys: the person's own ChatGPT plan. The
  *  sign-in is the first-run screen's; an account row joins it once signed in. */
 export function ChatGptPlanSettings() {
-  const { status, problem, signOut } = useChatGptStore();
+  const { status, models, problem, signOut } = useChatGptStore();
   const [signingOut, setSigningOut] = useState(false);
   const signedIn = status?.state === 'signed_in';
 
@@ -27,8 +27,8 @@ export function ChatGptPlanSettings() {
         <div className="flex min-h-[3.25rem] flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
           <span className="min-w-0 flex-1 break-words text-muted-foreground">{status.email ?? 'Signed in'}</span>
           <div className="flex shrink-0 gap-2">
-            {/* ChatGPT's usage page for the plan: nothing to manage while it is off. */}
-            {status.planEnabled && (
+            {/* ChatGPT's usage page for the plan: nothing to manage until it can be used. */}
+            {status.planEnabled && models.length > 0 && (
               <Button size="sm" variant="outline" onClick={openChatGptUsage}>
                 Manage usage
               </Button>

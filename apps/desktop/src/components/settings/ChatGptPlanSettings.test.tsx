@@ -103,6 +103,7 @@ describe('the ChatGPT plan in Settings', () => {
     const markup = row(signedIn, { modelsError: 'OpenAI said no.' });
     expect(markup).toContain('ChatGPT only accepts Plus and Pro subscriptions');
     expect(markup).toContain('OpenAI said no.');
+    expect(markup).not.toContain('Manage usage');
   });
 
   it('announces a problem', () => {
