@@ -85,7 +85,7 @@ import { WorkbenchHome } from './WorkbenchHome';
 import { SlidesWorkspace } from './SlidesWorkspace';
 import { GlassSlidesWorkspace, type SlidesAppliedDocument, type SlidesHistoryStep } from './GlassSlidesWorkspace';
 import type { DocxAppliedDocument, DocxRestoredDocument } from './DocxReaderWorkspace';
-import { detachedSessionId } from '@/lib/platform';
+import { detachedWindowId } from '@/lib/platform';
 import { useWorkbenchTabsStore } from '@/stores/workbenchTabsStore';
 import { documentViews, EditorSession, useBeforeWindowMove } from './windowMove';
 import type { EarlierVersion } from '@/hooks/useEarlierVersionRecovery';
@@ -369,9 +369,9 @@ function ArtifactModeWorkspace({
   const wordDocumentRef = useRef<HTMLDivElement>(null);
   const [allSlidesSelected, setAllSlidesSelected] = useState(false);
 
-  const activeSessionId = detachedSessionId ?? activeSessionIds[workbenchProjectKey(activeProjectId, mode)];
+  const activeSessionId = activeSessionIds[workbenchProjectKey(activeProjectId, mode)];
   const session = activeSessionId ? sessions[activeSessionId] : undefined;
-  const [side, setSide] = useState(Boolean(detachedSessionId) && window.innerWidth >= 1080);
+  const [side, setSide] = useState(Boolean(detachedWindowId) && window.innerWidth >= 1080);
   const [dockWidth, setDockWidth] = useState(420);
   const [dockHeight, setDockHeight] = useState<number>();
 
@@ -471,7 +471,7 @@ function ArtifactModeWorkspace({
     if (target) setArtifactCitationTarget(target);
   }, [pendingArtifactCitationTarget, session, takePendingArtifactCitationTarget]);
   useEffect(() => {
-    if (detachedSessionId) return;
+    if (detachedWindowId) return;
     // Unscoped on purpose: the same fetch seeds the cross-project cache the
     // Workbench home list paints from. Auto-activation below still only
     // considers the active project's sessions.
@@ -1114,7 +1114,7 @@ function ArtifactModeWorkspace({
         {mode !== 'spreadsheet' && !usesDocxRibbon && (
         <div className="flex min-h-10 items-center justify-between gap-4 bg-transparent px-4 py-1">
           <div className="flex min-w-0 items-center gap-3">
-            {!detachedSessionId && <div className="flex shrink-0 items-center gap-1">
+            {!detachedWindowId && <div className="flex shrink-0 items-center gap-1">
               <WorkbenchChromeButton
                 icon={Home}
                 label="Workbench home"

@@ -25,7 +25,7 @@ import { showLastSessionCrashNotice } from './lib/crashReports';
 import { showLeftOverProgramsNotice } from './lib/leftOverPrograms';
 import { initWaitingThreadListener } from './lib/waitingThread';
 import { initLiveRuns } from '@/lib/services/liveRuns';
-import { detachedSessionId } from '@/lib/platform';
+import { detachedWindowId } from '@/lib/platform';
 import { initWorkbenchWindows } from '@/lib/services/workbenchWindow';
 
 const WorkbenchWindow = lazy(() => import('./components/workbench/WorkbenchWindow'));
@@ -159,9 +159,9 @@ function AppContent() {
 function App() {
   return (
     <ErrorBoundary>
-      {detachedSessionId ? (
+      {detachedWindowId ? (
         <Suspense fallback={<LoadingScreen />}>
-          <WorkbenchWindow sessionId={detachedSessionId} />
+          <WorkbenchWindow windowId={detachedWindowId} />
         </Suspense>
       ) : <AppContent />}
     </ErrorBoundary>

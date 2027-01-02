@@ -16,13 +16,14 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { mod } from '@/lib/keyboard';
+import { detachedWindowId } from '@/lib/platform';
 import {
   listWorkbenchSessions,
   persistWorkbenchSession,
   workbenchRuntimeIdFor,
 } from '@/lib/services/workbenchService';
-import { detachWorkbenchTab } from '@/lib/services/workbenchWindow';
-import { useWorkbenchDropZone } from './workbenchWindowDrag';
+import { closeWorkbenchWindow, detachWorkbenchTab, selectDetachedTab } from '@/lib/services/workbenchWindow';
+import { useWorkbenchDropZone, useWorkbenchTabDrag } from './workbenchWindowDrag';
 import {
   currentArtifactVersion,
   workbenchProjectKey,
@@ -70,6 +71,8 @@ function groupAt({ clientX, clientY }: PointerEvent) {
 
 export function WorkbenchTabStrip({ className }: { className?: string }) {
   const { zone, dragging, marker } = useWorkbenchDropZone();
+  const tabDrag = useWorkbenchTabDrag();
+  const band = tabDrag.band;
   const tabIds = useDockedTabIds();
   const closeTab = useWorkbenchTabsStore((state) => state.closeTab);
   const pruneTabs = useWorkbenchTabsStore((state) => state.pruneTabs);
@@ -214,6 +217,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
       }
     }
     setPreview(detach ? { id: drag.id, x: event.clientX, y: event.clientY } : null);
+    tabDrag.update(drag.id, detach ? event : null);
     if (detach || event.clientY < bounds.top || event.clientY > bounds.bottom) {
       setDropGroup(null);
       return;
@@ -282,11 +286,12 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
         suppressClickRef.current = false;
       }, 0);
       const scroller = scrollerRef.current;
-      if (!drop || !scroller || !dockedTabIds().includes(drag.id)) return;
+      if (!drop || !scroller || !dockedTabIds().includes(drag.id)) return tabDrag.cancel();
       if (isWindowDrop(drop, scroller.getBoundingClientRect())) {
-        void detachWorkbenchTab(drag.id);
+        tabDrag.update(drag.id, drop, true);
         return;
       }
+      tabDrag.cancel();
       const dropId = groupAt(drop);
       if (dropId) {
         const surface = useSurfaceSessionStore.getState();
@@ -392,6 +397,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
           : (current + step + ids.length) % ids.length;
       const session = surface.workbenchSessions[ids[nextIndex]];
       if (!session) return;
+      if (detachedWindowId) return void selectDetachedTab(session.id);
       surface.upsertWorkbenchSession(session);
       surface.setActiveWorkbenchMode(session.kind);
       surface.setActiveWorkbenchSession(projectId, session.kind, session.id);
@@ -425,6 +431,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
 
   const openSession = (session: WorkbenchSession) => {
     if (suppressClickRef.current) return;
+    if (detachedWindowId) return void selectDetachedTab(session.id);
     // Same rebinding path Workbench home uses, plus surfacing Workbench.
     upsertSession(session);
     setActiveMode(session.kind);
@@ -457,6 +464,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
   }, []);
 
   const handleClose = async (session: WorkbenchSession) => {
+    if (detachedWindowId) return closeWorkbenchWindow(session.id, 'close');
     if (!(await confirmWorkbookClose(session.id))) return;
     const neighborId = closeTab(session.id);
     // The question can stay up while the user looks at another tab.
@@ -562,6 +570,22 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
           <span className="truncate">Drop here to return to Workbench</span>
         </div>
       )}
+      {preview && band && (
+        <div
+          data-testid="workbench-window-target"
+          aria-hidden
+          className={cn(
+            'pointer-events-none fixed z-[1000] flex items-center overflow-hidden rounded-md border border-primary bg-popover px-3 text-xs shadow-lg',
+            band.marker === null ? 'border-dashed text-foreground-secondary' : 'text-primary'
+          )}
+          style={{ left: band.left, top: band.top, width: band.width, height: band.height }}
+        >
+          <span className="truncate">{band.title}</span>
+          {band.marker !== null && (
+            <div className="absolute inset-y-1 w-0.5 rounded-full bg-primary" style={{ left: band.marker }} />
+          )}
+        </div>
+      )}
       {preview && (
         <div
           data-testid="workbench-window-preview"
@@ -574,7 +598,9 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
           <ExternalLink aria-hidden className="h-4 w-4 shrink-0 text-primary" />
           <div className="min-w-0">
             <div className="truncate font-medium text-foreground">{sessions[preview.id]?.title}</div>
-            <div className="text-foreground-secondary">Move to new window</div>
+            <div className="truncate text-foreground-secondary">
+              {tabDrag.hint ?? (detachedWindowId && tabIds.length === 1 ? 'Drag to a tab bar' : 'Move to new window')}
+            </div>
           </div>
         </div>
       )}
@@ -704,7 +730,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
                   className="h-1.5 w-1.5 shrink-0 rounded-full bg-foreground-secondary"
                 />
               )}
-              {renaming?.id !== id && (
+              {renaming?.id !== id && (!detachedWindowId || tabIds.length > 1) && (
                 <button
                   type="button"
                   aria-label={`Move ${session.title} to new window`}
@@ -775,7 +801,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      {tabIds.length > 0 && (
+      {!detachedWindowId && tabIds.length > 0 && (
         <button
           type="button"
           data-no-window-drag="true"

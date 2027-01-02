@@ -1,4 +1,4 @@
-//! One local artifact editor per Workbench session. Only the main window
+//! A detached editor has a stable window id even when its tabs move. Only main
 //! can open one. Only the editor itself can finish closing after its edits
 //! have settled. Neither command accepts a window label or a webview URL.
 
@@ -14,6 +14,7 @@ const CLOSED: &str = "workbench:window-closed";
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkbenchDetachRequest {
     session_id: String,
+    window_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -26,6 +27,8 @@ pub struct WorkbenchCloseRequest {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct EditorClosed<'a> {
+    // The original wire name identifies the window suffix. Main owns the
+    // current set of tabs, which can change after the editor opens.
     session_id: &'a str,
     return_to_workbench: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -62,24 +65,26 @@ impl EditorClosed<'_> {
     }
 }
 
-pub(super) fn editor_session(label: &str) -> Option<&str> {
-    label.strip_prefix(PREFIX).filter(|id| {
-        !id.is_empty()
-            && id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-    })
+pub(super) fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
-fn editor_label(caller: &str, session_id: &str) -> Result<String, String> {
+pub(super) fn editor_session(label: &str) -> Option<&str> {
+    label.strip_prefix(PREFIX).filter(|id| valid_id(id))
+}
+
+fn editor_label(caller: &str, request: &WorkbenchDetachRequest) -> Result<String, String> {
     if caller != "main" {
         return Err("Only the main window can move a Workbench tab.".into());
     }
-    let label = format!("{PREFIX}{session_id}");
-    if editor_session(&label).is_none() {
-        return Err("Invalid Workbench session id.".into());
+    let window_id = request.window_id.as_deref().unwrap_or(&request.session_id);
+    if !valid_id(&request.session_id) || !valid_id(window_id) {
+        return Err("Invalid Workbench session or window id.".into());
     }
-    Ok(label)
+    Ok(format!("{PREFIX}{window_id}"))
 }
 
 pub fn has_editor(app: &AppHandle) -> bool {
@@ -99,7 +104,7 @@ pub async fn workbench_open_window(
     window: tauri::Window,
     request: WorkbenchDetachRequest,
 ) -> Result<(), String> {
-    let label = editor_label(window.label(), &request.session_id)?;
+    let label = editor_label(window.label(), &request)?;
     let app = window.app_handle();
     let session = crate::storage::workbench::get_session(&request.session_id)
         .map_err(|error| format!("Could not load Workbench session: {error}"))?
@@ -301,16 +306,24 @@ mod tests {
         let request: WorkbenchDetachRequest =
             serde_json::from_str(r#"{"sessionId":"artifact_spreadsheet_abc-123"}"#).unwrap();
         let session = request.session_id.as_str();
-        let label = editor_label("main", session).unwrap();
+        let label = editor_label("main", &request).unwrap();
         assert_eq!(label, format!("workbench-{session}"));
         assert_eq!(editor_session(&label), Some(session));
         assert_eq!(editor_session("main"), None);
         assert_eq!(editor_session("startup-error"), None);
         for caller in ["startup-error", "workbench-sheet"] {
-            assert!(editor_label(caller, session).is_err());
+            assert!(editor_label(caller, &request).is_err());
         }
+        let mut grouped: WorkbenchDetachRequest =
+            serde_json::from_str(r#"{"sessionId":"sheet","windowId":"group-1"}"#).unwrap();
+        assert_eq!(editor_label("main", &grouped).unwrap(), "workbench-group-1");
         for invalid in ["", " ", "a/b", "main?x", "#file", "../main", "workbench-*"] {
-            assert!(editor_label("main", invalid).is_err());
+            grouped.window_id = Some(invalid.into());
+            assert!(editor_label("main", &grouped).is_err());
+            grouped.window_id = Some("group-1".into());
+            grouped.session_id = invalid.into();
+            assert!(editor_label("main", &grouped).is_err());
+            grouped.session_id = "sheet".into();
         }
         assert!(serde_json::from_str::<WorkbenchDetachRequest>(
             r#"{"sessionId":"x","url":"https://example.com"}"#

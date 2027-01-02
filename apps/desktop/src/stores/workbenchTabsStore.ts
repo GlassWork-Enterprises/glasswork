@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { detachedSessionId } from '@/lib/platform';
+import { detachedWindowId } from '@/lib/platform';
 
 /**
  * The title-bar working set: ordered ids of Workbench sessions the user has
@@ -16,10 +16,10 @@ import { detachedSessionId } from '@/lib/platform';
  */
 interface WorkbenchTabsState {
   tabIds: string[];
-  /** Native windows are temporary. Persist the full order for next launch. */
-  detached: ReadonlySet<string>;
-  setDetached: (id: string, detached: boolean) => void;
-  /** Drop the reserved tab and the window together, without briefly docking it. */
+  /** Main records the live window for each reserved tab. Persist only tab order. */
+  detached: ReadonlyMap<string, string>;
+  setDetached: (id: string, windowId: string | null) => void;
+  /** Drop one reserved tab without briefly docking it. */
   closeDetachedTab: (id: string) => void;
   /**
    * Group chips the user has collapsed, keyed by group id (a projectId, or
@@ -48,7 +48,7 @@ interface WorkbenchTabsState {
 // One-time key carry-over from the pre-rename Workmate era: without it the
 // persisted tab working set is silently orphaned under the old key.
 try {
-  if (typeof window !== 'undefined' && !detachedSessionId) {
+  if (typeof window !== 'undefined' && !detachedWindowId) {
     const legacy = window.localStorage.getItem('glasswork.workmateTabs');
     if (legacy && !window.localStorage.getItem('glasswork.workbenchTabs')) {
       window.localStorage.setItem('glasswork.workbenchTabs', legacy);
@@ -63,16 +63,16 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>()(
   persist(
     (set) => ({
       tabIds: [],
-      detached: new Set<string>(),
-      setDetached: (id, detached) => set((state) => {
-        if (state.detached.has(id) === detached) return state;
-        const next = new Set(state.detached);
-        if (detached) next.add(id);
+      detached: new Map<string, string>(),
+      setDetached: (id, windowId) => set((state) => {
+        if ((state.detached.get(id) ?? null) === windowId) return state;
+        const next = new Map(state.detached);
+        if (windowId) next.set(id, windowId);
         else next.delete(id);
         return { detached: next };
       }),
       closeDetachedTab: (id) => set((state) => {
-        const detached = new Set(state.detached);
+        const detached = new Map(state.detached);
         if (!detached.delete(id)) return state;
         return { detached, tabIds: state.tabIds.filter((tab) => tab !== id) };
       }),
@@ -125,11 +125,11 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>()(
           delete collapsedGroups[groupId];
           return { collapsedGroups };
         }),
-      reset: () => set({ tabIds: [], detached: new Set(), collapsedGroups: {} }),
+      reset: () => set({ tabIds: [], detached: new Map(), collapsedGroups: {} }),
     }),
     {
       name: 'glasswork.workbenchTabs',
-      storage: createJSONStorage(() => detachedSessionId ? sessionStorage : localStorage),
+      storage: createJSONStorage(() => detachedWindowId ? sessionStorage : localStorage),
       partialize: (state) => ({
         tabIds: state.tabIds,
         collapsedGroups: state.collapsedGroups,
@@ -139,7 +139,7 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>()(
 );
 
 export function hasDetachedWorkbenchWindow(): boolean {
-  return Boolean(detachedSessionId || useWorkbenchTabsStore.getState().detached.size);
+  return Boolean(detachedWindowId || useWorkbenchTabsStore.getState().detached.size);
 }
 
 export function dockedTabIds(): string[] {

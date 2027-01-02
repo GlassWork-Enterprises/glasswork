@@ -39,6 +39,10 @@ fn quit_during_run_message(active: usize) -> String {
 pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
+    #[cfg(not(target_os = "macos"))]
+    if let Some(order) = window.try_state::<commands::workbench_drag::WindowOrder>() {
+        order.update(window.label(), event);
+    }
     if matches!(event, tauri::WindowEvent::Destroyed) {
         return commands::workbench_window::on_destroyed(window);
     }
@@ -166,6 +170,8 @@ pub fn setup(
     crate::document_extract::configure_pdfium(app.path().resource_dir().ok());
 
     app.manage(commands::workbench_window::PendingReturns::default());
+    #[cfg(not(target_os = "macos"))]
+    app.manage(commands::workbench_drag::WindowOrder::default());
 
     // Initialize PTY manager
     app.manage(pty::PtyManager::default());

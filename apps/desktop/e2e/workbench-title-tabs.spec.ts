@@ -7,101 +7,12 @@ import {
   seededSpreadsheetCellValue,
   type CommandHandler,
 } from './support/tauri-mock';
+import { mockDefaults } from './support/workbench-window-fixtures';
 
 // Title-bar Workbench tabs:
 // opening sessions builds the working set, tabs switch/close without
 // deleting sessions, the set survives a reload, deleting a session
 // force-closes its tab, and the strip works from the Workroom surface.
-//
-// The mock seeds TWO spreadsheet sessions over the same seeded model.
-// Handlers are serialized via toString() — inline literals only.
-
-function mockDefaults() {
-  return {
-    list_projects: () => [
-      {
-        id: 'tp1',
-        name: 'Tabs project',
-        workingDirectory: '/tmp/tabs-project',
-        additionalDirectories: [],
-        pinned: false,
-        sortOrder: 0,
-        collapsed: false,
-        permissionLevel: 'standard',
-        projectType: 'workroom',
-        createdAt: '2026-01-01T00:00:00Z',
-        lastActivityAt: '2026-01-01T00:00:00Z',
-      },
-      {
-        id: 'tp2',
-        name: 'Deals project',
-        workingDirectory: '/tmp/deals-project',
-        additionalDirectories: [],
-        pinned: false,
-        sortOrder: 1,
-        collapsed: false,
-        permissionLevel: 'standard',
-        projectType: 'workroom',
-        createdAt: '2026-01-01T00:00:00Z',
-        lastActivityAt: '2026-01-01T00:00:00Z',
-      },
-    ],
-    workbench_list_sessions: (args: { request?: { projectId?: string; kind?: string } }) => {
-      const base = (id: string, projectId: string, dir: string, title: string, updatedAt: string) => ({
-        id,
-        projectId,
-        kind: 'spreadsheet',
-        title,
-        sourcePath: `${dir}/${title}`,
-        importModel: {
-          format: 'xlsx',
-          summary: 'Seeded 60x12 model',
-          textPreview: '',
-          spreadsheet: {
-            modelId: 'e2e-spreadsheet-model',
-            snapshotId: null,
-            duckdbPath: null,
-            sheets: [{ name: 'Sheet1', rows: [], formulas: {} }],
-          },
-        },
-        createdAt: '2026-01-01T00:00:00Z',
-        updatedAt,
-        currentVersionId: `${id}:v1`,
-        versions: [
-          {
-            id: `${id}:v1`,
-            label: 'v1 Current',
-            createdAt: '2026-01-01T00:00:00Z',
-            author: 'user',
-            summary: 'Opened from project file.',
-          },
-        ],
-        patches: [],
-        comments: [],
-        links: [],
-        provenance: [],
-        commands: [],
-      });
-      const all = [
-        base('tabs-e2e-alpha', 'tp1', '/tmp/tabs-project', 'Alpha Model.xlsx', '2026-01-02T00:00:00Z'),
-        base('tabs-e2e-beta', 'tp1', '/tmp/tabs-project', 'Beta Model.xlsx', '2026-01-01T12:00:00Z'),
-        base('tabs-e2e-gamma', 'tp1', '/tmp/tabs-project', 'Gamma Consolidated Forecast Model.xlsx', '2026-01-01T09:00:00Z'),
-        base('tabs-e2e-delta', 'tp1', '/tmp/tabs-project', 'Delta Quarterly Variance Workbook.xlsx', '2026-01-01T08:00:00Z'),
-        base('tabs-e2e-epsilon', 'tp1', '/tmp/tabs-project', 'Epsilon Scenario Sensitivity Grid.xlsx', '2026-01-01T07:00:00Z'),
-        base('tabs-e2e-omega', 'tp2', '/tmp/deals-project', 'Omega Deal Book.xlsx', '2026-01-01T06:00:00Z'),
-        base('tabs-e2e-sigma', 'tp2', '/tmp/deals-project', 'Sigma LBO Model.xlsx', '2026-01-01T05:00:00Z'),
-      ];
-      // Filter like the real backend so per-project listings (Workbench
-      // home, the sidebar) keep seeing only their own sessions.
-      const request = (args && args.request) || {};
-      return all.filter(
-        (session) =>
-          (!request.projectId || session.projectId === request.projectId) &&
-          (!request.kind || session.kind === request.kind)
-      );
-    },
-  };
-}
 
 // Six persisted tabs spanning two projects: grouping engages (threshold 6,
 // 2+ distinct projects). Seeded straight into the persisted store — the
@@ -160,24 +71,25 @@ async function emitWindowEvent(page: Page, name: string, data: unknown) {
   }, { name, data });
 }
 
-// Only the main webview can measure the strip. Drive its native cursor
-// events and check the reply delivered to the detached editor.
+// Only a destination webview can measure its strip. Check the slot it
+// offers to the window holding the dragged tab.
 async function dragWindowAt(
   page: Page,
   dragId: number,
   phase: 'move' | 'drop',
   point: { x: number; y: number },
   tabIndex: number | null,
-  hint?: string
+  hint?: string,
+  source = { sessionId: 'tabs-e2e-alpha', sourceLabel: 'workbench-tabs-e2e-alpha' }
 ) {
   await emitWindowEvent(page, 'workbench:window-drag', {
-    sessionId: 'tabs-e2e-alpha', dragId, phase, ...point,
+    ...source, dragId, phase, ...point,
   });
   await expect.poll(async () => (await getTauriCalls(page))
     .filter((c) => c.cmd === 'plugin:event|emit_to' && c.args.event === 'workbench:window-drop')
     .at(-1)?.args
   ).toMatchObject({
-    target: { label: 'workbench-tabs-e2e-alpha' },
+    target: { label: source.sourceLabel },
     payload: { dragId, phase, tabIndex, ...(hint && { hint }) },
   });
   const marker = page.getByTestId('workbench-drop-marker');
@@ -206,14 +118,17 @@ async function openDetachedAlpha(page: Page) {
     });
   });
   await page.goto('/');
-  await expect(page.locator('header')).toContainText('Alpha Model.xlsx');
+  await expect(tabs(page)).toHaveText(['Alpha Model.xlsx']);
+  await expect(page.getByRole('button', { name: 'New Workbench tab' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Move Alpha Model.xlsx to new window' })).toHaveCount(0);
 }
 
-async function startWindowDrag(page: Page, target = page.locator('header')) {
-  await target.hover();
+async function startWindowDrag(page: Page) {
+  await page.getByTestId('workbench-drop-zone').hover();
   await page.mouse.down();
   const track = (await getTauriCalls(page)).filter((c) => c.cmd === 'workbench_track_window_drag').at(-1);
   if (!track) throw new Error('Window drag tracking did not start');
+  expect(track.args.request).toMatchObject({ sessionId: 'tabs-e2e-alpha' });
   const { dragId } = track.args.request as { dragId: number };
   expect(Number.isInteger(dragId) && dragId > 0).toBe(true);
   return dragId;
@@ -440,6 +355,7 @@ test.describe('Workbench title-bar tabs', () => {
     const calls = await getTauriCalls(page);
     expect(calls.filter((c) => c.cmd === 'workbench_open_window').map((c) => c.args))
       .toEqual([{ request: { sessionId: 'tabs-e2e-alpha' } }]);
+    expect(calls.some((c) => c.cmd === 'workbench_tab_drag_targets')).toBe(false);
     expect(calls.some((c) => ['workbench_delete_session', 'artifact_export_reveal'].includes(c.cmd))).toBe(false);
 
     // Cycling from Workroom can only reach tabs in this window.
@@ -581,7 +497,8 @@ test.describe('Workbench title-bar tabs', () => {
     await page.keyboard.press('Escape');
     await page.mouse.up();
     await expect(hint).toHaveCount(0);
-    expect((await getTauriCalls(page)).find((c) => c.args.event === 'workbench:window-drag')?.args)
+    expect((await getTauriCalls(page))
+      .find((c) => c.cmd === 'plugin:event|emit_to' && c.args.event === 'workbench:window-drag')?.args)
       .toMatchObject({ target: { label: 'main' }, payload: { dragId: first, phase: 'cancel' } });
     await emitWindowEvent(page, 'workbench:window-drop', { dragId: first, phase: 'drop', tabIndex: 0 });
 
@@ -594,11 +511,95 @@ test.describe('Workbench title-bar tabs', () => {
     expect((await getTauriCalls(page)).some((c) => c.cmd === 'workbench_close_window')).toBe(false);
   });
 
+  test('a detached strip measures a tab from main or another editor and replies to its actual window', async ({ page }) => {
+    await openDetachedAlpha(page);
+    const box = await tabFrame(tabs(page).first()).boundingBox();
+    if (!box) throw new Error('Missing detached tab');
+    const before = { x: box.x + 5, y: box.y + box.height / 2 };
+    const after = { ...before, x: box.x + box.width + 50 };
+    const source = { sessionId: 'tabs-e2e-beta', sourceLabel: 'main' };
+    await dragWindowAt(page, 11, 'move', before, 0, 'Release before Alpha Model.xlsx', source);
+    await dragWindowAt(page, 11, 'drop', after, 1, 'Release after Alpha Model.xlsx', source);
+    const other = { ...source, sourceLabel: 'workbench-tabs-e2e-gamma' };
+    await dragWindowAt(page, 12, 'move', after, 1, 'Release after Alpha Model.xlsx', other);
+    await dragWindowAt(page, 12, 'drop', before, 0, 'Release before Alpha Model.xlsx', other);
+    await expect(tabs(page)).toHaveText(['Alpha Model.xlsx']);
+  });
+
+  test('a tab drag can reach a covered strip across scales and uses the slot measured on release', async ({ page }) => {
+    await openDetachedAlpha(page);
+    await mockTauriCommand(page, 'workbench_tab_drag_targets', () => [
+      { label: 'main', x: 100, y: 110, width: 800, height: 500, scale: 2 },
+    ]);
+    const dragAt = async () => {
+      await dragOut(page, tabs(page).first());
+      await page.mouse.move(450, 122);
+      const message = (await getTauriCalls(page))
+        .filter((c) => c.cmd === 'plugin:event|emit_to' && c.args.event === 'workbench:window-drag')
+        .at(-1)?.args;
+      expect(message).toMatchObject({
+        target: { label: 'main' },
+        payload: { sourceLabel: 'workbench-tabs-e2e-alpha', phase: 'move', x: 700, y: 24 },
+      });
+      const { dragId } = message?.payload as { dragId: number };
+      const reply = { targetLabel: 'main', dragId, phase: 'move', tabIndex: 0, hint: 'Release before Beta' };
+      await emitWindowEvent(page, 'workbench:window-drop', reply);
+      await expect(page.getByTestId('workbench-window-preview')).toContainText('Release before Beta');
+      return { ...reply, phase: 'drop', tabIndex: 1 };
+    };
+
+    const stale = await dragAt();
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await emitWindowEvent(page, 'workbench:window-drop', stale);
+    const reply = await dragAt();
+    expect(reply.dragId).not.toBe(stale.dragId);
+    await mockTauriCommand(page, 'workbench_tab_drag_targets', () => [
+      { label: 'main', x: 120, y: 105, width: 800, height: 500, scale: 1 },
+    ]);
+    await page.mouse.up();
+    await emitWindowEvent(page, 'workbench:window-drop', { ...stale, tabIndex: 3 });
+    await emitWindowEvent(page, 'workbench:window-drop', { ...reply, targetLabel: 'workbench-other', tabIndex: 4 });
+    await emitWindowEvent(page, 'workbench:window-drop', reply);
+    const calls = await getTauriCalls(page);
+    expect(calls.filter((c) => c.cmd === 'workbench_tab_drag_targets')).toHaveLength(3);
+    expect(calls.filter((c) => c.cmd === 'plugin:event|emit_to' && c.args.event === 'workbench:window-drag')
+      .at(-1)?.args.payload).toMatchObject({ dragId: reply.dragId, phase: 'drop', x: 330, y: 17 });
+    expect(calls.filter((c) => c.cmd === 'workbench_close_window').map((c) => c.args))
+      .toEqual([{ request: { returnToWorkbench: true, tabIndex: 1 } }]);
+    expect(calls.some((c) => ['workbench_track_window_drag', 'workbench_open_window'].includes(c.cmd))).toBe(false);
+  });
+
+  test('a detached tab targets the frontmost editor and hands off through main', async ({ page }) => {
+    await openDetachedAlpha(page);
+    await mockTauriCommand(page, 'workbench_tab_drag_targets', () =>
+      ['workbench-other', 'main'].map((label) => ({ label, x: 100, y: 110, width: 800, height: 500, scale: 1 })));
+    await mockTauriCommand(page, 'plugin:event|emit_to', ({ event, payload }) => {
+      const { dragId, phase, reply } = payload as { dragId: number; phase: string; reply: string };
+      const host = window as WindowHost;
+      if (event === 'workbench:window-drag') {
+        host.__TAURI_MOCK_EMIT__('workbench:window-drop', {
+          dragId, phase, targetLabel: 'workbench-other', tabIndex: 2, hint: 'Release after Gamma',
+        });
+      } else if (event === 'workbench:transfer') host.__TAURI_MOCK_EMIT__(reply, null);
+      return null;
+    });
+    await dragOut(page, tabs(page).first());
+    await page.mouse.move(450, 122);
+    await expect(page.getByTestId('workbench-window-preview')).toContainText('Release after Gamma');
+    await page.mouse.up();
+    await expect.poll(async () => (await getTauriCalls(page))
+      .find((c) => c.cmd === 'plugin:event|emit_to' && c.args.event === 'workbench:transfer')?.args
+    ).toMatchObject({
+      target: { label: 'main' },
+      payload: { tab: { id: 'tabs-e2e-alpha' }, source: 'workbench-tabs-e2e-alpha', destination: 'workbench-other', tabIndex: 2 },
+    });
+  });
+
   for (const action of ['Return to Workbench', 'native close', 'header drop']) {
     test(`detached window restores the editor and sends its draft back on ${action}`, async ({ page }) => {
       await openDetachedAlpha(page);
       await expect(page.getByRole('navigation', { name: 'Surfaces' })).toHaveCount(0);
-      await expect(tabs(page)).toHaveCount(0);
       await expect(page.locator('main [data-spreadsheet-cell="B2"]')).toHaveText(
         seededSpreadsheetCellValue(2, 2)
       );
@@ -623,7 +624,7 @@ test.describe('Workbench title-bar tabs', () => {
         await emitWindowEvent(page, 'tauri://close-requested', null);
         await question.getByRole('button', { name: 'Don’t save' }).click();
       } else if (action === 'header drop') {
-        const dragId = await startWindowDrag(page, page.locator('header').getByText('Alpha Model.xlsx'));
+        const dragId = await startWindowDrag(page);
         await emitWindowEvent(page, 'workbench:window-drop', {
           dragId, phase: 'move', tabIndex: 1, hint: 'Release after Beta Model.xlsx',
         });

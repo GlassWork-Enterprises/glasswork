@@ -82,7 +82,7 @@ describe('settings store API key cache', () => {
   it('keeps the other window’s approval choice when switching models and fails closed on read errors', async () => {
     const { setDetached } = useWorkbenchTabsStore.getState();
     const { settings, setDefaultProvider, setAskBeforeActing } = useSettingsStore.getState();
-    setDetached('sheet', true);
+    setDetached('sheet', 'sheet');
     try {
       vi.mocked(api.getSettings).mockResolvedValueOnce({
         ...settings!, agent: { ...settings!.agent, askBeforeActing: true },
@@ -94,7 +94,7 @@ describe('settings store API key cache', () => {
       await expect(setAskBeforeActing(false)).rejects.toThrow('read failed');
       expect(api.updateSettings).toHaveBeenCalledTimes(1);
     } finally {
-      setDetached('sheet', false);
+      setDetached('sheet', null);
       useSettingsStore.setState({ settings });
     }
   });

@@ -23,7 +23,8 @@ import {
 } from '@/lib/services/workbenchService';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { useSurfaceSessionStore } from '@/stores/surfaceSessionStore';
-import { detachedSessionId } from '@/lib/platform';
+import { detachedWindowId } from '@/lib/platform';
+import { useWorkbenchTabsStore } from '@/stores/workbenchTabsStore';
 import { focusDetachedTab, openOnMain, revealCitation } from './workbenchWindow';
 import type { ResolvedAnchor } from '@/stores/surfaceSessionStore';
 
@@ -291,7 +292,7 @@ async function openResolvedArtifact(
 ): Promise<WorkbenchSession> {
   const existing = await findSessionForPath(projectId, path, null, kind);
   if (existing && focusDetachedTab(existing.id)) return existing;
-  if (existing && detachedSessionId && existing.id !== detachedSessionId) {
+  if (existing && detachedWindowId && !useWorkbenchTabsStore.getState().tabIds.includes(existing.id)) {
     await openOnMain(existing.id);
     return existing;
   }
@@ -319,7 +320,7 @@ async function openResolvedArtifact(
         title: imported.title || null,
         importModel: importModelFromResponse(imported),
       });
-  if (detachedSessionId && session.id !== detachedSessionId) {
+  if (detachedWindowId && !useWorkbenchTabsStore.getState().tabIds.includes(session.id)) {
     await openOnMain(session.id);
     return session;
   }
@@ -424,7 +425,7 @@ async function openResolvedSpreadsheet(
 ): Promise<WorkbenchSession> {
   const existing = await findSessionForPath(projectId, path, options.citedModelId);
   if (existing && focusDetachedTab(existing.id)) return existing;
-  if (existing && detachedSessionId && existing.id !== detachedSessionId) {
+  if (existing && detachedWindowId && !useWorkbenchTabsStore.getState().tabIds.includes(existing.id)) {
     await openOnMain(existing.id);
     return existing;
   }
@@ -486,7 +487,7 @@ async function openResolvedSpreadsheet(
       });
     }
   }
-  if (detachedSessionId && session.id !== detachedSessionId) {
+  if (detachedWindowId && !useWorkbenchTabsStore.getState().tabIds.includes(session.id)) {
     await openOnMain(session.id);
     return session;
   }

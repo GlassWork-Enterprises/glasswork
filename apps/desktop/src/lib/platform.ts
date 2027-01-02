@@ -15,7 +15,7 @@ export const isWindowsShell =
   typeof window !== 'undefined' &&
   '__TAURI_INTERNALS__' in window;
 
-// A URL must never select the single-document shell. Only the native
+// A URL must never select the detached editor shell. Only the native
 // Workbench window builder assigns these labels.
 export const WORKBENCH_WINDOW_PREFIX = 'workbench-';
 const windowLabel = typeof window !== 'undefined'
@@ -23,7 +23,7 @@ const windowLabel = typeof window !== 'undefined'
       __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } };
     }).__TAURI_INTERNALS__?.metadata?.currentWindow?.label
   : undefined;
-export const detachedSessionId = windowLabel?.startsWith(WORKBENCH_WINDOW_PREFIX)
+export const detachedWindowId = windowLabel?.startsWith(WORKBENCH_WINDOW_PREFIX)
   ? windowLabel.slice(WORKBENCH_WINDOW_PREFIX.length)
   : null;
 
