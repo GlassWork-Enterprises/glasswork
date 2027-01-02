@@ -666,13 +666,13 @@ test.describe('Workbench chat agent run', () => {
     const main = await openWorkbenchWorkbook(page);
     await mockTauriCommand(page, 'voice_status', () => ({
       model: {
-        id: 'whisper-base-en-q5-1',
+        id: 'whisper-small-en-q5-1',
         revision: 'test-revision',
         engine: 'whisper_cpp',
         capability: 'speech_recognition',
-        displayName: 'Whisper Base English (Q5)',
+        displayName: 'Whisper Small English (Q5)',
         language: 'en',
-        downloadBytes: 59_721_011,
+        downloadBytes: 190_098_681,
         licenseName: 'MIT',
         licenseUrl: 'https://example.test/license',
         state: 'ready',
@@ -689,11 +689,18 @@ test.describe('Workbench chat agent run', () => {
     await mockTauriCommand(page, 'voice_record_stop', () => ({
       text: 'update the totals.',
       durationMs: 750,
-      modelId: 'whisper-base-en-q5-1',
+      modelId: 'whisper-small-en-q5-1',
       modelRevision: 'test-revision',
     }));
 
     const composer = composerLocator(main);
+    await composer.focus();
+    await page.keyboard.down('Space');
+    await expect(main.getByTestId('voice-waveform')).toBeVisible();
+    await page.keyboard.up('Space');
+    await expect(composer).toHaveValue('update the totals.');
+    await composer.fill('');
+
     await main.getByRole('button', { name: 'Dictate' }).click();
     await main.getByRole('button', { name: 'Stop and transcribe' }).click();
 

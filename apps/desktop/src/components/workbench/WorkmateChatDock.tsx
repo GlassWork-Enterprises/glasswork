@@ -402,6 +402,7 @@ export function WorkmateChatDock({
         className="mx-auto mb-2 w-full max-w-4xl shrink-0"
       />
       <ConversationComposer
+          voice={voiceComposer}
           textareaRef={commandTextareaRef}
           focusMemoryKey={composerDraftKey}
           deactivateFocusOnPointerDownSelector="[data-testid='workbench-artifact-region']"
@@ -415,7 +416,7 @@ export function WorkmateChatDock({
           runningSubmitBehavior="submit-or-stop"
           placeholder={isWorkbenchImageFormat(session.importModel?.format)
             ? 'Ask GlassWork about this image.'
-            : "GlassWork can work natively in this document as your AI workmate. Tell your workmate what you'd like to do."}
+            : "GlassWork can work natively in this document."}
           rows={1}
           textareaClassName="min-h-[44px]"
           className="mx-auto w-full max-w-4xl shrink-0"
