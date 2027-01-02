@@ -296,7 +296,7 @@ test.describe('the ChatGPT plan in the model picker', () => {
     await endSignIn(page, SIGNED_IN);
     await expect(dialog).toHaveCount(0);
     // A model that works stays chosen; the plan's are there to pick.
-    await expect(picker(page)).toHaveAccessibleName(/^Model: gpt-5\.5$/i);
+    await expect(picker(page)).toHaveAccessibleName(/^Model: OpenAI GPT-5\.5$/);
     await picker(page).click();
     await expect(menu.getByRole('menuitem', { name: 'Plan Model One' })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Connect ChatGPT Plus or Pro' })).toHaveCount(0);
