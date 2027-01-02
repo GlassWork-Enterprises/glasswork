@@ -11,7 +11,7 @@ import { useNavigationStore } from '@/stores/navigationStore';
 export function ChatGptConnectDialog({ open, onClose, returnFocus }: {
   open: boolean;
   onClose: () => void;
-  returnFocus: RefObject<HTMLElement>;
+  returnFocus: RefObject<HTMLElement | null>;
 }) {
   // From the store, not only `onConnected`: another place may have started
   // the sign-in this dialog shows.
