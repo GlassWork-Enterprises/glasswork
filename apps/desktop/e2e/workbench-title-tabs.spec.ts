@@ -160,6 +160,65 @@ async function emitWindowEvent(page: Page, name: string, data: unknown) {
   }, { name, data });
 }
 
+// Only the main webview can measure the strip. Drive its native cursor
+// events and check the reply delivered to the detached editor.
+async function dragWindowAt(
+  page: Page,
+  dragId: number,
+  phase: 'move' | 'drop',
+  point: { x: number; y: number },
+  tabIndex: number | null,
+  hint?: string
+) {
+  await emitWindowEvent(page, 'workbench:window-drag', {
+    sessionId: 'tabs-e2e-alpha', dragId, phase, ...point,
+  });
+  await expect.poll(async () => (await getTauriCalls(page))
+    .filter((c) => c.cmd === 'plugin:event|emit_to' && c.args.event === 'workbench:window-drop')
+    .at(-1)?.args
+  ).toMatchObject({
+    target: { label: 'workbench-tabs-e2e-alpha' },
+    payload: { dragId, phase, tabIndex, ...(hint && { hint }) },
+  });
+  const marker = page.getByTestId('workbench-drop-marker');
+  if (phase === 'move' && tabIndex !== null) await expect(marker).toBeVisible();
+  else await expect(marker).toBeHidden();
+}
+
+async function openDetachedAlpha(page: Page) {
+  // Simulate the other webview. It shares the main page's origin and
+  // storage, but only receives the tab's selection and draft by event.
+  await page.addInitScript(() => {
+    const host = window as WindowHost;
+    host.__TAURI_INTERNALS__.metadata.currentWindow.label = 'workbench-tabs-e2e-alpha';
+    host.__TAURI_MOCK_OVERRIDE__('plugin:window|set_title', () => null);
+    host.__TAURI_MOCK_OVERRIDE__('workbench_close_window', () => null);
+    host.__TAURI_MOCK_OVERRIDE__('workbench_track_window_drag', () => null);
+    host.__TAURI_MOCK_OVERRIDE__('plugin:event|emit_to', ({ event, payload }) => {
+      if (event === 'workbench:request-view') {
+        host.__TAURI_MOCK_EMIT__('workbench:view', {
+          id: payload,
+          draft: 'Check revenue',
+          view: { selection: { sessionId: payload, sheetName: 'Sheet1', cellRef: 'B2' } },
+        });
+      }
+      return null;
+    });
+  });
+  await page.goto('/');
+  await expect(page.locator('header')).toContainText('Alpha Model.xlsx');
+}
+
+async function startWindowDrag(page: Page, target = page.locator('header')) {
+  await target.hover();
+  await page.mouse.down();
+  const track = (await getTauriCalls(page)).filter((c) => c.cmd === 'workbench_track_window_drag').at(-1);
+  if (!track) throw new Error('Window drag tracking did not start');
+  const { dragId } = track.args.request as { dragId: number };
+  expect(Number.isInteger(dragId) && dragId > 0).toBe(true);
+  return dragId;
+}
+
 /** The tab's visual frame, which also holds its close button. */
 function tabFrame(tab: Locator) {
   return tab.locator('..');
@@ -431,7 +490,53 @@ test.describe('Workbench title-bar tabs', () => {
     await expect(page.getByTestId('workmate-composer').locator('textarea')).toHaveValue('Check revenue');
   });
 
-  test('a direct upward drag can finish outside the app window', async ({ page }) => {
+  test('a window dropped between tabs returns at the marker once the editor closes', async ({ page }) => {
+    await openWorkbench(page);
+    await mockTauriCommand(page, 'workbench_open_window', () => null);
+    await mockTauriCommand(page, 'plugin:event|emit_to', () => null);
+    await page.locator('header').getByRole('button', { name: /^Workbench$/ }).click();
+    await openSessionFromHome(page, 'Alpha Model.xlsx');
+    const siblings = ['Beta Model.xlsx', 'Gamma Consolidated Forecast Model.xlsx'];
+    for (const title of siblings) {
+      await page.getByRole('button', { name: 'New Workbench tab' }).click();
+      await openSessionFromHome(page, title);
+    }
+    await tabs(page).first().hover();
+    await page.getByRole('button', { name: 'Move Alpha Model.xlsx to new window' }).click();
+    await expect(tabs(page)).toHaveText(siblings);
+
+    const zone = await page.getByTestId('workbench-drop-zone').boundingBox();
+    const gamma = await tabFrame(tabs(page).last()).boundingBox();
+    if (!zone || !gamma) throw new Error('Drop zone was not measurable');
+    const y = zone.y + zone.height / 2;
+    const end = { x: zone.x + zone.width - 5, y };
+    const outside = { x: end.x, y: zone.y + zone.height + 60 };
+    await dragWindowAt(page, 1, 'move', end, 2, `Release after ${siblings[1]}`);
+    await dragWindowAt(page, 1, 'move', outside, null);
+    // The OS can release over the document without one last move there.
+    await dragWindowAt(page, 1, 'move', end, 2);
+    await dragWindowAt(page, 1, 'drop', outside, null);
+    await expect(tabs(page)).toHaveText(siblings);
+
+    const between = { x: gamma.x + 5, y };
+    await dragWindowAt(page, 2, 'move', between, 1, `Release before ${siblings[1]}`);
+    const marker = await page.getByTestId('workbench-drop-marker').boundingBox();
+    if (!marker) throw new Error('Insertion marker was not measurable');
+    expect(Math.abs(marker.x - gamma.x)).toBeLessThan(4);
+    await dragWindowAt(page, 2, 'drop', between, 1);
+    // The editor can still veto the move if its edits fail to commit.
+    await expect(tabs(page)).toHaveText(siblings);
+    await emitWindowEvent(page, 'workbench:window-closed', {
+      sessionId: 'tabs-e2e-alpha', returnToWorkbench: true, tabIndex: 1,
+    });
+    const order = [siblings[0], 'Alpha Model.xlsx', siblings[1]];
+    await expect(tabs(page)).toHaveText(order);
+    await expect(tabs(page).nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await page.reload();
+    await expect(tabs(page)).toHaveText(order);
+  });
+
+  test('a direct upward drag can finish outside the app window and drop back on an empty strip', async ({ page }) => {
     await openWorkbench(page);
     await mockTauriCommand(page, 'workbench_open_window', () => null);
     await page.locator('header').getByRole('button', { name: /^Workbench$/ }).click();
@@ -445,30 +550,53 @@ test.describe('Workbench title-bar tabs', () => {
     await page.mouse.up();
     await expect(tabs(page)).toHaveCount(0);
     expect((await getTauriCalls(page)).filter((call) => call.cmd === 'workbench_open_window')).toHaveLength(1);
+
+    await mockTauriCommand(page, 'plugin:event|emit_to', () => null);
+    const zone = await page.getByTestId('workbench-drop-zone').boundingBox();
+    if (!zone) throw new Error('Empty drop zone was not measurable');
+    const center = { x: zone.x + zone.width / 2, y: zone.y + zone.height / 2 };
+    await dragWindowAt(page, 1, 'move', center, 0);
+    const cancelled = { sessionId: 'tabs-e2e-alpha', dragId: 1 };
+    await emitWindowEvent(page, 'workbench:window-drag', { ...cancelled, phase: 'cancel' });
+    await expect(page.getByTestId('workbench-drop-marker')).toBeHidden();
+    // One in-flight cursor sample after Escape must not re-arm the strip.
+    const before = (await getTauriCalls(page)).length;
+    await emitWindowEvent(page, 'workbench:window-drag', { ...cancelled, phase: 'move', ...center });
+    await expect(page.getByTestId('workbench-drop-marker')).toBeHidden();
+    expect((await getTauriCalls(page)).slice(before).some((c) => c.args.event === 'workbench:window-drop')).toBe(false);
+    await dragWindowAt(page, 2, 'move', center, 0);
+    await dragWindowAt(page, 2, 'drop', center, 0);
+    await emitWindowEvent(page, 'workbench:window-closed', {
+      sessionId: 'tabs-e2e-alpha', returnToWorkbench: true, tabIndex: 0,
+    });
+    await expect(tabs(page)).toHaveText(['Alpha Model.xlsx']);
   });
 
-  for (const action of ['Return to Workbench', 'native close']) {
+  test('Escape, stale drag replies and outside drops leave the detached editor open', async ({ page }) => {
+    await openDetachedAlpha(page);
+    const hint = page.locator('header').getByRole('status');
+    const first = await startWindowDrag(page);
+    await emitWindowEvent(page, 'workbench:window-drop', { dragId: first, phase: 'move', tabIndex: 0 });
+    await expect(hint).toHaveText('Release to return to Workbench');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(hint).toHaveCount(0);
+    expect((await getTauriCalls(page)).find((c) => c.args.event === 'workbench:window-drag')?.args)
+      .toMatchObject({ target: { label: 'main' }, payload: { dragId: first, phase: 'cancel' } });
+    await emitWindowEvent(page, 'workbench:window-drop', { dragId: first, phase: 'drop', tabIndex: 0 });
+
+    const next = await startWindowDrag(page);
+    expect(next).not.toBe(first);
+    await emitWindowEvent(page, 'workbench:window-drop', { dragId: first, phase: 'drop', tabIndex: 1 });
+    await page.mouse.up();
+    await emitWindowEvent(page, 'workbench:window-drop', { dragId: next, phase: 'drop', tabIndex: null });
+    await expect(page.getByTestId('spreadsheet-selection-label')).toHaveText('B2');
+    expect((await getTauriCalls(page)).some((c) => c.cmd === 'workbench_close_window')).toBe(false);
+  });
+
+  for (const action of ['Return to Workbench', 'native close', 'header drop']) {
     test(`detached window restores the editor and sends its draft back on ${action}`, async ({ page }) => {
-      // Simulate the other webview. It shares the main page's origin and
-      // storage, but only receives the tab's selection and draft by event.
-      await page.addInitScript(() => {
-        const host = window as WindowHost;
-        host.__TAURI_INTERNALS__.metadata.currentWindow.label = 'workbench-tabs-e2e-alpha';
-        host.__TAURI_MOCK_OVERRIDE__('plugin:window|set_title', () => null);
-        host.__TAURI_MOCK_OVERRIDE__('workbench_close_window', () => null);
-        host.__TAURI_MOCK_OVERRIDE__('plugin:event|emit_to', ({ event, payload }) => {
-          if (event === 'workbench:request-view') {
-            host.__TAURI_MOCK_EMIT__('workbench:view', {
-              id: payload,
-              draft: 'Check revenue',
-              view: { selection: { sessionId: payload, sheetName: 'Sheet1', cellRef: 'B2' } },
-            });
-          }
-          return null;
-        });
-      });
-      await page.goto('/');
-      await expect(page.locator('header')).toContainText('Alpha Model.xlsx');
+      await openDetachedAlpha(page);
       await expect(page.getByRole('navigation', { name: 'Surfaces' })).toHaveCount(0);
       await expect(tabs(page)).toHaveCount(0);
       await expect(page.locator('main [data-spreadsheet-cell="B2"]')).toHaveText(
@@ -494,15 +622,28 @@ test.describe('Workbench title-bar tabs', () => {
         expect((await getTauriCalls(page)).some((c) => c.cmd === 'workbench_close_window')).toBe(false);
         await emitWindowEvent(page, 'tauri://close-requested', null);
         await question.getByRole('button', { name: 'Don’t save' }).click();
+      } else if (action === 'header drop') {
+        const dragId = await startWindowDrag(page, page.locator('header').getByText('Alpha Model.xlsx'));
+        await emitWindowEvent(page, 'workbench:window-drop', {
+          dragId, phase: 'move', tabIndex: 1, hint: 'Release after Beta Model.xlsx',
+        });
+        await expect(page.locator('header').getByRole('status')).toHaveText('Release after Beta Model.xlsx');
+        await page.mouse.up();
+        await emitWindowEvent(page, 'workbench:window-drop', { dragId, phase: 'drop', tabIndex: 1 });
       } else {
         await page.getByRole('button', { name: action }).click();
       }
+      const request = action === 'header drop'
+        ? { returnToWorkbench: true, tabIndex: 1 }
+        : { returnToWorkbench: action === 'Return to Workbench' };
       await expect.poll(async () => (await getTauriCalls(page))
         .filter((call) => call.cmd === 'workbench_close_window')
         .map((call) => call.args)
-      ).toEqual([{ request: { returnToWorkbench: action === 'Return to Workbench' } }]);
+      ).toEqual([{ request }]);
       await expect(question).toHaveCount(0);
       const calls = await getTauriCalls(page);
+      expect(calls.filter((call) => call.cmd === 'workbench_track_window_drag'))
+        .toHaveLength(action === 'header drop' ? 1 : 0);
       const view = calls.find((call) => call.args.event === 'workbench:view' && call.cmd === 'plugin:event|emit_to');
       expect(view?.args).toMatchObject({
         target: { label: 'main' },

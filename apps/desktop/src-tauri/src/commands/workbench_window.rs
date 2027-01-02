@@ -4,7 +4,7 @@
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use tauri::{utils::config::WindowConfig, AppHandle, Emitter, Manager, WebviewWindowBuilder};
 
 const PREFIX: &str = "workbench-";
@@ -20,6 +20,7 @@ pub struct WorkbenchDetachRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkbenchCloseRequest {
     return_to_workbench: bool,
+    tab_index: Option<usize>,
 }
 
 #[derive(Clone, Serialize)]
@@ -27,18 +28,30 @@ pub struct WorkbenchCloseRequest {
 struct EditorClosed<'a> {
     session_id: &'a str,
     return_to_workbench: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab_index: Option<usize>,
 }
 
 // destroy() queues an OS event. Remember only explicit returns until that
 // event arrives, so a window closed before its page loads defaults to close.
 #[derive(Default)]
-pub struct PendingReturns(Mutex<HashSet<String>>);
+pub struct PendingReturns(Mutex<HashMap<String, Option<usize>>>);
 
 impl PendingReturns {
+    fn record(&self, session_id: &str, request: WorkbenchCloseRequest) {
+        if request.return_to_workbench {
+            self.0
+                .lock()
+                .insert(session_id.to_owned(), request.tab_index);
+        }
+    }
+
     fn finish<'a>(&self, session_id: &'a str) -> EditorClosed<'a> {
+        let pending = self.0.lock().remove(session_id);
         EditorClosed {
             session_id,
-            return_to_workbench: self.0.lock().remove(session_id),
+            return_to_workbench: pending.is_some(),
+            tab_index: pending.flatten(),
         }
     }
 }
@@ -125,9 +138,7 @@ pub async fn workbench_close_window(
 ) -> Result<(), String> {
     let id = editor_session(window.label())
         .ok_or("Only a detached Workbench editor can close itself.")?;
-    if request.return_to_workbench {
-        returns.0.lock().insert(id.to_owned());
-    }
+    returns.record(id, request);
     window.destroy().map_err(|error| {
         returns.0.lock().remove(id);
         format!("Could not close Workbench window: {error}")
@@ -249,7 +260,7 @@ mod tests {
         .is_err());
 
         let pending = PendingReturns::default();
-        pending.0.lock().insert("deck".to_string());
+        pending.record("deck", request);
         let close = pending.finish("sheet");
         assert_eq!(
             serde_json::to_value(&close).unwrap(),
@@ -267,6 +278,22 @@ mod tests {
         assert!(returned.show_main(false, true));
         assert!(returned.show_main(true, true));
         assert!(!pending.finish("deck").return_to_workbench);
+    }
+
+    #[test]
+    fn a_drop_slot_is_delivered_once_and_only_for_explicit_returns() {
+        let pending = PendingReturns::default();
+        for returning in [true, false] {
+            let request = serde_json::json!({"returnToWorkbench": returning, "tabIndex": 0});
+            pending.record("sheet", serde_json::from_value(request).unwrap());
+            let closed = serde_json::to_value(pending.finish("sheet")).unwrap();
+            assert_eq!(closed["returnToWorkbench"], returning);
+            assert_eq!(
+                closed.get("tabIndex"),
+                returning.then_some(&serde_json::json!(0))
+            );
+            assert_eq!(pending.finish("sheet").tab_index, None);
+        }
     }
 
     #[test]
@@ -307,6 +334,7 @@ mod tests {
         let service = std::fs::read_to_string("../src/lib/services/workbenchWindow.ts").unwrap();
         assert!(platform.contains(&format!("WORKBENCH_WINDOW_PREFIX = '{PREFIX}'")));
         assert!(service.contains(&format!("'{CLOSED}'")));
+        assert!(service.contains("tabIndex?: number"));
         let capabilities: serde_json::Value =
             serde_json::from_str(include_str!("../../capabilities/workbench.json")).unwrap();
         assert_eq!(

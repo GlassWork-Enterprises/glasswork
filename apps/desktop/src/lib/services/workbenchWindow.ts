@@ -90,9 +90,10 @@ export async function detachWorkbenchTab(id: string) {
 interface WindowClosed {
   sessionId: string;
   returnToWorkbench: boolean;
+  tabIndex?: number;
 }
 
-async function onWindowClosed({ sessionId: id, returnToWorkbench }: WindowClosed) {
+async function onWindowClosed({ sessionId: id, returnToWorkbench, tabIndex }: WindowClosed) {
   opening.delete(id);
   const tabs = useWorkbenchTabsStore.getState();
   if (!tabs.detached.has(id)) return;
@@ -106,7 +107,12 @@ async function onWindowClosed({ sessionId: id, returnToWorkbench }: WindowClosed
   } catch (error) {
     showError(error, 'Could not refresh the Workbench session', { force: true });
   }
-  if (returnToWorkbench) tabs.setDetached(id, false);
+  if (returnToWorkbench) {
+    tabs.setDetached(id, false);
+    // A button return keeps the reserved position. A drop uses the same
+    // visible indices as a horizontal reorder, skipping other windows.
+    if (tabIndex != null) tabs.moveTab(id, tabIndex);
+  }
   if (session) {
     if (returnToWorkbench) activate(session, true);
     else useSurfaceSessionStore.getState().hydrateWorkbenchSessions([session]);
@@ -245,7 +251,7 @@ export async function loadDetachedSession(id: string) {
 }
 
 let closing = false;
-export async function closeWorkbenchWindow(id: string, action: 'close' | 'return') {
+export async function closeWorkbenchWindow(id: string, action: 'close' | 'return', tabIndex?: number) {
   if (closing) return;
   closing = true;
   const returnToWorkbench = action === 'return';
@@ -259,7 +265,7 @@ export async function closeWorkbenchWindow(id: string, action: 'close' | 'return
     if (useSurfaceSessionStore.getState().workbenchSessions[id]) {
       await emitTo('main', 'workbench:view', snapshot(id));
     }
-    await api.workbenchCloseWindow({ returnToWorkbench });
+    await api.workbenchCloseWindow({ returnToWorkbench, tabIndex });
   } catch (error) {
     closing = false;
     showError(error, returnToWorkbench ? 'Could not return tab to Workbench' : 'Could not close the window', { force: true });

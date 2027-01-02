@@ -22,6 +22,7 @@ import {
   workbenchRuntimeIdFor,
 } from '@/lib/services/workbenchService';
 import { detachWorkbenchTab } from '@/lib/services/workbenchWindow';
+import { useWorkbenchDropZone } from './workbenchWindowDrag';
 import {
   currentArtifactVersion,
   workbenchProjectKey,
@@ -68,6 +69,7 @@ function groupAt({ clientX, clientY }: PointerEvent) {
 }
 
 export function WorkbenchTabStrip({ className }: { className?: string }) {
+  const { zone, dragging, marker } = useWorkbenchDropZone();
   const tabIds = useDockedTabIds();
   const closeTab = useWorkbenchTabsStore((state) => state.closeTab);
   const pruneTabs = useWorkbenchTabsStore((state) => state.pruneTabs);
@@ -545,17 +547,21 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
       ])
     : tabIds.map((id): StripItem => ({ kind: 'tab', id }));
 
-  if (tabIds.length === 0) {
-    return (
-      <div data-tauri-drag-region className={className}>
-        <WorkbookSaveDialogs />
-      </div>
-    );
-  }
-
   return (
-    <div data-tauri-drag-region className={cn('flex min-w-0 items-stretch', className)}>
+    <div ref={zone} data-tauri-drag-region data-testid="workbench-drop-zone"
+      className={cn('relative flex min-w-0 items-stretch', className,
+        marker !== null && 'rounded-md bg-primary/10 ring-1 ring-inset ring-primary')}>
       <WorkbookSaveDialogs />
+      {marker !== null && (
+        <div data-testid="workbench-drop-marker" aria-hidden
+          className="pointer-events-none absolute inset-y-1 z-10 w-0.5 rounded-full bg-primary"
+          style={{ left: marker }} />
+      )}
+      {dragging && tabIds.length === 0 && (
+        <div className="pointer-events-none mx-2 my-1 flex min-w-0 flex-1 items-center justify-center rounded-md border border-dashed border-primary/60 px-2 text-xs text-primary">
+          <span className="truncate">Drop here to return to Workbench</span>
+        </div>
+      )}
       {preview && (
         <div
           data-testid="workbench-window-preview"
@@ -769,20 +775,22 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      <button
-        type="button"
-        data-no-window-drag="true"
-        aria-label="New Workbench tab"
-        title="New Workbench tab"
-        onClick={() => {
-          // Workbench home is the "new tab page".
-          clearActiveSession(activeProjectId, activeMode);
-          setActiveTab('workbench');
-        }}
-        className="ml-1 flex h-6 w-6 shrink-0 items-center justify-center self-center rounded-md text-foreground-muted hover:bg-background-hover hover:text-foreground"
-      >
-        <Plus className="h-3.5 w-3.5" />
-      </button>
+      {tabIds.length > 0 && (
+        <button
+          type="button"
+          data-no-window-drag="true"
+          aria-label="New Workbench tab"
+          title="New Workbench tab"
+          onClick={() => {
+            // Workbench home is the "new tab page".
+            clearActiveSession(activeProjectId, activeMode);
+            setActiveTab('workbench');
+          }}
+          className="ml-1 flex h-6 w-6 shrink-0 items-center justify-center self-center rounded-md text-foreground-muted hover:bg-background-hover hover:text-foreground"
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+      )}
     </div>
   );
 }

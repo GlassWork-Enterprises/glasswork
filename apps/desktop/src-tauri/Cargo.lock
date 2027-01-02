@@ -2659,6 +2659,7 @@ dependencies = [
  "duckdb",
  "encoding_rs",
  "futures",
+ "gdk",
  "glass-opc",
  "glass-tabular",
  "glassdocx-agent",

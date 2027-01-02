@@ -581,7 +581,10 @@ export const api = {
   workbenchOpenWindow: (request: { sessionId: string }) =>
     tauriInvoke<void>('workbench_open_window', { request }),
 
-  workbenchCloseWindow: (request: { returnToWorkbench: boolean }) =>
+  workbenchTrackWindowDrag: (request: { dragId: number }) =>
+    tauriInvoke<void>('workbench_track_window_drag', { request }),
+
+  workbenchCloseWindow: (request: { returnToWorkbench: boolean; tabIndex?: number }) =>
     tauriInvoke<void>('workbench_close_window', { request }),
 
   workbenchListSessions: <T = unknown>(request: WorkbenchListSessionsRequest) =>
