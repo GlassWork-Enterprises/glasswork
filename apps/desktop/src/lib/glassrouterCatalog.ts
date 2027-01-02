@@ -27,6 +27,16 @@ export interface RouterCatalogPricing {
   basis: string;
 }
 
+const EFFORT_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type RouterEffortLevel = (typeof EFFORT_LEVELS)[number];
+
+export interface RouterReasoningEfforts {
+  /** Weakest first. */
+  supported: RouterEffortLevel[];
+  /** What the provider uses when a request names no level, when published. */
+  default?: RouterEffortLevel;
+}
+
 export interface RouterCatalogBinding {
   channel: 'managed' | 'byok';
   providerId: string;
@@ -38,6 +48,8 @@ export interface RouterCatalogBinding {
   supportsVision: boolean;
   supportsEmbeddings: boolean;
   pricing?: RouterCatalogPricing;
+  /** Absent when the model takes no effort level. */
+  reasoningEfforts?: RouterReasoningEfforts;
 }
 
 export interface RouterCatalogModel {
@@ -329,7 +341,16 @@ function parseBinding(value: unknown): RouterCatalogBinding {
     supportsVision: input.supports_vision === true,
     supportsEmbeddings: input.supports_embeddings === true,
     pricing: parsePricing(input.pricing),
+    reasoningEfforts: parseReasoningEfforts(input.reasoning_efforts),
   };
+}
+
+function parseReasoningEfforts(value: unknown): RouterReasoningEfforts | undefined {
+  if (!isRecord(value) || !Array.isArray(value.supported)) return undefined;
+  const { supported, default: usual } = value;
+  const levels = EFFORT_LEVELS.filter((level) => supported.includes(level));
+  if (levels.length === 0) return undefined;
+  return { supported: levels, default: levels.find((level) => level === usual) };
 }
 
 function parseRoute(value: unknown): RouterCatalogRoute {

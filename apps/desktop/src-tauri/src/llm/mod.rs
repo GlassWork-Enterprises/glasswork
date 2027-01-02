@@ -855,6 +855,62 @@ data: {"type":"response.completed","response":{"id":"resp_stream","model":"gpt-6
         assert_eq!(body["store"], false);
     }
 
+    /// Each wire API has its own place for the level, and a level the model
+    /// does not take must not reach the provider at all.
+    #[tokio::test]
+    async fn the_chosen_effort_reaches_each_provider_in_its_own_field() {
+        use super::traits::{ChatClient, ModelTarget};
+        use crate::model_catalog::ReasoningEffort::{self, High, Max, Minimal};
+        use serde_json::{json, Value};
+
+        async fn body(provider: &str, model: &str, effort: Option<ReasoningEffort>) -> Value {
+            let refused = super::test_http::response(
+                "400 Bad Request",
+                &[("Content-Type", "application/json")],
+                br#"{"error":{"message":"captured"}}"#,
+            );
+            let (address, requests) = super::test_http::serve(vec![refused]);
+            let base_url = format!("http://{address}");
+            let target = ModelTarget::new(provider, model, Some("test-key"), Some(&base_url));
+            let result = super::LlmManager::new()
+                .chat_streamed(
+                    target.with_effort(effort),
+                    vec![Message::user("hi")],
+                    None,
+                    &mut |_| {},
+                )
+                .await;
+            assert!(result.is_err());
+            let request = requests.recv().unwrap();
+            serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap()
+        }
+
+        let claude = body("anthropic", "claude-opus-5-6", Some(Max)).await;
+        assert_eq!(claude["output_config"], json!({ "effort": "max" }));
+        assert_eq!(claude["max_tokens"], 65_536);
+        let gpt = body("openai", "gpt-5.6-sol", Some(High)).await;
+        assert_eq!(gpt["reasoning"]["effort"], "high");
+        assert_eq!(gpt["max_output_tokens"], 32_768);
+        let routed = body("openrouter", "openai/gpt-5.6-sol", Some(High)).await;
+        assert_eq!(routed["reasoning_effort"], "high");
+
+        // No choice, a level the model refuses, a model that takes none, and
+        // a custom endpoint all send what they sent before.
+        for (provider, model, effort) in [
+            ("anthropic", "claude-opus-5-6", None),
+            ("anthropic", "claude-opus-5-6", Some(Minimal)),
+            ("anthropic", "claude-haiku-4-5", Some(High)),
+            ("openai", "gpt-5.5", Some(High)),
+            ("custom", "gpt-5.6-sol", Some(High)),
+        ] {
+            let sent = body(provider, model, effort).await;
+            assert!(sent.get("output_config").is_none(), "{provider}/{model}");
+            assert!(sent.get("reasoning_effort").is_none(), "{provider}/{model}");
+        }
+        let gpt = body("openai", "gpt-5.6-sol", None).await;
+        assert_eq!(gpt["reasoning"]["effort"], "medium");
+    }
+
     #[tokio::test]
     async fn supported_legacy_openai_model_stays_on_chat_completions() {
         let response = super::test_http::response(
@@ -1784,6 +1840,21 @@ impl LlmManager {
         }
     }
 
+    /// The manager to send this target's request with: itself, or a copy whose
+    /// adapters ask for the chosen effort level. Azure and custom endpoints
+    /// share OpenAI's adapter but list no levels, so they never get one.
+    fn with_effort(&self, target: &ModelTarget<'_>) -> std::borrow::Cow<'_, Self> {
+        let Some(effort) = target.accepted_effort() else {
+            return std::borrow::Cow::Borrowed(self);
+        };
+        let mut manager = self.clone();
+        manager.anthropic.effort = Some(effort);
+        if let Some(adapter) = manager.openai_compat.get_mut(target.provider) {
+            adapter.effort = Some(effort);
+        }
+        std::borrow::Cow::Owned(manager)
+    }
+
     /// Live vision-capability lookup for models missing from the static
     /// catalog. Only gateway-style providers get one: OpenRouter's live
     /// catalog is a superset of our defaults, and custom/OpenAI base URLs
@@ -2007,7 +2078,7 @@ impl ChatClient for LlmManager {
         tools: Option<&[ToolDefinition]>,
     ) -> Result<ChatResponse, Box<dyn std::error::Error + Send + Sync>> {
         LlmManager::chat(
-            self,
+            &self.with_effort(&target),
             target.provider,
             target.model,
             target.api_key,
@@ -2025,7 +2096,7 @@ impl ChatClient for LlmManager {
         tools: Option<&[ToolDefinition]>,
     ) -> Result<ChatResponse, Box<dyn std::error::Error + Send + Sync>> {
         LlmManager::chat_one_shot(
-            self,
+            &self.with_effort(&target),
             target.provider,
             target.model,
             target.api_key,
@@ -2043,11 +2114,13 @@ impl ChatClient for LlmManager {
         tools: Option<&[ToolDefinition]>,
         on_delta: &mut (dyn for<'a> FnMut(StreamDelta<'a>) + Send),
     ) -> Result<ChatResponse, Box<dyn std::error::Error + Send + Sync>> {
+        let manager = self.with_effort(&target);
         let ModelTarget {
             provider,
             model,
             api_key,
             base_url,
+            ..
         } = target;
         // SL6: the streamed path dispatches to adapters directly, so it
         // scrubs for itself like the other two entry points.
@@ -2063,7 +2136,8 @@ impl ChatClient for LlmManager {
         let messages = strip_images_if_unsupported(messages, vision_support, model);
         match provider {
             "anthropic" => {
-                self.anthropic
+                manager
+                    .anthropic
                     .chat_streamed(model, api_key, base_url, messages, tools, on_delta)
                     .await
             }
@@ -2077,7 +2151,7 @@ impl ChatClient for LlmManager {
                     .await
             }
             "azure" | "custom" => {
-                if let Some(adapter) = self.openai_compat.get("openai") {
+                if let Some(adapter) = manager.openai_compat.get("openai") {
                     adapter
                         .chat_streamed(model, api_key, base_url, messages, tools, on_delta)
                         .await
@@ -2086,7 +2160,7 @@ impl ChatClient for LlmManager {
                 }
             }
             other => {
-                if let Some(adapter) = self.openai_compat.get(other) {
+                if let Some(adapter) = manager.openai_compat.get(other) {
                     // Keep streaming on the same explicit provider/model
                     // surface split as the non-streaming path.
                     if openai_request_surface(other, model) == OpenAiRequestSurface::Responses {

@@ -875,19 +875,21 @@ export function agentSessionToRunLog(
 function modelIdentityFromRunEvents(
   events: ConversationRunEvent[],
   lane: WorkroomRunLane,
-): Pick<WorkroomRunLog, 'providerType' | 'model'> {
+): Pick<WorkroomRunLog, 'providerType' | 'model' | 'effort'> {
   let providerType = lane.providerType;
   let model = lane.model;
+  let effort: string | undefined;
   for (const event of events) {
     if (event.eventType === 'model_usage') {
       providerType = cleanDetailValue(event.detail?.providerType) ?? providerType;
       model = cleanDetailValue(event.detail?.model) ?? model;
+      effort = cleanDetailValue(event.detail?.reasoningEffort) ?? effort;
     } else if (event.eventType === 'model_fallback') {
       providerType = cleanDetailValue(event.detail?.toProviderType) ?? providerType;
       model = cleanDetailValue(event.detail?.toModel) ?? model;
     }
   }
-  return modelIdentityFields(providerType, model);
+  return { ...modelIdentityFields(providerType, model), ...(effort ? { effort } : {}) };
 }
 
 function modelIdentityFromAgentSteps(

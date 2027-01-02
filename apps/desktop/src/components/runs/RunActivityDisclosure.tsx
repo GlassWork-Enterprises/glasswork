@@ -359,6 +359,7 @@ export function RunActivityDisclosure({ turn }: { turn: WorkroomTurn }) {
     toolUseCount: log.toolUseCount ?? 0,
     providerType: log.providerType,
     model: log.model,
+    effort: log.effort,
     stopped,
     interrupted,
     stopReason: log.stopReason,

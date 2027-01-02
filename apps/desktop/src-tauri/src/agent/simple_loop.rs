@@ -13,6 +13,8 @@
 //! Optional planners, critics, verifiers, and delegation protocols live behind
 //! the extension boundary.
 //!
+use crate::model_catalog::ReasoningEffort;
+
 use super::approval::{ApprovalDecision, ApprovalGate, ApprovalRequest};
 use super::bash_allowlist::{BashRule, ShellDialect};
 use super::completion_review::{CompletionReview, COMPLETION_REVIEW_PHASE, HOST_ROUND_PHASE};
@@ -329,8 +331,13 @@ fn spreadsheet_narrative_revision_reminder(reasons: &[String]) -> String {
 
 /// Local ollama models are exempt: first-token latency on a cold local model
 /// can exceed any reasonable stall limit without anything being wrong.
-fn model_turn_stall_limit(provider_type: &str) -> Option<std::time::Duration> {
-    (provider_type != "ollama").then_some(REMOTE_MODEL_STALL_TIMEOUT)
+/// A high effort level extends it: the model may reason in silence for longer.
+fn model_turn_stall_limit(
+    provider_type: &str,
+    effort: Option<ReasoningEffort>,
+) -> Option<std::time::Duration> {
+    (provider_type != "ollama")
+        .then(|| REMOTE_MODEL_STALL_TIMEOUT * ReasoningEffort::wait_multiplier(effort))
 }
 
 /// Why `await_while_streaming` gave up on a model turn.
@@ -412,10 +419,14 @@ async fn await_while_streaming<T>(
     }
 }
 
-fn model_turn_timeout_message(provider_type: &str, model: &str) -> String {
+fn model_turn_timeout_message(
+    provider_type: &str,
+    model: &str,
+    effort: Option<ReasoningEffort>,
+) -> String {
     format!(
         "Model turn stalled: no output from {provider_type}/{model} for {} seconds. Try again or choose a faster model.",
-        REMOTE_MODEL_STALL_TIMEOUT.as_secs()
+        (REMOTE_MODEL_STALL_TIMEOUT * ReasoningEffort::wait_multiplier(effort)).as_secs()
     )
 }
 
@@ -2033,6 +2044,7 @@ impl SimpleLoop {
             self.config.api_key.as_deref(),
             self.config.base_url.as_deref(),
         )
+        .with_effort(self.config.reasoning_effort)
     }
 
     pub fn last_usage(&self) -> Option<&Usage> {
@@ -2378,6 +2390,7 @@ impl SimpleLoop {
                         session_id: self.session_id.clone(),
                         model: self.config.model.clone(),
                         provider_type: self.config.provider_type.clone(),
+                        reasoning_effort: self.model_target().accepted_effort(),
                         prompt_tokens,
                         completion_tokens: 0,
                         total_tokens: prompt_tokens,
@@ -4247,10 +4260,12 @@ impl SimpleLoop {
             .unwrap_or(super::context_window::DEFAULT_CONTEXT_WINDOW_TOKENS);
         let compaction_trigger_tokens =
             super::context_window::compaction_trigger_tokens(max_context_tokens);
+        let reasoning_effort = self.model_target().accepted_effort();
         self.emit_event(AgentEvent::Metrics {
             session_id: self.session_id.clone(),
             model,
             provider_type: self.config.provider_type.clone(),
+            reasoning_effort,
             prompt_tokens: usage.prompt_tokens,
             completion_tokens: usage.completion_tokens,
             total_tokens: usage.total_tokens,
@@ -4574,7 +4589,8 @@ impl SimpleLoop {
         // streamed delta pushes the deadline out, so an actively working
         // model can never be killed mid-stream, while a hung connection
         // still dies within the stall limit.
-        let stall_after = model_turn_stall_limit(&self.config.provider_type);
+        let effort = self.model_target().accepted_effort();
+        let stall_after = model_turn_stall_limit(&self.config.provider_type, effort);
         let last_activity = std::sync::Arc::new(std::sync::Mutex::new(tokio::time::Instant::now()));
         let (delta_tx, delta_rx) = tokio::sync::mpsc::unbounded_channel::<StreamedDelta>();
         let forwarder = tokio::spawn(forward_stream_deltas(
@@ -4664,6 +4680,7 @@ impl SimpleLoop {
                 let outcome = failed(model_turn_timeout_message(
                     &self.config.provider_type,
                     &self.config.model,
+                    effort,
                 ));
                 return Err(self.retain_stream_draft(outcome, &visible_answer));
             }
@@ -4793,6 +4810,7 @@ impl SimpleLoop {
                 return Err(failed(model_turn_timeout_message(
                     &self.config.provider_type,
                     &self.config.model,
+                    effort,
                 )))
             }
             Err(ModelWaitAbort::Cancelled) => return Err(stopped(self.emit_user_stop().await)),
@@ -13806,9 +13824,9 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn remote_model_turns_are_stall_bounded_but_local_ollama_is_not() {
-        assert!(model_turn_stall_limit("kimi").is_some());
-        assert!(model_turn_stall_limit("openai").is_some());
-        assert!(model_turn_stall_limit("ollama").is_none());
+        assert!(model_turn_stall_limit("kimi", None).is_some());
+        assert!(model_turn_stall_limit("openai", None).is_some());
+        assert!(model_turn_stall_limit("ollama", Some(ReasoningEffort::Max)).is_none());
 
         let idle = std::sync::Mutex::new(tokio::time::Instant::now());
         let timed_out = await_while_streaming(
@@ -13820,7 +13838,12 @@ mod tests {
         )
         .await;
         assert_eq!(timed_out, Err(ModelWaitAbort::Stalled));
-        assert!(model_turn_timeout_message("kimi", "kimi-k3").contains("240 seconds"));
+        assert!(model_turn_timeout_message("kimi", "kimi-k3", None).contains("240 seconds"));
+        // The longest reasoning waits are quiet ones, so the limit follows
+        // the level, and the message names the wait that really passed.
+        let max = Some(ReasoningEffort::Max);
+        assert!(model_turn_stall_limit("openai", max) > model_turn_stall_limit("openai", None));
+        assert!(model_turn_timeout_message("openai", "m", max).contains("1440 seconds"));
     }
 
     /// Stop must interrupt a model wait promptly — including the plain

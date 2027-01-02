@@ -2,6 +2,7 @@ use super::traits::{
     ChatResponse, Message, MessageRole, StreamDelta, ToolCall, ToolCallFunction, ToolDefinition,
     Usage,
 };
+use crate::model_catalog::ReasoningEffort;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
@@ -15,11 +16,11 @@ const MAX_OUTPUT_TOKENS: u32 = 32_768;
 const UNCATALOGUED_MAX_OUTPUT_TOKENS: u32 = 4096;
 
 /// The `max_tokens` to request for `model`. The API requires the field.
-fn max_tokens_for(model: &str) -> u32 {
+fn max_tokens_for(model: &str, effort: Option<ReasoningEffort>) -> u32 {
     crate::model_catalog::model_facts("anthropic", model)
         .and_then(|facts| facts.max_output_tokens)
         .map_or(UNCATALOGUED_MAX_OUTPUT_TOKENS, |limit| {
-            limit.min(MAX_OUTPUT_TOKENS)
+            limit.min(ReasoningEffort::output_allowance(effort, MAX_OUTPUT_TOKENS))
         })
 }
 const API_VERSION: &str = "2023-06-01";
@@ -69,6 +70,8 @@ fn check_stop_reason(
 #[derive(Clone)]
 pub struct AnthropicAdapter {
     client: Client,
+    /// The chosen level for this copy's requests (`LlmManager::with_effort`).
+    pub(super) effort: Option<ReasoningEffort>,
 }
 
 #[derive(Serialize)]
@@ -81,6 +84,21 @@ struct AnthropicRequest {
     stream: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     tools: Option<Vec<AnthropicTool>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_config: Option<OutputConfig>,
+}
+
+#[derive(Serialize)]
+struct OutputConfig {
+    effort: &'static str,
+}
+
+impl From<ReasoningEffort> for OutputConfig {
+    fn from(effort: ReasoningEffort) -> Self {
+        Self {
+            effort: effort.as_str(),
+        }
+    }
 }
 
 /// Marks a content block as a prompt-cache breakpoint (`{"type":"ephemeral"}`).
@@ -359,7 +377,12 @@ impl AnthropicAdapter {
     pub fn new() -> Self {
         Self {
             client: super::transport_error::chat_client(),
+            effort: None,
         }
+    }
+
+    fn effort_for(&self, model: &str) -> Option<ReasoningEffort> {
+        crate::model_catalog::accepted_effort("anthropic", model, self.effort)
     }
 
     fn convert_messages(messages: &[Message]) -> (Option<String>, Vec<AnthropicMessage>) {
@@ -560,13 +583,15 @@ impl AnthropicAdapter {
             Self::mark_history_cache_breakpoints(&mut anthropic_messages);
         }
 
+        let effort = self.effort_for(model);
         let request = AnthropicRequest {
-            max_tokens: max_tokens_for(model),
+            max_tokens: max_tokens_for(model, effort),
             model: model.to_string(),
             messages: anthropic_messages,
             system: system_message.map(|s| vec![SystemBlock::new(s, policy)]),
             stream: false,
             tools: Self::build_tools(tools, policy),
+            output_config: effort.map(OutputConfig::from),
         };
 
         let mut attempt = 0;
@@ -666,13 +691,15 @@ impl AnthropicAdapter {
         let (system_message, mut anthropic_messages) = Self::convert_messages(&messages);
         Self::mark_history_cache_breakpoints(&mut anthropic_messages);
 
+        let effort = self.effort_for(model);
         let request = AnthropicRequest {
-            max_tokens: max_tokens_for(model),
+            max_tokens: max_tokens_for(model, effort),
             model: model.to_string(),
             messages: anthropic_messages,
             system: system_message.map(|s| vec![SystemBlock::new(s, CachePolicy::Reused)]),
             stream: true,
             tools: Self::build_tools(tools, CachePolicy::Reused),
+            output_config: effort.map(OutputConfig::from),
         };
 
         let mut attempt = 0;
@@ -904,14 +931,14 @@ mod tests {
     #[test]
     fn max_tokens_follows_the_catalog_and_never_exceeds_a_models_limit() {
         // A catalogued model gets the adapter's allowance, not 4,096.
-        assert_eq!(max_tokens_for("claude-sonnet-5-5"), MAX_OUTPUT_TOKENS);
+        assert_eq!(max_tokens_for("claude-sonnet-5-5", None), MAX_OUTPUT_TOKENS);
         assert_eq!(
-            max_tokens_for("claude-haiku-4-5-20251001"),
+            max_tokens_for("claude-haiku-4-5-20251001", None),
             MAX_OUTPUT_TOKENS
         );
         // An unknown id may be a model with a low limit.
         assert_eq!(
-            max_tokens_for("claude-3-haiku-20240307"),
+            max_tokens_for("claude-3-haiku-20240307", None),
             UNCATALOGUED_MAX_OUTPUT_TOKENS
         );
         // Every Anthropic model the picker offers has a published limit,
@@ -922,9 +949,9 @@ mod tests {
             let limit = crate::model_catalog::model_facts("anthropic", &model.id)
                 .and_then(|facts| facts.max_output_tokens)
                 .unwrap_or_else(|| panic!("{} has no max_output_tokens", model.id));
-            assert!(max_tokens_for(&model.id) <= limit, "{}", model.id);
+            assert!(max_tokens_for(&model.id, None) <= limit, "{}", model.id);
             assert!(
-                max_tokens_for(&model.id) > UNCATALOGUED_MAX_OUTPUT_TOKENS,
+                max_tokens_for(&model.id, None) > UNCATALOGUED_MAX_OUTPUT_TOKENS,
                 "{}",
                 model.id
             );
@@ -955,6 +982,7 @@ mod tests {
             system: system.map(|s| vec![SystemBlock::new(s, policy)]),
             stream: false,
             tools: None,
+            output_config: None,
         };
         serde_json::to_value(&request).expect("request should serialize")
     }

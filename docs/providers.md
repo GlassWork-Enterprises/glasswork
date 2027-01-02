@@ -15,6 +15,14 @@ Connected provider keys are the simplest local path:
 
 Saving keys requires access to the OS credential vault. With connected keys, the desktop app calls the provider directly and that provider bills you directly.
 
+## Effort
+
+Some models let you choose how long they think before they answer. For those, an **Effort** menu sits beside the model picker in Workroom, Workbench and Chat. It lists only the levels that provider accepts for that model; **Default** leaves the choice to the model's usual level. Higher effort is slower and costs more.
+
+GlassWork remembers the level for each model on this computer and uses it from the next run. A finished run names the level you chose beside the model.
+
+Models without the menu take no level through GlassWork. Ollama models have no menu yet.
+
 ## Supported Providers
 
 The desktop app supports:

@@ -3,6 +3,7 @@ use super::traits::{
     ToolDefinition, Usage,
 };
 use super::ProviderRefusal;
+use crate::model_catalog::ReasoningEffort;
 use reqwest::{header::RETRY_AFTER, Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -192,6 +193,8 @@ pub(super) fn missing_api_key_error(config: &ProviderConfig) -> String {
 pub struct OpenAiCompatibleAdapter {
     pub(super) client: Client,
     pub(super) config: ProviderConfig,
+    /// The chosen level for this copy's requests (`LlmManager::with_effort`).
+    pub(super) effort: Option<ReasoningEffort>,
 }
 
 // --- Request/Response types ---
@@ -205,6 +208,8 @@ struct OaiRequest {
     stream_options: Option<OaiStreamOptions>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tools: Option<Vec<OaiTool>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -738,7 +743,14 @@ impl OpenAiCompatibleAdapter {
         Self {
             client: super::transport_error::chat_client(),
             config,
+            effort: None,
         }
+    }
+
+    /// The chosen level, if this provider takes it for `model`. Asked per
+    /// model because an overloaded model can fall back to another one.
+    pub(super) fn effort_for(&self, model: &str) -> Option<ReasoningEffort> {
+        crate::model_catalog::accepted_effort(&self.config.id, model, self.effort)
     }
 
     fn convert_role(role: &MessageRole) -> &'static str {
@@ -1250,6 +1262,7 @@ impl OpenAiCompatibleAdapter {
                 None
             },
             tools: self.convert_tools(model, tools)?,
+            reasoning_effort: self.effort_for(model).map(ReasoningEffort::as_str),
         })
     }
 
@@ -1289,6 +1302,7 @@ impl OpenAiCompatibleAdapter {
             stream: false,
             stream_options: None,
             tools: oai_tools,
+            reasoning_effort: self.effort_for(model).map(ReasoningEffort::as_str),
         };
 
         let url = format!("{}/chat/completions", base_url);
@@ -2246,6 +2260,7 @@ mod tests {
             stream: false,
             stream_options: None,
             tools: None,
+            reasoning_effort: None,
         };
         serde_json::to_value(&request).expect("request should serialize")
     }
@@ -2403,6 +2418,7 @@ mod tests {
             stream: false,
             stream_options: None,
             tools: None,
+            reasoning_effort: None,
         };
         let serialized = serde_json::to_string(&request).expect("request should serialize");
 
@@ -2422,6 +2438,7 @@ mod tests {
                 include_usage: true,
             }),
             tools: None,
+            reasoning_effort: None,
         };
         let value = serde_json::to_value(&opted_in).expect("request should serialize");
         assert_eq!(value["stream_options"]["include_usage"], true);
@@ -2432,6 +2449,7 @@ mod tests {
             stream: true,
             stream_options: None,
             tools: None,
+            reasoning_effort: None,
         };
         let value = serde_json::to_value(&unset).expect("request should serialize");
         assert!(value.get("stream_options").is_none());
@@ -2780,6 +2798,7 @@ mod tests {
         // would fire spuriously here. This test is about the 429 budget.
         let adapter = OpenAiCompatibleAdapter {
             client: Client::new(),
+            effort: None,
             config: super::super::providers::openai_config(),
         };
         let error = adapter

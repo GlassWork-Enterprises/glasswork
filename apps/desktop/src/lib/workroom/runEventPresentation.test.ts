@@ -1104,6 +1104,18 @@ describe('run event presentation', () => {
     expect(log?.events.map((event) => runActivityDetailsForDisplay(event))).toEqual([[], []]);
   });
 
+  it('keeps the effort level the run recorded', () => {
+    const usage = (detail: Record<string, unknown>) =>
+      runEventsToRunLog(
+        [runEvent({ id: 'usage-1', eventType: 'model_usage', summary: 'Recorded model usage', detail })],
+        lane,
+        'done',
+        2_000,
+      );
+    expect(usage({ reasoningEffort: 'high' })?.effort).toBe('high');
+    expect(usage({ reasoningEffort: null })?.effort).toBeUndefined();
+  });
+
   it('does not surface model usage bookkeeping as a visible activity row', () => {
     const log = runEventsToRunLog(
       [
