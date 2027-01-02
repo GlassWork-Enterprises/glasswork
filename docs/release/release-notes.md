@@ -5,6 +5,15 @@ are cut by `.github/workflows/release.yml`, which ships a fixed `releaseBody`,
 so the entry for the version being cut is the text to paste into the GitHub
 release.
 
+## Next version — unreleased
+
+- **Run on a copy always says what the run left there.** A run that failed or
+  that you stopped now lists its changed files for review, as a finished one
+  did, and the list is there again after a restart. A copy with no changes is
+  removed when you press Stop, too.
+- Flashcards and mind maps still show as cards after a restart. They came back
+  as raw text.
+
 ## v0.0.2-beta.4 — unreleased
 
 - **Use your ChatGPT plan.** Settings > Models > Continue with ChatGPT signs

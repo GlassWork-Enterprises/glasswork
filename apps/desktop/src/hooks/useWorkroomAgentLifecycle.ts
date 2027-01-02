@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
 
-import { api, tauriListen } from '@/lib/tauri';
+import { tauriListen } from '@/lib/tauri';
 import type { AgentRuntimeQueueMode } from '@/lib/ipc/agent';
 import {
-  appendArtifactVersionTurn,
+  appendSavedWorkTurns,
   finishStoppedRestoredResearch,
   handleWorkroomAgentDone,
   handleWorkroomAgentError,
@@ -30,13 +30,8 @@ export function initWorkroomRunListeners(): () => void {
     activeProjectId: null,
     appendTurn: surface.appendTurn,
     updateTurn: surface.updateTurn,
-    updateRunCopy: surface.updateRunCopy,
     removeLane: useWorkroomRuntimeStore.getState().removeLane,
-    // No catch: an empty list would let cleanup treat a copy it could not
-    // read as one that holds no work.
-    fetchRunCopyChangedFiles: (cwd, baseHead) => api.gitWorktreeRunCopyChangedFiles(cwd, baseHead),
     handledRunTurns: new Set(),
-    cleanupRunCopy: (copy) => api.gitWorktreeCleanupRunCopy(copy.baseCwd, copy.path, copy.branch),
   };
   let disposed = false;
   const report = (error: unknown) => console.error('Could not project Workroom run', error);
@@ -77,7 +72,7 @@ export function initWorkroomRunListeners(): () => void {
         deps.removeLane(lane.sessionId, lane.statusTurnId);
         // Files saved before the stop stay visible, as on every terminal path.
         const session = useSessionStore.getState().getSession(lane.sessionId);
-        if (session) void appendArtifactVersionTurn(session, lane, deps).catch(report);
+        if (session) void appendSavedWorkTurns(session, lane, deps).catch(report);
         // The lane is PRESENTATION. It renders the stop immediately, but it
         // does not record one: the backend finishes the ledger run from its
         // own typed `RunOutcome::StoppedByUser` (status `cancelled`, error

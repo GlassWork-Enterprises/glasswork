@@ -10,6 +10,16 @@ export interface GitWorktreeRunCopy {
   branch: string;
 }
 
+/** What a run left in its copy (`commands/run_copy.rs`). */
+export interface RunCopyReview {
+  runId: string;
+  changedFiles: FileChange[];
+  message: string;
+  runCopyPath: string;
+  baseHead: string;
+  branch: string;
+}
+
 export interface FileChange {
   originalPath?: string;
   path: string;

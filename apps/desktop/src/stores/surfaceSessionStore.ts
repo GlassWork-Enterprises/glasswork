@@ -1,5 +1,5 @@
 import type { ArtifactVersionRecord } from '@/lib/ipc/artifacts';
-import type { FileChange, GitWorktreeRunCopy } from '@/lib/ipc/git';
+import type { FileChange } from '@/lib/ipc/git';
 import type { ConversationCitation, GrAnalysis } from '@/lib/ipc/research';
 import { create } from 'zustand';
 import { Attachment } from '@/lib/workroom/attachments';
@@ -178,15 +178,6 @@ export interface PendingArtifactCitationTarget {
   anchor: StableArtifactAnchor;
 }
 
-export type WorkroomRunCopyStatus = 'running' | 'ready' | 'merged' | 'cleaned' | 'error';
-
-export interface WorkroomRunCopy extends GitWorktreeRunCopy {
-  sessionId: string;
-  createdAt: number;
-  status: WorkroomRunCopyStatus;
-  message?: string | null;
-}
-
 export type WorkroomRunMode = 'work' | 'plan' | 'code' | 'grounded_research';
 export type AgentRunMode = WorkroomRunMode | 'workmate';
 
@@ -251,7 +242,6 @@ interface SurfaceSessionState {
   pendingPrompt: { text: string; nonce: number; autoSend?: boolean; displayLabel?: string } | null;
   terminalOpen: boolean;
   terminalSessionId: string | null;
-  runCopies: Record<string, WorkroomRunCopy>;
   workbenchSessions: Record<string, WorkbenchSession>;
   activeWorkbenchSessionIds: Record<string, string>;
   /**
@@ -308,8 +298,6 @@ interface SurfaceSessionState {
   setComposerDraft: (key: string, text: string) => void;
   setTerminalOpen: (v: boolean) => void;
   setTerminalSessionId: (sessionId: string | null) => void;
-  addRunCopy: (copy: WorkroomRunCopy) => void;
-  updateRunCopy: (sessionId: string, patch: Partial<WorkroomRunCopy>) => void;
   upsertWorkbenchSession: (session: WorkbenchSession) => void;
   /**
    * Merge session records only — no activation, no title-bar tab. The
@@ -384,7 +372,6 @@ export const useSurfaceSessionStore = create<SurfaceSessionState>()((set, get) =
   pendingPrompt: null,
   terminalOpen: false,
   terminalSessionId: null,
-  runCopies: {},
   workbenchSessions: {},
   activeWorkbenchSessionIds: {},
   workbenchHomePins: {},
@@ -598,24 +585,6 @@ export const useSurfaceSessionStore = create<SurfaceSessionState>()((set, get) =
   consumePendingPrompt: () => set({ pendingPrompt: null }),
   setTerminalOpen: (terminalOpen) => set({ terminalOpen }),
   setTerminalSessionId: (terminalSessionId) => set({ terminalSessionId }),
-  addRunCopy: (copy) =>
-    set((state) => ({
-      runCopies: {
-        ...state.runCopies,
-        [copy.sessionId]: copy,
-      },
-    })),
-  updateRunCopy: (sessionId, patch) =>
-    set((state) => {
-      const existing = state.runCopies[sessionId];
-      if (!existing) return {};
-      return {
-        runCopies: {
-          ...state.runCopies,
-          [sessionId]: { ...existing, ...patch },
-        },
-      };
-    }),
   upsertWorkbenchSession: (session) => {
     // A late save may resolve after its editor moved to another window.
     if (useWorkbenchTabsStore.getState().detached.has(session.id)) {
@@ -750,7 +719,6 @@ export const useSurfaceSessionStore = create<SurfaceSessionState>()((set, get) =
       pendingPrompt: null,
       terminalOpen: false,
       terminalSessionId: null,
-      runCopies: {},
       runMode: 'work',
       threadRunModes: {},
           threadExecutionModes: {},

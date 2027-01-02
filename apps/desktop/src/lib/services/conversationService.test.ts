@@ -231,6 +231,38 @@ describe('saved artifact transcript recovery', () => {
     }
   });
 
+  it('brings back what a run left in its copy, after its status turn', async () => {
+    mocks.tauriInvoke.mockReset();
+    mocks.artifactVersionLatestForRuns.mockReset().mockResolvedValue([]);
+    const runs = [run('changed-copy', 'cancelled', 'user_stop', 1), run('empty-copy', 'failed', 'agent_error', 2)];
+    const changedFiles = [{ path: 'REPORT.md', additions: 3, deletions: 0, status: 'untracked' }];
+    const copy = { runCopyPath: '/copy', baseHead: 'abc123', branch: 'glasswork/run-x' };
+    const messages = runs.map((entry) => message({
+      id: entry.userMessageId, role: 'user', content: 'Fix it', createdAt: entry.startedAt,
+    }));
+    mocks.tauriInvoke.mockImplementation(async (command: string) => {
+      if (command === 'conversation_load_transcript') return messages;
+      if (command === 'conversation_list_thread_runs') return runs;
+      if (command === 'run_copy_reviews') {
+        return [
+          { ...copy, runId: 'changed-copy', message: '1 file changed.', changedFiles },
+          { ...copy, runId: 'empty-copy', message: 'Removed run copy glasswork/run-x.', changedFiles: [] },
+        ];
+      }
+      return [];
+    });
+
+    const { turns } = await loadTranscriptWindow({ threadId: 'thread_1', threadKey: 'session:thread_1' });
+
+    expect(mocks.tauriInvoke).toHaveBeenCalledWith('run_copy_reviews', { runIds: ['changed-copy', 'empty-copy'] });
+    expect(turns.map((turn) => turn.id)).toEqual([
+      'ask-changed-copy', 'run:changed-copy', 'run-copy:changed-copy',
+      'ask-empty-copy', 'run:empty-copy', 'run-copy:empty-copy',
+    ]);
+    expect(turns[2].result).toEqual({ kind: 'changes', cwd: '/copy', baseHead: 'abc123', changedFiles });
+    expect(turns[5]).toMatchObject({ role: 'system', content: 'Removed run copy glasswork/run-x.' });
+  });
+
   it('reports a failed saved-file lookup instead of an empty one', async () => {
     mocks.tauriInvoke.mockReset();
     mockPage([], [
@@ -377,13 +409,18 @@ describe('messagesToWorkroomTurns', () => {
     expect(turn.content).toBe('An answer whose study fence went missing.');
   });
 
-  it('does not parse study fences without the study-artifact marker', () => {
+  // The engine saves a run's answer with no marker, and a live Workroom run
+  // turns the fence into an artifact. Other modes never do.
+  it.each([
+    ['work', 'artifact'],
+    ['chat', undefined],
+  ])('reads an unmarked study fence of %s as it was shown live', (mode, kind) => {
     const [turn] = messagesToWorkroomTurns(
-      [message({ content: studyFence, mode: 'work' })],
+      [message({ content: studyFence, mode })],
       'session:thread_1'
     );
 
-    expect(turn.result).toBeUndefined();
+    expect(turn.result?.kind).toBe(kind);
   });
 
   it('preserves the owning run on projected turns', () => {

@@ -682,28 +682,11 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
     state.events[event.runId].push(event);
     return event;
   },
-  conversation_create_output: ({ request }) => {
-    const state = (window as any).__TAURI_MOCK_CONVERSATION_STATE__();
-    const now = new Date().toISOString();
-    const output = {
-      id: request?.id ?? (window as any).__TAURI_MOCK_ID__('out'),
-      threadId: request?.threadId,
-      runId: request?.runId ?? null,
-      kind: request?.kind ?? 'artifact',
-      title: request?.title ?? 'Mock output',
-      status: request?.status ?? 'ready',
-      path: request?.path ?? null,
-      content: request?.content ?? {},
-      createdAt: now,
-      updatedAt: now,
-    };
-    state.outputs[output.id] = output;
-    return output;
-  },
   conversation_list_outputs: ({ request }) => {
     const state = (window as any).__TAURI_MOCK_CONVERSATION_STATE__();
     return Object.values(state.outputs).filter((output: any) => output.threadId === request?.threadId);
   },
+  run_copy_reviews: () => [],
   // Read-time anchor re-resolution (the "#REF! repair" path). Specs that
   // exercise the repair override this with resolved payloads.
   conversation_resolve_message_anchors: () => [],

@@ -20,6 +20,7 @@ vi.mock('@/lib/tauri', () => ({
   api: {
     artifactVersionLatestForRuns: mocks.artifactVersionLatestForRuns,
   },
+  tauriInvoke: async () => [],
   tauriListen: async (event: string, handler: (payload: unknown) => void) => {
     mocks.listeners[event] = handler;
     return () => undefined;

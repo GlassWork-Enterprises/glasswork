@@ -520,7 +520,7 @@ async function finishWorkbenchRun(active: ActiveWorkbenchRun, agent: AgentSessio
   if (handoff) store.appendTurn({ id: handoff.id, role: 'agent', content: handoff.content, threadKey });
   else if (detail) store.appendTurn({ role: 'system', content: detail, threadKey });
   // The run's saved files, whatever its outcome, as the Workroom shows them
-  // (appendArtifactVersionTurn): a failed or stopped run can still have
+  // (appendSavedWorkTurns): a failed or stopped run can still have
   // written work. A failed lookup shows nothing now; the next transcript
   // load asks again.
   if (lane.ledgerRunId) {

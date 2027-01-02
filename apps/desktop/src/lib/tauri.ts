@@ -107,7 +107,6 @@ import type {
 } from '@/lib/ipc/core';
 import type { PtyReconnectRequest, PtyReconnectResult } from '@/lib/ipc/pty';
 import type {
-  FileChange,
   GitWorktreeRunCopy,
   RunCopyCleanup,
 } from '@/lib/ipc/git';
@@ -828,9 +827,6 @@ export const api = {
       cwd,
       sessionId: sessionId ?? null,
     }),
-
-  gitWorktreeRunCopyChangedFiles: (cwd: string, baseHead: string) =>
-    tauriInvoke<FileChange[]>('git_worktree_run_copy_changed_files', { cwd, baseHead }),
 
   gitWorktreeRunCopyFileDiff: (cwd: string, path: string, baseHead: string) =>
     tauriInvoke<string>('git_worktree_run_copy_file_diff', { cwd, path, baseHead }),
