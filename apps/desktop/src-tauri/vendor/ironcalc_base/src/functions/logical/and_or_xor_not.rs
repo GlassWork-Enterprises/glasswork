@@ -1,6 +1,6 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. AND, OR and XOR reject text given directly.
-// See ../../../PATCHES.md (patch 15). Redistributed under the MIT license,
+// See ../../../PATCHES.md (patches 15 and 23). Redistributed under the MIT license,
 // elected from upstream's "MIT OR Apache-2.0" offer.
 
 use crate::{
@@ -27,25 +27,15 @@ impl<'a> Model<'a> {
     }
 
     pub(crate) fn fn_and(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        self.logical_nary(
-            args,
-            cell,
-            |acc, value| acc.unwrap_or(true) && value,
-            Some(false),
-        )
+        self.logical_nary(args, cell, |acc, value| acc.unwrap_or(true) && value)
     }
 
     pub(crate) fn fn_or(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        self.logical_nary(
-            args,
-            cell,
-            |acc, value| acc.unwrap_or(false) || value,
-            Some(true),
-        )
+        self.logical_nary(args, cell, |acc, value| acc.unwrap_or(false) || value)
     }
 
     pub(crate) fn fn_xor(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-        self.logical_nary(args, cell, |acc, value| acc.unwrap_or(false) ^ value, None)
+        self.logical_nary(args, cell, |acc, value| acc.unwrap_or(false) ^ value)
     }
 
     /// Base function for AND, OR, XOR. These are all n-ary functions that perform a boolean operation on a series of
@@ -67,13 +57,12 @@ impl<'a> Model<'a> {
     /// **`fold_fn`:** The function that combines the running result with the next value boolean value. The running result
     /// starts as `None`.
     ///
-    /// **`short_circuit_value`:** If the running result reaches `short_circuit_value`, the function returns early.
+    /// A decisive boolean does not rule out an error in a later argument or range cell.
     fn logical_nary(
         &mut self,
         args: &[Node],
         cell: CellReferenceIndex,
         fold_fn: fn(Option<bool>, bool) -> bool,
-        short_circuit_value: Option<bool>,
     ) -> CalcResult {
         if args.is_empty() {
             return CalcResult::new_args_number_error(cell);
@@ -116,13 +105,6 @@ impl<'a> Model<'a> {
                                     }
                                 }
                             }
-                            if let (Some(current_result), Some(short_circuit_value)) =
-                                (result, short_circuit_value)
-                            {
-                                if current_result == short_circuit_value {
-                                    return CalcResult::Boolean(current_result);
-                                }
-                            }
                         }
                     }
                 }
@@ -160,13 +142,6 @@ impl<'a> Model<'a> {
                                 }
                                 ArrayNode::String(_) | ArrayNode::Empty => {}
                             }
-                            if let (Some(current_result), Some(short_circuit_value)) =
-                                (result, short_circuit_value)
-                            {
-                                if current_result == short_circuit_value {
-                                    return CalcResult::Boolean(current_result);
-                                }
-                            }
                         }
                     }
                 }
@@ -176,13 +151,6 @@ impl<'a> Model<'a> {
                         origin: cell,
                         message: "Lambdas not supported".to_string(),
                     }
-                }
-            }
-
-            if let (Some(current_result), Some(short_circuit_value)) = (result, short_circuit_value)
-            {
-                if current_result == short_circuit_value {
-                    return CalcResult::Boolean(current_result);
                 }
             }
         }

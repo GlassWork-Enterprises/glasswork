@@ -171,9 +171,7 @@ patches 7, 13, 14 and later ones by both.
     ignored, also through a defined name, `@`, INDEX, OFFSET, INDIRECT,
     CHOOSE, XLOOKUP, IF, IFS or SWITCH (`Model::comes_from_reference`). A LET
     or LAMBDA variable counts as a reference, as its origin is not recorded.
-    AND and OR still stop at the first deciding argument, so `OR(TRUE,"x")`
-    is TRUE where Excel reports `#VALUE!`. MAX and MIN share one body, adapted
-    from IronCalc 0.9.1.
+    MAX and MIN share one body, adapted from IronCalc 0.9.1.
 
 16. **A function result that is not finite is an error**
     (`src/functions/mod.rs`, `src/calc_result.rs`,
@@ -268,6 +266,12 @@ patches 7, 13, 14 and later ones by both.
 Prefer upstreaming each patch and removing it from this fork when a
 compatible release contains the behavior.
 
+23. **AND and OR propagate later errors** (`src/functions/logical/and_or_xor_not.rs`).
+    Stopping at the first decisive boolean hid later errors in direct
+    arguments, arrays and ranges. Both functions now evaluate the remaining
+    values. For example, `OR(TRUE,"x")` returns `#VALUE!` just as
+    `OR("x",TRUE)` does. Text in references continues to be ignored.
+
 ## Files that differ from 0.8.3
 
 `UPSTREAM-SHA256SUMS` records the published crate's bytes.
@@ -310,8 +314,8 @@ notice at its top, or when a listed file no longer differs.
 - `src/functions/lookup_and_reference/xmatch.rs` — patch 17.
 - `src/functions/database.rs` — patch 17.
 - `src/functions/engineering/complex.rs` — patch 17.
-- `src/functions/logical/and_or_xor_not.rs` — patch 15.
-- `src/test/test_fn_or_xor.rs` — patch 15; upstream's `OR("",TRUE)`,
+- `src/functions/logical/and_or_xor_not.rs` — patches 15 and 23.
+- `src/test/test_fn_or_xor.rs` — patches 15 and 23; upstream's `OR("",TRUE)`,
   `OR("",FALSE)` and the XOR pair now expect `#VALUE!`.
 - `src/test/test_formula_semantics.rs` — added: tests from patch 15 on.
 - `src/test/test_operator_semantics.rs` — added: tests for patches 13 and 14.
