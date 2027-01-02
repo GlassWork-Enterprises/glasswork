@@ -42,6 +42,7 @@ import {
 } from '@/lib/grEmbedders';
 import { ChatGptPlanIndicator } from '@/components/agent/ChatGptPlan';
 import { ChatGptConnectDialog } from '@/components/chatgpt/ChatGptConnectDialog';
+import { OpenRouterConnectDialog } from '@/components/openrouter/OpenRouterConnectDialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -53,9 +54,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { OPENROUTER_PROVIDER_ID } from '@/lib/openrouter';
 import { openInBrowser } from '@/lib/shell';
 import { chatGptPlanReady, useChatGptStore } from '@/stores/chatgptStore';
 import { useNavigationStore } from '@/stores/navigationStore';
+import { useOpenRouterStore } from '@/stores/openrouterStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { showError, showSuccess } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -92,9 +95,10 @@ type PullProgress = Pick<LocalModelPullEvent, 'status' | 'message' | 'progress'>
 /// Grouped model picker.
 ///
 /// The person's ChatGPT plan leads the picker, or one row that connects it,
-/// then their API keys, then local models. GlassWork sells no models at
-/// launch: a stored `glasswork_pro` selection is not offered and
-/// shows as "Choose model" so the user picks a usable one.
+/// then their API keys, of which OpenRouter's comes through the browser, then
+/// local models. GlassWork sells no models at launch: a stored
+/// `glasswork_pro` selection is not offered and shows as "Choose model" so
+/// the user picks a usable one.
 export function ModelPicker({
   providerType,
   model,
@@ -129,6 +133,9 @@ export function ModelPicker({
   const [pendingEmbedder, setPendingEmbedder] = useState<string | null>(null);
   const [connectingPlan, setConnectingPlan] = useState(false);
   const closeConnectPlan = useCallback(() => setConnectingPlan(false), []);
+  const [connectingOpenRouter, setConnectingOpenRouter] = useState(false);
+  const closeConnectOpenRouter = useCallback(() => setConnectingOpenRouter(false), []);
+  const openRouterWaiting = useOpenRouterStore((state) => state.waiting);
   const showEmbedderPicker = Boolean(groundedResearchEmbedder);
 
   const searchRef = useRef<HTMLInputElement>(null);
@@ -467,6 +474,14 @@ export function ModelPicker({
     setMenuOpen(false);
     setShowSettings(true, 'models');
   };
+  /** OpenRouter gives a key through the browser; its dialog also leads to the
+   *  key field. */
+  const connectOpenRouter = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenuOpen(false);
+    setConnectingOpenRouter(true);
+  };
 
   // Every local embedder row links its weights' license, so the terms
   // (the Gemma Terms of Use for EmbeddingGemma 300M) sit beside each
@@ -650,9 +665,13 @@ export function ModelPicker({
             <button
               type="button"
               className="shrink-0 rounded-sm border border-border px-1.5 py-0.5 text-[11px] text-foreground-secondary hover:border-accent hover:text-accent"
-              onClick={connectApiKey}
+              onClick={group.providerType === OPENROUTER_PROVIDER_ID ? connectOpenRouter : connectApiKey}
             >
-              Connect API Key
+              {group.providerType !== OPENROUTER_PROVIDER_ID
+                ? 'Connect API Key'
+                : openRouterWaiting
+                  ? 'Finish in browser'
+                  : 'Connect OpenRouter'}
             </button>
           )}
         </div>
@@ -1058,6 +1077,7 @@ export function ModelPicker({
     </DropdownMenu>
     {isPlanSelection && planReady && <ChatGptPlanIndicator />}
     <ChatGptConnectDialog open={connectingPlan} onClose={closeConnectPlan} returnFocus={triggerRef} />
+    <OpenRouterConnectDialog open={connectingOpenRouter} onClose={closeConnectOpenRouter} returnFocus={triggerRef} />
     <Dialog open={pendingEmbedder !== null} onOpenChange={(open) => { if (!open) setPendingEmbedder(null); }}>
       <DialogContent className="max-w-md gap-4 p-5" onCloseAutoFocus={(event) => {
         event.preventDefault();

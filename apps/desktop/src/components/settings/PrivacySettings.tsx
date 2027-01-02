@@ -25,7 +25,7 @@ export function PrivacySettings() {
     <div className="space-y-5 text-sm text-foreground-secondary" data-testid="privacy-settings">
       <div>
         <h3 className="text-lg font-medium text-foreground">Privacy policy</h3>
-        <p className="mt-1">Last updated: January 1, 2027. Effective December 21, 2026.</p>
+        <p className="mt-1">Last updated: January 2, 2027. Effective December 21, 2026.</p>
       </div>
       <p>
         GlassWork is made by GlassWork Enterprises Inc. This is a short version of our privacy policy, for the app on
@@ -83,6 +83,18 @@ export function PrivacySettings() {
           address from your computer. The app keeps the IDs for your computer, your copy of GlassWork and your ChatGPT
           account, so that it recognizes you if you sign in again. You can also remove GlassWork&apos;s access in
           ChatGPT&apos;s settings.
+        </p>
+      </Part>
+
+      <Part title="Connect OpenRouter">
+        <p>
+          You approve GlassWork at OpenRouter in your browser. OpenRouter learns the app&apos;s name and an address on
+          your computer that only your computer can reach. It sends the app an API key for your account and your
+          OpenRouter user ID, which the app doesn&apos;t keep. Nothing about this comes to us.
+        </p>
+        <p>
+          The key is saved like any other API key. Removing it in Settings &gt; Models deletes it from your computer
+          only: to stop the key itself, delete it on OpenRouter&apos;s keys page.
         </p>
       </Part>
 

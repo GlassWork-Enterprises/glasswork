@@ -179,7 +179,7 @@ test.describe('First-run model setup', () => {
     await page.goto('/');
     await expect(firstRunHeading(page)).toBeVisible();
     await expect(workroomHeading(page)).toHaveCount(0);
-    await expect(page.getByText(/GlassRouter|credits/i)).toHaveCount(0);
+    await expect(page.getByText(/GlassRouter|GlassWork credits/i)).toHaveCount(0);
     expect((await getTauriCalls(page)).some((call) => call.cmd === 'chatgpt_sign_in')).toBe(false);
 
     // OpenAI's terms: the policy is there to read before signing in, and

@@ -18,7 +18,7 @@ describe('the short privacy policy in Settings', () => {
 
   it('names the same company, contact and recipients as the full policy', () => {
     for (const name of [
-      'GlassWork Enterprises Inc.', 'privacy@glasswork.app', 'github.com', 'OpenAI', 'Brave', 'DuckDuckGo', 'Exa',
+      'GlassWork Enterprises Inc.', 'privacy@glasswork.app', 'github.com', 'OpenAI', 'OpenRouter', 'Brave', 'DuckDuckGo', 'Exa',
       'Google', 'Hugging Face', 'Ollama',
     ]) {
       expect(short, name).toContain(name);

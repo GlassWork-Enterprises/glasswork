@@ -1,6 +1,6 @@
 # GlassWork Privacy Policy
 
-_Last updated: January 1, 2027. Effective December 21, 2026, the date of the first public beta._
+_Last updated: January 2, 2027. Effective December 21, 2026, the date of the first public beta._
 
 GlassWork is a desktop AI command center. The current release needs no GlassWork account: you use your own model-provider API keys, your own ChatGPT plan, or local models. This policy describes the data the current product handles. We do not sell personal data.
 
@@ -21,6 +21,8 @@ Project files remain in the folders you select. Work you start without a project
 Connected provider keys call the selected provider directly from the desktop app. Those providers receive the prompts and attachments included in the request and apply their own privacy terms. To check an API key you add, the app sends its provider one short, fixed test message with the key and none of your content. On a fresh profile, Grounded Research uses local retrieval by default. If you choose a remote embedding provider, the app sends the text needed to build its index to that provider.
 
 If you choose **Continue with ChatGPT**, you sign in at OpenAI in your browser, and OpenAI sends the app your account identifier, your name, email address and profile picture, your permission to use your plan, and the tokens for the sign-in. It also issues an identifier for this copy of GlassWork. The app sends OpenAI (`auth.openai.com` and `api.openai.com`) an identifier it made for this device, the name GlassWork, and, when you run a model on the plan, the prompts, files' content and tool results in that request. OpenAI applies its own privacy terms and counts the requests against your plan. The refresh token stays in the operating system credential vault; the identifiers, your email address, plan permission and model list stay in `~/.glasswork/chatgpt.json`. The app does not keep your name or picture. Nothing about this sign-in goes to GlassWork. **Sign out** in Settings > Models asks OpenAI to cancel the sign-in and removes the token and your email address from the device; the app keeps three identifiers, for this device, this copy of GlassWork and your account, so that a later sign-in on this device is recognised. You can also disconnect GlassWork in ChatGPT's own settings.
+
+If you choose **Connect OpenRouter**, you approve GlassWork at OpenRouter (`openrouter.ai`) in your browser. The address your browser opens gives OpenRouter the name GlassWork as a label for the key, a return address on your computer that only your computer can reach, and random values made for that one attempt. OpenRouter sends the app an API key for your account and your OpenRouter user ID. The key is saved in the operating system credential vault, like a key you paste, and the app does not keep the user ID or send a test message. Model requests then go to OpenRouter with that key and spend your OpenRouter credits, and OpenRouter and the model provider it chooses apply their own privacy terms. Nothing about this goes to GlassWork. Removing the key in Settings > Models deletes it from this device only; to stop the key itself, delete it on OpenRouter's keys page.
 
 When the agent searches the web, it sends the search query to Brave Search (`search.brave.com`) and, if Brave returns nothing, to DuckDuckGo (`html.duckduckgo.com`, then `lite.duckduckgo.com`). The model writes the query, so it can contain words from your request or your files. If you set an `EXA_API_KEY`, the query goes to Exa (`api.exa.ai`) first. Web pages the agent opens receive ordinary requests from your computer.
 
@@ -71,6 +73,7 @@ The current product relies on:
 - **Stripe** for payment processing through the hosted checkout flow, which the current release does not offer.
 - **Model providers** you select with your own API keys.
 - **OpenAI**, when you sign in with ChatGPT to use your own plan.
+- **OpenRouter**, when you connect it or add its API key, and the model providers it sends your requests to.
 - **Railway** for hosted-service infrastructure.
 - **Neon-compatible Postgres** for GlassWork account and hosted-workflow data.
 - **Connected service providers** when the user explicitly configures and calls a connector.

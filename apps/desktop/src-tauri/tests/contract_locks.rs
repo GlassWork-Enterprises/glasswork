@@ -5653,6 +5653,22 @@ fn the_chatgpt_plan_agrees_across_the_boundary() {
     assert_eq!(rust, window, "SignInState and ChatGptStatus.state differ");
 }
 
+/// OPENROUTER LOCK: the window reads, replaces and removes the key under the
+/// provider id the host saves it for.
+#[test]
+fn connect_openrouter_saves_the_key_the_window_reads() {
+    let host = read("src/openrouter.rs");
+    let id = host
+        .split_once("const PROVIDER_ID: &str = \"")
+        .and_then(|(_, rest)| rest.split('"').next())
+        .expect("openrouter.rs declares PROVIDER_ID");
+    assert!(
+        read("../src/lib/openrouter.ts")
+            .contains(&format!("export const OPENROUTER_PROVIDER_ID = '{id}';")),
+        "openrouter.ts must name the host's provider id {id:?}"
+    );
+}
+
 /// FIRST-RUN KEY LOCK: the e2e mock's `bypassOnboarding` writes the
 /// localStorage key the app's first-run gate reads (`src/lib/firstRun.ts`);
 /// drift would open every spec whose mock stores no provider key on the

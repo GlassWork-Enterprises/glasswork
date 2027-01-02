@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import { ChevronRight, Cpu, KeyRound, type LucideIcon } from 'lucide-react';
 import { ChatGptSignIn } from '@/components/chatgpt/ChatGptSignIn';
+import { OpenRouterSignIn } from '@/components/openrouter/OpenRouterSignIn';
 
 /**
  * The accounts a person can sign in with, in the order shown. To add one,
@@ -10,6 +11,7 @@ import { ChatGptSignIn } from '@/components/chatgpt/ChatGptSignIn';
  */
 const SIGN_INS: { id: string; SignIn: ComponentType<{ onConnected: () => void }> }[] = [
   { id: 'chatgpt', SignIn: ChatGptSignIn },
+  { id: 'openrouter', SignIn: OpenRouterSignIn },
 ];
 
 /** The Settings tab each other way in opens: Models at the top, or at its

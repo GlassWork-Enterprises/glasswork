@@ -36,11 +36,13 @@ mod identity;
 mod image_preview;
 mod keep_working;
 mod llm;
+mod loopback;
 mod managed_programs;
 pub mod mcp;
 mod memory;
 mod model_catalog;
 mod ooxml;
+mod openrouter;
 #[cfg(test)]
 mod p0_safety;
 mod pdf_handles;
@@ -344,6 +346,9 @@ pub(crate) fn invoke_handler(
         commands::chatgpt::chatgpt_cancel_sign_in,
         commands::chatgpt::chatgpt_sign_out,
         commands::chatgpt::chatgpt_models,
+        // Connect OpenRouter (Settings -> Models)
+        commands::openrouter::openrouter_connect,
+        commands::openrouter::openrouter_cancel_connect,
         // GlassWork account and the model catalog
         commands::cloud::cloud_save_token,
         commands::cloud::router_catalog_fetch,
