@@ -82,6 +82,10 @@ export function replay(id, attempt, api) {
     throw new Error('Expected a completed CI attempt');
   }
   const { jobs, total_count } = api(`${endpoint}/jobs?per_page=100`);
+  // GitHub can cancel a queued attempt before it creates its first job.
+  if (run.conclusion === 'cancelled' && total_count === 0 && jobs.length === 0) {
+    return { ...observe(run, undefined, jobs), rule: 'keep all', verdict: 'inconclusive' };
+  }
   if (!jobs.length || jobs.length !== total_count) throw new Error('Incomplete job list');
   const pr = candidatePR(run);
   let files;
@@ -104,6 +108,8 @@ export function summary(report) {
     '',
     `**${report.rule}** — ${report.verdict}. Proposed skips: ${proposed.length} of ${report.results.length} jobs.`,
     '',
+    ...(report.conclusion === 'cancelled' && !report.results.length
+      ? ['Cancelled before any jobs started. No jobs to compare.'] : []),
     ...(proposed.length ? ['| Would skip | Actual result |', '|---|---|',
       ...proposed.map(job => `| ${job.name} | ${job.conclusion} |`)] : ['No proposed skips.']),
     '',
