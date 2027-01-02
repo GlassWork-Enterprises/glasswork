@@ -1,0 +1,42 @@
+name: CI observation
+run-name: Observe CI ${{ github.event.workflow_run.id || github.event.pull_request.number }}
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  pull_request:
+    paths:
+      - .github/workflows/ci-observe.yml
+      - .github/scripts/ci-observe*.mjs
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # On workflow_run the default checkout is trusted default-branch code.
+      # Never check out the observed PR or download its artifacts.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test observation rules
+        run: node --test .github/scripts/ci-observe.test.mjs
+      - name: Compare proposed skips with completed jobs
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: node .github/scripts/ci-observe.mjs "$RUN_ID" "$ATTEMPT" > observation.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_run'
+        with:
+          name: ci-observation-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+          path: observation.json
+          retention-days: 90
+          if-no-files-found: error

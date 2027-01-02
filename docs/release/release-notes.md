@@ -5,7 +5,7 @@ are cut by `.github/workflows/release.yml`, which ships a fixed `releaseBody`,
 so the entry for the version being cut is the text to paste into the GitHub
 release.
 
-## v0.0.2-beta.1 — unreleased
+## v0.0.2-beta.2 — unreleased
 
 - **File search reads documents.** It searches the text of Word, Excel,
   PowerPoint and PDF files, says which page, slide, row or paragraph matched,
