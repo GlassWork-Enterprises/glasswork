@@ -166,6 +166,13 @@ will not write `[REDACTED]`, the marker the host shows in place of a secret-shap
 `content` holding it and a `replace` whose `new_text` adds one are refused. Office and
 PDF formats are rejected with a redirect to their substrate editor.
 
+`content` and `replace` write through a temporary file beside the target, so a failed
+write leaves the old file whole. A file that another program changed after the edit read
+it is not overwritten; the agent is told to read it again. Before replacing an existing
+file, GlassWork copies it to `artifacts/text-file-backups` in the
+[app data folder](configuration.md#data-storage) and names the copy in the result. Each file keeps its
+first copy and the nine newest; if the copy cannot be made, the file is left alone.
+
 ### inspect / spreadsheet_edit
 
 The two-facade spreadsheet surface. Pass the `target` (file path, or the `resourceId`
