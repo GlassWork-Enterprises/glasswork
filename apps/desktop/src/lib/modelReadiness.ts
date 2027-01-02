@@ -1,4 +1,4 @@
-import { CHATGPT_ENDED_BY_OPENAI, CHATGPT_PLAN_STOPPED_BY_OPENAI, CHATGPT_PROVIDER_ID } from '@/lib/chatgptPlan';
+import { CHATGPT_CONNECTION_ENDED, CHATGPT_PLAN_STOPPED_BY_OPENAI, CHATGPT_PROVIDER_ID } from '@/lib/chatgptPlan';
 import type { AppSettings } from '@/lib/ipc/settings';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
 import { api, loadProviderInfo, MANAGED_PROVIDER_IDS } from '@/lib/tauri';
@@ -15,27 +15,25 @@ function missingKeyMessage(providerName: string): string {
 }
 
 const CHATGPT_SIGNED_OUT_MESSAGE =
-  "The selected model runs on your ChatGPT plan, and GlassWork is signed out of ChatGPT. Sign in again in Settings > Models, or pick another model in the composer's model picker, then send your request again.";
+  "The selected model runs on your ChatGPT plan, and GlassWork is signed out of ChatGPT. Sign in again, or pick another model in the composer's model picker.";
 
 const CHATGPT_PLAN_OFF_MESSAGE =
   "GlassWork is signed in to ChatGPT, but plan use is off. Turn it on in Settings > Models, or pick another model in the composer's model picker, then send your request again.";
 
 const CHATGPT_ENDED_MESSAGE =
-  `${CHATGPT_ENDED_BY_OPENAI} Sign in again in Settings > Models, or pick another model in the composer's model picker, then send your request again.`;
+  `${CHATGPT_CONNECTION_ENDED} You can also pick another model in the composer's model picker.`;
 
 const CHATGPT_PLAN_STOPPED_MESSAGE =
   `${CHATGPT_PLAN_STOPPED_BY_OPENAI} Turn on plan use again in Settings > Models, or pick another model in the composer's model picker, then send your request again.`;
 
-const CHATGPT_SETUP_MESSAGES: ReadonlySet<string | null> = new Set([
-  CHATGPT_SIGNED_OUT_MESSAGE,
-  CHATGPT_ENDED_MESSAGE,
-  CHATGPT_PLAN_OFF_MESSAGE,
-  CHATGPT_PLAN_STOPPED_MESSAGE,
-]);
+/** Whether a new ChatGPT sign-in is all a setup message asks for. */
+export function needsChatGptSignIn(message: string | null): boolean {
+  return message === CHATGPT_SIGNED_OUT_MESSAGE || message === CHATGPT_ENDED_MESSAGE;
+}
 
 /** Whether a setup message is about the ChatGPT sign-in, not an API key. */
 export function isChatGptSetupMessage(message: string | null): boolean {
-  return CHATGPT_SETUP_MESSAGES.has(message);
+  return needsChatGptSignIn(message) || message === CHATGPT_PLAN_OFF_MESSAGE || message === CHATGPT_PLAN_STOPPED_MESSAGE;
 }
 
 const OLLAMA_NOT_RUNNING_MESSAGE =

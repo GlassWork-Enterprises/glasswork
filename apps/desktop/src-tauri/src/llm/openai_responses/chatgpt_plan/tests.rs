@@ -415,7 +415,10 @@ async fn a_disconnected_plan_asks_for_a_new_sign_in_once() {
     fake.disconnect();
     let error = ask(&client).await.unwrap_err();
     assert_stopped(&error);
-    assert!(error.to_string().contains("OpenAI ended"), "{error}");
+    assert!(
+        error.to_string().contains("ChatGPT connection has ended"),
+        "{error}"
+    );
     assert_eq!(fake.count(RESPONSES), 1);
     // Nothing more goes out until the person signs in.
     assert_stopped(&ask(&client).await.unwrap_err());

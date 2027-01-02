@@ -7,12 +7,13 @@ export const CHATGPT_PROVIDER_ID = 'chatgpt';
 /** `RunLimit::ChatGptPlan`'s code in the host (`agent/simple_loop.rs`). */
 export const CHATGPT_LIMIT_CODE = 'chatgpt_plan_limit';
 
-/** Said wherever `status.ended` shows. OpenAI gives no reason, so these are
- *  possible ones; the host's errors use the same words (`chatgpt/error.rs`). */
-export const CHATGPT_ENDED_BY_OPENAI =
-  "OpenAI ended GlassWork's ChatGPT sign-in. Access may have been removed in ChatGPT's settings, or the sign-in may have expired.";
+/** Said wherever `status.ended` shows, beside the sign-in button, whoever
+ *  ended it: signing in again mends it, so it only offers that. */
+export const CHATGPT_CONNECTION_ENDED =
+  'Your ChatGPT connection has ended. Reconnect to keep using your plan in GlassWork.';
 
-/** Said wherever `status.planStopped` shows. */
+/** Said wherever `status.planStopped` shows: signing in again does not help
+ *  by itself. OpenAI gives no reason, so these are possible ones. */
 export const CHATGPT_PLAN_STOPPED_BY_OPENAI =
   "OpenAI no longer lets GlassWork use your ChatGPT plan. Your plan may have changed, or access may have been removed in ChatGPT's settings.";
 
