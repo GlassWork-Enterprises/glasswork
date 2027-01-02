@@ -65,8 +65,10 @@ before inspecting backups or applying migrations. It retains the open handle
 for the database lifetime. Concurrent contenders cannot both acquire ownership,
 and a failed contender does not change the marker.
 
-The file retains a PID for diagnostics and compatibility with older releases.
-A live PID from an older release also blocks startup. Process exit or a crash
+The file retains a PID for diagnostics and compatibility with older releases,
+which refuse to start while a program with that PID runs. This release writes
+it and never reads it: a restart can give the number to an unrelated program,
+so only the OS lock decides. Process exit or a crash
 releases the OS lock automatically; the next process reuses the same file.
 Do not delete it to clear a lock: unlinking a file another process has opened
 can create separate lock owners. A startup failure releases its local handle.

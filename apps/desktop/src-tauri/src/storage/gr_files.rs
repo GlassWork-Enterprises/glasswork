@@ -38,7 +38,7 @@ fn sources_dir_for(working_directory: &str, project_id: &str) -> PathBuf {
         let base = dirs::data_dir()
             .or_else(dirs::home_dir)
             .unwrap_or_else(std::env::temp_dir);
-        base.join("GlassWork")
+        base.join(crate::identity::NAME)
             .join("projects")
             .join(project_id)
             .join("sources")
@@ -221,7 +221,7 @@ pub(crate) fn cleanup_app_managed_storage(project_id: &str) {
     let Some(base) = dirs::data_dir().or_else(dirs::home_dir) else {
         return;
     };
-    let projects_base = base.join("GlassWork").join("projects");
+    let projects_base = base.join(crate::identity::NAME).join("projects");
     let dir = projects_base.join(trimmed);
     let (Ok(canonical_base), Ok(canonical_dir)) =
         (projects_base.canonicalize(), dir.canonicalize())
@@ -291,7 +291,12 @@ mod tests {
         let with_folder = sources_dir_for("/tmp/my-project", "p1");
         assert_eq!(with_folder, Path::new("/tmp/my-project").join("sources"));
         let fallback = sources_dir_for("   ", "p1");
-        assert!(fallback.ends_with(Path::new("projects/p1/sources")));
+        let folder = if cfg!(any(debug_assertions, dev)) {
+            "GlassWork Dev"
+        } else {
+            "GlassWork"
+        };
+        assert!(fallback.ends_with(Path::new(folder).join("projects/p1/sources")));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { isDevelopmentBuild } from '@/lib/buildIdentity';
 import {
   getAppUpdateState,
   getAppUpdateVersion,
@@ -10,6 +11,7 @@ import {
 /** The last update check's outcome beside the app version, and the next step. */
 export function AppUpdateStatus() {
   const state = useSyncExternalStore(subscribeToAppUpdateState, getAppUpdateState);
+  if (isDevelopmentBuild()) return <span>GlassWork Dev · Updates disabled</span>;
   const version = getAppUpdateVersion();
   const outcome = {
     idle: null,
