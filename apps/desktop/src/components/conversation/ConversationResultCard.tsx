@@ -580,6 +580,18 @@ function GroundedAnswerResultPart({
           </span>
         </div>
       )}
+      {analysis.answerCheckFailed && (
+        <div
+          className="mb-3 flex items-start gap-2 rounded border border-status-yellow/40 bg-status-yellow/10 px-3 py-2 text-xs text-status-yellow"
+          data-testid="gr-answer-check-notice"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            The answer check did not finish, so this shows passages from your sources instead of a
+            written answer.
+          </span>
+        </div>
+      )}
       <MarkdownText
         content={analysis.answer}
         className="text-sm leading-7 text-foreground-secondary"

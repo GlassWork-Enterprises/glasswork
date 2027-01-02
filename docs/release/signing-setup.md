@@ -23,7 +23,9 @@ Keep values out of source control, build logs and issues. Pull request CI and th
 
 ## What the macOS checks prove
 
-The workflow runs preflight checks, including safety evaluations, before building. It signs native resources and the app with Developer ID, submits the app for Apple notarization and staples the ticket to the app. It verifies the disk image signature and checks the app both before packaging verification and inside the mounted DMG.
+Two read-only Mac preflights compile Apple Silicon and Intel in parallel with the other checks. They remove GlassWork itself and retain dependency archives for seven days. The signing job downloads the exact artifact IDs from this run and verifies both SHA-256 digests before extraction. If the archives have expired, rerun all jobs on the protected tag. Never substitute PR rehearsal artifacts.
+
+The protected job rebuilds the app with the release configuration after all preflights, including safety evaluations, pass. It signs native resources and the app with Developer ID, submits the app for Apple notarization and staples the ticket to the app. It verifies the disk image signature and checks the app both before packaging verification and inside the mounted DMG.
 
 To verify a downloaded release on macOS, set these paths to the downloaded DMG and the app on its mounted volume.
 
