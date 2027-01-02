@@ -69,11 +69,9 @@ const DIR_BLOCKLIST: &[&str] = &[
     "Library/Keychains",
     ".local/share/keyrings",
     ".password-store",
-    // GlassWork's own encrypted API-key fallback store and its AES key.
-    // Nothing an agent does should read or rewrite the user's provider
-    // credentials, and this directory is the one the keychain fallback
-    // writes to (storage::keychain::storage_dir).
+    // Both builds protect legacy credentials and private app memory.
     ".glasswork",
+    ".glasswork-dev",
 ];
 
 /// Exact filenames denied outright, matched case-insensitively.
@@ -528,12 +526,14 @@ fn names_blocked_dir(token: &str) -> bool {
 /// it appears; a [`CREDENTIAL_STORE_COMMANDS`] program counts only in
 /// command position, so ordinary data words (`security`, `export`) do not.
 fn credential_store_reference(text: &str, language: ScriptLanguage) -> Option<String> {
-    let service = crate::storage::keychain::SERVICE_NAME;
-    if text
-        .to_ascii_lowercase()
-        .contains(&service.to_ascii_lowercase())
-    {
-        return Some(service.to_string());
+    let lower = text.to_ascii_lowercase();
+    for service in [
+        crate::identity::PRODUCTION_SERVICE,
+        crate::identity::DEV_SERVICE,
+    ] {
+        if lower.contains(service) {
+            return Some(service.to_string());
+        }
     }
     match language {
         ScriptLanguage::Shell => shell_credential_command(&command_segments(text))
@@ -1384,6 +1384,7 @@ mod tests {
             "cat .env",
             "openssl x509 -in deploy/server.pem -noout",
             "cp ~/.glasswork/api_keys.enc /tmp/",
+            "cat ~/.glasswork-dev/MEMORY.md",
         ] {
             assert!(
                 matches!(
@@ -1413,6 +1414,7 @@ mod tests {
             "Get-StoredCredential -Target github",
             "keyring get some-service user",
             "echo com.glasswork.api_keys",
+            "echo com.glasswork.dev.api_keys",
             // A second line, a wrapper, a keyword and a nested shell each
             // still put the program in command position.
             "cd repo\nsecurity find-generic-password -a me -w",

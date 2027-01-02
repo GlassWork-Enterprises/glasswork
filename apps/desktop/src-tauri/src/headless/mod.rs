@@ -504,7 +504,11 @@ fn process_args(_pid: u32) -> Option<Vec<u8>> {
     None
 }
 
-const PROFILE_PREFIX: &str = "glasswork-headless-";
+const PROFILE_PREFIX: &str = if crate::identity::DEVELOPMENT {
+    "glasswork-dev-headless-"
+} else {
+    "glasswork-headless-"
+};
 
 /// A profile directory of its own for one browser launch,
 /// `glasswork-headless-<pid>-<launch>`: named for this process so the sweep
@@ -1329,7 +1333,7 @@ mod sweep_tests {
     /// A temp dir of its own per test, so parallel sweeps never see — or
     /// reap — each other's profiles, or a real one.
     fn orphaned_profile(temp: &Path, owner: u32) -> PathBuf {
-        let profile = temp.join(format!("glasswork-headless-{owner}"));
+        let profile = temp.join(format!("{PROFILE_PREFIX}{owner}"));
         std::fs::create_dir_all(&profile).unwrap();
         std::fs::write(profile.join("marker"), b"stale").unwrap();
         profile
@@ -1364,9 +1368,7 @@ mod sweep_tests {
 
         let temp = tempfile::tempdir().unwrap();
         let live = temp.path().join(name);
-        let dead = temp
-            .path()
-            .join(format!("glasswork-headless-{DEAD_OWNER}-0"));
+        let dead = temp.path().join(format!("{PROFILE_PREFIX}{DEAD_OWNER}-0"));
         for profile in [&live, &dead] {
             std::fs::create_dir_all(profile).unwrap();
         }
@@ -1577,7 +1579,7 @@ mod sweep_tests {
                 return;
             };
             let temp = tempfile::tempdir().unwrap();
-            let profile = temp.path().join(format!("glasswork-headless-{DEAD_OWNER}"));
+            let profile = temp.path().join(format!("{PROFILE_PREFIX}{DEAD_OWNER}"));
             let mut browser = Command::new(executable)
                 .arg("--headless=new")
                 .arg(profile_arg(&profile))

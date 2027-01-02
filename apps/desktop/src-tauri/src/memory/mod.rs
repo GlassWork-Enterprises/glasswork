@@ -18,7 +18,7 @@ impl MemoryManager {
     pub fn new() -> Self {
         let path = dirs::home_dir()
             .unwrap_or_else(|| PathBuf::from("/"))
-            .join(".glasswork")
+            .join(crate::identity::HOME_FOLDER)
             .join("MEMORY.md");
         Self { path, cached: None }
     }

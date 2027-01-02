@@ -109,7 +109,7 @@ pub(crate) fn ensure_default_project_root() -> Result<PathBuf, String> {
     let desktop = dirs::desktop_dir()
         .or_else(|| dirs::home_dir().map(|home| home.join("Desktop")))
         .ok_or_else(|| "Desktop directory not available".to_string())?;
-    let root = desktop.join("GlassWork").join("Projects");
+    let root = desktop.join(crate::identity::NAME).join("Projects");
     std::fs::create_dir_all(&root)
         .map_err(|e| format!("Failed to create default project folder: {}", e))?;
     Ok(root)
@@ -145,7 +145,7 @@ pub async fn ensure_scratchpad_project(date: String) -> Result<ScratchpadWorkspa
     let desktop = dirs::desktop_dir()
         .or_else(|| dirs::home_dir().map(|home| home.join("Desktop")))
         .ok_or_else(|| "Desktop directory not available".to_string())?;
-    let root = desktop.join("GlassWork").join("Scratchpad");
+    let root = desktop.join(crate::identity::NAME).join("Scratchpad");
     // create_project returns the existing project when the folder is
     // already claimed, so this is idempotent across days and sessions.
     let project = create_project(
