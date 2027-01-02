@@ -5,7 +5,29 @@ are cut by `.github/workflows/release.yml`, which ships a fixed `releaseBody`,
 so the entry for the version being cut is the text to paste into the GitHub
 release.
 
-## v0.0.2-beta.1 — unreleased
+## v0.0.2-beta.3 — unreleased
+
+- **CSV exports keep every row.** Exporting a sheet to CSV, or saving a CSV
+  over its original, stopped after 2,000 rows without saying so. Every row is
+  now written, and an export that comes up short fails and leaves the existing
+  file as it was. If you saved a CSV of more than 2,000 rows over its original
+  in an earlier version, check that file and restore it from a backup.
+- **The agent cannot change a project's `.git` folder with its file tools.**
+  They can still read it, and git commands still change it. GlassWork's own
+  Git calls no longer run programs that a project's Git settings name.
+- **A refused spreadsheet entry stays out of other sheets.** If you switched
+  sheets or workbooks before an edit was refused, its text could land in the
+  sheet then showing. GlassWork now names the text, the cell and the sheet
+  instead.
+- Typing right after Enter, Backspace or a multi-line paste in a Word document
+  no longer lands in the wrong paragraph on a Mac.
+- GlassWork no longer refuses to open after a restart because another program
+  has the process number it used before. A real second copy is still refused.
+- **Mac beta.** To install it by hand, download the signed DMG and replace the
+  app in Applications. Intel and Ventura runtime acceptance remains
+  outstanding, and Windows and Linux will follow later.
+
+## v0.0.2-beta.2 — January 1, 2027
 
 - **File search reads documents.** It searches the text of Word, Excel,
   PowerPoint and PDF files, says which page, slide, row or paragraph matched,

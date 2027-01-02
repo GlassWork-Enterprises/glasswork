@@ -32,8 +32,9 @@ Some files outside stay readable without asking, because you gave them to the ru
 
 The file sandbox blocks protected locations in every permission mode:
 
-- Credential folders in your home directory: `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/gcloud`, `Library/Keychains`, `.local/share/keyrings`, `.password-store`, and GlassWork's own `.glasswork`.
+- Credential folders in your home directory: `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/gcloud`, `Library/Keychains`, `.local/share/keyrings`, `.password-store`, and GlassWork's own `.glasswork` and `.glasswork-dev`.
 - Key and secret files anywhere, by exact name or extension: `id_rsa`, `id_ed25519`, `id_ecdsa`, `id_dsa`, `.env`, `.env.local`, `.env.production`, `.netrc`, `.npmrc`, `.pypirc`, `.htpasswd`, `credentials`, `authorized_keys`, and `.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore` files. The sandbox does not guess from other filenames.
+- Changes inside a repository's `.git` folder. File tools can read it; use git commands to change it.
 
 File tools are checked by path. A shell command or Python script is refused when its text names a protected location or a credential store, such as `security find-generic-password`, `secret-tool lookup`, `cmdkey`, Python's `keyring` module, or GlassWork's own credential-vault item. The rule is strict: a command naming a project `.env` or a `*.pem` file is refused, as is a folder name from the list anywhere in a path (a project's `.docker` or `.glasswork/skills` folder; use `skill_read` and `text_edit` for skills) or a protected file name used only as a search pattern (`grep -r credentials src`; the agent's `search` tool searches file contents without this check). An existing folder that merely shares a protected file's name, such as `src/credentials/`, is not refused. Run refused commands yourself.
 
@@ -58,6 +59,8 @@ Default data locations:
 - macOS: `~/Library/Application Support/com.glasswork.app/`
 - Windows: `%APPDATA%\com.glasswork.app\`
 - Linux: `~/.local/share/com.glasswork.app/`
+
+Development builds use [separate data and credentials](../CONTRIBUTING.md#development-identity).
 
 Before database migrations run, GlassWork creates a pre-migration SQLite backup in the app data `backups` folder.
 

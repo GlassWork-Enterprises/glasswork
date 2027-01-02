@@ -1234,7 +1234,11 @@ async fn persist_run_file_outputs(
 /// no-project runs resolve to the same place the run wrote them.
 pub(crate) fn session_workspace_path(session_id: &str) -> Option<PathBuf> {
     let base = dirs::data_dir().or_else(dirs::home_dir)?;
-    Some(base.join("GlassWork").join("sessions").join(session_id))
+    Some(
+        base.join(crate::identity::NAME)
+            .join("sessions")
+            .join(session_id),
+    )
 }
 
 /// The run's file policy: the workspace is its one root, and what the user

@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['README.md']
   pull_request:
     branches: [main]
   # Manual runs force the full matrix, including the gated parity smokes.
@@ -20,6 +21,8 @@ env:
 
 jobs:
   cloud-api:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Cloud API typecheck + tests
     runs-on: ubuntu-22.04
     steps:
@@ -47,6 +50,8 @@ jobs:
         run: pnpm --dir apps/cloud-api test
 
   lint-and-typecheck:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Lint + typecheck
     runs-on: ubuntu-latest
     steps:
@@ -74,6 +79,8 @@ jobs:
         run: pnpm --dir apps/desktop lint
 
   test:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Unit tests
     runs-on: ubuntu-latest
     steps:
@@ -111,6 +118,9 @@ jobs:
       - name: Test Mac preview release scope
         run: node --test .github/scripts/verify-mac-preview.test.mjs
 
+      - name: Test README-only merge policy
+        run: node --test .github/scripts/readme-only.test.mjs
+
       # The eval task corpus is data, not code, so nothing else compiles it.
       # Without this a dangling seed path, a malformed spec, or a literal
       # formula pasted into a regex operator ships silently and only shows up
@@ -120,7 +130,11 @@ jobs:
           python3 -m pip install --quiet --disable-pip-version-check 'PyYAML>=6.0'
           python3 apps/desktop/src-tauri/evals/doc-tasks/validate_corpus.py
 
+  # Delay four short jobs by one setup cycle. A failed predecessor must
+  # still let its independent successor run. Cancellation stops both.
   eval-grader:
+    needs: [packaging-changes, rust-licenses]
+    if: ${{ !cancelled() && needs.packaging-changes.outputs.readme != 'true' }}
     # Independent artifact readers grade every format without compiling
     # the same engines that produced the outputs.
     name: Eval grader self-test
@@ -140,10 +154,12 @@ jobs:
         run: python3 -m unittest discover -s evals/safety -v
 
   build:
+    needs: [packaging-changes, lint-and-typecheck]
+    if: ${{ !cancelled() && needs.packaging-changes.outputs.readme != 'true' }}
     # Tauri builds require platform-specific toolchains (Xcode on mac, MSVC on
     # Windows, webkit2gtk on Linux) and take 10+ minutes. Keep this fast,
     # platform-neutral frontend gate separate; the Windows package job below
-    # builds and launches the real installer after the shared gates pass, and
+    # builds and launches the real installer alongside the shared gates, and
     # release.yml still owns signed cross-platform release artifacts.
     name: Build (frontend)
     runs-on: ubuntu-latest
@@ -166,6 +182,8 @@ jobs:
         run: pnpm --dir apps/desktop build
 
   cargo-check:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Rust compile + clippy
     runs-on: ubuntu-22.04
     steps:
@@ -229,6 +247,7 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri -> target
           cache-targets: false
+          save-if: ${{ github.event_name != 'pull_request' }}
 
       # The release preflight enforces rustfmt; gate it here too so
       # formatting drift surfaces on push, not at release time.
@@ -252,7 +271,13 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
   cargo-test:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Rust compile + tests
+    env:
+      # Keep assertions and overflow checks. No CI step consumes debug symbols.
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
@@ -313,7 +338,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
-          cache-targets: false
+          key: compiled-deps
+          cache-targets: true
+          save-if: ${{ github.event_name != 'pull_request' }}
 
       # Host integration tests exercise PDF import/conversion as well as the
       # focused gates below. Both must use the pinned release library.
@@ -338,7 +365,7 @@ jobs:
         # lld and cap build parallelism so ubuntu runners do not trip
         # rust-lld crashes.
         env:
-          CARGO_BUILD_JOBS: "1"
+          CARGO_BUILD_JOBS: "2"
           RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
           GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
           GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
@@ -656,7 +683,7 @@ jobs:
       - name: P0 safety traps (CI gate)
         if: ${{ !cancelled() }}
         env:
-          CARGO_BUILD_JOBS: "1"
+          CARGO_BUILD_JOBS: "2"
           RUSTFLAGS: "-C linker=clang -C linker-features=-lld -C link-self-contained=no -C link-arg=-fuse-ld=lld"
           GLASSWORK_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
           GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
@@ -686,7 +713,9 @@ jobs:
           retention-days: 7
 
   e2e:
-    name: Playwright E2E
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
+    name: Playwright Linux
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -743,7 +772,7 @@ jobs:
           GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
           GLASSDOCX_CLI: ${{ github.workspace }}/packages/glassdocx/target/debug/glassdocx
           GLASSSLIDES_CLI: ${{ github.workspace }}/packages/glassslides/target/debug/glassslides
-        run: pnpm --dir apps/desktop e2e
+        run: pnpm --dir apps/desktop e2e --workers=2
 
       # Retain failed first-attempt traces even when a retry makes the job green.
       - name: Upload Playwright artifacts
@@ -756,16 +785,62 @@ jobs:
             apps/desktop/playwright-report/
           retention-days: 7
 
-  windows-packaged-smoke:
-    name: Windows installer + packaged smoke
+  e2e-required:
+    name: Playwright E2E
+    needs: [packaging-changes, e2e]
+    if: always() && needs.packaging-changes.outputs.readme != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the full Linux suite
+        run: test "${{ needs.e2e.result }}" = success
+
+  windows-web:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
+    name: Windows frontend + Playwright
     runs-on: windows-latest
-    needs:
-      - lint-and-typecheck
-      - test
-      - build
-      - cargo-check
-      - cargo-test
-      - e2e
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Exercise the Windows host rather than treating the Linux gates as a
+      # proxy for platform behavior.
+      - name: Run frontend tests on Windows
+        run: pnpm --dir apps/desktop test
+
+      - name: Install Playwright Chromium
+        run: pnpm --dir apps/desktop exec playwright install chromium
+
+      - name: Run Playwright suite on Windows
+        run: pnpm --dir apps/desktop e2e --workers=2
+
+      - name: Retain Windows Playwright attempt evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-playwright-results
+          path: |
+            apps/desktop/test-results/
+            apps/desktop/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  windows-rust:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
+    name: Windows Rust compile + regressions
+    runs-on: windows-latest
     env:
       CARGO_BUILD_JOBS: '2'
       # Full debuginfo OOMs the 7GB Windows runner on the lib test compile
@@ -793,31 +868,10 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri -> target
           cache-targets: false
+          save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      # Exercise the Windows host rather than treating the Linux gates as a
-      # proxy for platform behavior.
-      - name: Run frontend tests on Windows
-        run: pnpm --dir apps/desktop test
-
-      - name: Install Playwright Chromium
-        run: pnpm --dir apps/desktop exec playwright install chromium
-
-      - name: Run Playwright suite on Windows
-        run: pnpm --dir apps/desktop e2e
-
-      - name: Retain Windows Playwright attempt evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-playwright-results
-          path: |
-            apps/desktop/test-results/
-            apps/desktop/playwright-report/
-          if-no-files-found: ignore
-          retention-days: 7
 
       - name: Build frontend assets for Tauri context
         run: pnpm --dir apps/desktop build
@@ -869,6 +923,39 @@ jobs:
           cargo test --lib --jobs 2 commands::agent::tests::stop_run_cancels_the_registered_run_and_waits_for_its_release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  windows-installer:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
+    name: Windows NSIS build + smoke
+    runs-on: windows-latest
+    env:
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@1.99.1
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          key: compiled-deps
+          cache-targets: true
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Vendor Windows PDFium
         shell: bash
         run: |
@@ -909,8 +996,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Cost gate for the parity smokes (macOS bills at 10x, Windows 2x): the
-  # Windows packaged smoke runs on EVERY push and pull request — it is the
+  # Keep the required check name. A skipped job can satisfy branch protection,
+  # so evaluate all three results even when a dependency failed or skipped.
+  windows-packaged-smoke:
+    name: Windows installer + packaged smoke
+    needs: [packaging-changes, windows-web, windows-rust, windows-installer]
+    if: always() && needs.packaging-changes.outputs.readme != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all Windows checks
+        run: |
+          test "${{ needs.windows-web.result }}" = success
+          test "${{ needs.windows-rust.result }}" = success
+          test "${{ needs.windows-installer.result }}" = success
+
+  # Windows runs on every normal build. It is the
   # lead-platform gate, SL3's live-IPC verifier, and the clean-machine
   # artifact source — while the macOS/Linux parity smokes run only when
   # packaging-relevant files changed (a push against its parent, a pull
@@ -924,11 +1024,23 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       relevant: ${{ steps.diff.outputs.relevant }}
+      readme: ${{ steps.policy.outputs.readme }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - name: Check for a trusted README-only edit
+        id: policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+             git show "$BASE:.github/scripts/readme-only.mjs" > "$RUNNER_TEMP/readme-only.mjs"; then
+            node "$RUNNER_TEMP/readme-only.mjs"
+          fi
 
       - name: Diff against the push or pull-request base
         id: diff
@@ -967,25 +1079,20 @@ jobs:
             echo "::notice::Packaging-relevant changes detected; parity smokes run."
           else
             echo "relevant=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::No packaging-relevant changes; macOS/Linux parity smokes skipped (Windows packaged smoke still runs)."
+            echo "::notice::No packaging-relevant changes; macOS/Linux parity smokes skipped."
           fi
 
   # Beta gate 2 (parity): the same packaged-smoke contract as Windows —
   # install, PDFium sidecar, durable state, live smoke-IPC round-trip,
   # single-instance handoff, crash recovery, uninstall — on macOS and
   # Linux, via scripts/unix-package-smoke.sh.
-  macos-packaged-smoke:
-    name: macOS app + packaged smoke
+  macos-regressions:
+    name: macOS running-program regressions
     runs-on: macos-latest
-    needs:
-      - lint-and-typecheck
-      - test
-      - build
-      - cargo-check
-      - cargo-test
-      - e2e
-      - packaging-changes
+    needs: packaging-changes
     if: needs.packaging-changes.outputs.relevant == 'true'
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -1006,6 +1113,7 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri -> target
           cache-targets: false
+          save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -1018,7 +1126,6 @@ jobs:
           test -f "$dest/libpdfium.dylib"
 
       # The process group, start time and exit rules differ from Linux's.
-      # Before the bundles: it needs only a dist folder to compile.
       - name: Run macOS running-program regressions
         working-directory: apps/desktop/src-tauri
         run: |
@@ -1032,6 +1139,44 @@ jobs:
           done
           cargo test --lib agent::shell_tools::tests::a_started_server_outlives_its_run_and_stops_by_id
           cargo test --lib commands::agent::tests::stop_run_cancels_the_registered_run_and_waits_for_its_release
+
+  macos-installer:
+    name: macOS DMG build + smoke
+    runs-on: macos-latest
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.relevant == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@1.99.1
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          key: compiled-deps
+          cache-targets: true
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Vendor macOS PDFium
+        run: |
+          set -euo pipefail
+          dest="resources/pdfium/aarch64-apple-darwin"
+          bash scripts/vendor-pdfium.sh mac-arm64 "$dest"
+          test -f "$dest/libpdfium.dylib"
 
       - name: Build app and DMG bundles
         run: pnpm --dir apps/desktop exec tauri build --bundles app,dmg
@@ -1060,17 +1205,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  macos-packaged-smoke:
+    name: macOS app + packaged smoke
+    needs: [packaging-changes, macos-regressions, macos-installer]
+    if: always() && needs.packaging-changes.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both macOS checks
+        run: |
+          test "${{ needs.macos-regressions.result }}" = success
+          test "${{ needs.macos-installer.result }}" = success
+
   linux-packaged-smoke:
     name: Linux deb/AppImage + packaged smoke
     runs-on: ubuntu-22.04
-    needs:
-      - lint-and-typecheck
-      - test
-      - build
-      - cargo-check
-      - cargo-test
-      - e2e
-      - packaging-changes
+    needs: packaging-changes
     if: needs.packaging-changes.outputs.relevant == 'true'
     steps:
       - name: Checkout
@@ -1092,6 +1241,9 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri -> target
           cache-targets: false
+          # Reuse the registry saved by the license job on this toolchain.
+          shared-key: rust-licenses
+          save-if: false
 
       - name: Install system dependencies
         run: |
@@ -1168,6 +1320,8 @@ jobs:
           retention-days: 7
 
   rust-audit:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     name: Rust dependency audit
     runs-on: ubuntu-22.04
     steps:
@@ -1182,6 +1336,9 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri -> target
           cache-targets: false
+          # Reuse the registry saved by the license job on this toolchain.
+          shared-key: rust-licenses
+          save-if: false
 
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
@@ -1211,6 +1368,8 @@ jobs:
           manifest-path: apps/desktop/src-tauri/Cargo.toml
 
   rust-licenses:
+    needs: packaging-changes
+    if: needs.packaging-changes.outputs.readme != 'true'
     # License gate for the Rust graph; allowlist and reviewed exceptions live
     # in apps/desktop/src-tauri/deny.toml. Needs no webkit/pnpm/zig setup:
     # `cargo deny check licenses` reads metadata and license files only.
@@ -1236,6 +1395,8 @@ jobs:
           manifest-path: apps/desktop/src-tauri/Cargo.toml
 
   third-party-licenses:
+    needs: [packaging-changes, cloud-api]
+    if: ${{ !cancelled() && needs.packaging-changes.outputs.readme != 'true' }}
     # THIRD_PARTY_LICENSES.md ships in every installer. It must match
     # Cargo.lock, pnpm-lock.yaml and NOTICE; regenerate it with
     # `node scripts/third-party-licenses.mjs`.
@@ -1263,6 +1424,8 @@ jobs:
         run: node scripts/third-party-licenses.mjs --check
 
   npm-licenses:
+    needs: [packaging-changes, test]
+    if: ${{ !cancelled() && needs.packaging-changes.outputs.readme != 'true' }}
     # License gate for the pnpm workspace; allowlist and reviewed exceptions
     # live in scripts/check-npm-licenses.mjs.
     name: npm dependency licenses
