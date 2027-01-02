@@ -16,12 +16,14 @@ pub(crate) struct LimitReached;
 pub(crate) enum SessionError {
     #[error("You're signed out of ChatGPT, so GlassWork can't use your ChatGPT plan. Sign in again in Settings > Models, or choose another model.")]
     SignedOut,
-    /// OpenAI does not say why, so the reasons are only possible ones.
-    #[error("OpenAI ended GlassWork's ChatGPT sign-in. Access may have been removed in ChatGPT's settings, or the sign-in may have expired. Sign in again in Settings > Models, or choose another model.")]
+    /// Whoever ended it, the person included, signing in again mends it: the
+    /// words only offer that, and never say the plan is unavailable.
+    #[error("Your ChatGPT connection has ended. Reconnect in Settings > Models to keep using your plan in GlassWork, or choose another model.")]
     Ended,
     #[error("GlassWork is signed in to ChatGPT, but plan use is off. Turn it on in Settings > Models, or choose another model.")]
     PlanOff,
-    /// Plan use was on, and OpenAI's last answer no longer allows it.
+    /// Plan use was on, and OpenAI's last answer no longer allows it. OpenAI
+    /// does not say why, so the reasons are only possible ones.
     #[error("OpenAI no longer lets GlassWork use your ChatGPT plan. Your plan may have changed, or access may have been removed in ChatGPT's settings. Turn on plan use again in Settings > Models, or choose another model.")]
     PlanStopped,
     #[error("GlassWork could not reach OpenAI to renew your ChatGPT sign-in. You are still signed in. Check your internet connection, then try again.")]

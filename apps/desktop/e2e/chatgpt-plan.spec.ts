@@ -246,13 +246,16 @@ test.describe('the ChatGPT plan in the model picker', () => {
   });
 });
 
-test('a send while signed out keeps the draft, starts no run, and leads to Settings > Models', async ({ page }) => {
+test('a send while signed out keeps the draft, starts no run, and offers the sign-in', async ({ page }) => {
   await launch(page, { defaultProvider: { providerType: 'chatgpt', model: 'plan-model-one' } });
   await send(page, 'Summarise this sheet');
-  const setup = page.getByRole('dialog', { name: 'Connect a model to use AI' });
+  const setup = page.getByRole('dialog', { name: 'Reconnect ChatGPT' });
   await expect(setup).toContainText('GlassWork is signed out of ChatGPT');
-  await setup.getByRole('button', { name: 'Open model settings' }).click();
-  await expect(page.getByTestId('chatgpt-plan-settings').getByRole('button', { name: 'Continue with ChatGPT' })).toBeVisible();
+  await setup.getByRole('button', { name: 'Continue with ChatGPT' }).click();
+  const row = page.getByTestId('chatgpt-plan-settings');
+  await expect(row.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await endSignIn(page, SIGNED_IN);
+  await expect(row).toContainText('ana@example.com');
   await page.getByRole('button', { name: 'Close settings' }).click();
   await expect(page.locator('main').getByRole('textbox', { name: /Ask anything/i })).toHaveValue('Summarise this sheet');
   expect(await callsTo(page, 'agent_start')).toEqual([]);

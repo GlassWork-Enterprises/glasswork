@@ -5,6 +5,7 @@ import type { ChatGptStatus } from '@/lib/ipc/chatgpt';
 import {
   guideToUsableModel,
   isChatGptSetupMessage,
+  needsChatGptSignIn,
   managedProviderRuns,
   missingKeyProviderName,
   NO_MODEL_CONNECTED_MESSAGE,
@@ -115,21 +116,22 @@ describe('a model on the ChatGPT plan', () => {
     ]) {
       status.mockImplementation(answer);
       const message = await unusableProviderMessage(plan, settings());
-      expect(message).toMatch(/signed out of ChatGPT\. Sign in again in Settings > Models/);
+      expect(message).toMatch(/signed out of ChatGPT\. Sign in again/);
       expect(isChatGptSetupMessage(message)).toBe(true);
     }
     expect(hasApiKey).not.toHaveBeenCalled();
   });
 
-  it('names OpenAI when OpenAI ended the sign-in or took plan use back', async () => {
+  it('asks for a new sign-in when that is enough, and says when OpenAI took plan use back', async () => {
     const status = vi.spyOn(api, 'chatgptStatus');
-    for (const [answer, words] of [
-      [{ ...signedIn, state: 'signed_out', email: null, planEnabled: false, ended: true }, /^OpenAI ended GlassWork's ChatGPT sign-in\./],
-      [{ ...signedIn, planEnabled: false, planStopped: true }, /^OpenAI no longer lets GlassWork use your ChatGPT plan\./],
-    ] as [ChatGptStatus, RegExp][]) {
+    for (const [answer, words, signInIsEnough] of [
+      [{ ...signedIn, state: 'signed_out', email: null, planEnabled: false, ended: true }, /^Your ChatGPT connection has ended\. Reconnect to keep using your plan/, true],
+      [{ ...signedIn, planEnabled: false, planStopped: true }, /^OpenAI no longer lets GlassWork use your ChatGPT plan\./, false],
+    ] as [ChatGptStatus, RegExp, boolean][]) {
       status.mockResolvedValue(answer);
       const message = await unusableProviderMessage(plan, settings());
       expect(message).toMatch(words);
+      expect(needsChatGptSignIn(message)).toBe(signInIsEnough);
       expect(isChatGptSetupMessage(message)).toBe(true);
     }
   });
