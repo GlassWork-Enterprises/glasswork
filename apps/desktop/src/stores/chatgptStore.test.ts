@@ -20,9 +20,9 @@ vi.mock('@/lib/toast', () => ({ showSuccess: mocks.showSuccess }));
 import { chatGptPlanReady, useChatGptStore } from './chatgptStore';
 
 const MODEL = { slug: 'gpt-5.6-sol', displayName: 'GPT-5.6 Sol' };
-const signedOut: ChatGptStatus = { state: 'signed_out', email: null, planEnabled: false, ended: false, models: [] };
+const signedOut: ChatGptStatus = { state: 'signed_out', email: null, planEnabled: false, ended: false, planStopped: false, models: [] };
 const signedIn: ChatGptStatus = {
-  state: 'signed_in', email: 'ana@example.com', planEnabled: true, ended: false, models: [],
+  state: 'signed_in', email: 'ana@example.com', planEnabled: true, ended: false, planStopped: false, models: [],
 };
 const store = () => useChatGptStore.getState();
 
@@ -76,11 +76,11 @@ describe('the ChatGPT plan sign-in', () => {
   });
 
   it('shows why a sign-in failed over what the host still holds', async () => {
-    mocks.api.chatgptSignIn.mockRejectedValue('ChatGPT sign-in was declined, so nothing changed.');
+    mocks.api.chatgptSignIn.mockRejectedValue('ChatGPT sign-in was declined.');
     await store().signIn();
     expect(store()).toMatchObject({
       status: signedOut,
-      problem: 'ChatGPT sign-in was declined, so nothing changed.',
+      problem: 'ChatGPT sign-in was declined.',
     });
   });
 

@@ -16,10 +16,14 @@ pub(crate) struct LimitReached;
 pub(crate) enum SessionError {
     #[error("You're signed out of ChatGPT, so GlassWork can't use your ChatGPT plan. Sign in again in Settings > Models, or choose another model.")]
     SignedOut,
-    #[error("Your ChatGPT sign-in has ended. Sign in again in Settings > Models, or choose another model.")]
+    /// OpenAI does not say why, so the reasons are only possible ones.
+    #[error("OpenAI ended GlassWork's ChatGPT sign-in. Access may have been removed in ChatGPT's settings, or the sign-in may have expired. Sign in again in Settings > Models, or choose another model.")]
     Ended,
     #[error("GlassWork is signed in to ChatGPT, but plan use is off. Turn it on in Settings > Models, or choose another model.")]
     PlanOff,
+    /// Plan use was on, and OpenAI's last answer no longer allows it.
+    #[error("OpenAI no longer lets GlassWork use your ChatGPT plan. Your plan may have changed, or access may have been removed in ChatGPT's settings. Turn on plan use again in Settings > Models, or choose another model.")]
+    PlanStopped,
     #[error("GlassWork could not reach OpenAI to renew your ChatGPT sign-in. You are still signed in. Check your internet connection, then try again.")]
     Unreachable,
     #[error("OpenAI did not renew your ChatGPT sign-in ({0}). You are still signed in. Try again in a moment.")]
@@ -52,7 +56,7 @@ impl Refusal {
         let plain = match code {
             Some("subscription_sharing_usage_limit_exceeded") => return Self::Limit,
             Some("subscription_sharing_user_not_eligible") => {
-                "This ChatGPT account or workspace can't use its plan in GlassWork.".to_string()
+                "OpenAI does not let GlassWork use this account's ChatGPT plan. It may not be a Plus or Pro plan, it may have changed, or its workspace may not allow it.".to_string()
             }
             Some(
                 "subscription_sharing_usage_unavailable" | "subscription_sharing_user_unavailable",
@@ -71,7 +75,7 @@ impl Refusal {
             }
             Some(
                 "chatpass_v2_scope_not_authorized" | "chatpass_v2_invalid_authorization_context",
-            ) => "Your ChatGPT sign-in does not allow plan use in GlassWork.".to_string(),
+            ) => "OpenAI says that your ChatGPT sign-in does not allow plan use in GlassWork.".to_string(),
             _ if status == Some(503) => "ChatGPT plan use is unavailable right now.".to_string(),
             _ if status == Some(401) => {
                 "OpenAI did not accept your ChatGPT sign-in for this request.".to_string()
@@ -212,7 +216,7 @@ mod tests {
             (
                 403,
                 "subscription_sharing_user_not_eligible",
-                "account or workspace can't use its plan",
+                "OpenAI does not let GlassWork use this account's ChatGPT plan",
             ),
             (
                 400,

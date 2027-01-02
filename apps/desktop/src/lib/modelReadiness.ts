@@ -1,4 +1,4 @@
-import { CHATGPT_PROVIDER_ID } from '@/lib/chatgptPlan';
+import { CHATGPT_ENDED_BY_OPENAI, CHATGPT_PLAN_STOPPED_BY_OPENAI, CHATGPT_PROVIDER_ID } from '@/lib/chatgptPlan';
 import type { AppSettings } from '@/lib/ipc/settings';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
 import { api, loadProviderInfo, MANAGED_PROVIDER_IDS } from '@/lib/tauri';
@@ -20,9 +20,22 @@ const CHATGPT_SIGNED_OUT_MESSAGE =
 const CHATGPT_PLAN_OFF_MESSAGE =
   "GlassWork is signed in to ChatGPT, but plan use is off. Turn it on in Settings > Models, or pick another model in the composer's model picker, then send your request again.";
 
+const CHATGPT_ENDED_MESSAGE =
+  `${CHATGPT_ENDED_BY_OPENAI} Sign in again in Settings > Models, or pick another model in the composer's model picker, then send your request again.`;
+
+const CHATGPT_PLAN_STOPPED_MESSAGE =
+  `${CHATGPT_PLAN_STOPPED_BY_OPENAI} Turn on plan use again in Settings > Models, or pick another model in the composer's model picker, then send your request again.`;
+
+const CHATGPT_SETUP_MESSAGES: ReadonlySet<string | null> = new Set([
+  CHATGPT_SIGNED_OUT_MESSAGE,
+  CHATGPT_ENDED_MESSAGE,
+  CHATGPT_PLAN_OFF_MESSAGE,
+  CHATGPT_PLAN_STOPPED_MESSAGE,
+]);
+
 /** Whether a setup message is about the ChatGPT sign-in, not an API key. */
 export function isChatGptSetupMessage(message: string | null): boolean {
-  return message === CHATGPT_SIGNED_OUT_MESSAGE || message === CHATGPT_PLAN_OFF_MESSAGE;
+  return CHATGPT_SETUP_MESSAGES.has(message);
 }
 
 const OLLAMA_NOT_RUNNING_MESSAGE =
@@ -93,8 +106,10 @@ export async function unusableProviderMessage(
   }
   if (provider.providerType === CHATGPT_PROVIDER_ID) {
     const status = await api.chatgptStatus().catch(() => null);
+    if (status?.state === 'signed_out' && status.ended) return CHATGPT_ENDED_MESSAGE;
     if (status?.state !== 'signed_in') return CHATGPT_SIGNED_OUT_MESSAGE;
-    return status.planEnabled ? null : CHATGPT_PLAN_OFF_MESSAGE;
+    if (status.planEnabled) return null;
+    return status.planStopped ? CHATGPT_PLAN_STOPPED_MESSAGE : CHATGPT_PLAN_OFF_MESSAGE;
   }
   const keyless = await missingKeyProviderName(provider.providerType);
   if (keyless) return useSettingsStore.getState().keyReadErrors.get(provider.providerType) ?? missingKeyMessage(keyless);

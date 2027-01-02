@@ -25,9 +25,14 @@ pub async fn chatgpt_sign_in(app: AppHandle) -> Result<Status, String> {
             .map_err(|_| SignInError::NoBrowser)
     };
     let ended = shared().sign_in(open_browser).await;
-    // The sign-in happened in the browser: bring the window back.
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_focus();
+    // The browser has answered: bring the window back over it. Focus alone
+    // does nothing for a window that is hidden or minimized.
+    if !matches!(ended, Err(SignInError::Cancelled | SignInError::TimedOut)) {
+        crate::keep_working::bring_back(&app);
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
     }
     match ended {
         Err(SignInError::Cancelled) => chatgpt_status().await,

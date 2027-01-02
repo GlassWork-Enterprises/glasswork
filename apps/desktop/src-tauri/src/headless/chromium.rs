@@ -183,7 +183,7 @@ static DOWNLOAD_FAILURE: parking_lot::Mutex<Option<String>> = parking_lot::Mutex
 fn cache_dir() -> Option<PathBuf> {
     dirs::cache_dir()
         .or_else(dirs::home_dir)
-        .map(|base| base.join("GlassWork").join("chromium"))
+        .map(|base| base.join(crate::identity::NAME).join("chromium"))
 }
 
 fn fetcher_options() -> Result<BrowserFetcherOptions, String> {

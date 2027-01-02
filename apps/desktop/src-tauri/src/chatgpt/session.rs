@@ -54,7 +54,7 @@ pub(crate) enum SignInError {
     NoLoopback,
     #[error("GlassWork refused a sign-in answer it did not ask for, and signed in to nothing. Start again from Settings > Models.")]
     StateMismatch,
-    #[error("ChatGPT sign-in was declined, so nothing changed.")]
+    #[error("ChatGPT sign-in was declined.")]
     Declined,
     #[error("OpenAI refused the ChatGPT sign-in ({0}). Try again.")]
     Refused(&'static str),
@@ -81,8 +81,11 @@ pub(crate) struct Status {
     pub(crate) state: SignInState,
     pub(crate) email: Option<String>,
     pub(crate) plan_enabled: bool,
-    /// OpenAI ended the last sign-in while GlassWork was open.
+    /// Signed out because OpenAI ended the last sign-in.
     pub(crate) ended: bool,
+    /// Still signed in, but OpenAI took back the plan use it had allowed.
+    /// With plan use off and this false, the person never allowed it.
+    pub(crate) plan_stopped: bool,
     /// The last good model list, so a launch names the chosen model without
     /// asking OpenAI.
     pub(crate) models: Vec<PlanModel>,
@@ -136,7 +139,25 @@ struct State {
     /// `refresh` is newer than the saved one.
     unsaved: bool,
     access: Option<Access>,
-    ended: bool,
+}
+
+impl State {
+    /// Why there is no sign-in to use.
+    fn over(&self) -> SessionError {
+        if self.refresh.is_none() && self.account.stopped_by_openai {
+            SessionError::Ended
+        } else {
+            SessionError::SignedOut
+        }
+    }
+
+    fn plan_allowed(&self) -> Result<(), SessionError> {
+        match (self.account.plan_enabled, self.account.stopped_by_openai) {
+            (true, _) => Ok(()),
+            (false, true) => Err(SessionError::PlanStopped),
+            (false, false) => Err(SessionError::PlanOff),
+        }
+    }
 }
 
 pub(crate) struct Session {
@@ -277,15 +298,9 @@ impl Session {
         let mut state = self.loaded_state().await?;
         let generation = *self.generation.borrow();
         if run.is_some_and(|started| started != generation) || state.refresh.is_none() {
-            return Err(if state.ended {
-                SessionError::Ended
-            } else {
-                SessionError::SignedOut
-            });
+            return Err(state.over());
         }
-        if !state.account.plan_enabled {
-            return Err(SessionError::PlanOff);
-        }
+        state.plan_allowed()?;
         self.save_rotated(&mut state).await?;
         let now = (self.now)();
         if state
@@ -295,9 +310,7 @@ impl Session {
         {
             self.refresh(&mut state).await?;
         }
-        if !state.account.plan_enabled {
-            return Err(SessionError::PlanOff);
-        }
+        state.plan_allowed()?;
         let access = state.access.as_ref().ok_or(SessionError::Unreachable)?;
         Ok(Bearer {
             token: access.token.clone(),
@@ -363,6 +376,7 @@ impl Session {
         let granted = answer.plan_granted().unwrap_or(state.account.plan_enabled);
         if granted != state.account.plan_enabled {
             state.account.plan_enabled = granted;
+            state.account.stopped_by_openai = !granted;
             let account = state.account.clone();
             // The next refresh says it again, so a failed save costs nothing.
             if let Err(error) = self.stored(move |store| store.save_account(&account)).await {
@@ -392,10 +406,9 @@ impl Session {
 
     /// OpenAI ended the sign-in: forget the tokens and stop what runs on it.
     async fn end(&self, state: &mut State) {
-        if let Err(error) = self.clear(state).await {
+        if let Err(error) = self.clear(state, true).await {
             tracing::warn!("Could not clear an ended ChatGPT sign-in from this device: {error}");
         }
-        state.ended = true;
         self.publish(state);
         // Last, so a run it stops finds the reason published.
         self.next_generation();
@@ -407,13 +420,13 @@ impl Session {
 
     /// Forget the tokens here first, so a device that can't delete them still
     /// never uses them again.
-    async fn clear(&self, state: &mut State) -> Result<(), String> {
+    async fn clear(&self, state: &mut State, by_openai: bool) -> Result<(), String> {
         state.access = None;
         state.refresh = None;
         state.unsaved = false;
-        state.ended = false;
         state.loaded = true;
         state.account.forget_sign_in();
+        state.account.stopped_by_openai = by_openai;
         let account = state.account.clone();
         self.stored(move |store| {
             let marked = store.save_account(&account);
@@ -638,6 +651,7 @@ impl Session {
             email: proven.identity.email,
             signed_in: true,
             plan_enabled: proven.plan_enabled,
+            stopped_by_openai: false,
             ..state.account.clone()
         };
         let (saved, refresh, earlier) = (
@@ -665,7 +679,6 @@ impl Session {
             refresh: Some(proven.refresh),
             unsaved: false,
             access: Some(proven.access),
-            ended: false,
         };
         self.publish(&state);
         Ok(status_of(&state))
@@ -699,7 +712,7 @@ impl Session {
             // A token this device could not read was not revoked either.
             _ => !state.account.signed_in,
         };
-        let cleared = self.clear(&mut state).await;
+        let cleared = self.clear(&mut state, false).await;
         // Whatever took a token while OpenAI was being asked ends too.
         self.next_generation();
         self.publish(&state);
@@ -844,7 +857,8 @@ fn status_of(state: &State) -> Status {
         },
         email: state.account.email.clone().filter(|_| signed_in),
         plan_enabled: signed_in && state.account.plan_enabled,
-        ended: state.ended,
+        ended: !signed_in && state.account.stopped_by_openai,
+        plan_stopped: signed_in && !state.account.plan_enabled && state.account.stopped_by_openai,
         models: state.account.models.clone(),
     }
 }

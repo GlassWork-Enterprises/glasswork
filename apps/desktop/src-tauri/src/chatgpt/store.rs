@@ -9,7 +9,13 @@ use std::path::PathBuf;
 
 /// The credential-store slot of the refresh token.
 pub(crate) const REFRESH_TOKEN_SLOT: &str = "chatgpt::refresh_token";
-const ACCOUNT_FILE: &str = "chatgpt.json";
+/// GlassWork Dev keeps its token in its own vault, so its account needs its
+/// own file: with one between them, each would show the other's sign-in.
+const ACCOUNT_FILE: &str = if crate::identity::DEVELOPMENT {
+    "chatgpt-dev.json"
+} else {
+    "chatgpt.json"
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -24,6 +30,9 @@ pub(crate) struct Account {
     pub(super) signed_in: bool,
     /// Whether the person let GlassWork use their plan.
     pub(super) plan_enabled: bool,
+    /// OpenAI ended the sign-in, or took plan use back, and the person has
+    /// not signed in or out since. Kept, so a restart still says who did it.
+    pub(super) stopped_by_openai: bool,
     /// The last good model list.
     pub(super) models: Vec<PlanModel>,
 }

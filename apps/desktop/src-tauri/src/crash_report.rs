@@ -1196,9 +1196,8 @@ mod tests {
         assert_eq!(third.list().unwrap().len(), 1);
     }
 
-    /// `tauri dev` shares the installed app's folder: a dev session its
-    /// rebuild killed, even one that survived a panic, is no crash for the
-    /// installed release of the same version to report.
+    /// Older development builds shared the installed app's folder.
+    /// Ignore their interrupted sessions when upgrading.
     #[test]
     fn a_debug_session_that_did_not_end_cleanly_is_not_reported() {
         let dir = tempfile::tempdir().unwrap();

@@ -11,8 +11,11 @@ export interface ChatGptStatus {
   email: string | null;
   /** Whether the person lets GlassWork use their plan. */
   planEnabled: boolean;
-  /** OpenAI ended the last sign-in while GlassWork was open. */
+  /** Signed out because OpenAI ended the last sign-in. */
   ended: boolean;
+  /** Still signed in, but OpenAI took back the plan use it had allowed. With
+   *  `planEnabled` and this both false, the person never allowed it. */
+  planStopped: boolean;
   /** The last good model list. */
   models: ChatGptModel[];
 }

@@ -160,13 +160,27 @@ glasswork/
 └── LICENSE / LICENSE.APACHE
 ```
 
-The data layer (SQLite) lives at:
+## Development identity
 
-- macOS: `~/Library/Application Support/com.glasswork.app/glasswork.db`
-- Windows: `%APPDATA%/com.glasswork.app/glasswork.db`
-- Linux: `~/.local/share/com.glasswork.app/glasswork.db`
+Run `corepack pnpm tauri dev` or `corepack pnpm tauri:dev` as usual.
+GlassWork Dev can run alongside an installed copy of GlassWork. It starts
+with an empty database and separate credentials. Add development keys in
+Settings. No data or credentials from earlier builds are copied or moved.
 
-Path resolution flows through Tauri's `app.path().app_data_dir()`.
+The development database lives under Tauri's app data directory.
+
+- macOS — `~/Library/Application Support/com.glasswork.dev/glasswork.db`
+- Windows — `%APPDATA%/com.glasswork.dev/glasswork.db`
+- Linux — `~/.local/share/com.glasswork.dev/glasswork.db`
+
+GlassWork Dev uses `GlassWork Dev/Projects` and `GlassWork Dev/Scratchpad`
+on the Desktop, `~/.glasswork-dev` for memory, `com.glasswork.dev.api_keys`
+in the OS vault and `glasswork-dev://` for incoming links. It skips public
+updates. Use separate copies of documents and checkouts when testing edits.
+Both apps can modify files you explicitly open in both.
+
+Production packages keep the [installed app's paths](docs/configuration.md).
+Use a clean account or machine for installer testing.
 
 ## Development Tips
 

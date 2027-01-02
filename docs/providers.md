@@ -40,7 +40,7 @@ What to know:
 - **Sign out** in Settings > Models stops runs that use the plan, asks OpenAI
   to cancel the sign-in, and removes it from this device. You can also
   disconnect GlassWork in ChatGPT's own settings; the next request here then
-  says that the sign-in has ended.
+  says that OpenAI ended the sign-in.
 
 OpenAI's support for plan use in other apps is new, and OpenAI decides which
 plans, workspaces and models it covers.
@@ -228,7 +228,7 @@ vectors" notice rather than silently worse answers.
 
 - If authentication fails, confirm the key is active in the provider dashboard and save it again under Settings > Models.
 - If a model call fails, confirm the model id is available to that account and region.
-- If a run says that your ChatGPT sign-in has ended, sign in again under Settings > Models. If it says that your account or workspace can't use its plan in GlassWork, that is OpenAI's decision: use an API key or a local model.
+- If a run says that OpenAI ended the ChatGPT sign-in, or no longer lets GlassWork use your plan, the decision was OpenAI's, not GlassWork's. Check that your plan is still Plus or Pro and that GlassWork is still listed in ChatGPT's settings, then sign in or turn on plan use again under Settings > Models. Until it works, use an API key or a local model.
 - If a key was rotated, paste the new key under Settings > Models and save; it replaces the old one.
 - If a local Ollama model is missing, run `ollama list` and pull the model before using it in GlassWork.
 - If local embeddings fail, check `ollama list` for the embedder tag and that the Ollama service is running; the model picker's retrieval-embedder column reports per-model install status.
