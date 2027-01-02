@@ -17,8 +17,10 @@ import { useNavigationStore } from '@/stores/navigationStore';
 import { useSurfaceSessionStore } from '@/stores/surfaceSessionStore';
 import { outputProjectKey, useOutputTabsStore } from '@/stores/outputTabsStore';
 import {
+  cancelWaitingRelaunch,
   getAppUpdateState,
   getAppUpdateVersion,
+  isWaitingToRelaunch,
   relaunchToApplyUpdate,
   startAppUpdateChecks,
   subscribeToAppUpdateState,
@@ -58,6 +60,7 @@ export function TopTabs() {
   const setOutputOpen = useOutputTabsStore((state) => state.setPanelOpen);
   const surfaces = getEnabledSurfaceDefinitions(settings);
   const updateState = useSyncExternalStore(subscribeToAppUpdateState, getAppUpdateState);
+  const updateWaits = useSyncExternalStore(subscribeToAppUpdateState, isWaitingToRelaunch);
 
   // Launch check + four-hour interval. Downloads install silently in the
   // background; the relaunch affordance below appears once one is ready.
@@ -176,16 +179,18 @@ export function TopTabs() {
                   size="sm"
                   data-no-window-drag="true"
                   data-testid="update-relaunch-button"
-                  aria-label="Update: relaunch GlassWork"
+                  aria-label={updateWaits ? 'Updating when finished: cancel' : 'Update: relaunch GlassWork'}
                   className="h-7 gap-1.5 rounded-full px-3"
-                  onClick={() => void relaunchToApplyUpdate()}
+                  onClick={() => (updateWaits ? cancelWaitingRelaunch() : void relaunchToApplyUpdate())}
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-                  <span>Update</span>
+                  <span>{updateWaits ? 'Updating when finished' : 'Update'}</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                GlassWork {getAppUpdateVersion()} is ready. Relaunch to use it.
+                {updateWaits
+                  ? 'GlassWork restarts once the running work ends. Click to cancel.'
+                  : `GlassWork ${getAppUpdateVersion()} is ready. Relaunch to use it.`}
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>

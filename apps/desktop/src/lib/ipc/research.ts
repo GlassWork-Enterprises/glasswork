@@ -304,6 +304,8 @@ export interface GrAnalysis {
    * answered. Holds the model the user asked for, not the one that ran.
    */
   modelSubstitutedFor?: string;
+  /** The check on a written answer returned no verdict; `answer` holds source passages instead. */
+  answerCheckFailed?: boolean;
 }
 
 export interface GrIngestRequest {

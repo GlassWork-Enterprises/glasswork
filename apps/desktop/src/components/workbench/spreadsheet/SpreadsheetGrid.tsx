@@ -262,7 +262,7 @@ import {
   type StructuralAction,
 } from '@/lib/gridSelection';
 import { cn } from '@/lib/utils';
-import { showError, showInfo } from '@/lib/toast';
+import { showError, showInfo, showWarning } from '@/lib/toast';
 import { recordToPaint } from '@/lib/latency';
 
 const SPREADSHEET_COLUMNS = ['Metric', '1Q27E', '2Q27E', '3Q27E', '4Q27E', 'FY27E'];
@@ -864,6 +864,10 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
   }, [gridLensAnchors, modelSheetName, onSheetSelect, sheetTabs]);
   const visibleSheetName = activeSheetName ?? modelSheetName;
   const workbookViewKey = `${session.id}:${modelId ?? 'snapshot'}`;
+  // Render-synced: an edit refused after an await must see the sheet on
+  // screen now, not the one its closure was committed from.
+  const shownSheetRef = useRef({ workbookViewKey, sheetName: visibleSheetName });
+  shownSheetRef.current = { workbookViewKey, sheetName: visibleSheetName };
   const sheetViewReady = sheetViewContextRef.current?.workbookKey === workbookViewKey
     && sheetViewContextRef.current.sheetName === visibleSheetName;
   const rememberedViewport = sheetViewContextRef.current?.workbookKey === workbookViewKey
@@ -1081,6 +1085,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     ) {
       return;
     }
+    // Nor may an edit that settles elsewhere wipe a half-typed bar entry.
+    const barEntry = formulaBarFocused ? editOriginRef.current : null;
+    if (barEntry?.sheetName === modelSheetName && cellDraftLiveRef.current !== barEntry.initialValue) return;
     const data = modelCellAtA1(selectedCell);
     const content = data?.f ?? rawContentOf(data) ?? data?.v ?? '';
     setFormula(content);
@@ -1091,6 +1098,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     modelVersion,
     selectedCell,
     editingCell,
+    formulaBarFocused,
+    modelSheetName,
     crossSheetPointing,
     pendingModelOps,
   ]);
@@ -1961,7 +1970,8 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
       skipNextSheetMemorySaveRef.current = true;
       onSheetSelect(origin.sheetName);
       requestAnimationFrame(() => {
-        if (!nextSelection) return;
+        // A refusal may already have reopened the editor on the origin.
+        if (!nextSelection || editModeLiveRef.current !== null) return;
         const next = nextSelection;
         selectionLiveRef.current = next;
         setSelection(next);
@@ -2830,6 +2840,9 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     expectedRevision = editRevision()
   ): Promise<boolean> => {
     const normalized = normalizeCellRef(cell);
+    // Callers clear the origin once this returns its promise; keep the
+    // content Escape restores in case the editor has to reopen.
+    const initialValue = editOriginRef.current?.initialValue ?? cellContentFor(normalized);
     // Unclosed formula drafts auto-close on commit ("=SUM(B3" -> "=SUM(B3)"),
     // as in Excel — an unbalanced formula would evaluate to #ERROR!.
     const trimmed = autoCloseFormula(value.trim());
@@ -2903,16 +2916,31 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     ], [], expectedRevision);
     if (!applied) {
       optimisticEdit.rollback();
-      // The user may be typing in another cell by now. Reopening this one
-      // would put those keys here, so leave them and name what was lost.
-      if (editModeLiveRef.current !== null || crossSheetPointingRef.current) {
-        showError(new Error(`"${formulaValue ?? value}" was not saved in ${normalized}. Enter it again.`), 'Entry not saved');
+      const text = formulaValue ?? value;
+      const shown = shownSheetRef.current;
+      const workbookShown = gridRegionRef.current !== null && shown.workbookViewKey === workbookViewKey;
+      // The user may be on another sheet, in another workbook or typing
+      // another entry by now. Reopening this one would write it there, so
+      // leave the grid alone and name what was lost. A warning, because
+      // showError swaps text that reads like a known failure ("file").
+      if (
+        !workbookShown ||
+        shown.sheetName !== targetSheet ||
+        editModeLiveRef.current !== null ||
+        editOriginRef.current !== null ||
+        crossSheetPointingRef.current
+      ) {
+        const place = `${normalized} on ${targetSheet}${workbookShown ? '' : ` of ${session.title}`}`;
+        showWarning('Entry not saved', `"${text}" was not saved in ${place}. Enter it again.`, { duration: 6000 });
         return false;
       }
       // Reopen the editor on the failed cell (selection may have moved on).
       if (committedPos) setSelection(collapseTo(committedPos));
-      setFormula(formulaValue ?? value);
-      setCellDraft(formulaValue ?? value);
+      setFormula(text);
+      setCellDraft(text);
+      // No revision: the retry is based on what the grid shows when it is
+      // entered, since the one this entry was drafted on was refused.
+      editOriginRef.current = { revision: null, sheetName: targetSheet, cell: normalized, initialValue };
       setEditMode('edit');
       return false;
     }
@@ -4238,7 +4266,7 @@ export const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGrid
     if (target?.closest('[role="dialog"],[role="menu"],[role="listbox"]')) return;
     // A MODAL dialog (Settings) owns the window while open even when focus
     // sits on body — target scoping alone would still select grid cells
-    // underneath it. Standing down is all this handler does: MainLayout's
+    // underneath it. Standing down is all this handler does: SettingsOverlay's
     // modal guard preventDefaults the chord so the webview's native
     // select-all cannot highlight the app behind the overlay.
     if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;

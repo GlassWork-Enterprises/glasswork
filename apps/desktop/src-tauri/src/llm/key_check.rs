@@ -1,6 +1,6 @@
-//! Proves a pasted provider key works before GlassWork stores it: one short
+//! Proves a pasted provider key works before the first run needs it: one short
 //! chat request to the model the key will run, through the same adapters a
-//! Workroom run uses, sorted into the few outcomes the first-run screen
+//! Workroom run uses, sorted into the few outcomes Settings > Models
 //! explains. The provider's own message always rides along as `detail`.
 
 use serde::Serialize;
@@ -156,7 +156,7 @@ mod tests {
     async fn outcomes_follow_the_providers_answer_through_the_real_adapters() {
         let (address, requests) = serve(vec![json(
             "200 OK",
-            r#"{"model":"gpt-5.5","choices":[{"message":{"role":"assistant","content":"OK"}}]}"#,
+            r#"{"model":"gpt-5.5","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#,
         )]);
         let ok = check("openai", "gpt-5.5", &format!("http://{address}/v1")).await;
         assert_eq!(

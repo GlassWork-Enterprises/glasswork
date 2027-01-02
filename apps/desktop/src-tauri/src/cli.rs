@@ -98,7 +98,7 @@ fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .unwrap_or_else(|_| {
             dirs::home_dir()
                 .unwrap_or_else(env::temp_dir)
-                .join(".glasswork")
+                .join(crate::identity::HOME_FOLDER)
                 .join("agent-queue")
         });
     fs::create_dir_all(&queue_dir)?;

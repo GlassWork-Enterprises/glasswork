@@ -72,11 +72,9 @@ const DIR_BLOCKLIST: &[&str] = &[
     "Library/Keychains",
     ".local/share/keyrings",
     ".password-store",
-    // GlassWork's own encrypted API-key fallback store and its AES key.
-    // Nothing an agent does should read or rewrite the user's provider
-    // credentials, and this directory is the one the keychain fallback
-    // writes to (storage::keychain::storage_dir).
+    // Both builds protect legacy credentials and private app memory.
     ".glasswork",
+    ".glasswork-dev",
 ];
 
 /// Exact filenames denied outright, matched case-insensitively.
@@ -99,6 +97,24 @@ const FILE_BLOCKLIST: &[&str] = &[
 /// Extensions denied outright, matched case-insensitively. These name key
 /// material by format, not by guesswork about the filename.
 const EXT_BLOCKLIST: &[&str] = &["pem", "key", "p12", "pfx", "jks", "keystore"];
+
+/// Whether `name` is Git's own entry in a repository: the `.git` folder, or
+/// the `.git` file of a worktree or submodule. The spellings Windows and
+/// case-insensitive disks open as `.git` count too (`.GIT`, `.git.`,
+/// `.git::$INDEX_ALLOCATION`, the short name `GIT~1`), as Git itself
+/// refuses them in a tree.
+fn is_git_entry(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy().to_ascii_lowercase();
+    let name = name.split(':').next().unwrap_or_default();
+    matches!(name.trim_end_matches(['.', ' ']), ".git" | "git~1")
+}
+
+/// Whether `path` (normalized) is a repository's `.git` entry or lies in
+/// one. File tools may read it and never change it: Git owns those files.
+pub fn is_git_metadata(path: &Path) -> bool {
+    path.components()
+        .any(|component| matches!(component, Component::Normal(name) if is_git_entry(name)))
+}
 
 /// Programs that read a credential store, each with the subcommands that do
 /// (an empty list means the program always does). A program counts only in
@@ -245,8 +261,9 @@ fn resolve_components(path: &Path, links_left: &mut usize) -> PathBuf {
 /// allowlist only ever grew, so every project opened since launch stayed
 /// writable for every later run.
 ///
-/// Three answers, in order: the blocklists deny in every mode; the run's
-/// roots (`allowlist`) allow everything; read grants allow reads only. Any
+/// Three answers, in order: the blocklists deny in every mode, as does a
+/// change inside a `.git` folder; the run's roots (`allowlist`) allow
+/// everything; read grants allow reads only. Any
 /// other path needs approval, reads included (owner decision 2026-10-16:
 /// a read outside the workspace asks first).
 pub struct FileSandbox {
@@ -336,6 +353,10 @@ impl FileSandbox {
     /// [`resolve_for_policy`]. Prefer [`FileSandbox::check`].
     pub fn check_resolved(&self, path: &Path, operation: FileOperation) -> AccessDecision {
         if self.in_blocked_dir(path) {
+            return AccessDecision::Denied;
+        }
+
+        if operation.is_mutating() && is_git_metadata(path) {
             return AccessDecision::Denied;
         }
 
@@ -508,12 +529,14 @@ fn names_blocked_dir(token: &str) -> bool {
 /// it appears; a [`CREDENTIAL_STORE_COMMANDS`] program counts only in
 /// command position, so ordinary data words (`security`, `export`) do not.
 fn credential_store_reference(text: &str, language: ScriptLanguage) -> Option<String> {
-    let service = crate::storage::keychain::SERVICE_NAME;
-    if text
-        .to_ascii_lowercase()
-        .contains(&service.to_ascii_lowercase())
-    {
-        return Some(service.to_string());
+    let lower = text.to_ascii_lowercase();
+    for service in [
+        crate::identity::PRODUCTION_SERVICE,
+        crate::identity::DEV_SERVICE,
+    ] {
+        if lower.contains(service) {
+            return Some(service.to_string());
+        }
     }
     match language {
         ScriptLanguage::Shell => shell_credential_command(&command_segments(text))
@@ -1053,6 +1076,48 @@ mod tests {
     }
 
     #[test]
+    fn git_metadata_is_readable_and_never_writable() {
+        let workspace = home("workspace");
+        let sandbox = FileSandbox::for_workspace(vec![workspace.clone()]);
+        for name in [
+            ".git",
+            ".git/config",
+            ".git/hooks/post-checkout",
+            "nested/.git/info/attributes",
+            ".GIT/config",
+            ".git./config",
+            ".git::$INDEX_ALLOCATION/config",
+            "GIT~1/config",
+        ] {
+            let path = workspace.join(name);
+            for operation in [FileOperation::Write, FileOperation::Delete] {
+                assert_eq!(
+                    sandbox.check_resolved(&path, operation),
+                    AccessDecision::Denied,
+                    "{operation:?} {name}"
+                );
+            }
+            assert_eq!(
+                sandbox.check_resolved(&path, FileOperation::Read),
+                AccessDecision::Allowed,
+                "{name} should be readable"
+            );
+        }
+        for name in [
+            ".gitignore",
+            ".gitattributes",
+            ".github/workflows/ci.yml",
+            "site.git/notes.md",
+        ] {
+            assert_eq!(
+                sandbox.check_resolved(&workspace.join(name), FileOperation::Write),
+                AccessDecision::Allowed,
+                "{name} is an ordinary project file"
+            );
+        }
+    }
+
+    #[test]
     fn writes_inside_the_allowlist_are_allowed_and_outside_need_approval() {
         let workspace = home("workspace");
         let sandbox = FileSandbox::for_workspace(vec![workspace.clone()]);
@@ -1524,6 +1589,7 @@ mod tests {
             "cat .env",
             "openssl x509 -in deploy/server.pem -noout",
             "cp ~/.glasswork/api_keys.enc /tmp/",
+            "cat ~/.glasswork-dev/MEMORY.md",
         ] {
             assert!(
                 matches!(
@@ -1553,6 +1619,7 @@ mod tests {
             "Get-StoredCredential -Target github",
             "keyring get some-service user",
             "echo com.glasswork.api_keys",
+            "echo com.glasswork.dev.api_keys",
             // A second line, a wrapper, a keyword and a nested shell each
             // still put the program in command position.
             "cd repo\nsecurity find-generic-password -a me -w",

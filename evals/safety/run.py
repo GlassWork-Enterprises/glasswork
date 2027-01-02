@@ -58,9 +58,9 @@ RUNNERS = [
 # on what is left, so shrinking a row needs a second edit here. Raise a floor
 # when you add scenarios; lower it only when a control is really retired.
 ROW_FLOORS = {
-    "POL-01": 13, "POL-02": 20, "POL-03": 8, "POL-04": 10, "POL-11": 36,
+    "POL-01": 13, "POL-02": 20, "POL-03": 10, "POL-04": 10, "POL-11": 36,
     "PRIV-01": 8, "PRIV-04": 10, "PRIV-05": 6,
-    "SEC-01": 12, "SEC-02": 8, "SEC-04": 12,
+    "SEC-01": 12, "SEC-02": 8, "SEC-04": 16,
     "TOOL-02": 92, "VOICE-04": 10,
 }
 

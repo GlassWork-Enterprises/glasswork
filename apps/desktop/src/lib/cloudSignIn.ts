@@ -1,3 +1,4 @@
+import { appProtocol } from './buildIdentity';
 import type { CloudAccount } from '@/lib/ipc/account';
 /**
  * Account sign-in helper. Coordinates the browser-redirect dance:
@@ -44,7 +45,7 @@ export function parseAuthCallback(rawUrl: string): CallbackPayload | null {
   } catch {
     return null;
   }
-  if (url.protocol !== 'glasswork:') return null;
+  if (url.protocol !== appProtocol()) return null;
   const path = (url.hostname + url.pathname).replace(/\/+$/, '');
   if (path !== 'auth/callback' && path !== 'auth/callback/') return null;
   const token = url.searchParams.get('token');
@@ -97,7 +98,7 @@ export function parseAuthError(rawUrl: string): { reason: string; state: string 
   } catch {
     return null;
   }
-  if (url.protocol !== 'glasswork:') return null;
+  if (url.protocol !== appProtocol()) return null;
   const path = (url.hostname + url.pathname).replace(/\/+$/, '');
   if (path !== 'auth/error' && path !== 'auth/error/') return null;
   return {
@@ -113,7 +114,7 @@ export function parseGrCapture(rawUrl: string): GrCapturePayload | null {
   } catch {
     return null;
   }
-  if (url.protocol !== 'glasswork:') return null;
+  if (url.protocol !== appProtocol()) return null;
   const path = (url.hostname + url.pathname).replace(/\/+$/, '');
   // `gr/capture` is the current deep-link path. The old `knowledge/capture`
   // path is kept so links minted before the Grounded Research rename keep

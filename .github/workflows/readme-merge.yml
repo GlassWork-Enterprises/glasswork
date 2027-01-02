@@ -1,0 +1,33 @@
+name: Merge trusted README edits
+
+on:
+  workflow_run:
+    workflows: [DCO]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.pull_requests[0].base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # Only execute the default branch revision. Never fetch the observed
+      # PR's code, artifacts or caches into a job with write permissions.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Recheck the exact PR and merge through branch protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/merge-readme.mjs

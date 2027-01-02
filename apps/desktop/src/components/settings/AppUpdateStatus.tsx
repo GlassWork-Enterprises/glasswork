@@ -1,7 +1,10 @@
 import { useSyncExternalStore } from 'react';
+import { isDevelopmentBuild } from '@/lib/buildIdentity';
 import {
+  cancelWaitingRelaunch,
   getAppUpdateState,
   getAppUpdateVersion,
+  isWaitingToRelaunch,
   relaunchToApplyUpdate,
   runAppUpdateCheck,
   subscribeToAppUpdateState,
@@ -10,6 +13,8 @@ import {
 /** The last update check's outcome beside the app version, and the next step. */
 export function AppUpdateStatus() {
   const state = useSyncExternalStore(subscribeToAppUpdateState, getAppUpdateState);
+  const waits = useSyncExternalStore(subscribeToAppUpdateState, isWaitingToRelaunch);
+  if (isDevelopmentBuild()) return <span>GlassWork Dev · Updates disabled</span>;
   const version = getAppUpdateVersion();
   const outcome = {
     idle: null,
@@ -17,7 +22,7 @@ export function AppUpdateStatus() {
     current: 'Up to date',
     failed: 'Could not get updates',
     downloading: `Downloading ${version}…`,
-    ready: `${version} is ready`,
+    ready: waits ? `Updating to ${version} when finished` : `${version} is ready`,
   }[state];
   const busy = state === 'checking' || state === 'downloading';
 
@@ -28,9 +33,12 @@ export function AppUpdateStatus() {
         <button
           type="button"
           className="hover:text-foreground hover:underline"
-          onClick={() => void (state === 'ready' ? relaunchToApplyUpdate() : runAppUpdateCheck())}
+          onClick={() => {
+            if (waits) cancelWaitingRelaunch();
+            else void (state === 'ready' ? relaunchToApplyUpdate() : runAppUpdateCheck());
+          }}
         >
-          {state === 'ready' ? 'Relaunch to update' : 'Check for updates'}
+          {waits ? 'Cancel' : state === 'ready' ? 'Relaunch to update' : 'Check for updates'}
         </button>
       )}
     </>

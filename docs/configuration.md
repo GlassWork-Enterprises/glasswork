@@ -4,7 +4,11 @@ Open Settings with the Settings button in the title bar.
 
 ## Models and provider keys
 
-In Settings > Models, enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork saves keys only in the operating system credential vault. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
+In Settings > Models, sign in with your [ChatGPT plan](providers.md#chatgpt-plan) or enter a provider key and click its checkmark or press Enter. A green check means the key is stored on this device. GlassWork then sends that provider one short test message with the key and says so if the provider refuses it; the key stays saved. GlassWork saves keys only in the operating system credential vault. Saving one key leaves other fields untouched. To remove a stored key, click its trash button and confirm.
+
+The green check confirms a vault entry exists. Only a request can confirm the provider accepts the key. Routine checks use item metadata on macOS and Linux. Windows returns the credential with its metadata, so GlassWork clears and releases that buffer without copying the key into a Rust string. A one-time import of older credentials can still read values to verify the transfer.
+
+After GlassWork saves or reads a key, it keeps a keyed fingerprint in memory until you quit. This lets it mask matching text in logs, crash reports and run traces even after you replace or delete the key. Checking presence alone adds no fingerprint. For keys GlassWork has yet to use this session, masking relies on recognizable patterns. Review reports before sharing them.
 
 Choose the active model in the Workroom or Workbench composer. When the default model cannot run, saving a key switches the default to that provider’s default model and tells you what changed. Removing a key leaves your model choice in place.
 
@@ -32,8 +36,9 @@ Some files outside stay readable without asking, because you gave them to the ru
 
 The file sandbox blocks protected locations in every permission mode:
 
-- Credential folders in your home directory: `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/gcloud`, `Library/Keychains`, `.local/share/keyrings`, `.password-store`, and GlassWork's own `.glasswork`.
+- Credential folders in your home directory: `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/gcloud`, `Library/Keychains`, `.local/share/keyrings`, `.password-store`, and GlassWork's own `.glasswork` and `.glasswork-dev`.
 - Key and secret files anywhere, by exact name or extension: `id_rsa`, `id_ed25519`, `id_ecdsa`, `id_dsa`, `.env`, `.env.local`, `.env.production`, `.netrc`, `.npmrc`, `.pypirc`, `.htpasswd`, `credentials`, `authorized_keys`, and `.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore` files. The sandbox does not guess from other filenames.
+- Changes inside a repository's `.git` folder. File tools can read it; use git commands to change it.
 
 File tools are checked by path. A shell command or Python script is refused when its text names a protected location or a credential store, such as `security find-generic-password`, `secret-tool lookup`, `cmdkey`, Python's `keyring` module, or GlassWork's own credential-vault item. The rule is strict: a command naming a project `.env` or a `*.pem` file is refused, as is a folder name from the list anywhere in a path (a project's `.docker` or `.glasswork/skills` folder; use `skill_read` and `text_edit` for skills) or a protected file name used only as a search pattern (`grep -r credentials src`; the agent's `search` tool searches file contents without this check). An existing folder that merely shares a protected file's name, such as `src/credentials/`, is not refused. Run refused commands yourself.
 
@@ -58,6 +63,8 @@ Default data locations:
 - macOS: `~/Library/Application Support/com.glasswork.app/`
 - Windows: `%APPDATA%\com.glasswork.app\`
 - Linux: `~/.local/share/com.glasswork.app/`
+
+Development builds use [separate data and credentials](../CONTRIBUTING.md#development-identity).
 
 Before database migrations run, GlassWork creates a pre-migration SQLite backup in the app data `backups` folder.
 

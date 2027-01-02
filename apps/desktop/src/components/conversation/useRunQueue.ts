@@ -32,12 +32,6 @@ export function takeQueuedText(threadKey: string): string[] {
   return pending.map((chip) => chip.text);
 }
 
-/** The draft with undelivered queue text put back in front of it: the
- *  queued messages were typed first, and nothing typed since is lost. */
-export function draftWithReturnedText(returned: string[], draft: string): string {
-  return [...returned, draft].filter((text) => text.trim().length > 0).join('\n');
-}
-
 /**
  * What happened to a draft submitted while a run was in flight.
  *

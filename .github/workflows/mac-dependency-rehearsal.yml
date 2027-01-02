@@ -1,0 +1,54 @@
+name: Unsigned universal Mac rehearsal
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mac-dependenc*.yml
+      - .github/actions/restore-mac-deps/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight-mac-arm:
+    uses: ./.github/workflows/mac-dependencies.yml
+    with:
+      target: aarch64-apple-darwin
+
+  preflight-mac-intel:
+    uses: ./.github/workflows/mac-dependencies.yml
+    with:
+      target: x86_64-apple-darwin
+
+  universal:
+    needs: [preflight-mac-arm, preflight-mac-intel]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.11.0'
+      - uses: pnpm/action-setup@v5
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Restore same-run Mac dependencies
+        uses: ./.github/actions/restore-mac-deps
+        with:
+          arm-id: ${{ needs.preflight-mac-arm.outputs.artifact }}
+          intel-id: ${{ needs.preflight-mac-intel.outputs.artifact }}
+          arm-sha: ${{ needs.preflight-mac-arm.outputs.checksum }}
+          intel-sha: ${{ needs.preflight-mac-intel.outputs.checksum }}
+
+      - name: Rebuild both app slices without signing or publishing
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          bash scripts/vendor-pdfium.sh mac-arm64 resources/pdfium/aarch64-apple-darwin
+          bash scripts/vendor-pdfium.sh mac-x64 resources/pdfium/x86_64-apple-darwin
+          pnpm --dir apps/desktop exec tauri build --no-bundle --no-sign \
+            --config src-tauri/tauri.release.conf.json --target universal-apple-darwin -- --locked
+          lipo apps/desktop/src-tauri/target/universal-apple-darwin/release/glasswork -verify_arch arm64 x86_64

@@ -84,14 +84,14 @@ impl ToolIntent {
         self
     }
 
-    /// Declare a path read from `input[key]`, if present and a string.
+    /// Declare the path at `input[key]`, as [`path_argument`] reads it.
     pub fn touching_arg(
         self,
         input: &serde_json::Value,
         key: &str,
         operation: FileOperation,
     ) -> Self {
-        match input.get(key).and_then(|value| value.as_str()) {
+        match path_argument(input, key) {
             Some(path) => self.touching(path, operation),
             None => self,
         }
@@ -104,12 +104,10 @@ impl ToolIntent {
         keys: &[&str],
         operation: FileOperation,
     ) -> Self {
-        for key in keys {
-            if let Some(path) = input.get(*key).and_then(|value| value.as_str()) {
-                return self.touching(path, operation);
-            }
+        match keys.iter().find_map(|key| path_argument(input, key)) {
+            Some(path) => self.touching(path, operation),
+            None => self,
         }
-        self
     }
 
     /// Declare every path in the string array at `input[key]`.
@@ -122,12 +120,23 @@ impl ToolIntent {
         if let Some(entries) = input.get(key).and_then(|value| value.as_array()) {
             for entry in entries {
                 if let Some(path) = entry.as_str() {
-                    self = self.touching(path, operation);
+                    self = self.touching(path.trim(), operation);
                 }
             }
         }
         self
     }
+}
+
+/// The path a tool call names at `input[key]`: trimmed, and `None` when it
+/// is missing or blank. A tool declares this value to the gate and opens this
+/// value, so both read one path.
+pub(crate) fn path_argument<'a>(input: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    input
+        .get(key)
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -585,7 +594,7 @@ impl Tool for FileReadTool {
     }
 
     async fn execute(&self, input: serde_json::Value) -> ToolResult {
-        let raw_path = match input.get("path").and_then(|v| v.as_str()) {
+        let raw_path = match path_argument(&input, "path") {
             Some(p) => p,
             None => return ToolResult::error("Missing 'path' parameter"),
         };
@@ -663,7 +672,7 @@ impl Tool for FileReadTool {
         let Some(text) = result.output.as_deref() else {
             return Vec::new();
         };
-        let Some(raw_path) = input.get("path").and_then(serde_json::Value::as_str) else {
+        let Some(raw_path) = path_argument(input, "path") else {
             return Vec::new();
         };
         let path = resolve_path(raw_path, self.default_cwd.as_deref());
@@ -760,7 +769,7 @@ impl Tool for FileWriteTool {
     }
 
     async fn execute(&self, input: serde_json::Value) -> ToolResult {
-        let raw_path = match input.get("path").and_then(|v| v.as_str()) {
+        let raw_path = match path_argument(&input, "path") {
             Some(p) => p,
             None => return ToolResult::error("Missing 'path' parameter"),
         };
@@ -881,7 +890,7 @@ impl Tool for GrepTool {
             None => return ToolResult::error("Missing 'pattern' parameter"),
         };
 
-        let raw_path = match input.get("path").and_then(|v| v.as_str()) {
+        let raw_path = match path_argument(&input, "path") {
             Some(p) => p,
             None => return ToolResult::error("Missing 'path' parameter"),
         };
@@ -934,10 +943,7 @@ impl Tool for GrepTool {
             .get("pattern")
             .and_then(serde_json::Value::as_str)
             .unwrap_or("search");
-        let path = input
-            .get("path")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or(".");
+        let path = path_argument(input, "path").unwrap_or(".");
         let resolved = resolve_path(path, self.default_cwd.as_deref());
         EvidenceRecord::captured(
             "search",
@@ -1013,7 +1019,7 @@ impl Tool for ListDirectoryTool {
     }
 
     async fn execute(&self, input: serde_json::Value) -> ToolResult {
-        let raw_path = match input.get("path").and_then(|v| v.as_str()) {
+        let raw_path = match path_argument(&input, "path") {
             Some(p) => p,
             None => return ToolResult::error("Missing 'path' parameter"),
         };
@@ -1527,7 +1533,7 @@ impl Tool for FileEditTool {
     }
 
     async fn execute(&self, input: serde_json::Value) -> ToolResult {
-        let Some(raw_path) = input.get("path").and_then(|v| v.as_str()) else {
+        let Some(raw_path) = path_argument(&input, "path") else {
             return ToolResult::error("Missing 'path' parameter");
         };
         let Some(old_text) = input.get("old_text").and_then(|v| v.as_str()) else {
