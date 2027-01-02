@@ -16,6 +16,10 @@ const PLANS = 'Only ChatGPT Plus and Pro plans supported.';
 const NO_USABLE_PLAN =
   "GlassWork can't use this ChatGPT plan. It could be because ChatGPT only accepts Plus and Pro subscriptions in other apps like GlassWork.";
 
+// ChatGPT lists an app under the name the person gave it at sign-in.
+const CHECK_ACCESS =
+  'If you have Plus or Pro, check GlassWork in ChatGPT, under Settings > Security and login > Sign in with ChatGPT. It has the name you gave it when you signed in.';
+
 const caution = (headline: string, detail?: string | null): FirstRunProblem => ({ headline, detail, tone: 'caution' });
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -113,7 +117,9 @@ export function ChatGptSignIn({ onConnected }: { onConnected?: () => void }) {
         >
           {planStillOff ? 'Try again' : 'Turn on plan use'}
         </Button>
-        {!planStillOff && <p className="text-xs text-foreground-muted">{PLANS}</p>}
+        {/* Not before the first try: the button asks OpenAI for its permission page again. */}
+        {planStillOff && <p className="text-xs text-foreground-muted">{CHECK_ACCESS}</p>}
+        {unusable !== NO_USABLE_PLAN && <p className="text-xs text-foreground-muted">{PLANS}</p>}
       </div>
     );
   }

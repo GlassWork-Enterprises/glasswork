@@ -202,10 +202,12 @@ test.describe('the ChatGPT plan row in Settings > Models', () => {
     const off = { ...SIGNED_IN, planEnabled: false, models: [] };
     await launch(page, { status: off });
     const row = await openModels(page);
+    await expect(row).not.toContainText('Security and login');
     await row.getByRole('button', { name: 'Turn on plan use' }).click();
     await endSignIn(page, off);
     await expect(row.getByRole('alert')).toContainText('ChatGPT only accepts Plus and Pro subscriptions');
     await expect(row.getByRole('button', { name: 'Turn on plan use' })).toHaveCount(0);
+    await expect(row).toContainText('Settings > Security and login > Sign in with ChatGPT');
     await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
   });
 

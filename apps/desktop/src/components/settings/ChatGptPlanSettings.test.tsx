@@ -92,6 +92,12 @@ describe('the ChatGPT plan in Settings', () => {
     expect(again).toContain('ChatGPT only accepts Plus and Pro subscriptions');
     expect(again).toContain('Try again');
     expect(again).not.toContain('Turn on plan use');
+
+    // ChatGPT's own access list is the next place to look, but only after a try.
+    const access = 'Settings &gt; Security and login &gt; Sign in with ChatGPT';
+    const stoppedAgain = row({ ...planOff, planStopped: true }, { planStillOff: true });
+    for (const markup of [again, stoppedAgain]) expect(markup).toContain(access);
+    for (const markup of [never, stopped]) expect(markup).not.toContain(access);
   });
 
   it('gives OpenAI\'s reason when the plan lists no model', () => {

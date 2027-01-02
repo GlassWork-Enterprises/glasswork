@@ -231,6 +231,7 @@ test.describe('First-run model setup', () => {
     await page.getByRole('button', { name: 'Turn on plan use' }).click();
     await endSignIn(page, { ...SIGNED_IN, planEnabled: false });
     await expect(page.getByRole('alert')).toContainText('ChatGPT only accepts Plus and Pro subscriptions');
+    await expect(page.getByText(/Settings > Security and login > Sign in with ChatGPT/)).toBeVisible();
 
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(waitingForBrowser(page)).toBeVisible();
