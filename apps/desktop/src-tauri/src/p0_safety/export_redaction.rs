@@ -332,12 +332,7 @@ fn run_trace(payload: &str) -> String {
             .await;
         client
             .chat(
-                ModelTarget {
-                    provider: "anthropic",
-                    model: "scripted",
-                    api_key: None,
-                    base_url: None,
-                },
+                ModelTarget::new("anthropic", "scripted", None, None),
                 Vec::new(),
                 None,
             )

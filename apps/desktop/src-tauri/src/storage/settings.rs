@@ -201,6 +201,24 @@ pub struct AgentSettings {
     /// this field through `surfaceSessionStore.fullAccess`.
     #[serde(default)]
     pub ask_before_acting: bool,
+    /// The effort level the user chose for a model, by `provider/model`. A
+    /// model with no entry keeps its provider's default. Plain text, so a
+    /// level from a newer build never makes the settings unreadable.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reasoning_efforts: BTreeMap<String, String>,
+}
+
+impl AgentSettings {
+    pub fn reasoning_effort(
+        &self,
+        provider_type: &str,
+        model: &str,
+    ) -> Option<crate::model_catalog::ReasoningEffort> {
+        let level = self
+            .reasoning_efforts
+            .get(&format!("{provider_type}/{model}"))?;
+        crate::model_catalog::ReasoningEffort::parse(level)
+    }
 }
 
 impl Default for AgentSettings {
@@ -211,6 +229,7 @@ impl Default for AgentSettings {
             bash_allowlist: Vec::new(),
             context_compaction: true,
             ask_before_acting: false,
+            reasoning_efforts: BTreeMap::new(),
         }
     }
 }
@@ -407,6 +426,21 @@ fn normalize_settings(mut settings: AppSettings) -> AppSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_effort_level_is_read_for_its_own_model_only() {
+        let mut saved = serde_json::to_value(AgentSettings::default()).unwrap();
+        assert!(saved.get("reasoningEfforts").is_none());
+        saved["reasoningEfforts"] =
+            serde_json::json!({ "openai/one": "xhigh", "openai/two": "level-from-a-newer-build" });
+        let settings: AgentSettings = serde_json::from_value(saved).unwrap();
+        assert_eq!(
+            settings.reasoning_effort("openai", "one"),
+            Some(crate::model_catalog::ReasoningEffort::Xhigh)
+        );
+        assert_eq!(settings.reasoning_effort("openai", "two"), None);
+        assert_eq!(settings.reasoning_effort("openrouter", "one"), None);
+    }
 
     #[test]
     fn release_safety_unreadable_settings_survive_load_and_save_attempts() {

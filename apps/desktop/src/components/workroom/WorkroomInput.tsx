@@ -55,6 +55,7 @@ import {
 } from '@/lib/services/workroomSubmitService';
 import { cn } from '@/lib/utils';
 import { AgentRunWarnings } from '@/components/dev/AgentRunWarnings';
+import { EffortPicker } from '@/components/agent/EffortPicker';
 import { ModelPicker } from '@/components/agent/ModelPicker';
 import { ContextUsageBar } from '@/components/agent/ContextUsageBar';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
@@ -680,6 +681,11 @@ export function WorkroomInput() {
                         },
                       }
                     : undefined}
+                />
+                <EffortPicker
+                  providerType={selectedModelProvider.providerType}
+                  model={selectedModelProvider.model}
+                  className="h-9 rounded-md bg-control px-2.5 hover:bg-control-hover"
                 />
                 <WorkToolsMenu
                   readOnly={runMode === 'plan'}
