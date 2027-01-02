@@ -1922,6 +1922,12 @@ mod tests {
             registry.page_content(&id, page).unwrap();
         }
         let full = settled_footprint_bytes().unwrap();
+        // Revisit every page with the same resident. A second pass must also fit
+        // the original budget, even when the process has rendered every page once.
+        for page in 1..=page_count {
+            registry.render_page(&id, page, 1696).unwrap();
+        }
+        let revisit = settled_footprint_bytes().unwrap();
         let peak_full = peak_rss_bytes();
         let elapsed = started.elapsed();
         assert_eq!(descriptor.pages.len(), page_count);
@@ -1942,6 +1948,11 @@ mod tests {
                 after.saturating_sub(before) as f64 / file_size as f64
             );
         }
+        assert!(
+            ratio(revisit) <= RESIDENT_COST_MULTIPLIER as f64,
+            "resident retained {:.2}x its file after revisiting every page",
+            ratio(revisit)
+        );
         assert!(
             ratio(full) <= RESIDENT_COST_MULTIPLIER as f64,
             "a resident retained {:.2}x its file after a full pass; RESIDENT_COST_MULTIPLIER is too low",
