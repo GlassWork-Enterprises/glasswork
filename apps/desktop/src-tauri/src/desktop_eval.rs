@@ -964,15 +964,19 @@ fn setup_trial(
         }
     };
     let thread =
-        tauri::async_runtime::block_on(crate::commands::conversation::conversation_create_thread(
-            handle.clone(),
-            crate::commands::conversation::ConversationCreateThreadRequest {
-                project_id: request.config.project_id.clone(),
-                title: Some("Synthetic eval task".into()),
-                mode: Some(mode.into()),
-            },
-        ))
-        .map_err(std::io::Error::other)?;
+        crate::conversation::store::create_thread(crate::conversation::store::CreateThreadInput {
+            project_id: request.config.project_id.clone(),
+            title: Some("Synthetic eval task".into()),
+            mode: Some(mode.into()),
+        })
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    crate::commands::conversation::emit_conversation_projection_changed(
+        &handle,
+        &thread.id,
+        None,
+        Some("thread.created"),
+        None,
+    );
     let message = tauri::async_runtime::block_on(
         crate::commands::conversation::conversation_append_user_message(
             handle.clone(),

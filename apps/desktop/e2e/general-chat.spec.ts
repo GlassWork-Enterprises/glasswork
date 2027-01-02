@@ -148,16 +148,17 @@ test.describe('Project-independent Chat', () => {
     await expect(reopenedPopup.getByText('No chats yet.')).toBeVisible();
 
     const calls = await getTauriCalls(page);
-    const createThread = calls.find((call) => call.cmd === 'conversation_create_thread');
-    expect(createThread?.args.request).toMatchObject({ projectId: null, mode: 'chat' });
-    const agentStart = calls.find((call) => call.cmd === 'agent_start');
-    expect(agentStart?.args.config).toMatchObject({
-      profile: 'chat',
-      projectId: null,
-      permissionMode: 'dont_ask',
-      maxIterations: 0,
-      maxToolCalls: 4,
-    });
+    // One request starts the run. What it writes and how it configures the run
+    // are the engine's (commands/general_chat_tests.rs).
+    const starts = calls.filter((call) => call.cmd === 'general_chat_start');
+    expect(starts.map((call) => call.args.request)).toEqual([
+      expect.objectContaining({
+        threadId: expect.stringMatching(/^thread_/),
+        newThread: true,
+        content: 'What changed today?',
+        editOfMessageId: null,
+      }),
+    ]);
     const sourceOpen = calls.find((call) => call.cmd === 'plugin:shell|open');
     expect(JSON.stringify(sourceOpen?.args)).toContain('https://example.com/mock-chat-source');
     expect(
@@ -189,7 +190,7 @@ test.describe('Project-independent Chat', () => {
     await expect(setup.getByText(/No model provider is connected yet/)).toBeVisible();
     await expect(composer).toHaveValue('What changed today?');
     const commands = (await getTauriCalls(page)).map((call) => call.cmd);
-    for (const cmd of ['agent_start', 'conversation_create_thread', 'conversation_append_user_message']) {
+    for (const cmd of ['general_chat_start', 'agent_start', 'conversation_append_user_message']) {
       expect(commands, cmd).not.toContain(cmd);
     }
   });
@@ -234,7 +235,7 @@ test.describe('Project-independent Chat', () => {
     await popup.getByRole('button', { name: 'Dictate' }).click();
     await popup.getByRole('button', { name: 'Stop and transcribe' }).click();
     await expect(composer).toHaveValue('spoken question.');
-    expect((await getTauriCalls(page)).some((call) => call.cmd === 'agent_start')).toBe(false);
+    expect((await getTauriCalls(page)).some((call) => call.cmd === 'general_chat_start')).toBe(false);
 
     await popup.getByRole('button', { name: 'Send message' }).click();
     await expect(popup.getByText('This is a mock Chat response', { exact: false })).toBeVisible();

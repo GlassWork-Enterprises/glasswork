@@ -1,14 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  queueAgentRun: vi.fn(async () => undefined),
   stopAgent: vi.fn(async () => undefined),
-  workroomToolsForProduct: vi.fn(async () => [
-    'tool_search',
-    'calculator',
-    'web_research',
-    'url_fetch',
-  ]),
   tauriInvoke: vi.fn(),
   tauriListen: vi.fn(async (_name: string, _callback: (payload: Record<string, unknown>) => void) => () => undefined),
   settings: {
@@ -22,9 +15,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/tauri', () => ({
-  api: {
-    workroomToolsForProduct: mocks.workroomToolsForProduct,
-  },
   tauriInvoke: mocks.tauriInvoke,
   tauriListen: mocks.tauriListen,
 }));
@@ -33,7 +23,17 @@ vi.mock('@/stores/agentStore', () => ({
   useAgentStore: {
     getState: () => ({
       sessions: mocks.sessions,
-      queueAgentRun: mocks.queueAgentRun,
+      // As startRunAction: live before the engine answers, not live after a
+      // refusal.
+      startRun: async (sessionId: string, _task: string, start: () => Promise<unknown>) => {
+        mocks.sessions[sessionId] = { isRunning: true, steps: [] };
+        try {
+          return await start();
+        } catch (error) {
+          mocks.sessions[sessionId].isRunning = false;
+          throw error;
+        }
+      },
       stopAgent: mocks.stopAgent,
     }),
   },
@@ -64,16 +64,26 @@ function ledgerImplementation() {
   return async (command: string, payload?: Record<string, unknown>) => {
     const request = (payload?.request ?? {}) as LedgerRequest;
     switch (command) {
-      case 'conversation_create_thread':
+      case 'general_chat_start':
         return {
-          id: 'chat-thread-1',
-          projectId: request.projectId ?? null,
-          title: request.title,
-          mode: request.mode,
-          pinned: false,
-          sortOrder: 0,
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-01T00:00:00Z',
+          thread: {
+            id: request.threadId,
+            projectId: null,
+            title: 'Chat',
+            mode: 'chat',
+            pinned: false,
+            sortOrder: 0,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          run: {
+            id: 'run-1',
+            threadId: request.threadId,
+            userMessageId: 'user-message-1',
+            mode: 'chat',
+            status: 'running',
+            startedAt: '2026-01-01T00:00:01Z',
+          },
         };
       case 'conversation_select_thread':
         return {
@@ -88,18 +98,6 @@ function ledgerImplementation() {
             updatedAt: '2026-01-01T00:00:00Z',
           },
           messages: [],
-        };
-      case 'conversation_append_user_message':
-        return {
-          id: 'user-message-1',
-          threadId: request.threadId,
-          role: 'user',
-          mode: request.mode,
-          content: request.content,
-          contentFormat: 'markdown',
-          status: 'complete',
-          source: 'user',
-          createdAt: '2026-01-01T00:00:01Z',
         };
       case 'conversation_finalize_run':
         return {
@@ -126,17 +124,6 @@ function ledgerImplementation() {
             : null,
           citations: [],
         };
-      case 'conversation_start_run':
-        return {
-          id: 'run-1',
-          threadId: request.threadId,
-          userMessageId: request.userMessageId,
-          mode: request.mode,
-          status: 'running',
-          startedAt: '2026-01-01T00:00:01Z',
-        };
-      case 'conversation_build_context':
-        return { snapshot: {}, prompt: `<chat-context>${request.currentPrompt}` };
       case 'conversation_list_threads':
         return [
           {
@@ -210,7 +197,6 @@ function requestsFor(command: string): LedgerRequest[] {
 import { useGeneralChatStore } from '@/stores/generalChatStore';
 import {
   generalChatAgentSessionId,
-  generalChatTitle,
   deleteGeneralChatThread,
   initGeneralChatRunListeners,
   isGeneralChatAgentSession,
@@ -223,14 +209,7 @@ import {
 describe('generalChatService', () => {
   beforeEach(() => {
     mocks.tauriListen.mockResolvedValue(() => undefined);
-    mocks.queueAgentRun.mockResolvedValue(undefined);
     mocks.stopAgent.mockResolvedValue(undefined);
-    mocks.workroomToolsForProduct.mockResolvedValue([
-      'tool_search',
-      'calculator',
-      'web_research',
-      'url_fetch',
-    ]);
     mocks.tauriInvoke.mockImplementation(ledgerImplementation());
     mocks.settings = {
       defaultProvider: { providerType: 'openai', model: 'workroom-model' },
@@ -246,11 +225,6 @@ describe('generalChatService', () => {
       showRecents: true,
       activeRuns: {},
     });
-  });
-
-  it('builds a compact deterministic title from the first message', () => {
-    expect(generalChatTitle('  Explain   compound interest  ')).toBe('Explain compound interest');
-    expect(generalChatTitle('x'.repeat(100))).toBe(`${'x'.repeat(64)}...`);
   });
 
   it('identifies only General Chat runtime sessions', () => {
@@ -299,44 +273,47 @@ describe('generalChatService', () => {
     expect(renamed.title).toBe('Daily changes');
   });
 
-  it('starts a ledger-backed project-independent agent with the Chat-scoped model', async () => {
-    const started = await startGeneralChatTurn({ threadId: null, content: 'What changed today?' });
+  it('asks the engine once, for a thread the page names, with the Chat-scoped model', async () => {
+    const started = await startGeneralChatTurn({ threadId: null, content: ' What changed today? ' });
 
-    expect(started.agentSessionId).toBe(generalChatAgentSessionId('chat-thread-1'));
-    expect(requestsFor('conversation_create_thread')[0]).toMatchObject({
-      projectId: null,
-      mode: 'chat',
-      title: 'What changed today?',
-    });
-    expect(requestsFor('conversation_append_user_message')[0]).toMatchObject({
-      threadId: 'chat-thread-1',
-      mode: 'chat',
+    expect(mocks.tauriInvoke).toHaveBeenCalledTimes(1);
+    const [request] = requestsFor('general_chat_start');
+    expect(request).toEqual({
+      threadId: expect.stringMatching(/^thread_[0-9a-f-]{36}$/),
+      newThread: true,
       content: 'What changed today?',
-    });
-    expect(requestsFor('conversation_build_context')[0]).toMatchObject({
-      mode: 'chat',
-      currentPrompt: 'What changed today?',
-    });
-    const [sessionId, prompt, config] = mocks.queueAgentRun.mock.calls[0] as unknown as [
-      string,
-      string,
-      Record<string, unknown>,
-    ];
-    expect(sessionId).toBe('general-chat:chat-thread-1');
-    expect(prompt).toContain('<chat-context>');
-    expect(config).toMatchObject({
+      editOfMessageId: null,
       providerType: 'anthropic',
       model: 'chat-model',
-      projectId: null,
-      profile: 'chat',
-      permissionMode: 'dont_ask',
-      maxIterations: 0,
-      maxToolCalls: 4,
-      conversationThreadId: 'chat-thread-1',
-      conversationRunId: 'run-1',
+      baseUrl: null,
     });
-    expect(config).not.toHaveProperty('workingDirectory');
-    expect(config.tools).toEqual(['tool_search', 'calculator', 'web_research', 'url_fetch']);
+    expect(started.thread.id).toBe(request.threadId);
+    expect(started.agentSessionId).toBe(`general-chat:${String(request.threadId)}`);
+    expect(useGeneralChatStore.getState()).toMatchObject({
+      activeThreadId: request.threadId,
+      activeRuns: {
+        [String(request.threadId)]: {
+          runId: 'run-1',
+          startedAt: Date.parse('2026-01-01T00:00:01Z'),
+          providerType: 'anthropic',
+          model: 'chat-model',
+        },
+      },
+    });
+  });
+
+  it('continues a thread, and names the message an edit replaces', async () => {
+    await startGeneralChatTurn({
+      threadId: 'chat-thread-1',
+      content: 'Better wording',
+      editOfMessageId: 'user-message-0',
+    });
+
+    expect(requestsFor('general_chat_start')[0]).toMatchObject({
+      threadId: 'chat-thread-1',
+      newThread: false,
+      editOfMessageId: 'user-message-0',
+    });
   });
 
   it('falls back to the app default without mutating it when Chat has no override', async () => {
@@ -348,32 +325,71 @@ describe('generalChatService', () => {
 
     await startGeneralChatTurn({ threadId: null, content: 'Hello' });
 
-    const [, , config] = mocks.queueAgentRun.mock.calls[0] as unknown as [
-      string,
-      string,
-      Record<string, unknown>,
-    ];
-    expect(config.providerType).toBe('openai');
-    expect(config.model).toBe('workroom-model');
+    expect(requestsFor('general_chat_start')[0]).toMatchObject({
+      providerType: 'openai',
+      model: 'workroom-model',
+    });
     expect(mocks.settings.defaultProvider).toEqual({
       providerType: 'openai',
       model: 'workroom-model',
     });
   });
 
-  it('finishes the ledger run and records a durable error when launch fails', async () => {
-    mocks.queueAgentRun.mockRejectedValue(new Error('provider unavailable'));
+  it('shows the thread and the reason when the engine could not start the run', async () => {
+    mocks.tauriInvoke.mockResolvedValue({
+      thread: { id: 'chat-thread-1' },
+      run: { id: 'run-1', status: 'failed', errorMessage: 'the disk is full' },
+    });
 
     await expect(
-      startGeneralChatTurn({ threadId: null, content: 'Hello' }),
-    ).rejects.toThrow('provider unavailable');
+      startGeneralChatTurn({ threadId: 'chat-thread-1', content: 'Hello' }),
+    ).rejects.toThrow('the disk is full');
 
-    expect(requestsFor('conversation_finalize_run')[0]).toMatchObject({
-      runId: 'run-1',
-      status: 'failed',
-      message: { content: expect.stringContaining('provider unavailable') },
-      errorCode: 'start_failed',
+    expect(mocks.sessions['general-chat:chat-thread-1'].isRunning).toBe(false);
+    expect(useGeneralChatStore.getState()).toMatchObject({
+      activeThreadId: 'chat-thread-1',
+      activeRuns: {},
     });
+    // The engine recorded the failure; the page does not write it again.
+    expect(requestsFor('conversation_finalize_run')).toEqual([]);
+  });
+
+  it('leaves no live run behind when the run ends before the engine answers', async () => {
+    const ledger = ledgerImplementation();
+    mocks.tauriInvoke.mockImplementation(async (command: string, payload?: Record<string, unknown>) => {
+      mocks.sessions['general-chat:chat-thread-1'].isRunning = false;
+      return ledger(command, payload);
+    });
+
+    await startGeneralChatTurn({ threadId: 'chat-thread-1', content: 'Hello' });
+
+    expect(useGeneralChatStore.getState().activeRuns).toEqual({});
+  });
+
+  it('refuses a second message while the thread is running', async () => {
+    mocks.sessions = { 'general-chat:chat-thread-1': { isRunning: true, steps: [] } };
+
+    await expect(
+      startGeneralChatTurn({ threadId: 'chat-thread-1', content: 'Hello' }),
+    ).rejects.toThrow('already responding');
+    expect(mocks.tauriInvoke).not.toHaveBeenCalled();
+  });
+
+  it('stops a run only once the engine has it', async () => {
+    const ledger = ledgerImplementation();
+    let answer!: () => void;
+    mocks.tauriInvoke.mockImplementation(async (command: string, payload?: Record<string, unknown>) => {
+      if (command === 'general_chat_start') await new Promise<void>((resolve) => { answer = resolve; });
+      return ledger(command, payload);
+    });
+    const start = startGeneralChatTurn({ threadId: 'chat-thread-1', content: 'Hello' });
+    const stop = stopGeneralChatRun('chat-thread-1');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(mocks.stopAgent).not.toHaveBeenCalled();
+
+    answer();
+    await Promise.all([start, stop]);
+    expect(mocks.stopAgent).toHaveBeenCalledWith('general-chat:chat-thread-1');
     expect(useGeneralChatStore.getState().activeRuns).toEqual({});
   });
 

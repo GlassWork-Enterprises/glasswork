@@ -202,20 +202,6 @@ export interface ConversationLedgerEventNotification {
   sequence?: number | null;
 }
 
-export async function createThread(args: {
-  projectId?: string | null;
-  title?: string | null;
-  mode?: ConversationMode | string | null;
-}): Promise<ConversationThread> {
-  return tauriInvoke<ConversationThread>('conversation_create_thread', {
-    request: {
-      projectId: args.projectId ?? null,
-      title: args.title ?? null,
-      mode: args.mode ?? null,
-    },
-  });
-}
-
 export async function listThreads(
   projectId?: string | null,
   mode?: ConversationMode | string | null,

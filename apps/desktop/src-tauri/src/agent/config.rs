@@ -399,7 +399,6 @@ mod tests {
             include_str!("../../../src/lib/services/workroomRunService.ts"),
             include_str!("../../../src/lib/services/workbenchService.ts"),
             include_str!("../../../src/lib/services/grRunService.ts"),
-            include_str!("../../../src/lib/services/generalChatService.ts"),
         ] {
             assert!(source.contains("maxIterations: 0,"));
         }
