@@ -1096,6 +1096,10 @@ pub struct SpreadsheetChangeBatch {
     pub actor: String,
     pub created_at: String,
     pub operations: Vec<SpreadsheetModelOperation>,
+    /// Cell inputs before each authored operation, in the same cell order.
+    /// A missing entry means the ledger cannot identify that operation's pre-image.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub previous_cell_values: std::collections::BTreeMap<usize, Vec<Value>>,
     pub active: bool,
     pub can_revert: bool,
     /// Current event that materialized this logical batch (the original or

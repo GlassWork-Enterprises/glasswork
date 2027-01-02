@@ -346,6 +346,8 @@ export interface SpreadsheetChangeBatch {
   actor: string;
   createdAt: string;
   operations: SpreadsheetOperation[];
+  /** Indexed by authored operation, then by its cell order. Omitted for unknown history. */
+  previousCellValues?: Record<number, Array<string | number | boolean | null>>;
   active: boolean;
   canRevert: boolean;
 }

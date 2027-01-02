@@ -15,6 +15,14 @@ describe('known invalid-container import errors', () => {
     expect(result.diagnosticCode).toBe(code);
     expect(JSON.stringify(result)).not.toMatch(/EOCD|pdfium|model database|\/Users\/|\\Users\\/);
   });
+  it('identifies a missing main workbook part and disables namespace repair', () => {
+    for (const prefix of ['', 'Could not create spreadsheet model database: ']) {
+      const result = describeKnownArtifactImportError(prefix + 'GW-IMPORT-XLSX-MISSING-WORKBOOK: The package is missing xl/workbook.xml.');
+      expect(result?.message).toContain('Restore a complete copy');
+      expect(result?.diagnosticCode).toBe('GW-IMPORT-XLSX-MISSING-WORKBOOK');
+      expect(result?.recoveryEligible).toBe(false);
+    }
+  });
   it('recognizes Error without mutating its diagnostic message', () => {
     const error = new Error(cases[0][1]);
     expect(describeKnownArtifactImportError(error)?.diagnosticCode).toBe(cases[0][2]);

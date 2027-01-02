@@ -1,6 +1,6 @@
 // This file has been modified by GlassWork Enterprises Inc. relative to
 // upstream IronCalc Base 0.8.3. Text given directly to OR and XOR is an error.
-// See ../../PATCHES.md (patch 15). Redistributed under the MIT license,
+// See ../../PATCHES.md (patches 15 and 23). Redistributed under the MIT license,
 // elected from upstream's "MIT OR Apache-2.0" offer.
 
 #![allow(clippy::unwrap_used)]
@@ -273,5 +273,30 @@ fn fn_or_xor_missing_arguments() {
         assert_eq!(model._get_text("A3"), *"TRUE");
         assert_eq!(model._get_text("A4"), *"FALSE");
         assert_eq!(model._get_text("A5"), *"FALSE");
+    }
+}
+
+#[test]
+fn logical_functions_check_later_arguments_for_errors() {
+    let mut model = new_empty_model();
+    model._set("A1", r#"=OR(TRUE,"x")"#);
+    model._set("A2", r#"=AND(FALSE,"x")"#);
+    model._set("A3", "=OR(TRUE,1/0)");
+    model._set("A4", "=AND({FALSE,#N/A})");
+    model._set("B1", "1");
+    model._set("B2", "=1/0");
+    model._set("A5", "=OR(B1:B2)");
+    model._set("B3", "x");
+    model._set("A6", "=OR(TRUE,B3)");
+    model.evaluate();
+    for (cell, expected) in [
+        ("A1", "#VALUE!"),
+        ("A2", "#VALUE!"),
+        ("A3", "#DIV/0!"),
+        ("A4", "#N/A"),
+        ("A5", "#DIV/0!"),
+        ("A6", "TRUE"),
+    ] {
+        assert_eq!(model._get_text(cell), expected, "{cell}");
     }
 }

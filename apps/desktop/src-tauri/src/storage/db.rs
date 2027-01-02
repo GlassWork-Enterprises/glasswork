@@ -465,6 +465,11 @@ pub(crate) fn init_at(db_path: &Path) -> Result<(), Box<dyn std::error::Error + 
     // already holds the lock on this app_data_dir. Without this, two
     // running instances can race on migrations and corrupt state.
     let app_data_lock = acquire_app_data_lock(db_path)?;
+    if let Some(parent) = db_path.parent() {
+        if let Err(error) = super::workbook_staging::recover(parent) {
+            tracing::warn!("Could not remove interrupted workbook renders: {error}");
+        }
+    }
 
     backup_database_before_migrations(db_path)?;
     let conn = Connection::open(db_path)?;

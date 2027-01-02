@@ -1537,6 +1537,43 @@ fn an_unwritten_source_citation_is_named_as_one() {
 
 // ── Imported charts ────────────────────────────────────────────────
 
+#[test]
+fn an_imported_chart_refreshes_only_the_edited_numeric_point() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("line.xlsx");
+    let mut workbook = Workbook::new();
+    let data = workbook.add_worksheet().set_name("R&D's sales").unwrap();
+    let mut chart = Chart::new(ChartType::Line);
+    for col in 0..3 {
+        for row in 0..5 {
+            data.write_number(row, col, (row + 1) * (u32::from(col) + 1))
+                .unwrap();
+        }
+        chart
+            .add_series()
+            .set_values(("R&D's sales", 0, col, 4, col));
+    }
+    chart.title().set_name("Quarterly sales");
+    data.insert_chart(0, 4, &chart).unwrap();
+    workbook.save(&source).unwrap();
+    let original = chart_part_mentioning(&source, "lineChart");
+    let point = r#"<c:pt idx="1"><c:v>4</c:v>"#;
+    assert_eq!(original.matches(point).count(), 1, "{original}");
+    let model_id = import(dir.path(), &source);
+    let mut edit = text("B2", "");
+    edit.value = Some(json!(40));
+    apply(&model_id, vec![set_cells("R&D's sales", vec![edit])]);
+    let output = dir.path().join("updated-line.xlsx");
+    let message = export(&model_id, &output);
+    assert!(lossless(&message), "{message}");
+    let saved = chart_part_mentioning(&output, "lineChart");
+    assert_eq!(
+        saved,
+        original.replace(point, &point.replace(">4<", ">40<"))
+    );
+    evict_session(&model_id);
+}
+
 /// A column chart styled the way a user styles one: a red series, a gap
 /// width, and a title whose trailing space is preserved.
 fn write_styled_chart_fixture(path: &Path) {
@@ -3036,6 +3073,82 @@ fn sumifs_over_lists_is_saved_as_one_array_formula() {
         "reopened"
     );
     evict_session(&reopened);
+}
+
+/// These sums return one number, but scalar evaluation of the inner
+/// criterion range on reopen would silently use only one criterion.
+#[test]
+fn scalar_sums_over_criteria_ranges_save_their_array_semantics() {
+    let cases = [
+        ("G1", "SUM(COUNTIF(A1:A4,A1:A4))", 6, true),
+        ("G2", "SUM(SUMIF(A1:A4,E6:E7,C1:C4))", 80, true),
+        ("G3", "SUM(SUMIFS(C1:C4,A1:A4,E6:E7))", 80, true),
+        ("G4", "SUM(C1:C4)", 100, false),
+        ("G5", "SUM(COUNTIF(A1:A4,E6))", 2, false),
+        ("G6", "SUM(SUMIFS(C1:C4,A1:A4,E6:$E$6))", 40, false),
+        ("G7", "SUMPRODUCT(COUNTIF(A1:A4,A1:A4))", 6, false),
+    ];
+    for rebuild in [false, true] {
+        let dir = tempdir().unwrap();
+        let source = dir.path().join("criteria.xlsx");
+        let mut workbook = Workbook::new();
+        let sheet = workbook.add_worksheet().set_name("Data").unwrap();
+        for (row, (name, amount)) in [("Ana", 10.0), ("Ben", 20.0), ("Ana", 30.0), ("Cy", 40.0)]
+            .into_iter()
+            .enumerate()
+        {
+            sheet.write_string(row as u32, 0, name).unwrap();
+            sheet.write_number(row as u32, 2, amount).unwrap();
+        }
+        sheet.write_string(5, 4, "Ana").unwrap();
+        sheet.write_string(6, 4, "Cy").unwrap();
+        workbook.save(&source).unwrap();
+        let model_id = import(dir.path(), &source);
+        let edits = cases
+            .iter()
+            .map(|(cell, body, _, _)| formula(cell, &format!("={body}")))
+            .collect();
+        apply(&model_id, vec![set_cells("Data", edits)]);
+        let saved = dir.path().join(if rebuild {
+            "rebuilt-sums.xlsx"
+        } else {
+            "retained-sums.xlsx"
+        });
+        if rebuild {
+            super::rebuild_verified_model_for_test(&model_id, &saved);
+            assert_strict_package(&saved);
+            keep_for_outside_checkers(&saved);
+        } else {
+            assert!(lossless(&export(&model_id, &saved)));
+        }
+        evict_session(&model_id);
+        let xml = part(&saved, "xl/worksheets/sheet1.xml");
+        for (address, body, value, is_array) in cases {
+            let tag = if is_array {
+                format!(r#"<f t="array" ref="{address}">"#)
+            } else {
+                "<f>".to_string()
+            };
+            let cell = cell_xml(&xml, address);
+            assert!(
+                cell.contains(&format!("{tag}{body}</f>")),
+                "rebuild={rebuild}: {cell}"
+            );
+            let cached = cell
+                .split_once("<v>")
+                .and_then(|(_, rest)| rest.split_once("</v>"))
+                .and_then(|(number, _)| number.parse::<f64>().ok());
+            assert_eq!(cached, Some(f64::from(value)), "rebuild={rebuild}: {cell}");
+        }
+        let reopened = import(&dir.path().join("reopened"), &saved);
+        assert!(recorded_spill_cells(&reopened).is_empty());
+        apply(&reopened, vec![set_cells("Data", vec![text("C4", "50")])]);
+        assert_eq!(
+            shown(&reopened, &["G1", "G2", "G3", "G4"]),
+            ["6", "90", "90", "110"]
+        );
+        evict_session(&reopened);
+    }
 }
 
 /// A function newer than the original file format is saved with the prefix

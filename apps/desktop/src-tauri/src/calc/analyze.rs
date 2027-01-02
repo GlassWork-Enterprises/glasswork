@@ -531,6 +531,50 @@ pub(crate) struct ExcelFormulaSpelling {
     parser: Parser<'static>,
 }
 
+pub(crate) struct ExcelFormula<'a> {
+    pub text: std::borrow::Cow<'a, str>,
+    pub needs_array_evaluation: bool,
+}
+
+// SUM reduces the inner list to one cell, so the spill extent cannot tell
+// the XLSX writer that the criteria must still be evaluated as an array.
+fn sum_over_criteria_range(node: &Node, context: &CellReferenceRC) -> bool {
+    let Node::FunctionKind { kind: outer, args } = node else {
+        return false;
+    };
+    let [Node::FunctionKind { kind: inner, args }] = args.as_slice() else {
+        return false;
+    };
+    if outer.to_xlsx_string() != "SUM" {
+        return false;
+    }
+    let is_list = |arg: &Node| {
+        let Node::RangeKind {
+            absolute_row1,
+            row1,
+            absolute_column1,
+            column1,
+            absolute_row2,
+            row2,
+            absolute_column2,
+            column2,
+            ..
+        } = arg
+        else {
+            return false;
+        };
+        resolved_formula_axis(*row1, *absolute_row1, context.row)
+            != resolved_formula_axis(*row2, *absolute_row2, context.row)
+            || resolved_formula_axis(*column1, *absolute_column1, context.column)
+                != resolved_formula_axis(*column2, *absolute_column2, context.column)
+    };
+    match inner.to_xlsx_string().as_str() {
+        "COUNTIF" | "SUMIF" => args.get(1).is_some_and(is_list),
+        "SUMIFS" => args.iter().skip(2).step_by(2).any(is_list),
+        _ => false,
+    }
+}
+
 impl ExcelFormulaSpelling {
     pub(crate) fn new(sheet_names: Vec<String>) -> Self {
         Self {
@@ -546,13 +590,13 @@ impl ExcelFormulaSpelling {
     /// other text is returned as it is: one the parser does not read the
     /// same way (it has no defined names or tables), or one that already
     /// carries the file's spelling.
-    pub(crate) fn file_text<'a>(
+    pub(crate) fn file_formula<'a>(
         &mut self,
         sheet_name: &str,
         row: i32,
         col: i32,
         formula: &'a str,
-    ) -> std::borrow::Cow<'a, str> {
+    ) -> ExcelFormula<'a> {
         use ironcalc_base::expressions::parser::stringify::{to_english_string, to_excel_string};
         use std::borrow::Cow;
         let text = formula.trim().trim_start_matches('=');
@@ -562,16 +606,22 @@ impl ExcelFormulaSpelling {
             column: col,
         };
         let parsed = self.parser.parse(text, &context);
-        if matches!(parsed, Node::ParseErrorKind { .. })
+        let needs_array_evaluation = sum_over_criteria_range(&parsed, &context);
+        let text = if matches!(parsed, Node::ParseErrorKind { .. })
             || to_english_string(&parsed, &context) != text
         {
-            return Cow::Borrowed(text);
-        }
-        let file_text = to_excel_string(&parsed, &context);
-        if file_text == text {
             Cow::Borrowed(text)
         } else {
-            Cow::Owned(file_text)
+            let file_text = to_excel_string(&parsed, &context);
+            if file_text == text {
+                Cow::Borrowed(text)
+            } else {
+                Cow::Owned(file_text)
+            }
+        };
+        ExcelFormula {
+            text,
+            needs_array_evaluation,
         }
     }
 }
@@ -583,7 +633,12 @@ mod tests {
     #[test]
     fn a_file_spells_newer_functions_with_their_prefix() {
         let mut spelling = ExcelFormulaSpelling::new(vec!["Data".into(), "Other Sheet".into()]);
-        let mut file = |formula: &str| spelling.file_text("Data", 1, 3, formula).into_owned();
+        let mut file = |formula: &str| {
+            spelling
+                .file_formula("Data", 1, 3, formula)
+                .text
+                .into_owned()
+        };
         // Functions the original format has are spelled as they are read.
         assert_eq!(file("=SUM(A1:A3)*2"), "SUM(A1:A3)*2");
         assert_eq!(file("=OFFSET(A1,0,0,B1,1)*1"), "OFFSET(A1,0,0,B1,1)*1");

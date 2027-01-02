@@ -125,7 +125,8 @@ pub(crate) fn plan_xlsx_stream(
         .map_err(|error| error.to_string())?;
     let mut archive = super::package_budget::open_package(path, context)?;
 
-    let workbook_xml = crate::ooxml::zip_text(&mut archive, "xl/workbook.xml")?;
+    let workbook_xml = crate::ooxml::zip_text_optional(&mut archive, "xl/workbook.xml")?
+        .ok_or("GW-IMPORT-XLSX-MISSING-WORKBOOK: The package is missing xl/workbook.xml.")?;
     let date_system = super::date_system::parse(&workbook_xml).map_err(|e| e.to_string())?;
     date_system.require_supported().map_err(|e| e.to_string())?;
     let relationships_xml = crate::ooxml::zip_text(&mut archive, "xl/_rels/workbook.xml.rels")?;
@@ -3866,6 +3867,24 @@ mod tests {
 
     use rust_xlsxwriter::Workbook;
     use tempfile::tempdir;
+
+    #[test]
+    fn missing_workbook_part_is_distinct_from_a_missing_file() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("incomplete.xlsx");
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        archive
+            .start_file("_rels/.rels", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(br#"<Relationships/>"#).unwrap();
+        archive.finish().unwrap();
+        let context = SpreadsheetOperationContext::default();
+        assert!(plan_xlsx_stream(&path, &context)
+            .unwrap_err()
+            .starts_with("GW-IMPORT-XLSX-MISSING-WORKBOOK:"));
+        let absent = plan_xlsx_stream(&dir.path().join("absent.xlsx"), &context).unwrap_err();
+        assert!(!absent.contains("GW-IMPORT-XLSX-MISSING-WORKBOOK"));
+    }
 
     #[test]
     fn streaming_plan_and_cells_preserve_structure_shared_strings_and_formulas() {

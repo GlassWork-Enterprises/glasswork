@@ -4,7 +4,7 @@ export interface KnownArtifactImportError {
   recoveryEligible?: false;
 }
 
-// Match only the three invalid-container failures reproduced in Workbench.
+// Match known package errors and invalid-container failures reproduced in Workbench.
 // An exact signature avoids turning password, permission, resource, unsupported
 // feature or infrastructure failures into an inaccurate corruption diagnosis.
 // Keep the original error in the caller's existing state; expose only a stable,
@@ -15,6 +15,10 @@ export function describeKnownArtifactImportError(error: unknown): KnownArtifactI
   // Only unwrap the host's known import wrapper. Never echo backend details.
   const typed = raw.startsWith('Could not create spreadsheet model database: ')
     ? raw.slice('Could not create spreadsheet model database: '.length) : raw;
+  if (typed.startsWith('GW-IMPORT-XLSX-MISSING-WORKBOOK:')) return {
+    message: 'This spreadsheet is missing its main workbook part. Restore a complete copy or ask the sender for a new copy.',
+    diagnosticCode: 'GW-IMPORT-XLSX-MISSING-WORKBOOK', recoveryEligible: false,
+  };
   if (typed.startsWith('GW-DATE-SYSTEM-1904:')) return {
     message: "This workbook uses Excel's 1904 date system, which GlassWork cannot yet calculate or export safely. The original was not changed. Use another spreadsheet application or a separately verified compatible copy; do not just toggle the date-system setting.",
     diagnosticCode: 'GW-DATE-SYSTEM-1904', recoveryEligible: false,

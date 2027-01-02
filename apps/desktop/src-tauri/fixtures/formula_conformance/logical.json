@@ -3,7 +3,7 @@
     "name": "or_direct_text_after_true_is_value_error",
     "cells": { "Z1": "=OR(TRUE,\"x\")" },
     "expect": { "cell": "Z1", "error": "#VALUE!" },
-    "known_fail": true
+    "known_fail": false
   },
   {
     "name": "if_true_branch",

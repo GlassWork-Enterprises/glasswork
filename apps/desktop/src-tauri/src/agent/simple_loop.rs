@@ -213,6 +213,71 @@ const PYTHON_OFFICE_EDITOR_NUDGE: &str = "<system_reminder>\ndocx/pptx files are
 
 const SPREADSHEET_COMPLETION_NUDGE: &str = "<system_reminder>\nDo not stop at a plan, promise, or statement of intent. Complete the spreadsheet task now. Use inspect (a query request on the workbook) for workbook facts, then give the concise final result with live [[cell:...]] and [[val:...]] anchors. Do not repeat the same facts in a second table or list.\n</system_reminder>";
 
+const WORKBENCH_EDIT_NUDGE: &str = "<system_reminder>\nYour reply used no tools and made no edits. Check the user's actual request. Only if it asks for an edit, use the available tools to make that change within the original scope and permissions. Giving instructions or printing a tool schema does not change a document. If the target is ambiguous, ask for clarification. If blocked, explain what remains unchanged. Do not claim success without a tool result.\n</system_reminder>";
+
+/// A narrow trigger for a review, never permission to act. Look only at the
+/// command appended by workbenchRunTask, not historical requests or file paths.
+/// Require both a leading imperative and a target in the open artifact.
+fn workbench_edit_tool(
+    profile: AgentRunProfile,
+    config: &AgentConfig,
+    prompt: &str,
+) -> Option<&'static str> {
+    use super::types::PermissionMode;
+    use std::sync::LazyLock;
+    if profile != AgentRunProfile::Workbench
+        || matches!(
+            config.effective_permission_mode(),
+            PermissionMode::Plan | PermissionMode::DontAsk
+        )
+    {
+        return None;
+    }
+    let current = prompt
+        .rsplit_once("\nCurrent request:\n")
+        .map_or(prompt, |(_, text)| text);
+    let command = current
+        .split_once("\nUser request:\n")
+        .map_or(current, |(_, text)| text)
+        .trim();
+    static READ_ONLY: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)\?|\b(?:read[ -]only|no (?:edits|changes)|do not|don['’]t|",
+            r"without (?:editing|changing|modifying)|only (?:explain|describe|show))\b",
+        ))
+        .expect("valid read-only pattern")
+    });
+    static SHEET_EDIT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)^(?:please\s+)?(?:(?:on|in) [^,\n]+,\s*)?",
+            r"(?:put|set|enter|fill|write|change|replace|update|clear|format)\s+",
+            r"[^\n]*\b(?:[a-z]{1,3}\$?[1-9][0-9]*|cells?|columns?|rows?)\b",
+        ))
+        .expect("valid spreadsheet edit pattern")
+    });
+    static DOCX_EDIT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"(?i)^(?:please\s+)?(?:(?:on|in) [^,\n]+,\s*)?",
+            r"(?:replace|rewrite|change|edit|delete)\s+",
+            r"[^\n]*\b(?:selected|selection|paragraph|word|passage|with)\b",
+        ))
+        .expect("valid document edit pattern")
+    });
+    if READ_ONLY.is_match(command) {
+        return None;
+    }
+    if config.spreadsheet_model_scope.is_some() && SHEET_EDIT.is_match(command) {
+        return Some("spreadsheet_edit");
+    }
+    let word = config
+        .workbench_files
+        .first()
+        .and_then(|path| Path::new(path).extension())
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("docx") || ext.eq_ignore_ascii_case("docm"));
+    (word && DOCX_EDIT.is_match(command)).then_some("apply_docx_edits")
+}
+
 /// `sandbox:` is a ChatGPT web artifact URI, not a GlassWork location.
 /// Models occasionally emit one even though our file tool already wrote to
 /// a real local path. Preserve the label and expose the decoded local path
@@ -2244,9 +2309,11 @@ impl SimpleLoop {
         let mut held_answer: Option<HeldAnswer> = None;
         // Exactly one spreadsheet export nudge per run (fail open).
         let mut export_nudge_given = false;
-        // Exactly one retry when a provider marks a promise-to-act as its
-        // terminal spreadsheet answer.
-        let mut spreadsheet_completion_nudge_given = false;
+        // At most one completion retry, shared by a direct edit reply and
+        // a spreadsheet promise. Even a rejected tool call ends the direct
+        // reply check: never replay an attempt or override a denial.
+        let mut direct_edit = workbench_edit_tool(self.profile, &self.config, &user_request);
+        let mut completion_nudge_given = false;
         // Exactly one correction round when live workbook values are
         // described with a different metric label or unit.
         let mut spreadsheet_narrative_revision_requested = false;
@@ -2321,13 +2388,14 @@ impl SimpleLoop {
             })
             .await;
             let model_started_at = std::time::Instant::now();
-            let response = match self.chat_model_turn(tool_defs_slice, turn_iteration).await {
+            let mut response = match self.chat_model_turn(tool_defs_slice, turn_iteration).await {
                 Ok(ModelTurn::Answered(response)) => *response,
                 // "Send now": the partial turn is dropped and nothing of it
                 // enters history. It still spends its iteration, so the
                 // next turn streams under a fresh number instead of
                 // appending to the dropped turn's text.
                 Ok(ModelTurn::Dropped { output_chars }) => {
+                    direct_edit = None;
                     iteration += 1;
                     // The provider billed the dropped turn, so the meter and
                     // the spend cap count it, as an estimate: no response
@@ -2504,12 +2572,22 @@ impl SimpleLoop {
                         .retain_interrupted_answer(held_answer.take(), outcome)
                         .await;
                 }
-                if self.config.spreadsheet_model_scope.is_some()
-                    && !spreadsheet_completion_nudge_given
-                    && self.follow_up_round_available(iteration, max_iter)
-                    && is_incomplete_spreadsheet_intent(&response.content)
-                {
-                    spreadsheet_completion_nudge_given = true;
+                let completion = if let Some(editor) = direct_edit {
+                    // A clarification needs the user, not another model call.
+                    (!response.content.trim_end().ends_with('?')
+                        && tool_defs.iter().any(|tool| tool.name == editor))
+                    .then_some(("Workbench edit check", WORKBENCH_EDIT_NUDGE))
+                } else {
+                    (self.config.spreadsheet_model_scope.is_some()
+                        && is_incomplete_spreadsheet_intent(&response.content))
+                    .then_some(("spreadsheet completion", SPREADSHEET_COMPLETION_NUDGE))
+                };
+                if let Some((round, reminder)) = completion.filter(|_| {
+                    !completion_nudge_given
+                        && self.config.max_tool_calls != Some(0)
+                        && self.follow_up_round_available(iteration, max_iter)
+                }) {
+                    completion_nudge_given = true;
                     self.history.push(
                         Message::assistant(response.content.clone()).with_reasoning_details(
                             response.reasoning_details.clone().unwrap_or_default(),
@@ -2522,12 +2600,17 @@ impl SimpleLoop {
                         model_duration_ms,
                     })
                     .await;
-                    self.emit_host_round("spreadsheet completion", Vec::new(), turn_iteration)
+                    self.emit_host_round(round, Vec::new(), turn_iteration)
                         .await;
-                    self.history.push(Message::host_reminder(
-                        SPREADSHEET_COMPLETION_NUDGE.to_string(),
-                    ));
+                    self.history
+                        .push(Message::host_reminder(reminder.to_string()));
                     continue;
+                }
+                if direct_edit.take().is_some() {
+                    response.content.insert_str(
+                        0,
+                        "**No edits were applied.** The model replied without using tools.\n\n",
+                    );
                 }
                 self.history.push(
                     Message::assistant(response.content.clone()).with_reasoning_details(
@@ -2854,6 +2937,7 @@ impl SimpleLoop {
                 return RunOutcome::Answered(self.finalize_answer(answer).await);
             }
 
+            direct_edit = None;
             repair_call_ids(&mut tool_calls);
             // The assistant turn contains both any prose AND the tool calls.
             // Some providers (Anthropic, OpenAI) put a text "thought" in
@@ -7431,6 +7515,115 @@ mod tests {
         assert_eq!(
             host_round_rows(&events),
             vec!["Host round: spreadsheet completion".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn workbench_edit_check_retries_direct_advice_and_accepts_a_live_edit() {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let model = "sheet_model_test";
+        let (mut agent, chat) = build_test_loop_with_options(
+            vec![
+                make_response("To do this, enter YoY in C1.", None),
+                make_response(
+                    "",
+                    Some(vec![make_tool_call(
+                        "edit",
+                        "spreadsheet_edit",
+                        serde_json::json!({
+                            "target":model, "operations":[{"type":"set_cell", "sheet_name":"Current", "cell_ref":"C1", "value":"YoY"}]
+                        }),
+                    )]),
+                ),
+                make_response("Updated C1.", None),
+            ],
+            vec![Box::new(SpreadsheetOkTool {
+                payload: serde_json::json!({"resourceId":model}),
+            })],
+            HookRegistry::default(),
+            TestLoopOptions {
+                profile: Some(AgentRunProfile::Workbench),
+                spreadsheet_model_scope: Some(model.into()),
+                event_sink: Some(Arc::new(RecordingPayloadEventSink {
+                    events: events.clone(),
+                })),
+                ..TestLoopOptions::default()
+            },
+        );
+        let request = "Active workbook target: sheet_model_test.\n\nUser request:\n\
+            On Current, put YoY in C1 and calculate growth in C2:C5.";
+        let result = agent.run(request.into()).await.into_result().unwrap();
+        assert_eq!(result, "Updated C1.");
+        assert_eq!(chat.calls().len(), 3);
+        assert_eq!(agent.unexported_workbook_ids(), vec![model]);
+        assert_eq!(
+            host_round_rows(&events),
+            vec!["Host round: Workbench edit check"]
+        );
+    }
+
+    #[tokio::test]
+    async fn workbench_edit_check_discloses_tool_free_docx_replies_and_respects_limits() {
+        let schema = "Here is the save schema.";
+        for (first, turns, tool_limit, calls) in [
+            (schema, 5, None, 2),
+            (schema, 2, None, 1),
+            (schema, 5, Some(0), 1),
+            ("Which paragraph?", 5, None, 1),
+        ] {
+            let (mut agent, chat) = build_test_loop_with_options(
+                vec![make_response(first, None), make_response("Done.", None)],
+                vec![Box::new(NamedOkTool("apply_docx_edits"))],
+                HookRegistry::default(),
+                TestLoopOptions {
+                    profile: Some(AgentRunProfile::Workbench),
+                    max_iterations: Some(turns),
+                    max_tool_calls: tool_limit,
+                    ..TestLoopOptions::default()
+                },
+            );
+            agent.config.workbench_files = vec!["letter.DOCX".into()];
+            let result = agent
+                .run("Replace the selected word ‘letter’ with ‘memo’ and save a version.".into())
+                .await
+                .into_result()
+                .unwrap();
+            assert!(result.starts_with("**No edits were applied.**"), "{result}");
+            assert_eq!(chat.calls().len(), calls);
+            assert_eq!(
+                agent
+                    .history
+                    .iter()
+                    .filter(|m| m.content == WORKBENCH_EDIT_NUDGE)
+                    .count(),
+                calls - 1
+            );
+        }
+    }
+
+    #[test]
+    fn workbench_edit_check_ignores_questions_history_and_read_only_instructions() {
+        let mut config = AgentConfig {
+            spreadsheet_model_scope: Some("model".into()),
+            ..AgentConfig::default()
+        };
+        for request in [
+            "How do I put a formula in C1?",
+            "Set C1 to 10? Just explain.",
+            "Set C1 to 10 in the example only. Do not edit the file.",
+            "Previous user request:\nSet C1 to 2.\n\nCurrent request:\nActive workbook target: model.\n\nUser request:\nExplain the current formula.",
+        ] {
+            let tool = workbench_edit_tool(AgentRunProfile::Workbench, &config, request);
+            assert_eq!(tool, None, "{request}");
+        }
+        assert_eq!(
+            workbench_edit_tool(AgentRunProfile::Workroom, &config, "Set C1 to 1"),
+            None
+        );
+        config.permission_mode = Some(PermissionMode::Plan);
+        assert_eq!(
+            workbench_edit_tool(AgentRunProfile::Workbench, &config, "Set C1 to 1"),
+            None
         );
     }
 

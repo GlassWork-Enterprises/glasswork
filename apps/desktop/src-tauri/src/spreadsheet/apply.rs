@@ -1552,6 +1552,7 @@ fn try_apply_cold_formula_batch(
         operations: operations.to_vec(),
         materializations: vec![Default::default(); operations.len()],
         inverse_operations: inverse.clone(),
+        inverse_group_sizes: Vec::new(),
         undo_of_sequence,
         redo_of_sequence,
         post,
@@ -1965,6 +1966,7 @@ fn try_apply_projection_only_batch(
         operations: operations.to_vec(),
         materializations: vec![Default::default(); operations.len()],
         inverse_operations: inverse.clone(),
+        inverse_group_sizes: Vec::new(),
         undo_of_sequence,
         redo_of_sequence,
         post,
@@ -3634,6 +3636,7 @@ fn apply_batch(
         None
     };
 
+    let inverse_group_sizes = per_operation_inverses.iter().map(Vec::len).collect();
     let inverse: Vec<SpreadsheetModelOperation> =
         per_operation_inverses.into_iter().rev().flatten().collect();
 
@@ -3722,6 +3725,7 @@ fn apply_batch(
         operations: operations.to_vec(),
         materializations,
         inverse_operations: inverse.clone(),
+        inverse_group_sizes,
         undo_of_sequence,
         redo_of_sequence,
         post,
@@ -10639,6 +10643,8 @@ mod tests {
         .unwrap();
         let history = list_change_batches(&model_id).unwrap();
         assert_eq!(history.len(), 2);
+        assert_eq!(history[0].previous_cell_values[&0][0].as_f64(), Some(1.0));
+        assert_eq!(history[1].previous_cell_values[&0][0].as_f64(), Some(2.0));
         assert!(!history[0].can_revert);
         assert!(history[1].can_revert);
         assert_eq!(history[1].actor, "agent:run-2");
@@ -10651,7 +10657,151 @@ mod tests {
         let history = list_change_batches(&model_id).unwrap();
         assert!(history[0].can_revert);
         assert!(!history[1].active);
+        assert_eq!(history[1].previous_cell_values[&0][0].as_f64(), Some(2.0));
         evict_session(&model_id);
+    }
+
+    #[test]
+    fn change_inspector_cold_edits_keep_previous_inputs_in_authored_order() {
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let dir = tempdir().unwrap();
+        let amounts: Vec<_> = (1..=20).map(|row| (row * 10).to_string()).collect();
+        let amounts: Vec<_> = amounts.iter().map(String::as_str).collect();
+        let model_id = model_with(
+            dir.path(),
+            vec![
+                simple_sheet("Data", &amounts, &[("C1", "=B1*2")]),
+                simple_sheet("Other", &["29"], &[]),
+            ],
+        );
+        let session = install_lazy_session_for_test(&model_id).unwrap();
+        let single = apply_operations(
+            &model_id,
+            "user",
+            vec![SpreadsheetModelOperation::SetCell {
+                sheet: "Other".into(),
+                cell: "B1".into(),
+                value: Some(json!(23)),
+                formula: None,
+            }],
+        )
+        .unwrap();
+        assert_eq!(single.metrics.strategy, "cold-value-island");
+        let first = list_change_batches(&model_id).unwrap();
+        assert_eq!(first[0].previous_cell_values[&0][0].as_f64(), Some(29.0));
+
+        // One join reads >16 cells. The three authored operations and their cells
+        // deliberately use a different order from the projection's sheet/row order.
+        let descending: Vec<_> = (1..=20).rev().map(|row| format!("B{row}")).collect();
+        let batch: Vec<_> = descending
+            .iter()
+            .map(|address| (address.as_str(), Some(json!(7)), None))
+            .collect();
+        let edit = apply_operations(
+            &model_id,
+            "user",
+            vec![
+                set_cells(
+                    "Other",
+                    &[("D1", Some(json!(1)), None), ("B1", Some(json!(30)), None)],
+                ),
+                set_cells("Data", &batch),
+                set_cells("Data", &[("A1", Some(json!("new label")), None)]),
+            ],
+        )
+        .unwrap();
+        assert_eq!(edit.metrics.strategy, "cold-value-island");
+
+        let formula = apply_operations(
+            &model_id,
+            "user",
+            vec![set_cells(
+                "Data",
+                &[("D2", None, Some("=B2+1")), ("C1", None, Some("=B1+3"))],
+            )],
+        )
+        .unwrap();
+        assert_eq!(formula.metrics.strategy, "cold-formula-island");
+        assert!(!session.lock().hydrated);
+        evict_session(&model_id);
+        let history = list_change_batches(&model_id).unwrap();
+        let prior = &history[1].previous_cell_values;
+        assert_eq!(prior[&0][0], Value::Null);
+        assert_eq!(prior[&0][1].as_f64(), Some(23.0));
+        assert_eq!(prior[&1].len(), 12);
+        for (index, value) in prior[&1].iter().enumerate() {
+            assert_eq!(value.as_f64(), Some(((20 - index) * 10) as f64));
+        }
+        assert_eq!(prior[&2], vec![json!("r1")]);
+        assert_eq!(
+            history[2].previous_cell_values[&0],
+            vec![Value::Null, json!("=B1*2")]
+        );
+    }
+
+    #[test]
+    fn change_inspector_keeps_pre_images_for_cell_edits_in_mixed_batches() {
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let dir = tempdir().unwrap();
+        let model_id = model_with(
+            dir.path(),
+            vec![simple_sheet(
+                "Margin Review",
+                &["29", "7"],
+                &[("D1", "=B1*2")],
+            )],
+        );
+        crate::spreadsheet::warm_session(&model_id).unwrap();
+        apply_operations(
+            &model_id,
+            "user",
+            vec![
+                SpreadsheetModelOperation::SetCell {
+                    sheet: "Margin Review".into(),
+                    cell: "B1".into(),
+                    value: Some(json!(23)),
+                    formula: None,
+                },
+                SpreadsheetModelOperation::DeleteRows {
+                    sheet_name: "Margin Review".into(),
+                    row: 2,
+                    count: 1,
+                },
+                set_cells(
+                    "Margin Review",
+                    &[
+                        ("B1", Some(json!(25)), None),
+                        ("C1", None, Some("=B1*2")),
+                        ("A1", Some(json!("updated")), None),
+                        ("D1", None, None),
+                    ],
+                ),
+            ],
+        )
+        .unwrap();
+        evict_session(&model_id);
+        let history = list_change_batches(&model_id).unwrap();
+        let prior = &history[0].previous_cell_values;
+        assert_eq!(prior[&0][0].as_f64(), Some(29.0));
+        assert!(!prior.contains_key(&1));
+        assert_eq!(prior[&2][0].as_f64(), Some(23.0));
+        assert_eq!(prior[&2][1], Value::Null);
+        assert_eq!(prior[&2][2], json!("r1"));
+        assert_eq!(prior[&2][3], json!("=B1*2"));
+
+        // Prior releases kept only the flat inverses. The deleted row has its own
+        // SetCells inverse, so an old mixed batch must not guess at the pairing.
+        crate::storage::db::with_db(|conn| {
+            conn.execute(
+                "UPDATE spreadsheet_model_events SET payload_json = json_remove(payload_json, '$.inverseGroupSizes')
+                 WHERE model_id = ?1 AND sequence = ?2",
+                rusqlite::params![model_id, history[0].sequence],
+            )?;
+            Ok(())
+        }).unwrap();
+        assert!(list_change_batches(&model_id).unwrap()[0]
+            .previous_cell_values
+            .is_empty());
     }
 
     #[test]
