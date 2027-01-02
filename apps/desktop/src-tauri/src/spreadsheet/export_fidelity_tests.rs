@@ -1537,6 +1537,43 @@ fn an_unwritten_source_citation_is_named_as_one() {
 
 // ── Imported charts ────────────────────────────────────────────────
 
+#[test]
+fn an_imported_chart_refreshes_only_the_edited_numeric_point() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("line.xlsx");
+    let mut workbook = Workbook::new();
+    let data = workbook.add_worksheet().set_name("R&D's sales").unwrap();
+    let mut chart = Chart::new(ChartType::Line);
+    for col in 0..3 {
+        for row in 0..5 {
+            data.write_number(row, col, (row + 1) * (u32::from(col) + 1))
+                .unwrap();
+        }
+        chart
+            .add_series()
+            .set_values(("R&D's sales", 0, col, 4, col));
+    }
+    chart.title().set_name("Quarterly sales");
+    data.insert_chart(0, 4, &chart).unwrap();
+    workbook.save(&source).unwrap();
+    let original = chart_part_mentioning(&source, "lineChart");
+    let point = r#"<c:pt idx="1"><c:v>4</c:v>"#;
+    assert_eq!(original.matches(point).count(), 1, "{original}");
+    let model_id = import(dir.path(), &source);
+    let mut edit = text("B2", "");
+    edit.value = Some(json!(40));
+    apply(&model_id, vec![set_cells("R&D's sales", vec![edit])]);
+    let output = dir.path().join("updated-line.xlsx");
+    let message = export(&model_id, &output);
+    assert!(lossless(&message), "{message}");
+    let saved = chart_part_mentioning(&output, "lineChart");
+    assert_eq!(
+        saved,
+        original.replace(point, &point.replace(">4<", ">40<"))
+    );
+    evict_session(&model_id);
+}
+
 /// A column chart styled the way a user styles one: a red series, a gap
 /// width, and a title whose trailing space is preserved.
 fn write_styled_chart_fixture(path: &Path) {

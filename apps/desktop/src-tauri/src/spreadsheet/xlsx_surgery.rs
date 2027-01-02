@@ -71,7 +71,8 @@
 //! formulas in Excel's `#REF!` form, and notes GlassWork added are written
 //! beside the sheet's own (`notes`). A sheet added since import gets the model's names
 //! scoped to it: a copy takes its source's, as in Excel. Unchanged
-//! plots/drawings and every other part — vbaProject.bin, media, pivot
+//! plots retain their original markup except for refreshed numeric source
+//! points. Drawings and every other part — vbaProject.bin, media, pivot
 //! caches, theme, docProps, customXml — are byte-copied; a moved sheet's
 //! notes parts are the one exception, spliced as above.
 //!
@@ -110,6 +111,7 @@ use crate::storage::spreadsheet_model::{
 use super::deleted_sheets::DeletedSheets;
 
 mod anchors;
+mod chart_cache;
 mod notes;
 mod qualified;
 use super::package_wiring::{self, Wiring};
@@ -1077,7 +1079,7 @@ pub fn export_model_with_surgery(
     }
 
     // Any surgery export invalidates cached calculation state we do not
-    // rewrite (chart caches, cells outside the model): make Excel
+    // rewrite (unsupported chart caches, cells outside the model): make Excel
     // recalculate on open, and drop the now-stale calc chain entirely.
     updated_workbook = set_full_calc_on_load(&updated_workbook);
     if has_part("xl/calcChain.xml") {
@@ -1109,6 +1111,17 @@ pub fn export_model_with_surgery(
         &mut replacements,
         &mut content_types_xml,
     )?;
+    // Excel refreshes caches when it opens a workbook. Previewers may only
+    // read the stored points, so keep them current in the delivered file.
+    for part in parts
+        .iter()
+        .filter(|part| anchors::is_chart_part(&part.name))
+    {
+        let xml = current_package_text(&part.name, &parts, &replacements)?;
+        if let Some(refreshed) = chart_cache::refresh(&xml, &model_sheets, &tracked)? {
+            replacements.insert(part.name.clone(), refreshed.into_bytes());
+        }
+    }
     // A spliced chart's formulas its spec does not model stay as written:
     // the ones naming moved cells are named, as for unmodeled charts.
     for (part, formula) in &charts.kept_formulas {
@@ -2937,8 +2950,7 @@ struct ChartPathOutcome {
 /// in; any other imported plot change replaces its part with the donor's
 /// rendering, which the export names. Placement changes replace only the
 /// anchor. New charts receive fresh package wiring and append anchors to
-/// any existing drawing. Unchanged imported charts are retained
-/// byte-for-byte.
+/// any existing drawing. The cache pass below handles numeric data edits separately.
 // Carry the already-read ledger with the package snapshot rather than read a
 // second, potentially newer history while composing this export.
 #[allow(clippy::too_many_arguments)]
