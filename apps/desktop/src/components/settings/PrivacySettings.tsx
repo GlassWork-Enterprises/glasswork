@@ -25,7 +25,7 @@ export function PrivacySettings() {
     <div className="space-y-5 text-sm text-foreground-secondary" data-testid="privacy-settings">
       <div>
         <h3 className="text-lg font-medium text-foreground">Privacy policy</h3>
-        <p className="mt-1">Last updated: January 2, 2027. Effective December 21, 2026.</p>
+        <p className="mt-1">Last updated: January 2, 2027. Effective January 2, 2027.</p>
       </div>
       <p>
         GlassWork is made by GlassWork Enterprises Inc. This is a short version of our privacy policy, for the app on

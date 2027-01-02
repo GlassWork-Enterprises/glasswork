@@ -23,3 +23,10 @@ host = "huggingface.co"
 purpose = "voice model download, user-triggered, SHA-256 pinned (voice/catalog.rs)"
 pre_consent = false
 disclosed = true
+
+# Signed off by Jonathan on 2027-01-02.
+[[host]]
+host = "auth.openai.com"
+purpose = "Continue with ChatGPT: signing in, renewing that sign-in and signing out, only once the user starts it (chatgpt/wire.rs)"
+pre_consent = false
+disclosed = true

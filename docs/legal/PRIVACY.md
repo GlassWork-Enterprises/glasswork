@@ -1,6 +1,6 @@
 # GlassWork Privacy Policy
 
-_Last updated: January 2, 2027. Effective December 21, 2026, the date of the first public beta._
+_Last updated: January 2, 2027. Effective January 2, 2027, the release date of v0.0.2-beta.4._
 
 GlassWork is a desktop AI command center. The current release needs no GlassWork account: you use your own model-provider API keys, your own ChatGPT plan, or local models. This policy describes the data the current product handles. We do not sell personal data.
 
