@@ -5,16 +5,14 @@ import { Button } from '@/components/ui/button';
 import {
   CHATGPT_CONNECTION_ENDED,
   CHATGPT_PLAN_STOPPED_BY_OPENAI,
-  CHATGPT_PROVIDER_ID,
   openPrivacyPolicy,
 } from '@/lib/chatgptPlan';
 import type { FirstRunProblem } from '@/lib/firstRun';
 import { chatGptPlanReady, useChatGptStore } from '@/stores/chatgptStore';
-import { useSettingsStore } from '@/stores/settingsStore';
 
 const PLANS = 'Only ChatGPT Plus and Pro plans supported.';
 const NO_USABLE_PLAN =
-  "GlassWork can't use this ChatGPT plan. It could be because ChatGPT only accepts Plus and Pro subscriptions in other apps like GlassWork.";
+  "GlassWork can't use this ChatGPT plan. It could be because ChatGPT only accepts Plus and Pro subscriptions in third party apps like GlassWork.";
 
 // ChatGPT lists an app under the name the person gave it at sign-in.
 const CHECK_ACCESS =
@@ -25,54 +23,52 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 /**
  * Sign in with ChatGPT, from the offer to a plan GlassWork can use, in the one
- * wording the first-run screen and Settings > Models share. Once the plan is
- * in use it shows nothing.
+ * wording the first-run screen, Settings > Models and the model picker share.
+ * Once the plan is in use it shows nothing. Leaving it does not end a sign-in
+ * that waits for the browser: wherever it shows next, it shows that wait.
  *
- * The first-run screen gives `onConnected`. There the sign-in also makes the
- * plan's first model the default, so nobody lands in Workroom with nothing to
- * run, and leaving the screen another way ends a sign-in still waiting for
- * the browser. In Settings that wait outlasts a closed panel.
+ * The first-run screen and the picker's dialog give `onConnected`, called once
+ * the plan has a model to run. They have no account row beside this, so it
+ * names the account itself.
  */
 export function ChatGptSignIn({ onConnected }: { onConnected?: () => void }) {
-  const { status, models, problem, modelsError, planStillOff, refresh, signIn, cancelSignIn, loadModels } =
-    useChatGptStore();
+  const {
+    status, models, problem, modelsError, planStillOff, refresh, signIn, cancelSignIn, loadModels, adoptDefault,
+  } = useChatGptStore();
   const [busy, setBusy] = useState<'browser' | 'models' | null>(null);
   const [notice, setNotice] = useState<FirstRunProblem | null>(null);
   const shown = useRef(false);
-  const firstRun = Boolean(onConnected);
+  const alone = Boolean(onConnected);
 
   useEffect(() => {
     shown.current = true;
     void refresh();
     return () => {
       shown.current = false;
-      if (firstRun && useChatGptStore.getState().status?.state === 'signing_in') void cancelSignIn();
     };
-  }, [firstRun, refresh, cancelSignIn]);
+  }, [refresh]);
 
-  const finishFirstRun = async () => {
+  /** A sign-in sets the default itself; this covers a model list read later. */
+  const finish = async () => {
     const plan = useChatGptStore.getState();
     const [first] = plan.models;
-    if (!onConnected || !shown.current || !chatGptPlanReady(plan.status) || !first) return;
-    const { settings, setDefaultProvider } = useSettingsStore.getState();
-    if (settings?.defaultProvider?.providerType !== CHATGPT_PROVIDER_ID) {
-      try {
-        await setDefaultProvider(CHATGPT_PROVIDER_ID, first.slug);
-      } catch (error) {
-        setNotice(
-          caution(`You are signed in, but GlassWork could not make ${first.displayName} the default model.`, errorText(error))
-        );
-        return;
-      }
+    if (!chatGptPlanReady(plan.status) || !first) return;
+    try {
+      await adoptDefault();
+    } catch (error) {
+      setNotice(
+        caution(`You are signed in, but GlassWork could not make ${first.displayName} the default model.`, errorText(error))
+      );
+      return;
     }
-    if (shown.current) onConnected();
+    if (shown.current) onConnected?.();
   };
 
   const run = async (kind: 'browser' | 'models', step: () => Promise<void>) => {
     setBusy(kind);
     setNotice(null);
     await step();
-    await finishFirstRun();
+    if (alone || kind === 'models') await finish();
     if (shown.current) setBusy(null);
   };
 
@@ -103,9 +99,9 @@ export function ChatGptSignIn({ onConnected }: { onConnected?: () => void }) {
     return (
       <div className="space-y-3">
         {unusable && <ProblemNotice problem={caution(unusable, problem)} />}
-        {(firstRun || !unusable) && (
+        {(alone || !unusable) && (
           <p role="status" className="break-words text-sm text-foreground-secondary">
-            {firstRun && who}
+            {alone && who}
             {!unusable && " Plan use is off, so GlassWork can't use your ChatGPT plan yet."}
           </p>
         )}
@@ -127,12 +123,12 @@ export function ChatGptSignIn({ onConnected }: { onConnected?: () => void }) {
   if (status?.state === 'signed_in') {
     // Settings waits for OpenAI's reason: it can open before any list is read.
     const unusable =
-      notice ?? (models.length === 0 && (firstRun || modelsError) ? caution(NO_USABLE_PLAN, modelsError ?? (firstRun ? problem : null)) : null);
+      notice ?? (models.length === 0 && (alone || modelsError) ? caution(NO_USABLE_PLAN, modelsError ?? (alone ? problem : null)) : null);
     if (!unusable && !busy) return null;
     return (
       <div className="space-y-3">
         {unusable && !busy && <ProblemNotice problem={unusable} />}
-        {firstRun && <p role="status" className="break-words text-sm text-foreground-secondary">{who}</p>}
+        {alone && <p role="status" className="break-words text-sm text-foreground-secondary">{who}</p>}
         <Button
           type="button"
           variant="outline"

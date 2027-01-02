@@ -15,8 +15,8 @@ To work on GlassWork itself, see [Build from source](../README.md#build-from-sou
 
 ## First Run
 
-1. Until a model is connected, GlassWork opens on Connect a model. Choose **Continue with ChatGPT** to sign in at OpenAI in your browser and use your [ChatGPT plan](providers.md#chatgpt-plan), **Use my own API keys** to add keys in Settings > Models, or **Use a model on this computer** to pick a local Ollama model. Skip for now opens Workroom. The screen does not return once you answer it. A launch that already finds a ChatGPT sign-in or a stored provider key skips the screen and makes its model the default.
-2. To change models later, add a provider API key under Settings > Models, or install [Ollama](https://ollama.com/download) and choose a local model from the model picker. GlassWork needs no account.
+1. Until a model is connected, GlassWork opens on Connect a model. Choose **Continue with ChatGPT** to sign in at OpenAI in your browser and use your [ChatGPT plan](providers.md#chatgpt-plan), **Use my own API keys** to add keys in Settings > Models, or **Use a model on this computer** to pick a local Ollama model at the bottom of Settings > Models. Skip for now opens Workroom, where the model picker also connects ChatGPT. A sign-in you started keeps waiting for your browser whichever you choose. The screen does not return once you answer it. A launch that already finds a ChatGPT sign-in or a stored provider key skips the screen and makes its model the default.
+2. To change models later, connect ChatGPT, add a provider API key or choose a local [Ollama](https://ollama.com/download) model under Settings > Models or from the model picker. GlassWork needs no account.
 3. Create or select a Workroom project when you want GlassWork to read or write files in a folder.
 4. Use Workroom for delegated work, terminal-backed tasks, approvals, and Plan mode.
 5. Use Workroom's Code mode for work inside a code project: it reads, edits, searches, and runs commands there, and asks before deleting files with `rm` or `Remove-Item` and before discarding uncommitted work with git.

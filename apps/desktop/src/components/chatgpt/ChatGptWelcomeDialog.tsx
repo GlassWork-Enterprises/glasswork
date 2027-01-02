@@ -23,7 +23,7 @@ function recordWelcomeSeen(): void {
 }
 
 /** Says once what using a ChatGPT plan means, wherever the sign-in was
- *  started: the first-run screen or Settings > Models. */
+ *  started: the first-run screen, Settings > Models or a model picker. */
 export function ChatGptWelcomeDialog() {
   const ready = useChatGptStore((state) => chatGptPlanReady(state.status));
   const [done, setDone] = useState(welcomeSeen);

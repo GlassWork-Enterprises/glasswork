@@ -9,9 +9,7 @@ vi.mock('@/stores/chatgptStore', () => ({
   chatGptPlanReady: () => false,
   useChatGptStore: () => mocks.state,
 }));
-vi.mock('@/stores/settingsStore', () => ({ useSettingsStore: { getState: () => ({}) } }));
 vi.mock('@/lib/chatgptPlan', () => ({
-  CHATGPT_PROVIDER_ID: 'chatgpt',
   CHATGPT_CONNECTION_ENDED: 'CONNECTION ENDED',
   CHATGPT_PLAN_STOPPED_BY_OPENAI: 'PLAN STOPPED BY OPENAI',
   openChatGptUsage: () => {},
@@ -81,6 +79,7 @@ describe('the ChatGPT plan in Settings', () => {
     expect(never).toContain('Turn on plan use');
     expect(never).toContain(PLANS);
     expect(never).not.toContain('role="alert"');
+    expect(never).not.toContain('Manage usage');
 
     const stopped = row({ ...planOff, planStopped: true });
     expect(stopped).toContain('PLAN STOPPED BY OPENAI');
@@ -89,7 +88,7 @@ describe('the ChatGPT plan in Settings', () => {
     expect(stopped.match(/ana@example\.com/g)).toHaveLength(1);
 
     const again = row(planOff, { planStillOff: true });
-    expect(again).toContain('ChatGPT only accepts Plus and Pro subscriptions');
+    expect(again).toContain('ChatGPT only accepts Plus and Pro subscriptions in third party apps like GlassWork');
     expect(again).toContain('Try again');
     expect(again).not.toContain('Turn on plan use');
 

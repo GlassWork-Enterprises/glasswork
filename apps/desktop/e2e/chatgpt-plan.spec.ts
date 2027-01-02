@@ -203,6 +203,8 @@ test.describe('the ChatGPT plan row in Settings > Models', () => {
     await launch(page, { status: off });
     const row = await openModels(page);
     await expect(row).not.toContainText('Security and login');
+    // No plan in use, so no usage to manage.
+    await expect(row.getByRole('button', { name: 'Manage usage' })).toHaveCount(0);
     await row.getByRole('button', { name: 'Turn on plan use' }).click();
     await endSignIn(page, off);
     await expect(row.getByRole('alert')).toContainText('ChatGPT only accepts Plus and Pro subscriptions');
@@ -263,11 +265,50 @@ test.describe('the ChatGPT plan in the model picker', () => {
     await expect.poll(async () => (await callsTo(page, 'plugin:shell|open')).map((args) => args.path)).toEqual([USAGE_URL]);
   });
 
-  test('has no group while signed out', async ({ page }) => {
+  test('connects the plan without going to Settings, and shows a wait left behind', async ({ page }) => {
     await launch(page);
+    const menu = page.getByRole('menu');
+    const dialog = page.getByRole('dialog', { name: 'Connect ChatGPT' });
     await picker(page).click();
-    await expect(page.getByRole('menu')).toBeVisible();
-    await expect(page.getByRole('menu').getByText('ChatGPT plan', { exact: true })).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: 'Connect ChatGPT Plus or Pro' }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(dialog).toContainText('Only ChatGPT Plus and Pro plans supported.');
+    expect(await callsTo(page, 'chatgpt_sign_in')).toEqual([]);
+    await dialog.getByRole('button', { name: 'Continue with ChatGPT' }).click();
+    await expect(dialog).toContainText('Finish signing in to ChatGPT in your browser.');
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(await callsTo(page, 'chatgpt_cancel_sign_in')).toEqual([]);
+    await picker(page).click();
+    await menu.getByRole('menuitem', { name: 'Finish signing in to ChatGPT in your browser.' }).click();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
+
+    await endSignIn(page, SIGNED_IN);
+    await expect(dialog).toHaveCount(0);
+    // A model that works stays chosen; the plan's are there to pick.
+    await expect(picker(page)).toHaveAccessibleName(/^Model: gpt-5\.5$/i);
+    await picker(page).click();
+    await expect(menu.getByRole('menuitem', { name: 'Plan Model One' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Connect ChatGPT Plus or Pro' })).toHaveCount(0);
+  });
+
+  test('connecting with no model that runs makes the plan the default', async ({ page }) => {
+    await launch(page, { defaultProvider: { providerType: 'glasswork_pro', model: 'glassrouter/auto' } });
+    await picker(page).click();
+    await page.getByRole('menuitem', { name: 'Connect ChatGPT Plus or Pro' }).click();
+    await page.getByRole('dialog', { name: 'Connect ChatGPT' }).getByRole('button', { name: 'Continue with ChatGPT' }).click();
+    await endSignIn(page, SIGNED_IN);
+    await expect(picker(page)).toHaveAccessibleName('Model: Plan Model One');
+  });
+
+  test('a sign-in without plan use offers to turn it on there too', async ({ page }) => {
+    await launch(page, { status: { ...SIGNED_IN, planEnabled: false, models: [] } });
+    await picker(page).click();
+    await page.getByRole('menuitem', { name: 'Turn on plan use' }).click();
+    await expect(page.getByRole('dialog', { name: 'Connect ChatGPT' })).toContainText(
+      "Signed in as ana@example.com. Plan use is off, so GlassWork can't use your ChatGPT plan yet."
+    );
   });
 });
 

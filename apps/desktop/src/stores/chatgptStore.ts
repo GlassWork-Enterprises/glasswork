@@ -5,7 +5,8 @@ import { api } from '@/lib/tauri';
 import { showSuccess } from '@/lib/toast';
 
 /** The ChatGPT plan sign-in as the host reports it. It lives here, not in the
- *  Settings row, because the browser part can outlast an open Settings. */
+ *  Settings row, because the browser part can outlast what started it: the
+ *  first-run screen, an open Settings, or the model picker's dialog. */
 interface ChatGptState {
   /** Null until the host has answered once. */
   status: ChatGptStatus | null;
@@ -22,6 +23,9 @@ interface ChatGptState {
   signOut: () => Promise<void>;
   /** Ask OpenAI for the plan's models, keeping the last list on a failure. */
   loadModels: () => Promise<void>;
+  /** Make the plan's first model the default, only if the saved one cannot
+   *  run, and say so. */
+  adoptDefault: () => Promise<void>;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -64,12 +68,7 @@ export const useChatGptStore = create<ChatGptState>((set, get) => ({
       set({ status, models: status.models, planStillOff });
       if (!chatGptPlanReady(status)) return;
       await get().loadModels();
-      const adopted = await adoptChatGptModelAsDefault(get().models);
-      if (adopted) {
-        showSuccess('Signed in to ChatGPT', `${adopted.displayName} on your ChatGPT plan is now your default model.`, {
-          force: true,
-        });
-      }
+      await get().adoptDefault();
     } catch (error) {
       await get().refresh();
       set({ problem: message(error) });
@@ -100,5 +99,13 @@ export const useChatGptStore = create<ChatGptState>((set, get) => ({
     } catch (error) {
       set({ modelsError: message(error) });
     }
+  },
+
+  adoptDefault: async () => {
+    const adopted = await adoptChatGptModelAsDefault(get().models);
+    if (!adopted) return;
+    showSuccess('Signed in to ChatGPT', `${adopted.displayName} on your ChatGPT plan is now your default model.`, {
+      force: true,
+    });
   },
 }));

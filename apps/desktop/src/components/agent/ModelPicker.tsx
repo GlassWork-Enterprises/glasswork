@@ -17,6 +17,7 @@ import {
   Download,
   ExternalLink,
   KeyRound,
+  Loader2,
   Search,
   Square,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ import {
   nativeEmbedderAvailability,
 } from '@/lib/grEmbedders';
 import { ChatGptPlanIndicator } from '@/components/agent/ChatGptPlan';
+import { ChatGptConnectDialog } from '@/components/chatgpt/ChatGptConnectDialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -89,8 +91,8 @@ type PullProgress = Pick<LocalModelPullEvent, 'status' | 'message' | 'progress'>
 
 /// Grouped model picker.
 ///
-/// The person's ChatGPT plan leads the picker while they are signed in to
-/// it, then their API keys, then local models. GlassWork sells no models at
+/// The person's ChatGPT plan leads the picker, or one row that connects it,
+/// then their API keys, then local models. GlassWork sells no models at
 /// launch: a stored `glasswork_pro` selection is not offered and
 /// shows as "Choose model" so the user picks a usable one.
 export function ModelPicker({
@@ -125,6 +127,8 @@ export function ModelPicker({
   const [nativeInstalling, setNativeInstalling] = useState<string | null>(null);
   const [nativeCancelling, setNativeCancelling] = useState<string | null>(null);
   const [pendingEmbedder, setPendingEmbedder] = useState<string | null>(null);
+  const [connectingPlan, setConnectingPlan] = useState(false);
+  const closeConnectPlan = useCallback(() => setConnectingPlan(false), []);
   const showEmbedderPicker = Boolean(groundedResearchEmbedder);
 
   const searchRef = useRef<HTMLInputElement>(null);
@@ -134,7 +138,8 @@ export function ModelPicker({
   const setShowSettings = useNavigationStore((state) => state.setShowSettings);
   const hasApiKey = useSettingsStore((state) => state.hasApiKey);
   const apiKeyVersion = useSettingsStore((state) => state.apiKeyVersion);
-  const planReady = useChatGptStore((state) => chatGptPlanReady(state.status));
+  const planStatus = useChatGptStore((state) => state.status);
+  const planReady = chatGptPlanReady(planStatus);
   const planModels = useChatGptStore((state) => state.models);
   const planModelsError = useChatGptStore((state) => state.modelsError);
   const refreshPlan = useChatGptStore((state) => state.refresh);
@@ -357,6 +362,7 @@ export function ModelPicker({
   const visiblePlanModels = planReady
     ? planModels.filter((entry) => matchesQuery(entry.displayName, entry.slug) || matchesQuery('ChatGPT plan', ''))
     : [];
+  const showConnectPlan = !planReady && matchesQuery('Connect ChatGPT Plus or Pro plan', '');
   const visibleLocal = localEntries.filter((m) => matchesQuery(m.displayName, m.model));
   const visibleKeyProviderGroups = keyProviderGroups
     .map(providerGroupMatchesQuery)
@@ -954,6 +960,32 @@ export function ModelPicker({
                 <DropdownMenuSeparator />
               </>
             )}
+            {showConnectPlan && (
+              <>
+                <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground">
+                  ChatGPT plan
+                </DropdownMenuLabel>
+                <DropdownMenuItem
+                  className="whitespace-normal"
+                  onSelect={() => {
+                    setMenuOpen(false);
+                    setConnectingPlan(true);
+                  }}
+                >
+                  {planStatus?.state === 'signing_in' ? (
+                    <>
+                      <Loader2 className="mr-2 h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+                      Finish signing in to ChatGPT in your browser.
+                    </>
+                  ) : planStatus?.state === 'signed_in' ? (
+                    'Turn on plan use'
+                  ) : (
+                    'Connect ChatGPT Plus or Pro'
+                  )}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             {(!trimmedQuery || visibleKeyProviderGroups.length > 0) && (
               <>
                 <DropdownMenuLabel className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-muted-foreground">
@@ -1025,6 +1057,7 @@ export function ModelPicker({
       </DropdownMenuContent>
     </DropdownMenu>
     {isPlanSelection && planReady && <ChatGptPlanIndicator />}
+    <ChatGptConnectDialog open={connectingPlan} onClose={closeConnectPlan} returnFocus={triggerRef} />
     <Dialog open={pendingEmbedder !== null} onOpenChange={(open) => { if (!open) setPendingEmbedder(null); }}>
       <DialogContent className="max-w-md gap-4 p-5" onCloseAutoFocus={(event) => {
         event.preventDefault();

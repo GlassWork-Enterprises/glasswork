@@ -16,6 +16,7 @@ import { AppUpdateStatus } from './AppUpdateStatus';
 import { ChatGptPlanSettings } from './ChatGptPlanSettings';
 import { FeedbackSettings } from './FeedbackSettings';
 import { ConnectorsSettings } from './ConnectorsSettings';
+import { LocalModelSettings } from './LocalModelSettings';
 import { PRODUCT_AVAILABILITY } from '@/lib/productAvailability';
 
 interface SettingsPanelProps {
@@ -27,12 +28,12 @@ const sections = [
   { id: 'account', label: 'General', icon: SlidersHorizontal, keywords: 'about glasswork version updates third-party licenses keep working close window' },
   { id: 'connectors', label: 'Connectors', icon: Cable, keywords: 'add disconnect mcp server tools services' },
   { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus, keywords: 'send feedback report a bug request a change crash reports github' },
-  { id: 'models', label: 'Models', icon: Key, keywords: 'chatgpt plan sign in provider api keys keychain' },
+  { id: 'models', label: 'Models', icon: Key, keywords: 'chatgpt plan sign in provider api keys keychain local models ollama' },
   { id: 'storage', label: 'Storage', icon: HardDrive, keywords: 'compact database disk reclaimable space' },
 ];
 
 function resolveTab(tab?: string) {
-  if (tab === 'api') return 'models';
+  if (tab === 'api' || tab === 'local-models') return 'models';
   return sections.find(({ id }) => id === tab)?.id ?? 'account';
 }
 
@@ -493,6 +494,7 @@ export function SettingsPanel({ onClose, defaultTab }: SettingsPanelProps = {}) 
               </div>
             );
           })}
+          <LocalModelSettings reveal={defaultTab === 'local-models'} />
         </TabsContent>
         <TabsContent value="storage" className="mt-0 h-full overflow-y-auto p-1">
           <StorageSettings />

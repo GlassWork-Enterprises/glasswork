@@ -138,7 +138,7 @@ function AppContent() {
         <FirstRunScreen
           onDone={(next) => {
             setActiveTab('workroom');
-            if (next === 'model-settings') setShowSettings(true, 'models');
+            if (next !== 'workroom') setShowSettings(true, next);
             setFirstRun('done');
           }}
         />

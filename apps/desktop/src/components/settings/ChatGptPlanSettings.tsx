@@ -27,9 +27,12 @@ export function ChatGptPlanSettings() {
         <div className="flex min-h-[3.25rem] flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
           <span className="min-w-0 flex-1 break-words text-muted-foreground">{status.email ?? 'Signed in'}</span>
           <div className="flex shrink-0 gap-2">
-            <Button size="sm" variant="outline" onClick={openChatGptUsage}>
-              Manage usage
-            </Button>
+            {/* ChatGPT's usage page for the plan: nothing to manage while it is off. */}
+            {status.planEnabled && (
+              <Button size="sm" variant="outline" onClick={openChatGptUsage}>
+                Manage usage
+              </Button>
+            )}
             <Button size="sm" variant="ghost" disabled={signingOut} onClick={() => void handleSignOut()}>
               {signingOut && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
               Sign out

@@ -150,9 +150,9 @@ async function closeWelcome(page: Page) {
 }
 const waitingForBrowser = (page: Page) => page.getByText('Finish signing in to ChatGPT in your browser.');
 
+const localModels = (page: Page) => page.getByTestId('local-model-settings');
 const firstRunHeading = (page: Page) => page.getByRole('heading', { name: 'Connect a model' });
 const workroomHeading = (page: Page) => page.getByRole('heading', { name: /what should we work on\?/i });
-const composer = (page: Page) => page.getByPlaceholder('Ask anything, or describe a task to delegate...');
 
 const recordedOutcome = (page: Page) =>
   page.evaluate((key) => localStorage.getItem(key), FIRST_RUN_STORAGE_KEY);
@@ -259,18 +259,33 @@ test.describe('First-run model setup', () => {
     expect(await savedDefault(page)).toMatchObject({ providerType: 'chatgpt', model: 'plan-model-one' });
   });
 
+  test('a started sign-in keeps waiting in Settings > Models, and still gives the app a model', async ({ page }) => {
+    await install(page, { ...chatGptHost(), agent_start: () => null });
+    await page.goto('/');
+    await continueWithChatGpt(page).click();
+    await expect(waitingForBrowser(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Use my own API keys' }).click();
+
+    const row = page.getByRole('dialog', { name: 'Settings' }).getByTestId('chatgpt-plan-settings');
+    await expect(row).toContainText('Finish signing in to ChatGPT in your browser.');
+    await expect(row.getByRole('button', { name: 'Continue with ChatGPT' })).toHaveCount(0);
+    expect(await callsTo(page, 'chatgpt_cancel_sign_in')).toEqual([]);
+
+    await endSignIn(page, SIGNED_IN);
+    await page.getByRole('dialog', { name: "You're using your ChatGPT plan" }).getByRole('button', { name: 'Got it' }).click();
+    await expect(row).toContainText('ana@example.com');
+    await page.getByRole('button', { name: 'Close settings' }).click();
+    expect(await sendTask(page)).toEqual({ providerType: 'chatgpt', model: 'plan-model-one' });
+  });
+
   test('Use my own API keys opens Settings > Models, where a saved key becomes the default', async ({ page }) => {
     await install(page, { ...chatGptHost(), agent_start: () => null });
     await page.goto('/');
-    // A sign-in left waiting in the browser ends when they choose keys instead.
-    await continueWithChatGpt(page).click();
-    await expect(waitingForBrowser(page)).toBeVisible();
     await page.getByRole('button', { name: 'Use my own API keys' }).click();
 
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings.getByRole('tab', { name: /Models/i })).toHaveAttribute('data-state', 'active');
     await expect(settings.getByRole('heading', { name: 'Provider API keys' })).toBeVisible();
-    await expect.poll(async () => (await callsTo(page, 'chatgpt_cancel_sign_in')).length).toBe(1);
     await keyField(page, 'Anthropic').fill('sk-ant-first');
     await settings.getByRole('button', { name: 'Save Anthropic key' }).click();
     await expect(page.getByText('claude-opus-5 from Anthropic is now your default model.')).toBeVisible();
@@ -282,38 +297,45 @@ test.describe('First-run model setup', () => {
     await expect(firstRunHeading(page)).toHaveCount(0);
   });
 
-  test('Ollama started after launch: its models appear by themselves; pick one and land in Workroom on it', async ({ page }) => {
+  test('a local model is picked at the bottom of Settings > Models, once Ollama is running', async ({ page }) => {
     await install(page, { local_model_runtime_status: ollama(false, []) });
     await page.goto('/');
     await page.getByRole('button', { name: 'Use a model on this computer' }).click();
-    await expect(page.getByText('Ollama is not running on this computer.')).toBeVisible();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    const local = localModels(page);
+    await expect(settings.getByRole('tab', { name: /Models/i })).toHaveAttribute('data-state', 'active');
+    await expect(local.getByText('Ollama is not running on this computer.')).toBeInViewport();
+    expect(await recordedOutcome(page)).toBe('skipped');
+    const keys = settings.getByRole('heading', { name: 'Provider API keys' });
+    expect((await local.boundingBox())!.y).toBeGreaterThan((await keys.boundingBox())!.y);
     await mockTauriCommand(
       page,
       'local_model_runtime_status',
       ollama(true, ['nomic-embed-text:latest', 'qwen3:14b', 'gemma4:e4b'])
     );
 
-    const models = page.getByRole('radiogroup', { name: 'Installed Ollama models' });
+    const models = local.getByRole('radiogroup', { name: 'Installed Ollama models' });
     // Embedders cannot chat, so they are not offered.
     await expect(models.getByRole('radio')).toHaveCount(2);
     await expect(models.getByRole('radio', { name: /qwen3:14b/ })).toHaveAttribute('aria-checked', 'true');
     await models.getByRole('radio', { name: /Gemma 4 E4B/ }).click();
-    await page.getByRole('button', { name: 'Use Gemma 4 E4B' }).click();
-
-    await expect(workroomHeading(page)).toBeVisible();
-    await expect(composer(page)).toBeFocused();
-    await expect(page.getByRole('button', { name: /^Model: Gemma 4 E4B/ }).first()).toBeVisible();
+    await local.getByRole('button', { name: 'Use Gemma 4 E4B' }).click();
+    await expect(page.getByText('Gemma 4 E4B is now your default model')).toBeVisible();
+    await expect(local.getByText('This is your default model.')).toBeVisible();
     expect(await savedDefault(page)).toMatchObject({ providerType: 'ollama', model: 'gemma4:e4b' });
-    expect(await recordedOutcome(page)).toBe('connected');
+
+    await settings.getByRole('button', { name: 'Close settings' }).click();
+    await expect(page.getByRole('button', { name: /^Model: Gemma 4 E4B/ }).first()).toBeVisible();
   });
 
   test('Ollama not running: install link; running with no models: the pull command', async ({ page }) => {
     await install(page, { local_model_runtime_status: ollama(false, []) });
     await page.goto('/');
     await page.getByRole('button', { name: 'Use a model on this computer' }).click();
-    await expect(page.getByText('Ollama is not running on this computer.')).toBeVisible();
+    const local = localModels(page);
+    await expect(local.getByText('Ollama is not running on this computer.')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Download Ollama' }).click();
+    await local.getByRole('button', { name: 'Download Ollama' }).click();
     await expect
       .poll(async () =>
         JSON.stringify((await getTauriCalls(page)).find((call) => call.cmd === 'plugin:shell|open')?.args ?? null)
@@ -321,9 +343,8 @@ test.describe('First-run model setup', () => {
       .toContain('https://ollama.com/download');
 
     await mockTauriCommand(page, 'local_model_runtime_status', ollama(true, []));
-    await expect(page.getByText('Ollama is running but has no models yet.')).toBeVisible();
-    await expect(page.getByText('ollama pull gemma4:e4b')).toBeVisible();
-    await expect(firstRunHeading(page)).toBeVisible();
+    await expect(local.getByText('Ollama is running but has no models yet.')).toBeVisible();
+    await expect(local.getByText('ollama pull gemma4:e4b')).toBeVisible();
   });
 
   test('Skip for now reaches Workroom without downloading optional model weights', async ({ page }) => {
@@ -372,11 +393,9 @@ test.describe('First-run model setup', () => {
     expect((await getTauriCalls(page)).some((call) => call.cmd === 'update_settings')).toBe(false);
 
     await page.getByRole('button', { name: 'Use a model on this computer' }).click();
-    await expect(page.getByRole('radio')).toHaveCount(1);
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await expect(continueWithChatGpt(page)).toBeVisible();
-    await page.getByRole('button', { name: 'Use a model on this computer' }).click();
-    await page.getByRole('button', { name: 'Use qwen3:14b' }).click();
+    await expect(localModels(page).getByRole('radio')).toHaveCount(1);
+    await localModels(page).getByRole('button', { name: 'Use qwen3:14b' }).click();
+    await page.getByRole('button', { name: 'Close settings' }).click();
 
     await expect(workroomHeading(page)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Model: .*qwen3/i }).first()).toBeVisible();
