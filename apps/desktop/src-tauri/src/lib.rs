@@ -287,6 +287,8 @@ pub(crate) fn invoke_handler(
         commands::workbench::workbench_delete_session,
         commands::workbench::workbench_list_sessions,
         commands::workbench::workbench_upsert_session,
+        commands::workbench_window::workbench_open_window,
+        commands::workbench_window::workbench_close_window,
         commands::artifact_modes::spreadsheet_grid_data_edge,
         commands::artifact_modes::spreadsheet_grid_fetch_range,
         commands::artifact_modes::spreadsheet_apply_operations,

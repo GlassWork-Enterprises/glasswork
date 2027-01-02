@@ -578,6 +578,11 @@ export const api = {
   glassSlidesLayoutOracle: (request: { path: string; expected_revision: SlidesRevision; slide_index: number }) => tauriInvoke<SlidesOracleReport>('glass_slides_layout_oracle', { request }),
   glassSlidesExportPdf: (request: { path: string; expected_revision: SlidesRevision; allow_gaps: boolean }) => tauriInvoke<SlidesPdfExport>('glass_slides_export_pdf', { request }),
 
+  workbenchOpenWindow: (request: { sessionId: string }) =>
+    tauriInvoke<void>('workbench_open_window', { request }),
+
+  workbenchCloseWindow: () => tauriInvoke<void>('workbench_close_window'),
+
   workbenchListSessions: <T = unknown>(request: WorkbenchListSessionsRequest) =>
     tauriInvoke<T[]>('workbench_list_sessions', { request }),
 

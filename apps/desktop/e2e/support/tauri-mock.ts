@@ -3525,6 +3525,7 @@ const DEFAULT_HANDLERS: Record<string, CommandHandler> = {
   // __TAURI_INTERNALS__.invoke too; if it routes through here we just
   // return a deterministic dev value.
   plugin_app_get_version: () => '1.0.0-test',
+  'plugin:window|get_all_windows': () => ['main'],
   'plugin:window|start_dragging': () => null,
   'plugin:window|toggle_maximize': () => null,
   'plugin:window|minimize': () => null,

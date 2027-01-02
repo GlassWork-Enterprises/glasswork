@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import { DEFAULT_SURFACE_ID, SURFACE_IDS, type SurfaceId } from '@/lib/surfaces';
+import { detachedSessionId } from '@/lib/platform';
 
 export type MainTab = SurfaceId;
 
@@ -96,6 +97,7 @@ export const useNavigationStore = create<NavigationState>()(persist((set) => ({
     }),
 }), {
   name: 'glasswork.navigation',
+  storage: createJSONStorage(() => detachedSessionId ? sessionStorage : localStorage),
   merge: (persisted, current) => {
     const persistedState = persisted as Partial<NavigationState> | undefined;
     return {

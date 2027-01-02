@@ -1,0 +1,246 @@
+//! One local artifact editor per Workbench session. Only the main window
+//! can open one. Only the editor itself can finish closing after its edits
+//! have settled. Neither command accepts a window label or a webview URL.
+
+use serde::Deserialize;
+use tauri::{utils::config::WindowConfig, AppHandle, Emitter, Manager, WebviewWindowBuilder};
+
+const PREFIX: &str = "workbench-";
+const CLOSED: &str = "workbench:window-closed";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkbenchDetachRequest {
+    session_id: String,
+}
+
+pub(super) fn editor_session(label: &str) -> Option<&str> {
+    label.strip_prefix(PREFIX).filter(|id| {
+        !id.is_empty()
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    })
+}
+
+fn editor_label(caller: &str, session_id: &str) -> Result<String, String> {
+    if caller != "main" {
+        return Err("Only the main window can move a Workbench tab.".into());
+    }
+    let label = format!("{PREFIX}{session_id}");
+    if editor_session(&label).is_none() {
+        return Err("Invalid Workbench session id.".into());
+    }
+    Ok(label)
+}
+
+pub fn has_editor(app: &AppHandle) -> bool {
+    app.webview_windows()
+        .keys()
+        .any(|label| editor_session(label).is_some())
+}
+
+fn show_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.show()?;
+    window.unminimize()?;
+    window.set_focus()
+}
+
+#[tauri::command]
+pub async fn workbench_open_window(
+    window: tauri::Window,
+    request: WorkbenchDetachRequest,
+) -> Result<(), String> {
+    let label = editor_label(window.label(), &request.session_id)?;
+    let app = window.app_handle();
+    let session = crate::storage::workbench::get_session(&request.session_id)
+        .map_err(|error| format!("Could not load Workbench session: {error}"))?
+        .ok_or("The Workbench session no longer exists.")?;
+    if let Some(editor) = app.get_webview_window(&label) {
+        return show_window(&editor)
+            .map_err(|error| format!("Could not focus Workbench window: {error}"));
+    }
+
+    // Use the running build's platform chrome, app URL and data store,
+    // including the isolated development identity.
+    let mut config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|entry| entry.label == "main")
+        .cloned()
+        .ok_or("Missing main window configuration.")?;
+    config.label = label;
+    if let Some(title) = session["title"].as_str() {
+        config.title = format!("{title} — {}", config.title);
+    }
+    place_editor(&window, &mut config);
+    WebviewWindowBuilder::from_config(app, &config)
+        .and_then(|builder| builder.prevent_overflow().build())
+        .map(|_| ())
+        .map_err(|error| format!("Could not open Workbench window: {error}"))
+}
+
+#[tauri::command]
+pub async fn workbench_close_window(window: tauri::Window) -> Result<(), String> {
+    if editor_session(window.label()).is_none() {
+        return Err("Only a detached Workbench editor can return its tab.".into());
+    }
+    window
+        .destroy()
+        .map_err(|error| format!("Could not close Workbench window: {error}"))
+}
+
+/// Restore the tab only on actual destruction. Close requests can be vetoed
+/// by an editor with pending changes. On app shutdown the main window can
+/// disappear first, leaving no owner for the other editors.
+pub fn on_destroyed(window: &tauri::Window) {
+    let app = window.app_handle();
+    if window.label() == "main" {
+        for (label, editor) in app.webview_windows() {
+            if editor_session(&label).is_some() {
+                if let Err(error) = editor.destroy() {
+                    tracing::warn!("Could not close Workbench window: {error}");
+                }
+            }
+        }
+    } else if let Some(id) = editor_session(window.label()) {
+        let Some(main) = app.get_webview_window("main") else {
+            return;
+        };
+        if let Err(error) = show_window(&main) {
+            tracing::warn!("Could not focus the returned tab: {error}");
+        }
+        if let Err(error) = app.emit_to("main", CLOSED, id) {
+            tracing::warn!("Could not return Workbench tab: {error}");
+        }
+    }
+}
+
+// Tao reports macOS cursor coordinates at the primary screen's scale,
+// whereas CGDisplayBounds and GTK monitor_at_point take logical points.
+// Windows uses physical pixels for both GetCursorPos and MonitorFromPoint.
+fn place_editor(window: &tauri::Window, config: &mut WindowConfig) {
+    let Ok(cursor) = window.cursor_position() else {
+        return;
+    };
+    #[cfg(target_os = "macos")]
+    let cursor = cursor.to_logical::<f64>(
+        window
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .map_or(1.0, |m| m.scale_factor()),
+    );
+    #[cfg(target_os = "linux")]
+    let cursor = cursor.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
+    let Some(monitor) = window
+        .monitor_from_point(cursor.x, cursor.y)
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten())
+    else {
+        return;
+    };
+    let scale = monitor.scale_factor();
+    #[cfg(windows)]
+    let cursor = cursor.to_logical::<f64>(scale);
+    let area = monitor.work_area();
+    let origin = area.position.to_logical::<f64>(scale);
+    let size = area.size.to_logical::<f64>(scale);
+    if size.width == 0.0 || size.height == 0.0 {
+        return;
+    }
+    // Keep part of the other window visible and the title bar under the drop.
+    let (x, width) = fit_axis(
+        cursor.x - 160.0,
+        origin.x,
+        size.width,
+        config.width,
+        config.min_width,
+    );
+    let (y, height) = fit_axis(
+        cursor.y - 24.0,
+        origin.y,
+        size.height,
+        config.height,
+        config.min_height,
+    );
+    config.x = Some(x);
+    config.y = Some(y);
+    config.width = width;
+    config.height = height;
+    config.min_width = config.min_width.map(|min| min.min(width));
+    config.min_height = config.min_height.map(|min| min.min(height));
+}
+
+fn fit_axis(
+    start: f64,
+    origin: f64,
+    available: f64,
+    preferred: f64,
+    min: Option<f64>,
+) -> (f64, f64) {
+    let size = (available * 0.86)
+        .max(min.unwrap_or_default())
+        .min(preferred)
+        .min(available);
+    (start.clamp(origin, origin + (available - size)), size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_main_can_move_tabs_and_session_ids_cannot_change_the_window_target() {
+        let request: WorkbenchDetachRequest =
+            serde_json::from_str(r#"{"sessionId":"artifact_spreadsheet_abc-123"}"#).unwrap();
+        let session = request.session_id.as_str();
+        let label = editor_label("main", session).unwrap();
+        assert_eq!(label, format!("workbench-{session}"));
+        assert_eq!(editor_session(&label), Some(session));
+        assert_eq!(editor_session("main"), None);
+        assert_eq!(editor_session("startup-error"), None);
+        for caller in ["startup-error", "workbench-sheet"] {
+            assert!(editor_label(caller, session).is_err());
+        }
+        for invalid in ["", " ", "a/b", "main?x", "#file", "../main", "workbench-*"] {
+            assert!(editor_label("main", invalid).is_err());
+        }
+        assert!(serde_json::from_str::<WorkbenchDetachRequest>(
+            r#"{"sessionId":"x","url":"https://example.com"}"#
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn window_stays_on_the_drop_monitor_including_negative_origins() {
+        let place = |x, width| fit_axis(x, -1600.0, width, 1200.0, Some(800.0));
+        assert_eq!(place(-2000.0, 1600.0), (-1600.0, 1200.0));
+        assert_eq!(place(-1420.0, 1600.0), (-1420.0, 1200.0));
+        assert_eq!(place(-1.0, 1600.0), (-1200.0, 1200.0));
+        assert_eq!(place(-1.0, 900.0), (-1500.0, 800.0));
+        assert_eq!(place(-1.0, 740.0), (-1600.0, 740.0));
+    }
+
+    #[test]
+    fn window_labels_events_and_capabilities_match_the_frontend() {
+        let platform = std::fs::read_to_string("../src/lib/platform.ts").unwrap();
+        let service = std::fs::read_to_string("../src/lib/services/workbenchWindow.ts").unwrap();
+        assert!(platform.contains(&format!("WORKBENCH_WINDOW_PREFIX = '{PREFIX}'")));
+        assert!(service.contains(&format!("'{CLOSED}'")));
+        let capabilities: serde_json::Value =
+            serde_json::from_str(include_str!("../../capabilities/workbench.json")).unwrap();
+        assert_eq!(
+            capabilities["windows"],
+            serde_json::json!([format!("{PREFIX}*")])
+        );
+        for permission in capabilities["permissions"].as_array().unwrap() {
+            let permission = permission.as_str().unwrap();
+            assert!(!permission.starts_with("process:") && !permission.starts_with("updater:"));
+            assert!(!permission.contains("allow-create") && !permission.contains("allow-destroy"));
+        }
+    }
+}

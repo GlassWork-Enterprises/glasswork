@@ -27,7 +27,8 @@ fn quit_during_run_message(active: usize) -> String {
     }
 }
 
-/// Closing the main window quits GlassWork, and a quit ends every live run:
+/// With a detached editor still open, the main window can hide until a tab
+/// returns. Otherwise a close can quit GlassWork and end every live run:
 /// the next launch sweeps each one to `failed/app_quit`. Ask once first, or
 /// on macOS 14.6 and later hide the window and go on (`keep_working.rs`).
 ///
@@ -38,6 +39,12 @@ fn quit_during_run_message(active: usize) -> String {
 pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
+    if matches!(event, tauri::WindowEvent::Destroyed) {
+        return commands::workbench_window::on_destroyed(window);
+    }
+    if window.label() == "main" && matches!(event, tauri::WindowEvent::Focused(true)) {
+        keep_working::main_shown(window.app_handle());
+    }
     let tauri::WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };
@@ -48,6 +55,13 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     }
     if window.label() != "main" {
         return;
+    }
+    if commands::workbench_window::has_editor(window.app_handle()) {
+        api.prevent_close();
+        return keep_working::hide_while(
+            window.app_handle(),
+            commands::workbench_window::has_editor,
+        );
     }
     let (decision, work) = keep_working::on_close(window.app_handle());
     if decision == keep_working::Decision::Leave {

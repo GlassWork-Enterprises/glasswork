@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { useWorkbenchTabsStore } from './workbenchTabsStore';
+import { dockedTabIds, useWorkbenchTabsStore } from './workbenchTabsStore';
 
 describe('workbenchTabsStore', () => {
   beforeEach(() => {
@@ -42,6 +42,21 @@ describe('workbenchTabsStore', () => {
     expect(useWorkbenchTabsStore.getState().tabIds).toEqual(['a', 'b', 'c']);
     moveTab('ghost', 0);
     expect(useWorkbenchTabsStore.getState().tabIds).toEqual(['a', 'b', 'c']);
+  });
+
+  it('reserves detached positions and skips them when reordering or closing visible tabs', () => {
+    const { openTab, setDetached, moveTab, closeTab } = useWorkbenchTabsStore.getState();
+    for (const id of ['a', 'b', 'c', 'd']) openTab(id);
+    setDetached('b', true);
+    setDetached('d', true);
+    moveTab('c', 0);
+    expect(dockedTabIds()).toEqual(['c', 'a']);
+    expect(useWorkbenchTabsStore.getState().tabIds).toEqual(['c', 'b', 'a', 'd']);
+    expect(closeTab('c')).toBe('a');
+    expect(closeTab('b')).toBeNull();
+    setDetached('d', false);
+    setDetached('b', false);
+    expect(dockedTabIds()).toEqual(['b', 'a', 'd']);
   });
 
   it('pruneTabs drops only sessions the backend no longer lists', () => {

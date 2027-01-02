@@ -5,6 +5,7 @@ import {
   installTauriMock,
   mockTauriCommand,
   seededSpreadsheetCellValue,
+  type CommandHandler,
 } from './support/tauri-mock';
 
 // Title-bar Workbench tabs:
@@ -147,9 +148,34 @@ function tabs(page: Page) {
   return page.locator('header').getByTestId('workbench-title-tab');
 }
 
+type WindowHost = typeof window & {
+  __TAURI_INTERNALS__: { metadata: { currentWindow: { label: string } } };
+  __TAURI_MOCK_OVERRIDE__: (cmd: string, fn: CommandHandler) => void;
+  __TAURI_MOCK_EMIT__: (event: string, data: unknown) => void;
+};
+
+async function emitWindowEvent(page: Page, name: string, data: unknown) {
+  await page.evaluate(({ name, data }) => {
+    (window as WindowHost).__TAURI_MOCK_EMIT__(name, data);
+  }, { name, data });
+}
+
 /** The tab's visual frame, which also holds its close button. */
 function tabFrame(tab: Locator) {
   return tab.locator('..');
+}
+
+async function dragOut(page: Page, tab: Locator) {
+  const box = await tab.boundingBox();
+  if (!box) throw new Error('Tab geometry was not measurable');
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  // No horizontal motion: the reorder threshold must not block tear-out.
+  await page.mouse.move(x, y + 80, { steps: 6 });
+  await expect(page.getByTestId('workbench-window-preview')).toBeVisible();
+  return { x, y };
 }
 
 async function openSessionFromHome(page: Page, title: string) {
@@ -329,6 +355,161 @@ test.describe('Workbench title-bar tabs', () => {
 
     await page.reload();
     await expect(tabs(page).first()).toContainText('Beta Model.xlsx');
+  });
+
+  test('dragging away moves one tab to its own window and closing restores its place', async ({ page }) => {
+    await openWorkbench(page);
+    await mockTauriCommand(page, 'workbench_open_window', () => null);
+    await page.locator('header').getByRole('button', { name: /^Workbench$/ }).click();
+    await openSessionFromHome(page, 'Alpha Model.xlsx');
+    await page.getByRole('button', { name: 'New Workbench tab' }).click();
+    await openSessionFromHome(page, 'Beta Model.xlsx');
+    const alpha = tabs(page).filter({ hasText: 'Alpha Model.xlsx' });
+    const beta = tabs(page).filter({ hasText: 'Beta Model.xlsx' });
+    await alpha.click();
+    await expect(alpha).toHaveAttribute('aria-pressed', 'true');
+
+    await dragOut(page, alpha);
+    const preview = page.getByTestId('workbench-window-preview');
+    await expect(preview).toContainText('Alpha Model.xlsx');
+    await expect(preview).toContainText('Move to new window');
+    expect((await getTauriCalls(page)).some((c) => c.cmd === 'workbench_open_window')).toBe(false);
+    await page.mouse.up();
+    await expect(preview).toHaveCount(0);
+    await expect(alpha).toHaveCount(0);
+    await expect(beta).toHaveAttribute('aria-pressed', 'true');
+    const calls = await getTauriCalls(page);
+    expect(calls.filter((c) => c.cmd === 'workbench_open_window').map((c) => c.args))
+      .toEqual([{ request: { sessionId: 'tabs-e2e-alpha' } }]);
+    expect(calls.some((c) => ['workbench_delete_session', 'artifact_export_reveal'].includes(c.cmd))).toBe(false);
+
+    // Cycling from Workroom can only reach tabs in this window.
+    await page.locator('header').getByRole('button', { name: /^Workroom$/ }).click();
+    const mac = await page.evaluate(async () => {
+      const keyboard = '/src/lib/keyboard.ts';
+      return (await import(/* @vite-ignore */ keyboard)).isMac;
+    });
+    await page.keyboard.press(mac ? 'Meta+PageDown' : 'Control+PageDown');
+    await expect(page.locator('main [data-spreadsheet-cell="A1"]')).toBeVisible();
+    await expect(beta).toHaveAttribute('aria-pressed', 'true');
+
+    await emitWindowEvent(page, 'workbench:window-closed', 'tabs-e2e-alpha');
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(tabs(page).first()).toContainText('Alpha Model.xlsx');
+    await expect(alpha).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('a direct upward drag can finish outside the app window', async ({ page }) => {
+    await openWorkbench(page);
+    await mockTauriCommand(page, 'workbench_open_window', () => null);
+    await page.locator('header').getByRole('button', { name: /^Workbench$/ }).click();
+    await openSessionFromHome(page, 'Alpha Model.xlsx');
+    const box = await tabs(page).first().boundingBox();
+    if (!box) throw new Error('Tab geometry was not measurable');
+    const x = box.x + box.width / 2;
+    await page.mouse.move(x, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, -60);
+    await page.mouse.up();
+    await expect(tabs(page)).toHaveCount(0);
+    expect((await getTauriCalls(page)).filter((call) => call.cmd === 'workbench_open_window')).toHaveLength(1);
+  });
+
+  for (const action of ['Return to Workbench', 'native close']) {
+    test(`detached window restores the editor and sends its draft back on ${action}`, async ({ page }) => {
+      // Simulate the other webview. It shares the main page's origin and
+      // storage, but only receives the tab's selection and draft by event.
+      await page.addInitScript(() => {
+        const host = window as WindowHost;
+        host.__TAURI_INTERNALS__.metadata.currentWindow.label = 'workbench-tabs-e2e-alpha';
+        host.__TAURI_MOCK_OVERRIDE__('plugin:window|set_title', () => null);
+        host.__TAURI_MOCK_OVERRIDE__('workbench_close_window', () => null);
+        host.__TAURI_MOCK_OVERRIDE__('plugin:event|emit_to', ({ event, payload }) => {
+          if (event === 'workbench:request-view') {
+            host.__TAURI_MOCK_EMIT__('workbench:view', {
+              id: payload,
+              draft: 'Check revenue',
+              view: { selection: { sessionId: payload, sheetName: 'Sheet1', cellRef: 'B2' } },
+            });
+          }
+          return null;
+        });
+      });
+      await page.goto('/');
+      await expect(page.locator('header')).toContainText('Alpha Model.xlsx');
+      await expect(page.getByRole('navigation', { name: 'Surfaces' })).toHaveCount(0);
+      await expect(tabs(page)).toHaveCount(0);
+      await expect(page.locator('main [data-spreadsheet-cell="B2"]')).toHaveText(
+        seededSpreadsheetCellValue(2, 2)
+      );
+      await expect(page.getByTestId('spreadsheet-selection-label')).toHaveText('B2');
+      await page.locator('main [data-spreadsheet-cell="D4"]').click();
+      await expect(page.getByTestId('spreadsheet-selection-label')).toHaveText('D4');
+      const composer = page.getByTestId('workmate-composer').locator('textarea');
+      await expect(composer).toHaveValue('Check revenue');
+      await composer.fill('Check revenue and margins');
+      if (action === 'native close') {
+        await emitWindowEvent(page, 'tauri://close-requested', null);
+      } else {
+        await page.getByRole('button', { name: action }).click();
+      }
+      await expect.poll(async () => (await getTauriCalls(page)).filter(
+        (call) => call.cmd === 'workbench_close_window'
+      ).length).toBe(1);
+      const calls = await getTauriCalls(page);
+      const view = calls.find((call) => call.args.event === 'workbench:view' && call.cmd === 'plugin:event|emit_to');
+      expect(view?.args).toMatchObject({
+        target: { label: 'main' },
+        payload: {
+          id: 'tabs-e2e-alpha',
+          draft: 'Check revenue and margins',
+          view: { selection: { sessionId: 'tabs-e2e-alpha', sheetName: 'Sheet1', cellRef: 'D4' } },
+        },
+      });
+      expect(calls.some((call) => call.cmd === 'plugin:window|destroy')).toBe(false);
+      expect(await page.evaluate(() => [
+        localStorage.getItem('glasswork.navigation'), localStorage.getItem('glasswork.workbenchTabs'),
+      ])).toEqual([null, null]);
+    });
+  }
+
+  test('returning to the strip or cancelling a tear-out leaves the tab in place', async ({ page }) => {
+    await seedGroupedTabs(page);
+    await page.goto('/');
+    const alpha = tabs(page).filter({ hasText: 'Alpha Model.xlsx' });
+    await expect(alpha).toBeVisible();
+    for (const cancel of ['return', 'escape', 'blur']) {
+      const { x, y } = await dragOut(page, alpha);
+      if (cancel === 'return') await page.mouse.move(x, y);
+      if (cancel === 'escape') await page.keyboard.press('Escape');
+      if (cancel === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await expect(page.getByTestId('workbench-window-preview')).toHaveCount(0);
+      await page.mouse.up();
+    }
+    await expect(tabs(page)).toHaveCount(6);
+    await expect(tabs(page).first()).toContainText('Alpha Model.xlsx');
+    await expect(alpha).toHaveAttribute('aria-pressed', 'false');
+    expect((await getTauriCalls(page)).some((c) => c.cmd === 'workbench_open_window')).toBe(false);
+  });
+
+  test('the keyboard window action leaves the original tab usable on failure', async ({ page, browserName }) => {
+    await openWorkbench(page);
+    await page.locator('header').getByRole('button', { name: /^Workbench$/ }).click();
+    await openSessionFromHome(page, 'Alpha Model.xlsx');
+    await mockTauriCommand(page, 'workbench_open_window', () => {
+      throw new Error('Window unavailable');
+    });
+    await tabs(page).first().focus();
+    // WebKit on macOS uses Option+Tab to include buttons in traversal.
+    await page.keyboard.press(browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
+    await expect(page.getByRole('button', { name: 'Move Alpha Model.xlsx to new window' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-sonner-toast][data-type="error"]')).toBeVisible();
+    expect((await getTauriCalls(page)).some((c) => c.cmd === 'workbench_open_window')).toBe(true);
+    await expect(tabs(page).first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('main [data-spreadsheet-cell="A1"]')).toHaveText(
+      seededSpreadsheetCellValue(1, 1)
+    );
   });
 
   test('a running agent shows on its tab', async ({ page }) => {

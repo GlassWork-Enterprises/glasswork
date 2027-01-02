@@ -23,6 +23,8 @@ import {
 } from '@/lib/services/workbenchService';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { useSurfaceSessionStore } from '@/stores/surfaceSessionStore';
+import { detachedSessionId } from '@/lib/platform';
+import { focusDetachedTab, openOnMain, revealCitation } from './workbenchWindow';
 import type { ResolvedAnchor } from '@/stores/surfaceSessionStore';
 
 /** True when a transcript file path can hand off to the Workbench
@@ -165,7 +167,7 @@ export async function openCitationInWorkbench(args: {
       modelId: target.modelId,
     });
     if (target.artifactAnchor) {
-      useSurfaceSessionStore.getState().setPendingArtifactCitationTarget({
+      revealCitation({
         sessionId: session.id,
         anchor: target.artifactAnchor,
       });
@@ -288,6 +290,11 @@ async function openResolvedArtifact(
   kind: Exclude<WorkbenchMode, 'spreadsheet'>,
 ): Promise<WorkbenchSession> {
   const existing = await findSessionForPath(projectId, path, null, kind);
+  if (existing && focusDetachedTab(existing.id)) return existing;
+  if (existing && detachedSessionId && existing.id !== detachedSessionId) {
+    await openOnMain(existing.id);
+    return existing;
+  }
   // A matched session may sit at a later version of the cited file (a reader
   // edit moved it to `_vNN`). Its workspace shows `sourcePath`, so refresh
   // that file — re-importing the cited prior version would replace the
@@ -312,6 +319,10 @@ async function openResolvedArtifact(
         title: imported.title || null,
         importModel: importModelFromResponse(imported),
       });
+  if (detachedSessionId && session.id !== detachedSessionId) {
+    await openOnMain(session.id);
+    return session;
+  }
   useSurfaceSessionStore.getState().upsertWorkbenchSession(session);
   useSurfaceSessionStore.getState().setActiveWorkbenchMode(kind);
   useNavigationStore.getState().setActiveTab('workbench');
@@ -391,7 +402,7 @@ export async function openSpreadsheetInWorkbench(args: {
   try {
     const session = await run;
     if (args.anchor) {
-      useSurfaceSessionStore.getState().setPendingSpreadsheetCitationTarget({
+      revealCitation({
         sessionId: session.id,
         sheetName: args.anchor.sheetName,
         cellRef: args.anchor.cellRef,
@@ -412,6 +423,11 @@ async function openResolvedSpreadsheet(
   }
 ): Promise<WorkbenchSession> {
   const existing = await findSessionForPath(projectId, path, options.citedModelId);
+  if (existing && focusDetachedTab(existing.id)) return existing;
+  if (existing && detachedSessionId && existing.id !== detachedSessionId) {
+    await openOnMain(existing.id);
+    return existing;
+  }
 
   let session: WorkbenchSession;
   if (existing) {
@@ -469,6 +485,10 @@ async function openResolvedSpreadsheet(
         importModel: importModelFromResponse(imported),
       });
     }
+  }
+  if (detachedSessionId && session.id !== detachedSessionId) {
+    await openOnMain(session.id);
+    return session;
   }
   // The upsert also marks the session active for (project, spreadsheet),
   // which is what the Workbench surface renders after the tab switch.

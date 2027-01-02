@@ -1,3 +1,4 @@
+import { useBeforeWindowMove } from './windowMove';
 import { TableInsertMenu } from './TableInsertMenu';
 import { saveDocxCopy } from '@/lib/services/glassDocxService';
 import { DocumentConversionRecoveryNotice } from './DocumentConversionRecoveryNotice';
@@ -391,6 +392,14 @@ export function DocxReaderWorkspace({
   // Assigned where the undo is defined; the live session asks through it.
   const stepHistoryRef = useRef<(direction: DocxHistoryDirection, before: number | null) => void>(() => undefined);
   const liveEdit = useRef<DocxLiveEditSession | null>(null);
+  useBeforeWindowMove(async () => {
+    if (typingFailure || (liveEdit.current && !(await liveEdit.current.flush()))) {
+      throw new Error('Resolve the document save error before moving the tab.');
+    }
+    if (writingRef.current || historyBusy || unrecordedSave.current) {
+      throw new Error('Finish saving the document before moving the tab.');
+    }
+  });
   const wordRevision = useRef(viewState?.wordOpen);
   // A path this reader already holds because its own edit forked it: the
   // host's switch to it must not reload the pages out from under the caret.

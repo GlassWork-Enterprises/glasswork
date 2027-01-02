@@ -1,5 +1,7 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { detachedSessionId } from '@/lib/platform';
 
 /**
  * The title-bar working set: ordered ids of Workbench sessions the user has
@@ -14,6 +16,9 @@ import { persist } from 'zustand/middleware';
  */
 interface WorkbenchTabsState {
   tabIds: string[];
+  /** Native windows are temporary. Persist the full order for next launch. */
+  detached: ReadonlySet<string>;
+  setDetached: (id: string, detached: boolean) => void;
   /**
    * Group chips the user has collapsed, keyed by group id (a projectId, or
    * 'scratch'). Grouping itself is DERIVED from session.projectId at render
@@ -41,7 +46,7 @@ interface WorkbenchTabsState {
 // One-time key carry-over from the pre-rename Workmate era: without it the
 // persisted tab working set is silently orphaned under the old key.
 try {
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && !detachedSessionId) {
     const legacy = window.localStorage.getItem('glasswork.workmateTabs');
     if (legacy && !window.localStorage.getItem('glasswork.workbenchTabs')) {
       window.localStorage.setItem('glasswork.workbenchTabs', legacy);
@@ -54,19 +59,27 @@ try {
 
 export const useWorkbenchTabsStore = create<WorkbenchTabsState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       tabIds: [],
+      detached: new Set<string>(),
+      setDetached: (id, detached) => set((state) => {
+        if (state.detached.has(id) === detached) return state;
+        const next = new Set(state.detached);
+        if (detached) next.add(id);
+        else next.delete(id);
+        return { detached: next };
+      }),
       collapsedGroups: {},
       openTab: (sessionId) =>
         set((state) =>
           state.tabIds.includes(sessionId) ? state : { tabIds: [...state.tabIds, sessionId] }
         ),
       closeTab: (sessionId) => {
-        const { tabIds } = get();
+        const tabIds = dockedTabIds();
         const index = tabIds.indexOf(sessionId);
         if (index === -1) return null;
         const next = tabIds[index + 1] ?? tabIds[index - 1] ?? null;
-        set({ tabIds: tabIds.filter((id) => id !== sessionId) });
+        set((state) => ({ tabIds: state.tabIds.filter((id) => id !== sessionId) }));
         return next;
       },
       pruneTabs: (existingSessionIds) =>
@@ -77,13 +90,18 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>()(
         }),
       moveTab: (sessionId, toIndex) =>
         set((state) => {
-          const from = state.tabIds.indexOf(sessionId);
+          const visible = dockedTabIds();
+          const from = visible.indexOf(sessionId);
           if (from === -1) return state;
-          const to = Math.max(0, Math.min(state.tabIds.length - 1, toIndex));
+          const to = Math.max(0, Math.min(visible.length - 1, toIndex));
           if (to === from) return state;
-          const tabIds = [...state.tabIds];
-          tabIds.splice(from, 1);
-          tabIds.splice(to, 0, sessionId);
+          const reordered = [...visible];
+          reordered.splice(from, 1);
+          reordered.splice(to, 0, sessionId);
+          let index = 0;
+          const tabIds = state.tabIds.map((id) =>
+            state.detached.has(id) ? id : reordered[index++]
+          );
           return { tabIds };
         }),
       toggleGroupCollapsed: (groupId) =>
@@ -100,10 +118,11 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>()(
           delete collapsedGroups[groupId];
           return { collapsedGroups };
         }),
-      reset: () => set({ tabIds: [], collapsedGroups: {} }),
+      reset: () => set({ tabIds: [], detached: new Set(), collapsedGroups: {} }),
     }),
     {
       name: 'glasswork.workbenchTabs',
+      storage: createJSONStorage(() => detachedSessionId ? sessionStorage : localStorage),
       partialize: (state) => ({
         tabIds: state.tabIds,
         collapsedGroups: state.collapsedGroups,
@@ -111,3 +130,18 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>()(
     }
   )
 );
+
+export function hasDetachedWorkbenchWindow(): boolean {
+  return Boolean(detachedSessionId || useWorkbenchTabsStore.getState().detached.size);
+}
+
+export function dockedTabIds(): string[] {
+  const { tabIds, detached } = useWorkbenchTabsStore.getState();
+  return detached.size ? tabIds.filter((id) => !detached.has(id)) : tabIds;
+}
+
+export function useDockedTabIds(): string[] {
+  const tabIds = useWorkbenchTabsStore((state) => state.tabIds);
+  const detached = useWorkbenchTabsStore((state) => state.detached);
+  return useMemo(() => tabIds.filter((id) => !detached.has(id)), [tabIds, detached]);
+}

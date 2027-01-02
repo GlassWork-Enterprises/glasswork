@@ -6,7 +6,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Check, ChevronDown, FileText, Plus, Presentation, Table2, X } from 'lucide-react';
+import { Check, ChevronDown, ExternalLink, FileText, Plus, Presentation, Table2, X } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,22 +21,17 @@ import {
   persistWorkbenchSession,
   workbenchRuntimeIdFor,
 } from '@/lib/services/workbenchService';
+import { detachWorkbenchTab } from '@/lib/services/workbenchWindow';
 import {
   currentArtifactVersion,
   workbenchProjectKey,
   type WorkbenchMode,
   type WorkbenchSession,
 } from '@/lib/workbench';
-import { api, tauriListen } from '@/lib/tauri';
+import { api } from '@/lib/tauri';
 import { showError } from '@/lib/toast';
-import { SPREADSHEET_CELLS_UPDATED_EVENT } from '@/lib/spreadsheetWorkbook';
-import {
-  confirmWorkbookClose,
-  refreshUnsaved,
-  savableModelId,
-  useWorkbookSaveStore,
-} from '@/components/workbench/workbookSave';
-import type { SpreadsheetCellsUpdatedEvent } from '@/lib/ipc/spreadsheet';
+import { confirmWorkbookClose } from '@/components/workbench/workbookSave';
+import { useWorkbookUnsavedMarks } from '@/components/workbench/useWorkbookUnsavedMarks';
 import { WorkbookSaveDialogs } from '@/components/workbench/WorkbookSaveDialogs';
 import {
   computeWorkbenchTabGroups,
@@ -46,7 +41,7 @@ import { useAgentStore } from '@/stores/agentStore';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useSurfaceSessionStore } from '@/stores/surfaceSessionStore';
-import { useWorkbenchTabsStore } from '@/stores/workbenchTabsStore';
+import { dockedTabIds, useDockedTabIds, useWorkbenchTabsStore } from '@/stores/workbenchTabsStore';
 
 /**
  * Browser-style Workbench session tabs in the title bar's drag band.
@@ -61,8 +56,19 @@ const KIND_ICONS: Record<WorkbenchMode, { icon: typeof Table2; className: string
   slides: { icon: Presentation, className: 'text-status-yellow' },
 };
 
+// Allow some vertical drift during horizontal reorders and chip drops.
+function isWindowDrop({ clientX, clientY }: PointerEvent, strip: DOMRect) {
+  return clientY <= strip.top - 24 || clientY >= strip.bottom + 24 ||
+    clientX < 0 || clientX >= window.innerWidth;
+}
+
+function groupAt({ clientX, clientY }: PointerEvent) {
+  return document.elementFromPoint(clientX, clientY)
+    ?.closest<HTMLElement>('[data-group-id]')?.dataset.groupId;
+}
+
 export function WorkbenchTabStrip({ className }: { className?: string }) {
-  const tabIds = useWorkbenchTabsStore((state) => state.tabIds);
+  const tabIds = useDockedTabIds();
   const closeTab = useWorkbenchTabsStore((state) => state.closeTab);
   const pruneTabs = useWorkbenchTabsStore((state) => state.pruneTabs);
   const moveTab = useWorkbenchTabsStore((state) => state.moveTab);
@@ -108,49 +114,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
     };
   }, [needsHydration, hydrateSessions, pruneTabs]);
 
-  // ── Unsaved marks: the host knows whether a workbook's file holds its
-  // latest edits. Ask when a tab opens or its file changes, and after every
-  // edit, whoever made it. ──
-  const unsaved = useWorkbookSaveStore((state) => state.unsaved);
-  const savedFiles = tabIds
-    .map((id) => (savableModelId(sessions[id]) ? `${id}\n${sessions[id].sourcePath ?? ''}` : ''))
-    .filter(Boolean)
-    .join('\n\n');
-  useEffect(() => {
-    for (const entry of savedFiles ? savedFiles.split('\n\n') : []) {
-      void refreshUnsaved(entry.split('\n')[0]).catch(() => undefined);
-    }
-  }, [savedFiles]);
-  useEffect(() => {
-    let stopped = false;
-    let unlisten: (() => void) | undefined;
-    const waiting = new Set<string>();
-    let timer: number | undefined;
-    void tauriListen<SpreadsheetCellsUpdatedEvent>(SPREADSHEET_CELLS_UPDATED_EVENT, (event) => {
-      waiting.add(event.modelId);
-      // An agent edits in bursts; one read after each burst is enough.
-      timer ??= window.setTimeout(() => {
-        timer = undefined;
-        const edited = new Set(waiting);
-        waiting.clear();
-        const open = useSurfaceSessionStore.getState().workbenchSessions;
-        for (const id of useWorkbenchTabsStore.getState().tabIds) {
-          const modelId = savableModelId(open[id]);
-          if (modelId && edited.has(modelId)) void refreshUnsaved(id).catch(() => undefined);
-        }
-      }, 150);
-    })
-      .then((stop) => {
-        if (stopped) stop();
-        else unlisten = stop;
-      })
-      .catch(() => undefined);
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-      unlisten?.();
-    };
-  }, []);
+  const unsaved = useWorkbookUnsavedMarks(tabIds);
 
   const visibleSessionId = activeIds[workbenchProjectKey(activeProjectId, activeMode)] ?? null;
 
@@ -206,28 +170,15 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [visibleSessionId]);
 
-  // ── Drag-to-reorder + drop-on-chip: plain pointer events (no HTML5 DnD —
-  // it fights the title bar's drag region). The drag is driven by WINDOW
-  // listeners installed at pointerdown: React relocates the dragged node on
-  // every live reorder, which silently releases pointer capture
-  // (lostpointercapture), so per-element handlers stop seeing the gesture —
-  // notably over group chips, which is exactly where the drop lands. The
-  // click that ends a real drag is swallowed. ──
+  // Tab drags use window listeners. Capture on the stable strip once a
+  // drag starts, so live reorders can move the tab node and a release
+  // outside the window still lands here. Ordinary clicks keep their target.
   const dragRef = useRef<{ id: string; startX: number; dragged: boolean } | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const suppressClickRef = useRef(false);
   const revealClickTimerRef = useRef<number | null>(null);
-  // The group chip the drag currently hovers: dropping there MOVES the
-  // session to that project (grouping doubles as reorganization). Ref for
-  // the pointerup logic — state may not have re-rendered between the last
-  // move and the up — state for the highlight.
-  const dropGroupRef = useRef<string | null>(null);
-  const [dropGroupId, setDropGroupId] = useState<string | null>(null);
-  const setDropGroup = (id: string | null) => {
-    if (dropGroupRef.current === id) return;
-    dropGroupRef.current = id;
-    setDropGroupId(id);
-  };
+  const [dropGroupId, setDropGroup] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ id: string; x: number; y: number } | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
   const moveSessionToProject = (session: WorkbenchSession, projectId: string | null) => {
@@ -247,23 +198,33 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
   // very order the mapping below depends on.
   const handleDragPointerMove = (event: PointerEvent) => {
     const drag = dragRef.current;
-    if (!drag) return;
-    if (!drag.dragged && Math.abs(event.clientX - drag.startX) <= 5) return;
-    drag.dragged = true;
     const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const tabIdsNow = useWorkbenchTabsStore.getState().tabIds;
+    if (!drag || !scroller) return;
+    const bounds = scroller.getBoundingClientRect();
+    const detach = isWindowDrop(event, bounds);
+    if (!drag.dragged) {
+      if (!detach && Math.abs(event.clientX - drag.startX) <= 5) return;
+      drag.dragged = true;
+      scroller.setPointerCapture(event.pointerId);
+      if (revealClickTimerRef.current !== null) {
+        window.clearTimeout(revealClickTimerRef.current);
+        revealClickTimerRef.current = null;
+      }
+    }
+    setPreview(detach ? { id: drag.id, x: event.clientX, y: event.clientY } : null);
+    if (detach || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+      setDropGroup(null);
+      return;
+    }
+    const tabIdsNow = dockedTabIds();
     const grouped = computeWorkbenchTabGroups(
       tabIdsNow,
       useSurfaceSessionStore.getState().workbenchSessions
     );
     if (grouped) {
       // Hovering another group's chip arms drop-to-move instead of reorder.
-      const chip = document
-        .elementFromPoint(event.clientX, event.clientY)
-        ?.closest<HTMLElement>('[data-group-id]');
       const ownGroup = grouped.find((entry) => entry.tabIds.includes(drag.id));
-      const targetGroupId = chip?.dataset.groupId ?? null;
+      const targetGroupId = groupAt(event);
       if (targetGroupId && targetGroupId !== ownGroup?.id) {
         setDropGroup(targetGroupId);
         return;
@@ -304,25 +265,32 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
     moveTab(drag.id, toIndex);
   };
 
-  const endDrag = (commit: boolean) => {
+  const endDrag = (drop?: PointerEvent) => {
     dragCleanupRef.current?.();
     dragCleanupRef.current = null;
     // The click event fires after pointerup; openSession checks the flag,
     // so clear it a tick later.
     const drag = dragRef.current;
     dragRef.current = null;
-    const dropId = dropGroupRef.current;
+    setPreview(null);
     setDropGroup(null);
     if (drag?.dragged) {
       suppressClickRef.current = true;
       window.setTimeout(() => {
         suppressClickRef.current = false;
       }, 0);
-      if (commit && dropId) {
+      const scroller = scrollerRef.current;
+      if (!drop || !scroller || !dockedTabIds().includes(drag.id)) return;
+      if (isWindowDrop(drop, scroller.getBoundingClientRect())) {
+        void detachWorkbenchTab(drag.id);
+        return;
+      }
+      const dropId = groupAt(drop);
+      if (dropId) {
         const surface = useSurfaceSessionStore.getState();
         const session = surface.workbenchSessions[drag.id];
         const grouped = computeWorkbenchTabGroups(
-          useWorkbenchTabsStore.getState().tabIds,
+          dockedTabIds(),
           surface.workbenchSessions
         );
         const target = grouped?.find((entry) => entry.id === dropId);
@@ -332,21 +300,38 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
   };
 
   const handleTabPointerDown = (event: ReactPointerEvent<HTMLDivElement>, id: string) => {
-    if (event.button !== 0) return;
-    const target = event.target as HTMLElement;
-    if (target.closest('[data-tab-close="true"]') || target.closest('input')) return;
+    if (event.button !== 0 || !event.isPrimary) return;
+    if ((event.target as Element).closest('[data-tab-action], input')) return;
+    const { pointerId } = event;
     dragRef.current = { id, startX: event.clientX, dragged: false };
-    const onMove = (moveEvent: PointerEvent) => handleDragPointerMove(moveEvent);
-    const onUp = () => endDrag(true);
-    const onCancel = () => endDrag(false);
+    const onMove = (move: PointerEvent) => {
+      if (move.pointerId === pointerId) handleDragPointerMove(move);
+    };
+    const onUp = (up: PointerEvent) => {
+      if (up.pointerId === pointerId) endDrag(up);
+    };
+    const onCancel = (cancel: PointerEvent) => {
+      if (cancel.pointerId === pointerId) endDrag();
+    };
+    const onBlur = () => endDrag();
+    const onKey = (key: KeyboardEvent) => {
+      if (key.key !== 'Escape' || !dragRef.current?.dragged) return;
+      key.preventDefault();
+      key.stopPropagation();
+      endDrag();
+    };
     window.addEventListener('pointermove', onMove, true);
     window.addEventListener('pointerup', onUp, true);
     window.addEventListener('pointercancel', onCancel, true);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('keydown', onKey, true);
     dragCleanupRef.current?.();
     dragCleanupRef.current = () => {
       window.removeEventListener('pointermove', onMove, true);
       window.removeEventListener('pointerup', onUp, true);
       window.removeEventListener('pointercancel', onCancel, true);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('keydown', onKey, true);
     };
   };
 
@@ -378,7 +363,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
       ) {
         return;
       }
-      const { tabIds: storeIds } = useWorkbenchTabsStore.getState();
+      const storeIds = dockedTabIds();
       if (storeIds.length === 0) return;
       cyclingRun = true;
       event.preventDefault();
@@ -571,6 +556,22 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
   return (
     <div data-tauri-drag-region className={cn('flex min-w-0 items-stretch', className)}>
       <WorkbookSaveDialogs />
+      {preview && (
+        <div
+          data-testid="workbench-window-preview"
+          className="pointer-events-none fixed z-[1001] flex h-14 w-56 items-center gap-3 rounded-lg border border-primary bg-popover px-3 text-xs shadow-xl"
+          style={{
+            left: `clamp(8px, ${preview.x + 12}px, calc(100vw - 14rem - 8px))`,
+            top: `clamp(8px, ${preview.y + 12}px, calc(100vh - 3.5rem - 8px))`,
+          }}
+        >
+          <ExternalLink aria-hidden className="h-4 w-4 shrink-0 text-primary" />
+          <div className="min-w-0">
+            <div className="truncate font-medium text-foreground">{sessions[preview.id]?.title}</div>
+            <div className="text-foreground-secondary">Move to new window</div>
+          </div>
+        </div>
+      )}
       <div data-tauri-drag-region className="relative flex min-w-0 flex-initial items-stretch">
         <div
           ref={scrollerRef}
@@ -587,8 +588,12 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
           const { icon: Icon, className: iconClass } = KIND_ICONS[session.kind];
           const isActive = id === visibleSessionId;
           const running = Boolean(agentSessions[workbenchRuntimeIdFor(session)]?.isRunning);
+          const actionClass = cn(
+            'flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-foreground-muted hover:bg-background-hover hover:text-foreground',
+            !(isActive && activeTab === 'workbench') && 'invisible group-hover/tab:visible group-focus-within/tab:visible'
+          );
           return (
-            // The tab and its close button are siblings: a button may not
+            // The tab and its actions are siblings: a button may not
             // contain another control. The wrapper keeps the pointer area,
             // so a click on its padding or icon still opens the session.
             <div
@@ -601,7 +606,8 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
               className={cn(
                 // Chrome-style width: tabs share space and shrink to a
                 // 90px floor before the strip starts scrolling.
-                'group/tab relative flex h-full w-[190px] min-w-[90px] shrink touch-none items-center gap-1.5 rounded-t-lg px-3 text-xs',
+                'group/tab relative flex h-full w-[190px] min-w-[90px] shrink touch-none items-center gap-1 rounded-t-lg px-2 text-xs',
+                preview?.id === id && 'opacity-50',
                 // The active look renders ONLY while Workbench is the surface
                 // on screen (product decision, 2026-08-13): from Workroom, no tab may
                 // read as selected. aria-pressed still tracks the session the
@@ -637,6 +643,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
               ) : (
                 <button
                   type="button"
+                  data-no-window-drag="true"
                   data-testid="workbench-title-tab"
                   aria-pressed={isActive}
                   className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
@@ -650,7 +657,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
                       // defer only the active tab's single-click reveal long
                       // enough for a second click to cancel it. Inactive tabs
                       // still activate immediately.
-                      if (event.detail !== 1) return;
+                      if (suppressClickRef.current || event.detail !== 1) return;
                       if (activeTab !== 'workbench' || session.id !== visibleSessionId) {
                         openSession(session);
                         return;
@@ -662,6 +669,7 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
                     }}
                     onDoubleClick={(event) => {
                       event.stopPropagation();
+                      if (suppressClickRef.current) return;
                       if (revealClickTimerRef.current !== null) {
                         window.clearTimeout(revealClickTimerRef.current);
                         revealClickTimerRef.current = null;
@@ -690,19 +698,32 @@ export function WorkbenchTabStrip({ className }: { className?: string }) {
                   className="h-1.5 w-1.5 shrink-0 rounded-full bg-foreground-secondary"
                 />
               )}
+              {renaming?.id !== id && (
+                <button
+                  type="button"
+                  aria-label={`Move ${session.title} to new window`}
+                  title="Move to new window"
+                  data-no-window-drag="true"
+                  data-tab-action="detach"
+                  className={actionClass}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void detachWorkbenchTab(id);
+                  }}
+                >
+                  <ExternalLink aria-hidden className="h-3 w-3" />
+                </button>
+              )}
               <button
                 type="button"
                 aria-label={`Close tab ${session.title}`}
                 data-no-window-drag="true"
-                data-tab-close="true"
+                data-tab-action="close"
                 onClick={(event) => {
                   event.stopPropagation();
                   void handleClose(session);
                 }}
-                className={cn(
-                  'ml-auto flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-foreground-muted hover:bg-background-hover hover:text-foreground',
-                  !(isActive && activeTab === 'workbench') && 'invisible group-hover/tab:visible'
-                )}
+                className={actionClass}
               >
                 <X className="h-3 w-3" />
               </button>

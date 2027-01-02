@@ -55,6 +55,7 @@ import {
   reorderThread as reorderConversationThread,
 } from '@/lib/services/conversationService';
 import { createWorkbenchSession, listWorkbenchSessions } from '@/lib/services/workbenchService';
+import { focusDetachedTab } from '@/lib/services/workbenchWindow';
 import type { WorkbenchSession } from '@/lib/workbench';
 import {
   reconcileWorkroomSources,
@@ -307,6 +308,7 @@ export function SourcesSidebar() {
   }, [activeProjectId.workroom]);
 
   const openSpreadsheetModel = useCallback((session: WorkbenchSession) => {
+    if (focusDetachedTab(session.id)) return;
     upsertWorkbenchSession(session);
     setActiveTab('workbench');
   }, [setActiveTab, upsertWorkbenchSession]);
