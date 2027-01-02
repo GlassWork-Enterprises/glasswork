@@ -1,3 +1,4 @@
+import type { GitWorktreeRunCopy } from './git';
 import type { BashRule, PermissionMode } from './settings';
 
 export interface ToolCallRecord {
@@ -37,6 +38,8 @@ export interface AgentConfig {
   /** Typed tool-approval policy for this run. */
   permissionMode?: PermissionMode;
   workingDirectory?: string;
+  /** The copy of the project the run works in. The engine settles it at the end. */
+  runCopy?: GitWorktreeRunCopy;
   projectId?: string | null;
   /**
    * Backend AgentRunProfile. `code` is the Workroom's narrow coding profile

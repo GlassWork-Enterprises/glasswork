@@ -4307,6 +4307,27 @@ fn the_waiting_session_event_agrees_across_the_boundary() {
     assert!(page.contains("tauriListen<{ sessionId: string }>(WAITING_SESSION_EVENT"));
 }
 
+/// RUN COPY LOCK: the page prepares the copy a run works in and hands it to
+/// the engine, and the engine hands back what the run left there. A field only
+/// one side names would fail the run's start, or draw a review with no files.
+#[test]
+fn a_run_copy_and_its_review_agree_across_the_boundary() {
+    let page = read("../src/lib/ipc/git.ts");
+    for (file, name) in [
+        ("src/git/mod.rs", "GitWorktreeRunCopy"),
+        ("src/git/mod.rs", "FileChange"),
+        ("src/commands/run_copy.rs", "RunCopyReview"),
+    ] {
+        let rust: BTreeSet<String> = struct_fields(&read(file), name)
+            .iter()
+            .map(|field| camel_case(field))
+            .collect();
+        let typescript: BTreeSet<String> = ts_interface_fields(&page, name).into_iter().collect();
+        assert!(!rust.is_empty());
+        assert_eq!(rust, typescript, "{name} fields differ");
+    }
+}
+
 /// LIVE RUNS LOCK: the page draws its lanes and approval cards from the
 /// engine's record after a reload. A field only one side names would be a
 /// card that lacks its reason, or a lane nobody can place.

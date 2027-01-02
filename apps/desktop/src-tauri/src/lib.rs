@@ -179,7 +179,6 @@ pub(crate) fn invoke_handler(
         commands::conversation::conversation_list_thread_runs,
         commands::conversation::conversation_list_tool_calls,
         commands::conversation::conversation_build_context,
-        commands::conversation::conversation_create_output,
         commands::conversation::conversation_list_outputs,
         commands::conversation::conversation_save_docx_draft,
         commands::conversation::conversation_export_workbook,
@@ -338,7 +337,7 @@ pub(crate) fn invoke_handler(
         // Git commands
         commands::git::git_is_repo,
         commands::git::git_file_diff,
-        commands::git::git_worktree_run_copy_changed_files,
+        commands::run_copy::run_copy_reviews,
         commands::git::git_worktree_run_copy_file_diff,
         commands::git::git_worktree_prepare_run_copy,
         commands::git::git_worktree_cleanup_run_copy,

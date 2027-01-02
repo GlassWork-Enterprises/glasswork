@@ -154,6 +154,7 @@ async fn run_registered_task(
     );
     let result = end_run(
         body,
+        |completed| super::run_copy::settle(&app, &config, completed),
         &config,
         &session_id,
         event_sink.as_ref(),
@@ -350,17 +351,23 @@ impl From<String> for RunFailure {
 /// terminal event and an unanswered ledger run is always finished. The
 /// caller releases the run's registration once this returns.
 ///
+/// `settle` runs first, told whether the run completed: the page reads what
+/// it recorded when the terminal event arrives.
+///
 /// A setup failure used to return early, before this was reached: its ledger
 /// row stayed 'running', no terminal event left the backend, and the thread
 /// refused every new send as `run_in_flight` until the app restarted.
-async fn end_run(
+async fn end_run<S: std::future::Future<Output = ()>>(
     body: impl std::future::Future<Output = Result<RunAnswer, RunFailure>>,
+    settle: impl FnOnce(bool) -> S,
     config: &AgentConfig,
     session_id: &str,
     event_sink: &dyn EventSink,
     announce_ledger_finished: &(dyn Fn(&str, &str) + Sync),
 ) -> Result<String, String> {
-    match unless_panicked(body).await {
+    let ended = unless_panicked(body).await;
+    settle(ended.is_ok()).await;
+    match ended {
         Ok(answer) => {
             event_sink
                 .emit(completion_event(
@@ -1812,8 +1819,13 @@ mod tests {
 
         let sink = CapturingSink::default();
         let announced = Mutex::new(Vec::new());
+        let settled = Mutex::new(Vec::new());
         let result = end_run(
             async { Err(RunFailure::from(setup_error)) },
+            |completed| {
+                settled.lock().push(completed);
+                async {}
+            },
             &config,
             "session",
             &sink,
@@ -1830,6 +1842,7 @@ mod tests {
         assert_eq!(run.error_code.as_deref(), Some("run_failed"));
         assert_eq!(run.error_message.as_deref(), Some(error.as_str()));
         assert_eq!(*announced.lock(), vec![(thread_id, run_id)]);
+        assert_eq!(*settled.lock(), [false]);
         let events = sink.0.lock();
         assert_eq!(events.len(), 1, "exactly one terminal event: {events:?}");
         assert!(matches!(
@@ -1865,6 +1878,7 @@ mod tests {
         let announced = Mutex::new(Vec::new());
         let result = end_run(
             async { a_tool_worker_that_panics() },
+            |_| async {},
             &config,
             "session",
             &sink,

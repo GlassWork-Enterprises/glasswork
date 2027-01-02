@@ -35,6 +35,12 @@ release.
 - **Unsent messages survive an update.** Text in a message box is there again
   after the restart. Messages queued for a run come back above the message box
   for you to send or remove; none is sent on its own. Attachments are not kept.
+- **Run on a copy always says what the run left there.** A run that failed or
+  that you stopped now lists its changed files for review, as a finished one
+  did, and the list is there again after a restart. A copy with no changes is
+  removed when you press Stop, too.
+- Flashcards and mind maps still show as cards after a restart. They came back
+  as raw text.
 
 ## v0.0.2-beta.3 — unreleased
 

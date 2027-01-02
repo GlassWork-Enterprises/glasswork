@@ -29,16 +29,18 @@ test.describe('Workroom sidebar collapse', () => {
       { name: 'release-notes.md', body: '# Release notes' },
     ]) {
       const before = (await getTauriCalls(page)).filter((c) => c.cmd === 'conversation_list_outputs').length;
-      await page.evaluate(async ({ sessionId, output }) => {
+      await page.evaluate(({ sessionId, output }) => {
         const runtime = window as unknown as {
-          __TAURI_INTERNALS__: { invoke: (command: string, args: unknown) => Promise<unknown> };
+          __TAURI_MOCK_CONVERSATION_STATE__: () => { outputs: Record<string, unknown> };
           __TAURI_MOCK_EMIT__: (event: string, payload: unknown) => void;
         };
         const path = `/tmp/code-output/${output.name}`;
-        await runtime.__TAURI_INTERNALS__.invoke('conversation_create_output', { request: {
-          id: output.name, threadId: sessionId, kind: 'document', title: output.name, path,
-          content: { body: output.body, metadata: { path, source: 'run_files' } },
-        } });
+        const now = new Date().toISOString();
+        runtime.__TAURI_MOCK_CONVERSATION_STATE__().outputs[output.name] = {
+          id: output.name, threadId: sessionId, runId: null, kind: 'document', title: output.name, path,
+          status: 'ready', content: { body: output.body, metadata: { path, source: 'run_files' } },
+          createdAt: now, updatedAt: now,
+        };
         runtime.__TAURI_MOCK_EMIT__('conversation:ledger_event_appended', { threadId: sessionId, eventType: 'output.created' });
       }, { sessionId, output });
       await expect.poll(async () => (await getTauriCalls(page)).filter((c) => c.cmd === 'conversation_list_outputs').length).toBeGreaterThan(before);

@@ -1,6 +1,7 @@
 import type { ToolCallRecord } from '@/lib/ipc/agent';
 import type { ArtifactVersionRecord } from '@/lib/ipc/artifacts';
 import type { Session } from '@/lib/ipc/core';
+import type { RunCopyReview } from '@/lib/ipc/git';
 import type { ConversationCitation, GrAnalysis } from '@/lib/ipc/research';
 import { api, tauriInvoke, tauriListen } from '@/lib/tauri';
 import { claimFromPrecedingText } from '@/lib/citationHighlight';
@@ -417,6 +418,40 @@ export async function loadRunArtifactTurns(
   return { status: 'loaded', turns };
 }
 
+/** What each run that worked on a copy of the project left there: files to
+ *  review, or what became of a copy without any. The engine recorded it when
+ *  the run ended (`commands/run_copy.rs`). */
+export async function loadRunCopyTurns(
+  threadKey: string,
+  runs: RunArtifactTarget[],
+): Promise<WorkroomTurn[]> {
+  if (runs.length === 0) return [];
+  try {
+    const reviews = await tauriInvoke<RunCopyReview[]>('run_copy_reviews', {
+      runIds: runs.map((run) => run.runId),
+    });
+    return reviews.map((review) => ({
+      id: `run-copy:${review.runId}`,
+      threadKey,
+      role: review.changedFiles.length > 0 ? 'agent' : 'system',
+      content: review.message,
+      createdAt: runs.find((run) => run.runId === review.runId)?.createdAt ?? Date.now(),
+      result: review.changedFiles.length > 0
+        ? {
+            kind: 'changes',
+            cwd: review.runCopyPath,
+            baseHead: review.baseHead,
+            changedFiles: review.changedFiles,
+          }
+        : undefined,
+    }));
+  } catch (error) {
+    // No `runId` on these turns, so a card already shown survives this load.
+    console.warn('Could not read what runs left in their copies', error);
+    return [];
+  }
+}
+
 /** Every finished run on the page shows its chips, whatever its outcome:
  *  the files its agent selected, or every file it saved when no selection
  *  stands, so a failed, stopped, or empty-answer run keeps its written work.
@@ -446,10 +481,16 @@ export async function loadTranscriptArtifactTurns(
       createdAt: (turn.runLog?.completedAt ?? turn.createdAt) + 1,
     });
   }
-  const lookup = await loadRunArtifactTurns(threadKey, [...targets.values()]);
-  if (lookup.status === 'loaded') return { turns: lookup.turns, unresolvedRunIds: [] };
+  const runs = [...targets.values()];
+  const [lookup, copies] = await Promise.all([
+    loadRunArtifactTurns(threadKey, runs),
+    loadRunCopyTurns(threadKey, runs),
+  ]);
+  if (lookup.status === 'loaded') {
+    return { turns: [...lookup.turns, ...copies], unresolvedRunIds: [] };
+  }
   console.warn('Could not restore saved run files', lookup.error);
-  return { turns: [], unresolvedRunIds: lookup.runIds };
+  return { turns: copies, unresolvedRunIds: lookup.runIds };
 }
 
 export async function loadThreadTranscript(args: {
@@ -810,30 +851,6 @@ export async function loadFinishedRunStatusTurns(
   return turns;
 }
 
-export async function createOutput(args: {
-  id?: string | null;
-  threadId: string;
-  runId?: string | null;
-  kind: string;
-  title: string;
-  status?: string | null;
-  path?: string | null;
-  content?: Record<string, unknown>;
-}): Promise<ConversationOutput> {
-  return tauriInvoke<ConversationOutput>('conversation_create_output', {
-    request: {
-      id: args.id ?? null,
-      threadId: args.threadId,
-      runId: args.runId ?? null,
-      kind: args.kind,
-      title: args.title,
-      status: args.status ?? 'ready',
-      path: args.path ?? null,
-      content: args.content ?? {},
-    },
-  });
-}
-
 /** The host owns chooser, pre-publication intent and receipt; the renderer cannot
  * lose the chosen destination by dying between two IPC calls. */
 export async function exportWorkbookOutput(output: ConversationOutput): Promise<{ path: string; output: ConversationOutput; warning: string | null } | null> {
@@ -1009,10 +1026,13 @@ export function messagesToWorkroomTurns(
         ? parseProposedPlan(content) ?? (metadata.outputKind === 'visual_plan' ? createVisualPlanArtifact(content) : null)
         : null;
     // Study artifacts persist the raw fenced answer; re-parse on hydration so
-    // reloads render the same viewer as the live run. A null parse falls back
-    // to the plain text turn, mirroring parseStudyArtifact's contract.
+    // reloads render the same viewer as the live run. The engine saves a
+    // Workroom answer with no marker, so there the fence alone decides, as it
+    // does live. A null parse falls back to the plain text turn, mirroring
+    // parseStudyArtifact's contract.
     const studyArtifact =
-      completedAnswer && metadata.outputKind === 'study_artifact'
+      completedAnswer && (metadata.outputKind === 'study_artifact'
+        || ['work', 'plan', 'code'].includes(message.mode))
         ? parseStudyArtifact(content)
         : null;
     return [{

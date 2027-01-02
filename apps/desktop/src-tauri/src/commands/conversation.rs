@@ -12,10 +12,10 @@ use crate::agent::spreadsheet_model_tools::{
 };
 use crate::conversation::context::{self, BuildContextInput, BuiltContext};
 use crate::conversation::store::{
-    self, AppendMessageInput, AppendRunEventInput, Citation, ConversationThread,
-    CreateThreadOutputInput, EnsureThreadInput, ForkThreadInput, PersistRunTerminalInput,
-    ProjectThreadListing, RunEvent, SetThreadModeInput, SourceRef, StartRunInput,
-    TerminalAssistantMessage, ThreadMessage, ThreadOutput, ThreadRun, ToolCallRecord,
+    self, AppendMessageInput, AppendRunEventInput, Citation, ConversationThread, EnsureThreadInput,
+    ForkThreadInput, PersistRunTerminalInput, ProjectThreadListing, RunEvent, SetThreadModeInput,
+    SourceRef, StartRunInput, TerminalAssistantMessage, ThreadMessage, ThreadOutput, ThreadRun,
+    ToolCallRecord,
 };
 use crate::llm::MessageRole;
 use tauri::{AppHandle, Emitter};
@@ -205,19 +205,6 @@ pub struct ConversationBuildContextRequest {
     pub mode: Option<String>,
     pub token_budget: Option<i64>,
     pub current_prompt: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConversationCreateOutputRequest {
-    pub id: Option<String>,
-    pub thread_id: String,
-    pub run_id: Option<String>,
-    pub kind: String,
-    pub title: String,
-    pub status: Option<String>,
-    pub path: Option<String>,
-    pub content: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -671,32 +658,6 @@ pub async fn conversation_build_context(
         None,
     );
     Ok(built)
-}
-
-#[tauri::command]
-pub async fn conversation_create_output(
-    app: AppHandle,
-    request: ConversationCreateOutputRequest,
-) -> Result<ThreadOutput, String> {
-    let output = store::create_thread_output(CreateThreadOutputInput {
-        id: request.id,
-        thread_id: request.thread_id,
-        run_id: request.run_id,
-        kind: request.kind,
-        title: request.title,
-        status: request.status,
-        path: request.path,
-        content: request.content.unwrap_or_else(|| json!({})),
-    })
-    .map_err(|error| error.to_string())?;
-    emit_conversation_projection_changed(
-        &app,
-        &output.thread_id,
-        output.run_id.as_deref(),
-        Some("output.changed"),
-        None,
-    );
-    Ok(output)
 }
 
 #[derive(Debug, Deserialize)]

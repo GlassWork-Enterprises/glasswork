@@ -4,7 +4,7 @@ import { isUserStopError } from './threadRuntime';
 import { agentAttachmentsFromComposer } from '@/lib/workroom/attachments';
 import type { AgentConfig } from '@/lib/ipc/agent';
 import type { Project, Session } from '@/lib/ipc/core';
-import type { FileChange, RunCopyCleanup } from '@/lib/ipc/git';
+import type { GitWorktreeRunCopy } from '@/lib/ipc/git';
 import type { ConversationCitation, GrAnalysis } from '@/lib/ipc/research';
 import type { AppSettings } from '@/lib/ipc/settings';
 import { api } from '@/lib/tauri';
@@ -25,12 +25,12 @@ import {
   anchorFromCitation,
   appendUserMessage,
   buildContextForRun,
-  createOutput,
   ensureThreadForSession,
   finalizeRun,
   listCitations,
   loadRunTrace,
   loadRunArtifactTurns,
+  loadRunCopyTurns,
   startRun,
 } from '@/lib/services/conversationService';
 import {
@@ -48,7 +48,6 @@ import {
   workroomTurnKey,
   type AgentRunMode,
   type WorkroomRunActivityEvent,
-  type WorkroomRunCopy,
   type WorkroomRunLane,
   type WorkroomRunLog,
   type WorkroomRunMode,
@@ -235,8 +234,6 @@ interface LaunchWorkroomRunArgs {
   updateTurn: (id: string, patch: Partial<WorkroomTurn>) => void;
   removeLane: (sessionId: string, statusTurnId?: string) => void;
   addLane: (lane: WorkroomRunLane) => void;
-  addRunCopy: (copy: WorkroomRunCopy) => void;
-  updateRunCopy: (sessionId: string, patch: Partial<WorkroomRunCopy>) => void;
 }
 
 export async function launchWorkroomRun(args: LaunchWorkroomRunArgs): Promise<void> {
@@ -255,8 +252,8 @@ export async function launchWorkroomRun(args: LaunchWorkroomRunArgs): Promise<vo
     launch.requestedPermissionMode,
     args.fullAccess || args.project?.permissionLevel === 'full_access'
   );
-  let preparedCopy: WorkroomRunCopy | null = null;
-  let runCopySessionId: string | null = null;
+  let preparedCopy: GitWorktreeRunCopy | null = null;
+  let launchedSessionId: string | null = null;
   let statusTurnId: string | null = args.existingStatusTurnId ?? null;
   let ledgerRunId: string | null = null;
   let preparation: ReturnType<typeof prepareRun> | undefined;
@@ -270,15 +267,9 @@ export async function launchWorkroomRun(args: LaunchWorkroomRunArgs): Promise<vo
         throw new Error('Run on a copy requires a git-backed project folder.');
       }
       const seed = crypto.randomUUID();
-      const copy = await api.gitWorktreePrepareRunCopy(baseCwd, seed);
-      preparedCopy = {
-        ...copy,
-        sessionId: '',
-        createdAt: Date.now(),
-        status: 'running',
-      };
-      runCopyNotice = `Run on a copy is active. This run will work in ${copy.path} on ${copy.branch}; its changed files will be listed here for review. Nothing is merged into your project: the changes stay on that branch.`;
-      runWorkingDirectory = copy.path;
+      preparedCopy = await api.gitWorktreePrepareRunCopy(baseCwd, seed);
+      runCopyNotice = `Run on a copy is active. This run will work in ${preparedCopy.path} on ${preparedCopy.branch}; its changed files will be listed here for review. Nothing is merged into your project: the changes stay on that branch.`;
+      runWorkingDirectory = preparedCopy.path;
     }
 
     const visibleTask = args.visibleTask ?? args.task;
@@ -325,13 +316,9 @@ export async function launchWorkroomRun(args: LaunchWorkroomRunArgs): Promise<vo
       args.provider.model,
     );
 
-    runCopySessionId = created.id;
+    launchedSessionId = created.id;
     const threadProjectId = created.projectId ?? args.project?.id ?? null;
     const threadKey = workroomTurnKey(threadProjectId, created.id);
-    if (preparedCopy) {
-      preparedCopy = { ...preparedCopy, sessionId: created.id };
-      args.addRunCopy(preparedCopy);
-    }
     args.setActiveSession(created.id);
     if (runCopyNotice) {
       args.appendTurn({
@@ -442,6 +429,7 @@ export async function launchWorkroomRun(args: LaunchWorkroomRunArgs): Promise<vo
       tools,
       permissionMode,
       workingDirectory: runWorkingDirectory ?? undefined,
+      runCopy: preparedCopy ?? undefined,
       projectId: args.project?.id ?? null,
       profile: launch.profile,
       spreadsheetModelScopes: spreadsheetBinding.modelIds,
@@ -456,11 +444,10 @@ export async function launchWorkroomRun(args: LaunchWorkroomRunArgs): Promise<vo
       error,
       ledgerRunId,
       statusTurnId,
-      runCopySessionId,
+      launchedSessionId,
       preparedCopy,
       updateTurn: args.updateTurn,
       removeLane: args.removeLane,
-      updateRunCopy: args.updateRunCopy,
     });
   } finally {
     preparation?.release();
@@ -471,11 +458,10 @@ async function handleLaunchFailure(args: {
   error: unknown;
   ledgerRunId: string | null;
   statusTurnId: string | null;
-  runCopySessionId: string | null;
-  preparedCopy: WorkroomRunCopy | null;
+  launchedSessionId: string | null;
+  preparedCopy: GitWorktreeRunCopy | null;
   updateTurn: (id: string, patch: Partial<WorkroomTurn>) => void;
   removeLane: (sessionId: string, statusTurnId?: string) => void;
-  updateRunCopy: (sessionId: string, patch: Partial<WorkroomRunCopy>) => void;
 }) {
   const stopped = isUserStopError(args.error);
   if (args.ledgerRunId) {
@@ -491,7 +477,7 @@ async function handleLaunchFailure(args: {
     const state = useSurfaceSessionStore.getState();
     const laneStillActive = useWorkroomRuntimeStore.getState().activeLanes.some(
       (lane) =>
-        lane.sessionId === args.runCopySessionId && lane.statusTurnId === args.statusTurnId
+        lane.sessionId === args.launchedSessionId && lane.statusTurnId === args.statusTurnId
     );
     const statusTurn = state.turns.find((turn) => turn.id === args.statusTurnId);
     if (laneStillActive || statusTurn?.status === 'running') {
@@ -501,18 +487,12 @@ async function handleLaunchFailure(args: {
         ...(stopped && statusTurn?.runLog ? { runLog: { ...statusTurn.runLog, completedAt: Date.now(), status: 'done' as const } } : {}),
       });
     }
-    if (args.runCopySessionId) {
-      args.removeLane(args.runCopySessionId, args.statusTurnId);
+    if (args.launchedSessionId) {
+      args.removeLane(args.launchedSessionId, args.statusTurnId);
     }
   }
 
   if (args.preparedCopy) {
-    if (args.runCopySessionId) {
-      args.updateRunCopy(args.runCopySessionId, {
-        status: 'error',
-        message: args.error instanceof Error ? args.error.message : String(args.error),
-      });
-    }
     await api
       .gitWorktreeCleanupRunCopy(
         args.preparedCopy.baseCwd,
@@ -620,13 +600,6 @@ export interface WorkroomAgentCompletionDeps {
   appendTurn: LaunchWorkroomRunArgs['appendTurn'];
   updateTurn: LaunchWorkroomRunArgs['updateTurn'];
   removeLane: (sessionId: string, statusTurnId?: string) => void;
-  updateRunCopy: LaunchWorkroomRunArgs['updateRunCopy'];
-  /** The files a run changed in its copy, against the copy's base commit.
-   * Rejects when git cannot answer. */
-  fetchRunCopyChangedFiles: (copyPath: string, baseHead: string) => Promise<FileChange[]>;
-  /** Asks the backend to remove a run copy. The backend decides, and keeps
-   * any copy that still holds work. */
-  cleanupRunCopy: (runCopy: WorkroomRunCopy) => Promise<RunCopyCleanup>;
   handledRunTurns: Set<string>;
 }
 
@@ -727,7 +700,7 @@ export async function handleWorkroomAgentDone(
 
   if (responseContent.length === 0) {
     await markEmptyResponseFailure(payload.sessionId, threadKey, lane, completedAt, deps);
-    await appendArtifactVersionTurn(session, lane, deps);
+    await appendSavedWorkTurns(session, lane, deps);
     return;
   }
 
@@ -763,7 +736,6 @@ export async function handleWorkroomAgentDone(
   // structured artifact card; anything else stays a plain text turn.
   const studyArtifact = visualPlan || grounded ? null : parseStudyArtifact(responseContent);
   const tabProjectId = session.projectId ?? deps.activeProjectId ?? null;
-  let completedTurnId: string | null = null;
   let persistedAssistantMessageId: string | null = null;
   const runCitationDrafts = grounded?.citations ?? runCitationsFromAgentSteps(agent?.steps ?? []);
 
@@ -816,7 +788,7 @@ export async function handleWorkroomAgentDone(
       (citation) => citation.metadata?.anchorSurface !== true
     );
     const completedCitations = sourceCitations.length > 0 ? sourceCitations : runCitationDrafts;
-    completedTurnId = deps.appendTurn({
+    deps.appendTurn({
       id: persistedAssistantMessageId ?? undefined,
       role: 'agent',
       content: isVisualPlan ? 'Visual plan ready.' : responseContent,
@@ -846,25 +818,7 @@ export async function handleWorkroomAgentDone(
     });
   }
 
-  if (visualPlan && completedTurnId && lane?.ledgerRunId) {
-    await createOutput({
-      id: `plan:${completedTurnId}`,
-      threadId: session.id,
-      runId: lane.ledgerRunId,
-      kind: 'plan',
-      title: visualPlan.title,
-      status: 'ready',
-      content: {
-        outputTabKind: 'visual_plan',
-        mdx: visualPlan.mdx,
-        summary: visualPlan.summary,
-        status: 'draft',
-      },
-    }).catch((error) => console.warn('failed to persist plan output', error));
-  }
-
-  await appendArtifactVersionTurn(session, lane, deps);
-  await handleRunCopyDone(payload.sessionId, session, threadKey, lane, deps);
+  await appendSavedWorkTurns(session, lane, deps);
 }
 
 export async function handleWorkroomAgentError(
@@ -922,8 +876,7 @@ export async function handleWorkroomAgentError(
     threadKey,
   });
 
-  await appendArtifactVersionTurn(session, lane, deps);
-  await handleRunCopyError(payload.sessionId, session, threadKey, lane, deps);
+  await appendSavedWorkTurns(session, lane, deps);
 }
 
 async function markEmptyResponseFailure(
@@ -968,14 +921,16 @@ async function markEmptyResponseFailure(
   });
 }
 
-/** The transcript chip row shows THIS run's written files only, whatever
- * the run's outcome: a failed, stopped, or empty-answer run can still have
- * saved work. The backend stamps each recorded version with the
- * conversation run id (task_id), so the query is run-scoped; a run that
- * recorded nothing shows no chips. Never fall back to session- or
+/** What the run left behind, whatever its outcome: a failed, stopped, or
+ * empty-answer run can still have saved work. The engine has recorded all of
+ * it by now; this only draws it.
+ *
+ * The transcript chip row shows THIS run's written files only. The backend
+ * stamps each recorded version with the conversation run id (task_id), so the
+ * query is run-scoped; a run that recorded nothing shows no chips. Never fall back to session- or
  * project-wide versions — that resurfaces stale files from earlier runs as
  * if this run wrote them. */
-export async function appendArtifactVersionTurn(
+export async function appendSavedWorkTurns(
   session: Session,
   lane: WorkroomRunLane | undefined,
   deps: Pick<WorkroomAgentCompletionDeps, 'activeProjectId' | 'appendTurn'>
@@ -983,186 +938,19 @@ export async function appendArtifactVersionTurn(
   const runId = lane?.ledgerRunId ?? null;
   if (!runId) return;
   const projectId = session.projectId ?? deps.activeProjectId ?? null;
-  const lookup = await loadRunArtifactTurns(workroomTurnKey(projectId, session.id), [{
-    runId,
-    projectId,
-    createdAt: Date.now(),
-  }]);
-  if (lookup.status === 'failed') {
+  const threadKey = workroomTurnKey(projectId, session.id);
+  const run = { runId, projectId, createdAt: Date.now() };
+  const [files, copy] = await Promise.all([
+    loadRunArtifactTurns(threadKey, [run]),
+    loadRunCopyTurns(threadKey, [run]),
+  ]);
+  if (files.status === 'failed') {
     // No chip is not "no files": a reload looks the run up again.
-    console.warn('Could not list the files this run saved', lookup.error);
-    return;
+    console.warn('Could not list the files this run saved', files.error);
+  } else {
+    for (const turn of files.turns) deps.appendTurn(turn);
   }
-  for (const turn of lookup.turns) deps.appendTurn(turn);
-}
-
-/** Only a copy still marked running belongs to the run that just ended.
- * Nothing clears the entry once a copy is handled, so a later run in the same
- * session, on a copy or not, would otherwise report the old copy again. */
-function isRunCopyOfEndingRun(runCopy: WorkroomRunCopy | undefined): runCopy is WorkroomRunCopy {
-  return runCopy?.status === 'running';
-}
-
-/** The files a run changed in its copy, or null when git could not say.
- * The run worked in the copy, so that is where to look: the base folder was
- * clean when the copy was prepared. Null keeps the copy, because a failed
- * check is not "no changes". */
-async function runCopyChangedFiles(
-  sessionId: string,
-  runCopy: WorkroomRunCopy,
-  threadKey: string,
-  deps: WorkroomAgentCompletionDeps
-): Promise<FileChange[] | null> {
-  try {
-    return await deps.fetchRunCopyChangedFiles(runCopy.path, runCopy.baseHead);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    const message = `Could not check run copy ${runCopy.branch} for changes, so it was kept at ${runCopy.path}: ${reason}`;
-    deps.updateRunCopy(sessionId, { status: 'error', message });
-    deps.appendTurn({ role: 'system', content: message, threadKey });
-    return null;
-  }
-}
-
-function runCopyCleanupMessage(
-  outcome: RunCopyCleanup,
-  runCopy: WorkroomRunCopy,
-  reason: string
-): string {
-  switch (outcome) {
-    case 'removed':
-      return `${reason} Removed run copy ${runCopy.branch}.`;
-    case 'kept_changes':
-      return `Kept run copy ${runCopy.branch} at ${runCopy.path}: it has uncommitted or git-ignored files, such as build output. Delete that folder when you no longer need it; GlassWork clears its record at the next launch.`;
-    case 'kept_branch':
-      return `Removed the run copy folder but kept branch ${runCopy.branch}: it has commits that exist nowhere else.`;
-    case 'kept_running':
-      return `Kept run copy ${runCopy.branch} at ${runCopy.path}: a program the agent started is still running there. Delete that folder when you no longer need it; GlassWork clears its record at the next launch.`;
-  }
-}
-
-/** Asks the backend to remove a copy that showed no changes. The backend
- * makes the decision, so the transcript reports what it did: a copy it kept
- * stays reviewable, not failed. */
-async function requestRunCopyCleanup(
-  sessionId: string,
-  runCopy: WorkroomRunCopy,
-  threadKey: string,
-  reason: string,
-  deps: WorkroomAgentCompletionDeps
-) {
-  try {
-    const outcome = await deps.cleanupRunCopy(runCopy);
-    const message = runCopyCleanupMessage(outcome, runCopy, reason);
-    deps.updateRunCopy(sessionId, {
-      status: outcome === 'kept_changes' || outcome === 'kept_running' ? 'ready' : 'cleaned',
-      message,
-    });
-    deps.appendTurn({ role: 'system', content: message, threadKey });
-  } catch (error) {
-    deps.updateRunCopy(sessionId, { status: 'error', message: String(error) });
-    deps.appendTurn({
-      role: 'system',
-      content: `Run copy cleanup failed for ${runCopy.branch}: ${String(error)}`,
-      threadKey,
-    });
-  }
-}
-
-async function handleRunCopyDone(
-  sessionId: string,
-  session: Session,
-  threadKey: string,
-  lane: WorkroomRunLane | undefined,
-  deps: WorkroomAgentCompletionDeps
-) {
-  const runCopy = useSurfaceSessionStore.getState().runCopies[sessionId];
-  if (!isRunCopyOfEndingRun(runCopy)) return;
-
-  const nextFiles = await runCopyChangedFiles(sessionId, runCopy, threadKey, deps);
-  if (!nextFiles) return;
-  if (nextFiles.length === 0) {
-    await requestRunCopyCleanup(sessionId, runCopy, threadKey, 'Run copy produced no file changes.', deps);
-    return;
-  }
-
-  deps.updateRunCopy(sessionId, {
-    status: 'ready',
-    message: `${nextFiles.length} file${nextFiles.length === 1 ? '' : 's'} ready to review from the run copy.`,
-  });
-  deps.appendTurn({
-    role: 'agent',
-    content: `${nextFiles.length} file${nextFiles.length === 1 ? '' : 's'} changed.`,
-    threadKey,
-    result: {
-      kind: 'changes',
-      cwd: runCopy.path,
-      baseHead: runCopy.baseHead,
-      changedFiles: nextFiles,
-    },
-  });
-  if (lane?.ledgerRunId) {
-    await createOutput({
-      id: `review_changes:${lane.ledgerRunId}`,
-      threadId: session.id,
-      runId: lane.ledgerRunId,
-      kind: 'review_changes',
-      title: 'Run file changes',
-      status: 'ready',
-      path: runCopy.path,
-      content: {
-        changedFiles: nextFiles,
-        runCopyPath: runCopy.path,
-        baseHead: runCopy.baseHead,
-        branch: runCopy.branch,
-      },
-    }).catch((error) => console.warn('failed to persist review output', error));
-  }
-}
-
-async function handleRunCopyError(
-  sessionId: string,
-  session: Session,
-  threadKey: string,
-  lane: WorkroomRunLane | undefined,
-  deps: WorkroomAgentCompletionDeps
-) {
-  const runCopy = useSurfaceSessionStore.getState().runCopies[sessionId];
-  if (!isRunCopyOfEndingRun(runCopy)) return;
-
-  const nextFiles = await runCopyChangedFiles(sessionId, runCopy, threadKey, deps);
-  if (!nextFiles) return;
-  if (nextFiles.length === 0) {
-    await requestRunCopyCleanup(
-      sessionId,
-      runCopy,
-      threadKey,
-      'Failed run copy produced no file changes.',
-      deps
-    );
-    return;
-  }
-  deps.updateRunCopy(sessionId, {
-    status: 'ready',
-    message: `Run failed, but ${nextFiles.length} file${nextFiles.length === 1 ? '' : 's'} changed in the copy.`,
-  });
-  if (lane?.ledgerRunId) {
-    await createOutput({
-      id: `review_changes:${lane.ledgerRunId}`,
-      threadId: session.id,
-      runId: lane.ledgerRunId,
-      kind: 'review_changes',
-      title: 'Review run copy',
-      status: 'failed',
-      path: runCopy.path,
-      content: {
-        changedFiles: nextFiles,
-        runCopyPath: runCopy.path,
-        baseHead: runCopy.baseHead,
-        branch: runCopy.branch,
-      },
-    }).catch((error) => console.warn('failed to persist failed review output', error));
-  }
+  for (const turn of copy) deps.appendTurn(turn);
 }
 
 export function buildAttachmentPrompt(task: string, attachments: Attachment[]): string {
