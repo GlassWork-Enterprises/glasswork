@@ -1,6 +1,7 @@
 //! What the page asks about work that goes on with the window closed.
 
-use crate::keep_working::{may_leave, KeepWorking, Leaving};
+use crate::keep_working::{KeepWorking, Work};
+use serde::Serialize;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 
@@ -11,13 +12,23 @@ pub async fn keep_working_supported(keep: State<'_, Arc<KeepWorking>>) -> Result
     Ok(keep.supported())
 }
 
-/// Ask before the restart that finishes an update stops work. True when the
-/// app may restart.
+/// What a restart would stop.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkGoingOn {
+    /// Live agent runs, those waiting for approval included.
+    pub runs: usize,
+    /// Programs the Code agent left running, and those in a terminal.
+    pub programs: usize,
+}
+
+/// What goes on now, on every platform, for the question before the restart
+/// that finishes an update.
 #[tauri::command]
-pub async fn keep_working_may_restart(app: AppHandle) -> Result<bool, String> {
-    let (answer, answered) = tokio::sync::oneshot::channel();
-    may_leave(&app, Leaving::Restart, move |restart| {
-        let _ = answer.send(restart);
-    });
-    Ok(answered.await.unwrap_or(false))
+pub async fn keep_working_now(app: AppHandle) -> Result<WorkGoingOn, String> {
+    let work = Work::now(&app);
+    Ok(WorkGoingOn {
+        runs: work.runs(),
+        programs: work.running_programs(),
+    })
 }

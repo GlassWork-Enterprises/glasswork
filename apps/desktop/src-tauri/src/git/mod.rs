@@ -33,8 +33,33 @@ pub struct GitWorktreeRunCopy {
     pub branch: String,
 }
 
+/// Settings every git call here runs with, whatever a repository's own
+/// config says. GlassWork only asks git to report on a project and to manage
+/// run copies, so no file monitor or hook takes part. A folder counts as a
+/// repository only through its `.git`, never because it holds a bare
+/// repository's files. Filters (Git LFS) keep working.
+const GIT_SETTINGS: [&str; 6] = [
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "safe.bareRepository=explicit",
+];
+
+/// The one constructor for a git call in this module.
+fn git_command() -> tokio::process::Command {
+    let mut command = Command::new("git");
+    command.args(GIT_SETTINGS);
+    command
+}
+
+/// `git diff` in Git's own format: no external diff program and no text
+/// conversion, which a repository can configure.
+const PLAIN_DIFF: [&str; 2] = ["--no-ext-diff", "--no-textconv"];
+
 pub async fn is_git_repo(cwd: &str) -> bool {
-    Command::new("git")
+    git_command()
         .args(["rev-parse", "--is-inside-work-tree"])
         .current_dir(cwd)
         .output()
@@ -44,7 +69,7 @@ pub async fn is_git_repo(cwd: &str) -> bool {
 }
 
 pub async fn current_branch(cwd: &str) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
-    let output = Command::new("git")
+    let output = git_command()
         .args(["rev-parse", "--abbrev-ref", "HEAD"])
         .current_dir(cwd)
         .output()
@@ -58,7 +83,7 @@ pub async fn current_branch(cwd: &str) -> Result<String, Box<dyn std::error::Err
 }
 
 async fn current_head(cwd: &str) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
-    let output = Command::new("git")
+    let output = git_command()
         .args(["rev-parse", "HEAD"])
         .current_dir(cwd)
         .output()
@@ -103,7 +128,7 @@ async fn changes_since(
 type GitError = Box<dyn std::error::Error + Send + Sync>;
 
 async fn git_output(cwd: &str, args: &[&str]) -> Result<Vec<u8>, GitError> {
-    let output = Command::new("git")
+    let output = git_command()
         .args(args)
         .stdin(std::process::Stdio::null())
         .current_dir(cwd)
@@ -126,7 +151,7 @@ async fn comparison_base(cwd: &str, base: &str, required: bool) -> Result<String
         Err(error) if !required => {
             let head = git_output(cwd, &["symbolic-ref", "HEAD"]).await?;
             let reference = std::str::from_utf8(&head)?.trim();
-            let exists = Command::new("git")
+            let exists = git_command()
                 .args(["show-ref", "--verify", "--quiet", reference])
                 .current_dir(cwd)
                 .status()
@@ -148,6 +173,8 @@ async fn tracked_changes(cwd: &str, base: &str) -> Result<Vec<FileChange>, GitEr
         cwd,
         &[
             "diff",
+            PLAIN_DIFF[0],
+            PLAIN_DIFF[1],
             "--raw",
             "--numstat",
             "-z",
@@ -228,6 +255,8 @@ async fn preview(
         let mut args = vec![
             "--literal-pathspecs",
             "diff",
+            PLAIN_DIFF[0],
+            PLAIN_DIFF[1],
             "--find-renames",
             &base,
             "--",
@@ -252,8 +281,10 @@ async fn preview(
     if untracked.strip_suffix(&[0]) != Some(path.as_bytes()) {
         return Ok(String::new());
     }
-    let output = Command::new("git")
-        .args(["diff", "--no-index", "--", "/dev/null", path])
+    let output = git_command()
+        .arg("diff")
+        .args(PLAIN_DIFF)
+        .args(["--no-index", "--", "/dev/null", path])
         .current_dir(cwd)
         .output()
         .await?;
@@ -285,11 +316,7 @@ async fn status_lists_anything(
     cwd: &str,
     args: &[&str],
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(cwd)
-        .output()
-        .await?;
+    let output = git_command().args(args).current_dir(cwd).output().await?;
     if !output.status.success() {
         return Err(format!(
             "git status failed: {}",
@@ -306,7 +333,7 @@ async fn status_lists_anything(
 const REMOTE_URL_LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub async fn remote_url(cwd: &str) -> Option<String> {
-    let mut command = Command::new("git");
+    let mut command = git_command();
     command
         .args(["remote", "get-url", "origin"])
         .current_dir(cwd);
@@ -502,7 +529,7 @@ pub struct RunCopySweepReport {
 async fn run_copy_worktrees(
     cwd: &str,
 ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
-    let output = Command::new("git")
+    let output = git_command()
         .args(["worktree", "list", "--porcelain"])
         .current_dir(cwd)
         .output()
@@ -540,7 +567,7 @@ async fn delete_merged_run_copy_branch(
     branch: &str,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     validate_run_copy_branch(branch)?;
-    let output = Command::new("git")
+    let output = git_command()
         .args(["branch", "-d", branch])
         .current_dir(cwd)
         .output()
@@ -628,11 +655,7 @@ async fn git_worktree_mutation(
     path: String,
     branch: Option<String>,
 ) -> Result<GitWorktreeMutationResult, Box<dyn std::error::Error + Send + Sync>> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(cwd)
-        .output()
-        .await?;
+    let output = git_command().args(args).current_dir(cwd).output().await?;
     if !output.status.success() {
         return Err(format!(
             "git worktree command failed: {}",
@@ -710,7 +733,7 @@ async fn validate_branch_name(
     cwd: &str,
     name: &str,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let output = Command::new("git")
+    let output = git_command()
         .args(["check-ref-format", "--branch", name])
         .current_dir(cwd)
         .output()
@@ -729,7 +752,7 @@ async fn validate_branch_name(
 async fn git_common_dir(
     cwd: &str,
 ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-    let output = Command::new("git")
+    let output = git_command()
         .args(["rev-parse", "--show-toplevel"])
         .current_dir(cwd)
         .output()
@@ -840,6 +863,64 @@ mod tests {
         })
         .await
         .expect("the timed-out Git child must be killed and reaped");
+    }
+
+    /// A repository's config can name programs for git to run. GlassWork's
+    /// own calls run none of them, and still report the change.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn git_calls_run_no_program_the_repository_configures() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempdir().unwrap();
+        let repo = init_temp_repo(dir.path());
+        let marker = dir.path().join("ran");
+        let script = dir.path().join("marker.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\necho \"$0 $*\" >> '{}'\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let hooks = dir.path().join("hooks");
+        std::fs::create_dir(&hooks).unwrap();
+        std::fs::copy(&script, hooks.join("post-checkout")).unwrap();
+
+        std::fs::write(repo.join(".gitattributes"), "*.md diff=marker\n").unwrap();
+        run_git(&repo, &["add", ".gitattributes"]);
+        run_git(&repo, &["commit", "-m", "attributes"]);
+        let script = script.to_str().unwrap();
+        for (key, value) in [
+            ("core.fsmonitor", script),
+            ("core.hooksPath", hooks.to_str().unwrap()),
+            ("diff.external", script),
+            ("diff.marker.textconv", script),
+        ] {
+            run_git(&repo, &["config", key, value]);
+        }
+
+        // Control: plain git does run one of them on this repository.
+        std::fs::write(repo.join("README.md"), "hello\nchanged\n").unwrap();
+        run_git(&repo, &["diff"]);
+        assert!(marker.exists(), "the marker script must be reachable");
+        std::fs::remove_file(&marker).unwrap();
+
+        let cwd = repo.to_str().unwrap();
+        let diff = file_diff(cwd, "README.md").await.unwrap();
+        assert!(diff.contains("+changed"), "{diff}");
+        std::fs::write(repo.join("new.md"), "new\n").unwrap();
+        let diff = file_diff(cwd, "new.md").await.unwrap();
+        assert!(diff.contains("+new"), "{diff}");
+        assert_eq!(changed_files_against(cwd, "HEAD").await.unwrap().len(), 2);
+        assert!(has_worktree_changes(cwd).await.unwrap());
+
+        assert_eq!(std::fs::read_to_string(&marker).unwrap_or_default(), "");
+
+        // A run copy needs a clean tree; this plain git call runs the script.
+        run_git(&repo, &["stash", "--include-untracked"]);
+        std::fs::remove_file(&marker).unwrap();
+        let copy = worktree_prepare_run(cwd, Some("quiet")).await.unwrap();
+        assert!(Path::new(&copy.path).join("README.md").exists());
+        assert_eq!(std::fs::read_to_string(&marker).unwrap_or_default(), "");
     }
 
     #[test]

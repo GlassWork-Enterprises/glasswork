@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { draftWithReturnedText, takeQueuedText, withdrawQueuedMessage } from './useRunQueue';
+import { draftWithReturnedText } from './returnedText';
+import { takeQueuedText, withdrawQueuedMessage } from './useRunQueue';
 import { useWorkroomRuntimeStore } from '@/stores/workroomRuntimeStore';
 
 const { remove } = vi.hoisted(() => ({ remove: vi.fn() }));

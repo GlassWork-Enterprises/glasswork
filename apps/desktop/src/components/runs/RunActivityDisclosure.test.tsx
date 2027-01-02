@@ -54,6 +54,25 @@ describe('run activity current status', () => {
     expect(loaded).not.toContain('run-trace-unavailable');
   });
 
+  it('offers Manage usage and another model only when the ChatGPT limit ended the run', () => {
+    const turn: WorkroomTurn = {
+      id: 'limit', threadKey: 'session:test', role: 'agent', content: 'Run paused',
+      status: 'failed', createdAt: 1,
+      runLog: { startedAt: 1, completedAt: 2, status: 'failed', events: [], stopReason: 'chatgpt_plan_limit' },
+    };
+    const markup = renderToStaticMarkup(<RunActivityDisclosure turn={turn} />);
+    expect(markup).toContain('GlassWork has reached its ChatGPT limit.');
+    expect(markup).toContain('Manage usage');
+    expect(markup).toContain('Choose another model');
+    expect(markup).toContain('Run paused');
+    // OpenAI gives no reset time, so none is invented.
+    expect(markup).not.toMatch(/reset|try again (in|at)/i);
+    const other = renderToStaticMarkup(<RunActivityDisclosure turn={{
+      ...turn, runLog: { ...turn.runLog!, stopReason: 'max_iterations' },
+    }} />);
+    expect(other).not.toContain('chatgpt-limit');
+  });
+
   it('shows elapsed command time without implying streamed output or a completed result', () => {
     vi.useFakeTimers();
     vi.setSystemTime(91_000);

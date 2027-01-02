@@ -27,6 +27,9 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use tokio::time::{sleep, timeout_at, Duration, Instant};
 
+mod chatgpt_plan;
+pub(super) use chatgpt_plan::ChatGptPlanAdapter;
+
 const RESPONSES_MAX_OUTPUT_TOKENS: u32 = 32_768;
 const RESPONSES_FIRST_OUTPUT_TIMEOUT: Duration = Duration::from_secs(120);
 const RESPONSES_TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -36,26 +39,26 @@ const RESPONSES_TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
 /// request without streaming would hide progress and double the user's wait.
 #[derive(Debug)]
 pub struct ResponsesTimeoutError {
-    message: &'static str,
+    message: String,
 }
 
 impl ResponsesTimeoutError {
-    fn first_output() -> Self {
+    fn first_output(waited: Duration) -> Self {
         Self {
-            message: "OpenAI Responses API produced no model output for 120 seconds. Try again or choose another model.",
+            message: format!("OpenAI Responses API produced no model output for {} seconds. Try again or choose another model.", waited.as_secs()),
         }
     }
 
-    fn total() -> Self {
+    fn total(limit: Duration) -> Self {
         Self {
-            message: "OpenAI Responses API exceeded the 5 minute turn limit. Try again or choose another model.",
+            message: format!("OpenAI Responses API exceeded the {} minute turn limit. Try again or choose another model.", limit.as_secs() / 60),
         }
     }
 }
 
 impl fmt::Display for ResponsesTimeoutError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.message)
+        formatter.write_str(&self.message)
     }
 }
 
@@ -68,15 +71,14 @@ struct ResponsesPolicy {
     max_output_tokens: u32,
 }
 
-fn responses_policy(model: &str) -> ResponsesPolicy {
+fn responses_policy(model: &str, chosen: Option<ReasoningEffort>) -> ResponsesPolicy {
+    let allowance = ReasoningEffort::output_allowance(chosen, RESPONSES_MAX_OUTPUT_TOKENS);
     match crate::model_catalog::model_facts("openai", model) {
         Some(facts) => ResponsesPolicy {
-            reasoning_effort: facts.reasoning_effort,
+            reasoning_effort: chosen.or(facts.reasoning_effort),
             max_output_tokens: facts
                 .max_output_tokens
-                .map_or(RESPONSES_MAX_OUTPUT_TOKENS, |limit| {
-                    limit.min(RESPONSES_MAX_OUTPUT_TOKENS)
-                }),
+                .map_or(allowance, |limit| limit.min(allowance)),
         },
         // Only the eval runner sends an unlisted id here: the dated snapshot
         // of a reasoning model.
@@ -128,7 +130,7 @@ impl OpenAiCompatibleAdapter {
         }
         let base_url = base_url.unwrap_or(&self.config.default_base_url);
         let url = format!("{}/responses", base_url);
-        let mut body = build_responses_body(model, &messages, tools, false);
+        let mut body = build_responses_body(model, &messages, tools, false, self.effort_for(model));
 
         let mut attempt = 0_u8;
         let (response, _eval_reservation, _product_reservation) = loop {
@@ -299,13 +301,16 @@ impl OpenAiCompatibleAdapter {
         }
         let base_url = base_url.unwrap_or(&self.config.default_base_url);
         let url = format!("{}/responses", base_url);
-        let mut body = build_responses_body(model, &messages, tools, true);
+        let effort = self.effort_for(model);
+        let waits = ReasoningEffort::wait_multiplier(effort);
+        let total_limit = RESPONSES_TOTAL_TIMEOUT * waits;
+        let mut body = build_responses_body(model, &messages, tools, true, effort);
 
         let mut attempt = 0;
-        let turn_deadline = Instant::now() + RESPONSES_TOTAL_TIMEOUT;
+        let turn_deadline = Instant::now() + total_limit;
         'retry: loop {
             if Instant::now() >= turn_deadline {
-                return Err(ResponsesTimeoutError::total().into());
+                return Err(ResponsesTimeoutError::total(total_limit).into());
             }
             let (response, _eval_reservation, _product_reservation) = loop {
                 #[cfg(feature = "eval-runner")]
@@ -385,77 +390,11 @@ impl OpenAiCompatibleAdapter {
                 ));
             };
 
-            use futures::StreamExt;
             let response_retry_after =
                 Self::retry_after_header(response.headers().get(RETRY_AFTER));
-            let mut byte_stream = response.bytes_stream();
-            // Event routing reads the JSON body's `type` field, so the
-            // `event:` lines are ignorable, same as the Anthropic adapter.
-            let mut lines = super::sse::SseLines::default();
-            let mut state = ResponsesStreamState::new(model);
-            let started_at = Instant::now();
-            let first_output_deadline = started_at + RESPONSES_FIRST_OUTPUT_TIMEOUT;
-            let total_deadline = turn_deadline;
-
-            'outer: loop {
-                let deadline = if state.has_model_output() {
-                    total_deadline
-                } else {
-                    first_output_deadline.min(total_deadline)
-                };
-                let next = timeout_at(deadline, byte_stream.next())
-                    .await
-                    .map_err(|_| {
-                        Box::new(if state.has_model_output() {
-                            ResponsesTimeoutError::total()
-                        } else {
-                            ResponsesTimeoutError::first_output()
-                        }) as Box<dyn std::error::Error + Send + Sync>
-                    })?;
-                let Some(chunk_result) = next else {
-                    break;
-                };
-                let chunk = chunk_result.map_err(|error| {
-                    let detail = super::transport_error::describe(
-                        &self.config.name,
-                        "Responses stream",
-                        error,
-                        api_key,
-                    );
-                    super::IncompleteReply::stream_read_error(
-                        &self.config.name,
-                        detail,
-                        &mut state.content,
-                    )
-                })?;
-                lines.push(&chunk);
-                while let Some(data) = lines.next_data(&self.config.name) {
-                    let data = data.map_err(|detail| {
-                        super::IncompleteReply::stream_read_error(
-                            &self.config.name,
-                            detail,
-                            &mut state.content,
-                        )
-                    })?;
-                    if data.trim().is_empty() {
-                        continue;
-                    }
-                    if data.trim() == "[DONE]" {
-                        break 'outer;
-                    }
-                    let event = serde_json::from_str::<Value>(&data).map_err(|_| {
-                        super::IncompleteReply::new(
-                            &self.config.name,
-                            "invalid Responses stream event",
-                            std::mem::take(&mut state.content),
-                        )
-                    })?;
-                    apply_responses_event(&event, &mut state, on_delta);
-                    if state.terminal {
-                        break 'outer;
-                    }
-                }
-            }
+            let mut state = self
+                .read_responses_stream(response, model, api_key, turn_deadline, on_delta)
+                .await?;
 
             #[cfg(feature = "eval-runner")]
             if state.terminal && state.error.is_none() {
@@ -529,6 +468,91 @@ impl OpenAiCompatibleAdapter {
             );
         }
     }
+
+    /// Read one accepted Responses stream to its terminal event, forwarding
+    /// deltas as they arrive. A stream that closes early comes back with
+    /// `terminal` unset: the caller decides what that means.
+    async fn read_responses_stream(
+        &self,
+        response: reqwest::Response,
+        model: &str,
+        api_key: Option<&str>,
+        turn_deadline: Instant,
+        on_delta: &mut (dyn for<'a> FnMut(StreamDelta<'a>) + Send),
+    ) -> Result<ResponsesStreamState, Box<dyn std::error::Error + Send + Sync>> {
+        use futures::StreamExt;
+        let mut byte_stream = response.bytes_stream();
+        // Event routing reads the JSON body's `type` field, so the
+        // `event:` lines are ignorable, same as the Anthropic adapter.
+        let mut lines = super::sse::SseLines::default();
+        let mut state = ResponsesStreamState::new(model);
+        let started_at = Instant::now();
+        let waits = ReasoningEffort::wait_multiplier(self.effort_for(model));
+        let first_output_limit = RESPONSES_FIRST_OUTPUT_TIMEOUT * waits;
+        let total_limit = RESPONSES_TOTAL_TIMEOUT * waits;
+        let first_output_deadline = started_at + first_output_limit;
+
+        'outer: loop {
+            let deadline = if state.has_model_output() {
+                turn_deadline
+            } else {
+                first_output_deadline.min(turn_deadline)
+            };
+            let next = timeout_at(deadline, byte_stream.next())
+                .await
+                .map_err(|_| {
+                    Box::new(if state.has_model_output() {
+                        ResponsesTimeoutError::total(total_limit)
+                    } else {
+                        ResponsesTimeoutError::first_output(first_output_limit)
+                    }) as Box<dyn std::error::Error + Send + Sync>
+                })?;
+            let Some(chunk_result) = next else {
+                break;
+            };
+            let chunk = chunk_result.map_err(|error| {
+                let detail = super::transport_error::describe(
+                    &self.config.name,
+                    "Responses stream",
+                    error,
+                    api_key,
+                );
+                super::IncompleteReply::stream_read_error(
+                    &self.config.name,
+                    detail,
+                    &mut state.content,
+                )
+            })?;
+            lines.push(&chunk);
+            while let Some(data) = lines.next_data(&self.config.name) {
+                let data = data.map_err(|detail| {
+                    super::IncompleteReply::stream_read_error(
+                        &self.config.name,
+                        detail,
+                        &mut state.content,
+                    )
+                })?;
+                if data.trim().is_empty() {
+                    continue;
+                }
+                if data.trim() == "[DONE]" {
+                    break 'outer;
+                }
+                let event = serde_json::from_str::<Value>(&data).map_err(|_| {
+                    super::IncompleteReply::new(
+                        &self.config.name,
+                        "invalid Responses stream event",
+                        std::mem::take(&mut state.content),
+                    )
+                })?;
+                apply_responses_event(&event, &mut state, on_delta);
+                if state.terminal {
+                    break 'outer;
+                }
+            }
+        }
+        Ok(state)
+    }
 }
 
 fn build_responses_body(
@@ -536,8 +560,9 @@ fn build_responses_body(
     messages: &[Message],
     tools: Option<&[ToolDefinition]>,
     stream: bool,
+    chosen_effort: Option<ReasoningEffort>,
 ) -> Value {
-    let policy = responses_policy(model);
+    let policy = responses_policy(model, chosen_effort);
     let mut body = json!({
         "model": model,
         "input": build_input_items(messages, model),
@@ -933,6 +958,8 @@ struct ResponsesStreamState {
     status: Option<String>,
     incomplete_reason: Option<String>,
     error: Option<String>,
+    /// The structured code behind `error`, when the event carried one.
+    error_code: Option<String>,
     rate_limited: bool,
     account_action_required: bool,
     retry_after: Option<Duration>,
@@ -958,6 +985,7 @@ impl ResponsesStreamState {
             status: None,
             incomplete_reason: None,
             error: None,
+            error_code: None,
             rate_limited: false,
             account_action_required: false,
             retry_after: None,
@@ -1180,6 +1208,7 @@ fn apply_responses_event(
                 state.usage = Some(usage);
             }
             if event_type == "response.failed" {
+                state.error_code = provider_error_code(response).map(str::to_string);
                 state.rate_limited = stream_error_is_rate_limit(response);
                 state.account_action_required = requires_account_action(response);
                 state.retry_after =
@@ -1209,6 +1238,7 @@ fn apply_responses_event(
         }
         "error" => {
             state.terminal = true;
+            state.error_code = provider_error_code(event).map(str::to_string);
             state.rate_limited = stream_error_is_rate_limit(event);
             state.account_action_required = requires_account_action(event);
             state.retry_after =
@@ -1335,8 +1365,10 @@ mod tests {
         assert!(model_uses_responses_surface("gpt-6-sol"));
         assert!(model_uses_responses_surface("gpt-6.2-astra"));
         assert!(!model_uses_responses_surface("gpt-6-unlisted"));
-        assert!(!model_uses_responses_surface("gpt-5.5"));
-        assert!(!model_uses_responses_surface("gpt-5.4-mini"));
+        assert!(model_uses_responses_surface("gpt-5.5"));
+        assert!(model_uses_responses_surface("gpt-5.4"));
+        assert!(model_uses_responses_surface("gpt-5.4-mini"));
+        assert!(!model_uses_responses_surface("gpt-4o"));
         assert!(!model_uses_responses_surface("o4-mini"));
     }
 
@@ -1365,6 +1397,7 @@ mod tests {
                 &[Message::user("Read the workbook")],
                 Some(&definitions),
                 stream,
+                None,
             );
             assert_eq!(body["tools"][0]["strict"], json!(false));
             assert_eq!(body["tools"][0]["parameters"], parameters);
@@ -1405,6 +1438,7 @@ mod tests {
                 parameters: json!({ "type": "object", "properties": {} }),
             }]),
             false,
+            None,
         );
 
         assert_eq!(body["store"], json!(false));
@@ -1471,7 +1505,7 @@ mod tests {
                 data: "AAA".into(),
             }]),
         ];
-        let body = build_responses_body("gpt-5.6-terra", &messages, None, false);
+        let body = build_responses_body("gpt-5.6-terra", &messages, None, false, None);
         assert_eq!(
             body["input"][0]["content"],
             json!([
@@ -1491,12 +1525,17 @@ mod tests {
             "encrypted_content": "enc_sol",
         })]);
         // Replayed to the same model: the reasoning item survives.
-        let same =
-            build_responses_body("gpt-5.6-sol", std::slice::from_ref(&assistant), None, false);
+        let same = build_responses_body(
+            "gpt-5.6-sol",
+            std::slice::from_ref(&assistant),
+            None,
+            false,
+            None,
+        );
         assert_eq!(same["input"].as_array().expect("input array").len(), 2);
         // Mid-session switch to a different model: silently skipped —
         // another model's encrypted content would 400 with no repair path.
-        let switched = build_responses_body("gpt-5.6-terra", &[assistant], None, false);
+        let switched = build_responses_body("gpt-5.6-terra", &[assistant], None, false, None);
         let input = switched["input"].as_array().expect("input array");
         assert_eq!(input.len(), 1);
         assert_eq!(input[0]["role"], json!("assistant"));
@@ -1509,7 +1548,7 @@ mod tests {
             "id": "x",
             "encrypted_content": "y",
         })]);
-        let body = build_responses_body("gpt-5.6-terra", &[assistant], None, false);
+        let body = build_responses_body("gpt-5.6-terra", &[assistant], None, false, None);
         let input = body["input"].as_array().expect("input array");
         assert_eq!(input.len(), 1);
         assert_eq!(input[0]["role"], json!("assistant"));
@@ -1546,10 +1585,17 @@ mod tests {
             ("gpt-5.6-luna", Some(ReasoningEffort::Low)),
             ("gpt-4o", None),
         ] {
-            assert_eq!(responses_policy(model).reasoning_effort, effort, "{model}");
+            assert_eq!(
+                responses_policy(model, None).reasoning_effort,
+                effort,
+                "{model}"
+            );
         }
-        assert_eq!(responses_policy("gpt-5.6-terra").max_output_tokens, 32_768);
-        assert_eq!(responses_policy("gpt-4o").max_output_tokens, 16_384);
+        assert_eq!(
+            responses_policy("gpt-5.6-terra", None).max_output_tokens,
+            32_768
+        );
+        assert_eq!(responses_policy("gpt-4o", None).max_output_tokens, 16_384);
     }
 
     #[test]

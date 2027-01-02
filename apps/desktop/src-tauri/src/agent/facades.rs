@@ -1079,9 +1079,12 @@ fn inspect_intent(input: &Value, mask: InspectMask) -> ToolIntent {
                 .map(canonical_spreadsheet_target),
             model_backed: inspect_is_model_backed(input, mask),
         });
-    // A resource id names app-storage state, not a file on disk.
+    // A resource id names app-storage state, not a file on disk. Otherwise
+    // declare the file `parse_facade_target` opens, without a sheet suffix.
     if !target_is_resource_id(input) {
-        intent = intent.touching_arg(input, "target", FileOperation::Read);
+        if let Some(target) = super::tools::path_argument(input, "target") {
+            intent = intent.touching(canonical_spreadsheet_target(target), FileOperation::Read);
+        }
     }
     // The same normalized request must drive execution and approval,
     // including legacy JSON-encoded objects and inferred verify requests.
@@ -2040,23 +2043,20 @@ fn spreadsheet_edit_intent(input: &Value) -> ToolIntent {
             input.get("mode").and_then(Value::as_str).map(str::trim),
             Some("create" | "new")
         );
-        intent = intent.touching_arg(
-            input,
-            "target",
-            if creates {
-                FileOperation::Write
-            } else {
-                FileOperation::Read
-            },
-        );
+        if let Some(target) = super::tools::path_argument(input, "target") {
+            intent = intent.touching(
+                canonical_spreadsheet_target(target),
+                if creates {
+                    FileOperation::Write
+                } else {
+                    FileOperation::Read
+                },
+            );
+        }
     }
     intent = intent.touching_any(input, &["saveAs", "save_as"], FileOperation::Write);
-    if let Some(export_path) = input
-        .get("export")
-        .and_then(|value| value.get("path"))
-        .and_then(Value::as_str)
-    {
-        intent = intent.touching(export_path, FileOperation::Write);
+    if let Some(export) = input.get("export") {
+        intent = intent.touching_arg(export, "path", FileOperation::Write);
     }
     intent
 }
@@ -2665,6 +2665,11 @@ impl SearchTool {
     }
 }
 
+/// The `search` scopes that read files in the project.
+fn is_files_scope(scope: &str) -> bool {
+    matches!(scope, "files" | "file" | "code")
+}
+
 #[async_trait]
 impl Tool for SearchTool {
     fn name(&self) -> &str {
@@ -2687,16 +2692,14 @@ impl Tool for SearchTool {
         // `search` with scope:"files" greps a directory tree. It was absent
         // from the gate's tool-name table and its GrepTool delegate never
         // consulted the sandbox, so it read files `inspect` refused.
-        let mut intent = ToolIntent::new(ToolCategory::Read);
-        let scope = input
-            .get("scope")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("");
-        if scope.is_empty() || scope.eq_ignore_ascii_case("files") {
-            intent = intent.touching_any(input, &["path", "dir", "directory"], FileOperation::List);
+        // It reads the scope as `execute` does, so every spelling that
+        // reads files declares the folder it reads.
+        let intent = ToolIntent::new(ToolCategory::Read);
+        if is_files_scope(&self.scope_of(input)) {
+            intent.touching_arg(input, "path", FileOperation::List)
+        } else {
+            intent
         }
-        intent
     }
 
     fn side_effects(&self) -> &str {
@@ -2719,13 +2722,11 @@ impl Tool for SearchTool {
             return ToolResult::error("documentation context is only supported for web search.");
         }
         match scope.as_str() {
-            "files" | "file" | "code" => {
+            scope if is_files_scope(scope) => {
                 if !self.mask.files {
                     return ToolResult::error(files_scope_refusal(self.mask));
                 }
-                let path = input
-                    .get("path")
-                    .and_then(Value::as_str)
+                let path = super::tools::path_argument(&input, "path")
                     .map(str::to_owned)
                     .or_else(|| self.default_cwd.clone())
                     .unwrap_or_else(|| ".".to_string());
@@ -3168,12 +3169,7 @@ impl Tool for TextEditTool {
     }
 
     async fn execute(&self, input: Value) -> ToolResult {
-        let Some(path) = input
-            .get("path")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        else {
+        let Some(path) = super::tools::path_argument(&input, "path") else {
             return ToolResult::error(format!(
                 "Missing 'path' parameter. Example call: {TEXT_EDIT_EXAMPLE}"
             ));
@@ -4647,6 +4643,76 @@ mod facade_tests {
         );
     }
 
+    /// The gate judges the path a call declares, so each tool must declare
+    /// the path it opens, whatever spacing or suffix the model wrote.
+    #[tokio::test]
+    async fn file_tools_declare_the_path_they_open() {
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let sandbox = Arc::new(Mutex::new(FileSandbox::for_workspace(vec![project
+            .path()
+            .to_path_buf()])));
+        let cwd = Some(project.path().to_string_lossy().into_owned());
+        let declared = |intent: ToolIntent| {
+            intent
+                .paths
+                .into_iter()
+                .map(|target| (target.path, target.operation))
+                .collect::<Vec<_>>()
+        };
+
+        let note = elsewhere.path().join("note.txt");
+        let note_text = note.to_string_lossy().into_owned();
+        let edit = TextEditTool::new(sandbox.clone(), cwd.clone());
+        let input = json!({ "path": format!("  {note_text} "), "content": "revenue" });
+        assert_eq!(
+            declared(edit.intent(&input)),
+            [(note_text, FileOperation::Write)]
+        );
+        assert!(edit.execute(input).await.success);
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "revenue");
+
+        let folder = elsewhere.path().to_string_lossy().into_owned();
+        let search = SearchTool::new(
+            sandbox,
+            cwd,
+            Arc::new(WebAccess::unrestricted()),
+            SearchMask::for_profile(AgentRunProfile::Workroom),
+        );
+        for scope in ["files", "file", "code", " Code "] {
+            let input = json!({ "query": "revenue", "scope": scope, "path": format!(" {folder}") });
+            assert_eq!(
+                declared(search.intent(&input)),
+                [(folder.clone(), FileOperation::List)],
+                "{scope}"
+            );
+            let result = search.execute(input).await;
+            assert!(
+                result.output.is_some_and(|text| text.contains("note.txt")),
+                "{scope}"
+            );
+        }
+
+        let workroom = InspectMask::for_profile(AgentRunProfile::Workroom);
+        assert_eq!(
+            declared(inspect_intent(
+                &json!({ "target": " /tmp/book.xlsx#Sheet1!A1:C3 ", "request": "summary" }),
+                workroom
+            )),
+            [("/tmp/book.xlsx".to_string(), FileOperation::Read)]
+        );
+        assert_eq!(
+            declared(spreadsheet_edit_intent(&json!({
+                "target": " /tmp/book.xlsx#Sheet1 ",
+                "export": { "path": " /tmp/out.xlsx " },
+            }))),
+            [
+                ("/tmp/book.xlsx".to_string(), FileOperation::Read),
+                ("/tmp/out.xlsx".to_string(), FileOperation::Write),
+            ]
+        );
+    }
+
     #[tokio::test]
     async fn text_edit_rejects_office_targets_and_requires_one_action() {
         let sandbox = Arc::new(Mutex::new(FileSandbox::new()));
@@ -5053,6 +5119,8 @@ mod facade_tests {
     #[tokio::test]
     async fn text_edit_writes_and_replaces_and_teaches_away_from_retired_hunks() {
         let dir = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let _app_data = crate::storage::run_results::test_app_data_dir::set(app_data.path());
         let cwd = dir.path().to_string_lossy().into_owned();
         let sandbox = Arc::new(Mutex::new(FileSandbox::new()));
         let tool = TextEditTool::new(sandbox, Some(cwd.clone()));
@@ -5073,6 +5141,17 @@ mod facade_tests {
         assert!(replace.success, "{:?}", replace.error);
         let on_disk = std::fs::read_to_string(dir.path().join("notes.txt")).unwrap();
         assert_eq!(on_disk, "alpha gamma");
+        // The result says where the replaced text is, and a new file has none.
+        assert!(!write
+            .output
+            .unwrap_or_default()
+            .contains("previous version"));
+        let output = replace.output.unwrap_or_default();
+        let (edited, copy) = output
+            .split_once("\nThe previous version was kept at ")
+            .unwrap_or_else(|| panic!("no copy named: {output}"));
+        assert!(edited.ends_with("notes.txt (1 replacement)"), "{edited}");
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "alpha beta");
 
         // The retired arm: refused with a message naming both real edits,
         // and the file is left exactly as it was.
@@ -5108,6 +5187,8 @@ mod facade_tests {
     #[tokio::test]
     async fn text_edit_replace_errors_name_the_file_and_the_fix() {
         let dir = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let _app_data = crate::storage::run_results::test_app_data_dir::set(app_data.path());
         let cwd = dir.path().to_string_lossy().into_owned();
         let tool = TextEditTool::new(Arc::new(Mutex::new(FileSandbox::new())), Some(cwd));
         let file = dir.path().join("notes.txt");
@@ -5168,6 +5249,8 @@ mod facade_tests {
     async fn text_edit_never_writes_the_redaction_marker_over_a_secret() {
         use crate::llm::redact::{redact_text, REDACTED};
         let dir = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let _app_data = crate::storage::run_results::test_app_data_dir::set(app_data.path());
         let cwd = dir.path().to_string_lossy().into_owned();
         let tool = TextEditTool::new(Arc::new(Mutex::new(FileSandbox::new())), Some(cwd));
         let config = dir.path().join("dev.toml");

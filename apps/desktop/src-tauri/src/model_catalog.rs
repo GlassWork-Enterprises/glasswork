@@ -77,6 +77,8 @@ struct Binding {
     #[serde(default)]
     reasoning_effort: Option<ReasoningEffort>,
     #[serde(default)]
+    reasoning_efforts: Option<ReasoningEfforts>,
+    #[serde(default)]
     tool_schema_format: Option<ToolSchemaDialect>,
     #[serde(default)]
     fallback_model_ids: Vec<String>,
@@ -97,19 +99,67 @@ pub enum ApiSurface {
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ReasoningEffort {
+    /// The provider's `none`: the model answers without reasoning first.
+    #[serde(rename = "none")]
+    Off,
+    Minimal,
     Low,
     Medium,
     High,
+    Xhigh,
+    Max,
 }
 
 impl ReasoningEffort {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Off => "none",
+            Self::Minimal => "minimal",
             Self::Low => "low",
             Self::Medium => "medium",
             Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
         }
     }
+
+    /// The level a saved setting names, or `None` for a word this build
+    /// does not know.
+    pub fn parse(value: &str) -> Option<Self> {
+        serde_json::from_value(serde_json::Value::String(value.to_string())).ok()
+    }
+
+    /// The two levels at which a model may reason for many minutes and spend
+    /// far more output tokens than usual.
+    fn is_extended(self) -> bool {
+        matches!(self, Self::Xhigh | Self::Max)
+    }
+
+    /// How many times the usual quiet wait and turn limit a request at this
+    /// level is allowed: a model may reason in silence for that long.
+    pub fn wait_multiplier(effort: Option<Self>) -> u32 {
+        match effort {
+            Some(level) if level.is_extended() => 6,
+            Some(Self::High) => 2,
+            _ => 1,
+        }
+    }
+
+    /// Reasoning is billed and capped as output, so the two highest levels
+    /// need more room before the answer starts.
+    pub fn output_allowance(effort: Option<Self>, usual: u32) -> u32 {
+        if effort.is_some_and(Self::is_extended) {
+            usual * 2
+        } else {
+            usual
+        }
+    }
+}
+
+/// The levels one provider accepts for one model.
+#[derive(Debug, Deserialize)]
+struct ReasoningEfforts {
+    supported: Vec<ReasoningEffort>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -302,6 +352,33 @@ pub fn model_facts(provider_type: &str, model_id: &str) -> Option<ModelFacts> {
     })
 }
 
+/// The chosen level, if this exact provider/model pair accepts it. Anything
+/// else is left out of the request, because a provider refuses a request
+/// that names a level its model does not take.
+pub fn accepted_effort(
+    provider_type: &str,
+    model_id: &str,
+    chosen: Option<ReasoningEffort>,
+) -> Option<ReasoningEffort> {
+    let chosen = chosen?;
+    let provider_id = provider_id(provider_type);
+    let channel = binding_channel(provider_id);
+    catalog()
+        .models
+        .iter()
+        .flat_map(|model| &model.bindings)
+        .find(|binding| {
+            binding.channel == channel
+                && binding.provider_id == provider_id
+                && binding.model_id == model_id
+        })?
+        .reasoning_efforts
+        .as_ref()?
+        .supported
+        .contains(&chosen)
+        .then_some(chosen)
+}
+
 /// Selectable non-embedding models exposed by a provider's desktop adapter.
 pub fn models_for_provider(provider_type: &str) -> Vec<ModelInfo> {
     let provider_id = provider_id(provider_type);
@@ -392,6 +469,33 @@ mod tests {
         let byok = model_facts("zai", "glm-5.2").unwrap();
         assert!(!managed.supports_tools);
         assert!(byok.supports_tools);
+    }
+
+    #[test]
+    fn an_effort_level_is_kept_only_where_the_provider_takes_it() {
+        use ReasoningEffort::{High, Max, Minimal};
+        let max = accepted_effort("anthropic", "claude-opus-5-6", Some(Max));
+        assert_eq!(max, Some(Max));
+        assert_eq!(
+            accepted_effort("anthropic", "claude-opus-5-6", Some(Minimal)),
+            None
+        );
+        assert_eq!(accepted_effort("anthropic", "claude-opus-5-6", None), None);
+        // No levels listed, an unknown model, and a custom endpoint.
+        assert_eq!(
+            accepted_effort("anthropic", "claude-haiku-4-5", Some(High)),
+            None
+        );
+        assert_eq!(accepted_effort("openai", "unlisted", Some(High)), None);
+        assert_eq!(accepted_effort("custom", "gpt-5.6-sol", Some(High)), None);
+    }
+
+    #[test]
+    fn effort_levels_read_and_write_the_providers_words() {
+        for word in ["none", "minimal", "low", "medium", "high", "xhigh", "max"] {
+            assert_eq!(ReasoningEffort::parse(word).unwrap().as_str(), word);
+        }
+        assert_eq!(ReasoningEffort::parse("ultra"), None);
     }
 
     #[test]

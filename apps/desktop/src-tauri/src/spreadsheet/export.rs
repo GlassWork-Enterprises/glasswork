@@ -6,9 +6,7 @@
 use crate::spreadsheet::a1::parse_cell_ref;
 use crate::spreadsheet::operation::{SpreadsheetOperationContext, SpreadsheetOperationPhase};
 use crate::spreadsheet::ops::{SheetVisibility, SpreadsheetChartPlacement};
-use crate::storage::artifact_versions::{
-    publish_artifact_with, publish_artifact_with_validation, ArtifactPublication,
-};
+use crate::storage::artifact_versions::{publish_artifact_with_validation, ArtifactPublication};
 use crate::storage::spreadsheet_model::{self, SpreadsheetModelRecord};
 use chrono::Utc;
 use rust_xlsxwriter::{
@@ -1008,67 +1006,71 @@ fn render_model_csv(
     context: &SpreadsheetOperationContext,
     target: &ExportTarget,
 ) -> Result<String, String> {
-    let projection = spreadsheet_model::project_model(model_id, None)
-        .map_err(|error| format!("Could not project spreadsheet model: {error}"))?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("Failed to create export dir: {error}"))?;
     }
-    let sheet = match sheet_name.map(str::trim).filter(|name| !name.is_empty()) {
-        Some(name) => projection
-            .sheets
-            .iter()
-            .find(|sheet| sheet.name == name)
-            .ok_or_else(|| format!("Sheet '{name}' was not found in the spreadsheet model."))?,
-        None => projection
-            .sheets
-            .first()
-            .ok_or_else(|| "Spreadsheet model has no sheets to export.".to_string())?,
-    };
+    let sheet_name = sheet_name.map(str::trim).filter(|name| !name.is_empty());
     // Write to a sibling temp file and rename over the target only on full
     // success (the surgery writer's pattern): a mid-write failure must never
     // leave the target truncated or corrupted.
     let temp_path = export_temp_path(path);
-    let written = write_model_csv_to(&temp_path, sheet, context).and_then(|()| {
+    let written = write_model_csv_to(&temp_path, model_id, sheet_name, context).and_then(|sheet| {
         context.checkpoint().map_err(|error| error.to_string())?;
         crate::utils::commit_sibling_temp_file(&temp_path, path).map_err(|error| {
             format!(
                 "Failed to move the CSV export into place at {}: {error}",
                 path.display()
             )
-        })
+        })?;
+        Ok(sheet)
     });
-    if let Err(error) = written {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(error);
-    }
+    let sheet = match written {
+        Ok(sheet) => sheet,
+        Err(error) => {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(error);
+        }
+    };
     Ok(format!(
-        "Exported sheet '{}' as CSV (values only; formulas, formatting, and other sheets \
+        "Exported sheet '{sheet}' as CSV (values only; formulas, formatting, and other sheets \
          are not included).{}",
-        sheet.name,
         truncation_export_note(target)
     ))
 }
 
-/// The CSV byte writer, pointed at the export's temp file.
+/// The CSV byte writer, pointed at the export's temp file. Returns the name of
+/// the sheet it wrote, and fails unless it wrote every row that sheet holds.
 fn write_model_csv_to(
     path: &Path,
-    sheet: &spreadsheet_model::SpreadsheetModelProjectedSheet,
+    model_id: &str,
+    sheet_name: Option<&str>,
     context: &SpreadsheetOperationContext,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let mut writer = csv::Writer::from_path(path)
         .map_err(|error| format!("Failed to open CSV export: {error}"))?;
-    for (row_index, row) in sheet.rows.iter().enumerate() {
-        if row_index.is_multiple_of(256) {
-            context.checkpoint().map_err(|error| error.to_string())?;
+    let mut rows_written = 0usize;
+    let (sheet, row_count) = spreadsheet_model::stream_sheet_rows(model_id, sheet_name, |row| {
+        if rows_written.is_multiple_of(256) {
+            context.checkpoint()?;
         }
         writer
             .write_record(row)
             .map_err(|error| format!("Failed to write CSV row: {error}"))?;
-    }
+        rows_written += 1;
+        Ok(())
+    })
+    .map_err(|error| error.to_string())?;
     writer
         .flush()
-        .map_err(|error| format!("Failed to flush CSV export: {error}"))
+        .map_err(|error| format!("Failed to flush CSV export: {error}"))?;
+    if rows_written != row_count {
+        return Err(format!(
+            "The CSV export of sheet '{sheet}' is incomplete: {rows_written} of {row_count} \
+             rows were written. The file was not saved."
+        ));
+    }
+    Ok(sheet)
 }
 
 /// Internal render staging below the publication layer's unique sibling path.
@@ -1294,29 +1296,8 @@ fn backup_before_overwrite(
     path: &Path,
 ) -> Result<PathBuf, String> {
     let dir = export_backup_dir(record)?;
-    std::fs::create_dir_all(&dir).map_err(|error| {
-        format!(
-            "Export aborted: could not create the backup directory {}: {error}. The existing \
-             file was not overwritten.",
-            dir.display()
-        )
-    })?;
-    let filename = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or("export");
-    let timestamp = Utc::now().format("%Y%m%dT%H%M%SZ");
-    let candidate = dir.join(format!(
-        "{timestamp}_{}_{filename}",
-        uuid::Uuid::new_v4().simple()
-    ));
-    let (backup_path, ()) = publish_artifact_with(&candidate, ArtifactPublication::NewVersion, |staging| {
-        std::fs::copy(path, staging).map(|_| ()).map_err(|error| error.to_string())
-    }).map_err(|error| {
-        format!("Export aborted: could not back up '{}' to {}: {error}. The existing file was not overwritten.", path.display(), candidate.display())
-    })?;
-    prune_export_backups(&dir, EXPORT_BACKUPS_PER_MODEL);
-    Ok(backup_path)
+    crate::storage::file_backups::keep_copy(path, &dir, EXPORT_BACKUPS_PER_MODEL)
+        .map_err(|error| format!("Export aborted: {error}. The existing file was not overwritten."))
 }
 
 /// `app_data/artifacts/spreadsheet-backups/<model_id>`. Derived from the
@@ -1338,38 +1319,6 @@ fn export_backup_dir(record: &SpreadsheetModelRecord) -> Result<PathBuf, String>
                 record.duckdb_path
             )
         })
-}
-
-/// Drop backups beyond `keep`: the newest stay, and so does the very first,
-/// which holds the file as it was before GlassWork wrote to it. Saving often
-/// must not push that one out. Newest-first by modified time (name as
-/// tie-break); removal failures only warn, like the database backup pruner.
-fn prune_export_backups(dir: &Path, keep: usize) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut backups: Vec<(std::time::SystemTime, String, PathBuf)> = entries
-        .filter_map(Result::ok)
-        // Other concurrent exporters may still own staging files here.
-        .filter(|entry| {
-            !entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with(".glasswork-")
-        })
-        .filter_map(|entry| {
-            let modified = entry.metadata().ok()?.modified().ok()?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            Some((modified, name, entry.path()))
-        })
-        .collect();
-    backups.sort_by(|a, b| (b.0, &b.1).cmp(&(a.0, &a.1)));
-    backups.pop();
-    for (_, _, path) in backups.into_iter().skip(keep.saturating_sub(1)) {
-        if let Err(error) = std::fs::remove_file(&path) {
-            tracing::warn!("Failed to prune spreadsheet export backup {path:?}: {error}");
-        }
-    }
 }
 
 /// Bookkeeping after a successful write: the produced file's content hash
@@ -4896,6 +4845,108 @@ mod tests {
         assert!(message.contains("Daily rates"));
         assert!(csv.contains("selected sheet"));
         assert!(!csv.contains("wrong sheet"));
+
+        crate::spreadsheet::evict_session(&model_id);
+    }
+
+    /// The export stopped at 2,000 rows and reported success, so saving a
+    /// longer CSV over its source cut the user's file.
+    #[test]
+    fn csv_export_and_write_back_keep_every_row() {
+        let _ = init_with_connection(Connection::open_in_memory().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let source_path = dir.path().join("orders.csv");
+        let mut source = (1..5_000)
+            .map(|row| match row {
+                100 => ",\n".to_string(),
+                _ => format!("{row},Row {row}\n"),
+            })
+            .collect::<String>();
+        source.push_str("5000,\"Last, \"\"quoted\"\" row\"\n");
+        std::fs::write(&source_path, &source).unwrap();
+        let model_id = crate::spreadsheet::import_spreadsheet_file_streaming(
+            crate::spreadsheet::SpreadsheetFileImportRequest {
+                model_root: dir.path(),
+                path: &source_path,
+                project_id: None,
+                session_id: None,
+                title: "Orders".into(),
+            },
+            &SpreadsheetOperationContext::default(),
+        )
+        .unwrap()
+        .unwrap()
+        .model_id;
+
+        let export_path = dir.path().join("copy.csv");
+        export_model_csv(&model_id, &export_path).unwrap();
+        assert!(
+            std::fs::read_to_string(&export_path).unwrap() == source,
+            "a new CSV must hold all 5,000 rows unchanged"
+        );
+
+        apply_operations(
+            &model_id,
+            "user",
+            vec![SpreadsheetModelOperation::SetCells {
+                sheet_name: "orders".into(),
+                cells: vec![SpreadsheetCellEdit {
+                    cached_value_type: None,
+                    cell_ref: "B5000".into(),
+                    value: Some(json!("Edited, last")),
+                    formula: None,
+                    number_format: None,
+                }],
+            }],
+        )
+        .unwrap();
+        export_model_csv(&model_id, &source_path).unwrap();
+        let saved = std::fs::read_to_string(&source_path).unwrap();
+        assert_eq!(saved.lines().count(), 5_000);
+        assert_eq!(saved.lines().last(), Some("5000,\"Edited, last\""));
+
+        // Only a caller that names a limit gets fewer rows.
+        for (max_rows, expected) in [(None, 5_000), (Some(10), 10)] {
+            let projection = spreadsheet_model::project_model(&model_id, max_rows).unwrap();
+            assert_eq!(projection.sheets[0].rows.len(), expected);
+        }
+
+        crate::spreadsheet::evict_session(&model_id);
+    }
+
+    #[test]
+    fn csv_export_keeps_blank_rows_and_cells_above_the_first_imported_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut sheet = sheet_input("Data");
+        sheet.start_row = Some(3);
+        let model_id = model_with_sheets(dir.path(), None, vec![sheet]);
+        apply_operations(
+            &model_id,
+            "user",
+            vec![SpreadsheetModelOperation::SetCells {
+                sheet_name: "Data".into(),
+                cells: [("A1", "Title"), ("C2500", "end")]
+                    .into_iter()
+                    .map(|(cell, value)| SpreadsheetCellEdit {
+                        cached_value_type: None,
+                        cell_ref: cell.into(),
+                        value: Some(json!(value)),
+                        formula: None,
+                        number_format: None,
+                    })
+                    .collect(),
+            }],
+        )
+        .unwrap();
+
+        let export_path = dir.path().join("sparse.csv");
+        export_model_csv(&model_id, &export_path).unwrap();
+        let csv = std::fs::read_to_string(&export_path).unwrap();
+        let lines = csv.lines().collect::<Vec<_>>();
+        assert_eq!(lines.len(), 2_500);
+        assert_eq!(lines[..4], ["Title,,", ",,", "a,10,", "b,20,"]);
+        assert!(lines[4..2_499].iter().all(|line| *line == ",,"));
+        assert_eq!(lines[2_499], ",,end");
 
         crate::spreadsheet::evict_session(&model_id);
     }

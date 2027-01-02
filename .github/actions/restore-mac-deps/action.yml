@@ -1,0 +1,37 @@
+name: Restore verified Mac dependency outputs
+description: Restore the two dependency archives from this workflow run only
+inputs:
+  arm-id:
+    required: true
+    description: Apple silicon artifact ID
+  intel-id:
+    required: true
+    description: Intel artifact ID
+  arm-sha:
+    required: true
+    description: Apple silicon archive digest
+  intel-sha:
+    required: true
+    description: Intel archive digest
+runs:
+  using: composite
+  steps:
+    - name: Require both preflight receipts
+      shell: bash
+      env:
+        ARM: ${{ inputs.arm-id }}
+        INTEL: ${{ inputs.intel-id }}
+      run: |
+        set -euo pipefail
+        [[ "$ARM" =~ ^[0-9]+$ && "$INTEL" =~ ^[0-9]+$ && "$ARM" != "$INTEL" ]]
+    - uses: actions/download-artifact@v4
+      with:
+        artifact-ids: ${{ inputs.arm-id }},${{ inputs.intel-id }}
+        merge-multiple: true
+        path: ${{ runner.temp }}/mac-deps
+    - name: Check both digests before extracting any dependency
+      shell: bash
+      env:
+        ARM_SHA: ${{ inputs.arm-sha }}
+        INTEL_SHA: ${{ inputs.intel-sha }}
+      run: bash "$GITHUB_ACTION_PATH/restore.sh" "$RUNNER_TEMP/mac-deps" "$GITHUB_WORKSPACE/apps/desktop/src-tauri/target"

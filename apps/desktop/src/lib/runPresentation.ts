@@ -14,6 +14,7 @@ import {
   workroomRunStatus,
   type AgentRunPresentationSession,
 } from '@/lib/workroom/runEventPresentation';
+import { runEffortLabel } from '@/lib/effortLevels';
 import { modelDisplayName } from '@/lib/modelCatalog';
 
 export interface RunPresentation {
@@ -118,6 +119,7 @@ export function runHeadline(input: {
   toolUseCount: number;
   providerType?: string;
   model?: string;
+  effort?: string;
   stopped?: boolean;
   interrupted?: boolean;
   events?: WorkroomRunActivityEvent[];
@@ -142,18 +144,22 @@ export function runHeadline(input: {
       failed ? `${completion} · not every step succeeded` : completion,
       input.providerType,
       input.model,
+      input.effort,
     );
   }
-  return withModelName(base, input.providerType, input.model);
+  return withModelName(base, input.providerType, input.model, input.effort);
 }
 
 function withModelName(
   headline: string,
   providerType?: string,
   model?: string,
+  effort?: string,
 ): string {
   const label = modelDisplayName(providerType, model);
-  return label ? `${label}: ${headline}` : headline;
+  if (!label) return headline;
+  const effortLabel = runEffortLabel(providerType, model, effort);
+  return `${label}${effortLabel ? ` (${effortLabel})` : ''}: ${headline}`;
 }
 
 type RunSummaryFacet = 'research' | 'inspection' | 'changes' | 'plan' | 'answer';

@@ -4,6 +4,7 @@ pub mod artifact_versions;
 pub mod attachment_blobs;
 pub mod context_ledger;
 pub mod db;
+pub(crate) mod file_backups;
 pub mod file_changes;
 pub mod gr;
 mod gr_artifacts;

@@ -72,6 +72,17 @@ describe('shared run presentation', () => {
     })).toBe('Kimi K2.6: Reviewed project files · 18s');
   });
 
+  it('names the chosen effort level beside the model that took it', () => {
+    const run = { status: 'done', elapsedMs: 18_000, toolUseCount: 0 } as const;
+    const headline = (effort?: string) =>
+      runHeadline({ ...run, providerType: 'anthropic', model: 'claude-opus-5-6', effort });
+    expect(headline('xhigh')).toMatch(/^Claude Opus 5\.6 \(Extra high effort\): /);
+    expect(headline()).toMatch(/^Claude Opus 5\.6: /);
+    // A level the model that answered does not take, and one unknown here.
+    expect(headline('minimal')).toMatch(/^Claude Opus 5\.6: /);
+    expect(headline('ultra')).toMatch(/^Claude Opus 5\.6: /);
+  });
+
   it('recognizes Grounded Research activity in logs saved before run modes', () => {
     expect(runHeadline({
       status: 'done',
@@ -366,6 +377,7 @@ describe('typed recoverable pauses', () => {
   it('distinguishes unbounded pricing from an exhausted allowance', () => {
     expect(runCompletionText('failed', 1_000, false, false, 'budget_admission_denied')).toContain('spending admission denied');
     expect(runCompletionText('failed', 1_000, false, false, 'budget_exhausted')).toContain('spending limit reached');
+    expect(runCompletionText('failed', 1_000, false, false, 'chatgpt_plan_limit')).toContain('ChatGPT limit reached');
     expect(runCompletionText('failed', 1_000, false, false, 'run_failed')).toContain('Run failed');
     expect(runCompletionText('failed', 1_000, false, false, 'toString')).toContain('Run failed');
   });
