@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Loader2, Mic, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -26,45 +26,24 @@ export function VoiceInputButton({
   disabled?: boolean;
   className?: string;
 }) {
-  const [downloadOpen, setDownloadOpen] = useState(false);
+  const holdSetup = controller.setup === 'hold';
   const status = useVoiceStore((state) => state.status);
   const progress = useVoiceStore((state) => state.modelProgress);
   const initialize = useVoiceStore((state) => state.initialize);
-  const refreshStatus = useVoiceStore((state) => state.refreshStatus);
   const installModel = useVoiceStore((state) => state.installModel);
   const cancelModelInstall = useVoiceStore((state) => state.cancelModelInstall);
-  const deferredModelRevision = useVoiceStore((state) => state.deferredModelRevision);
   const deferModelUpdate = useVoiceStore((state) => state.deferModelUpdate);
 
   useEffect(() => {
     void initialize().catch(() => undefined);
   }, [initialize]);
 
-  const handleClick = async () => {
-    try {
-      const current = status ?? await refreshStatus();
-      if (
-        current.model.state === 'update_available' &&
-        deferredModelRevision === current.model.revision
-      ) {
-        await controller.toggleRecording();
-        return;
-      }
-      if (current.model.state !== 'ready') {
-        setDownloadOpen(true);
-        return;
-      }
-      await controller.toggleRecording();
-    } catch (cause) {
-      showError(voiceError(cause), 'Voice input could not start');
-    }
-  };
-
   const installing = progress?.status === 'downloading' || progress?.status === 'verifying';
   const updateAvailable = status?.model.state === 'update_available';
+  const installLabel = updateAvailable ? 'Update' : 'Download';
   const modelSize = status
-    ? `~${Math.ceil(status.model.downloadBytes / 1_000_000)} MB`
-    : '~60 MB';
+    ? `~${Math.round(status.model.downloadBytes / 1_000_000)} MB`
+    : '';
   const unavailable = disabled || controller.isOwnedElsewhere || controller.isTranscribing;
   const title = controller.isRecording
     ? 'Stop and transcribe'
@@ -88,7 +67,7 @@ export function VoiceInputButton({
                 controller.isRecording && 'bg-destructive/15 text-destructive hover:text-destructive',
                 className,
               )}
-              onClick={() => void handleClick()}
+              onClick={() => void controller.toggleRecording()}
               disabled={unavailable}
               aria-label={title}
               aria-pressed={controller.isRecording}
@@ -102,12 +81,21 @@ export function VoiceInputButton({
               )}
             </Button>
           </TooltipTrigger>
-          <TooltipContent>{title}</TooltipContent>
+          <TooltipContent>{title === 'Dictate' ? 'Dictate · Hold Space to talk' : title}</TooltipContent>
         </Tooltip>
       </TooltipProvider>
 
-      <Dialog open={downloadOpen} onOpenChange={(open) => !installing && setDownloadOpen(open)}>
-        <DialogContent className="max-w-md">
+      <Dialog
+        open={controller.setup !== null}
+        onOpenChange={(open) => { if (!open && !installing) controller.closeSetup(); }}
+      >
+        <DialogContent
+          className="max-w-md"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            controller.focusComposer();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>
               {updateAvailable ? 'Local voice update available' : 'Enable local voice input'}
@@ -115,11 +103,12 @@ export function VoiceInputButton({
             <DialogDescription>
               GlassWork processes microphone audio on this computer. Transcribed text is sent only
               when you submit it through the current composer.
+              {holdSetup && ' Once ready, hold Space again to talk.'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 text-sm text-foreground-secondary">
             <div className="flex items-center justify-between gap-4">
-              <span>{status?.model.displayName ?? 'Whisper Base English'}</span>
+              <span>{status?.model.displayName ?? 'Local voice model'}</span>
               <span className="shrink-0 text-muted-foreground">{modelSize}</span>
             </div>
             {status && (
@@ -158,10 +147,10 @@ export function VoiceInputButton({
                   type="button"
                   variant="ghost"
                   onClick={() => {
-                    setDownloadOpen(false);
+                    controller.closeSetup();
                     if (updateAvailable && status) {
                       deferModelUpdate(status.model.revision);
-                      void controller.toggleRecording();
+                      if (!holdSetup) void controller.toggleRecording();
                     }
                   }}
                 >
@@ -172,13 +161,18 @@ export function VoiceInputButton({
                   onClick={() => {
                     void installModel()
                       .then(async () => {
-                        setDownloadOpen(false);
-                        await controller.toggleRecording();
+                        controller.closeSetup();
+                        if (!holdSetup) await controller.toggleRecording();
                       })
-                      .catch((cause) => showError(voiceError(cause), 'Voice model download failed'));
+                      .catch((cause) => {
+                        const error = voiceError(cause);
+                        if (error.code !== 'cancelled') {
+                          showError(error, 'Voice model download failed', { force: true });
+                        }
+                      });
                   }}
                 >
-                  {updateAvailable ? 'Update and record' : 'Download and record'}
+                  {holdSetup ? installLabel : `${installLabel} and record`}
                 </Button>
               </>
             )}

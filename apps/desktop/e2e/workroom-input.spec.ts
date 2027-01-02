@@ -569,40 +569,122 @@ test.describe('Workroom input bar', () => {
     await expect(textarea).toHaveValue('Start on the new thread');
   });
 
-  test('provisions the default local voice model in the background', async ({ page }) => {
+  test('hold setup downloads on request and never opens the mic after release', async ({ page }) => {
     await installTauriMock(page, {
       defaults: {
         voice_status: () => ({
           model: {
-            id: 'whisper-base-en-q5-1',
-            revision: 'test-revision',
-            engine: 'whisper_cpp',
-            capability: 'speech_recognition',
-            displayName: 'Whisper Base English (Q5)',
-            language: 'en',
-            downloadBytes: 59_721_011,
-            licenseName: 'MIT',
-            licenseUrl: 'https://example.test/license',
-            state: 'missing',
+            displayName: 'Whisper Small English (Q5)',
+            downloadBytes: 190_098_681,
+            state: sessionStorage.getItem('installed') ? 'ready' : 'missing',
           },
           activity: 'idle',
-          activeSessionId: null,
-          activeSpeechRequestId: null,
-          synthesisAvailable: false,
         }),
-        voice_model_install: () => ({
-          modelId: 'whisper-base-en-q5-1',
-          revision: 'test-revision',
-          installed: true,
-        }),
+        voice_model_install: () => { sessionStorage.setItem('installed', 'yes'); },
       },
     });
-
     await page.goto('/');
-    await expect.poll(async () => {
+    const textarea = page.getByPlaceholder(/Hold Space to talk/).first();
+    await textarea.focus();
+    await page.keyboard.down('Space');
+    const dialog = page.getByRole('dialog', { name: 'Enable local voice input' });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.up('Space');
+    await expect(dialog.getByText('~190 MB')).toBeVisible();
+    expect((await getTauriCalls(page)).some(({ cmd }) => cmd === 'voice_model_install')).toBe(false);
+    await dialog.getByRole('button', { name: 'Download', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(textarea).toBeFocused();
+    const calls = await getTauriCalls(page);
+    expect(calls.filter(({ cmd }) => cmd === 'voice_model_install')).toHaveLength(1);
+    expect(calls.some(({ cmd }) => cmd === 'voice_record_start')).toBe(false);
+  });
+
+  test.describe('hold Space to talk', () => {
+    test.beforeEach(async ({ page }) => {
+      await installTauriMock(page, {
+        defaults: {
+          voice_status: () => ({ model: { state: 'ready' }, activity: 'idle' }),
+          voice_record_start: () => ({ sessionId: 'take', maxDurationSeconds: 300 }),
+          voice_record_stop: () => ({ text: 'local voice' }),
+          voice_record_cancel: () => null,
+        },
+      });
+      await page.goto('/');
+      await page.getByPlaceholder(/Hold Space to talk/).first().focus();
+    });
+
+    test('taps type spaces, a hold replaces the selection once and Enter sends later', async ({ page }) => {
+      const textarea = page.getByPlaceholder(/Hold Space to talk/).first();
+      await page.keyboard.type('Alpha beta omega');
+      await expect(textarea).toHaveValue('Alpha beta omega');
+      await textarea.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(6, 10));
+      await page.keyboard.down('Space');
+      await expect(page.getByText('Recording. Release Space to transcribe.')).toBeAttached();
+      const wave = page.getByTestId('voice-waveform').locator('span').last();
+      await expect.poll(async () => {
+        await page.evaluate(() => {
+          (window as LedgerHost).__TAURI_MOCK_EMIT__('voice:level', { sessionId: 'take', level: 1 });
+        });
+        return wave.evaluate((bar) => bar.clientHeight);
+      }).toBe(30);
+      await page.keyboard.down('Space');
+      await page.keyboard.up('Space');
+      await expect(textarea).toHaveValue('Alpha local voice omega');
+      await expect(textarea).toBeFocused();
       const calls = await getTauriCalls(page);
-      return calls.some((call) => call.cmd === 'voice_model_install');
-    }).toBe(true);
+      expect(calls.filter(({ cmd }) => cmd.startsWith('voice_record_')).map(({ cmd }) => cmd))
+        .toEqual(['voice_record_start', 'voice_record_stop']);
+      expect(calls.some(({ cmd }) => cmd === 'conversation_start_run')).toBe(false);
+      await page.keyboard.press('Enter');
+      await expect.poll(async () => (await getTauriCalls(page)).some(({ cmd }) => cmd === 'conversation_start_run')).toBe(true);
+    });
+
+    for (const action of ['Escape', 'Cancel', 'blur']) {
+      test(`${action} discards a recording and keeps the draft`, async ({ page }) => {
+        const textarea = page.getByPlaceholder(/Hold Space to talk/).first();
+        await textarea.fill('Keep this');
+        await page.keyboard.down('Space');
+        const cancel = page.getByRole('button', { name: 'Esc Cancel' });
+        await expect(cancel).toBeVisible();
+        if (action === 'Cancel') await cancel.click();
+        else if (action === 'blur') await textarea.blur();
+        else await page.keyboard.press('Escape');
+        await page.keyboard.up('Space');
+        await expect(cancel).toBeHidden();
+        await expect(textarea).toHaveValue('Keep this');
+        const calls = await getTauriCalls(page);
+        expect(calls.filter(({ cmd }) => cmd.startsWith('voice_record_')).map(({ cmd }) => cmd))
+          .toEqual(['voice_record_start', 'voice_record_cancel']);
+      });
+    }
+
+    test('denied microphone permission keeps the selection and draft intact', async ({ page }) => {
+      await mockTauriCommand(page, 'voice_record_start', () => {
+        throw { code: 'microphone_denied', message: 'Microphone access denied.' };
+      });
+      const textarea = page.getByPlaceholder(/Hold Space to talk/).first();
+      await textarea.fill('Draft');
+      await textarea.selectText();
+      await page.keyboard.down('Space');
+      await expect(page.getByText('Voice input could not start')).toBeVisible();
+      await page.keyboard.up('Space');
+      await expect(textarea).toHaveValue('Draft');
+      await expect(page.getByTestId('voice-waveform')).toHaveCount(0);
+      expect(await textarea.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 5]);
+    });
+
+    test('release during microphone permission cancels a late start', async ({ page }) => {
+      await mockTauriCommand(page, 'voice_record_start', () => new Promise((resolve) => {
+        window.addEventListener('grant-mic', () => resolve({ sessionId: 'late' }), { once: true });
+      }));
+      await page.keyboard.down('Space');
+      await expect.poll(async () => (await getTauriCalls(page)).some(({ cmd }) => cmd === 'voice_record_start')).toBe(true);
+      await page.keyboard.up('Space');
+      await page.evaluate(() => window.dispatchEvent(new Event('grant-mic')));
+      await expect.poll(async () => (await getTauriCalls(page)).find(({ cmd }) => cmd === 'voice_record_cancel')?.args)
+        .toEqual({ request: { sessionId: 'late' } });
+    });
   });
 
   test('the voice model dialog links the license of the weights it downloads', async ({ page }) => {
@@ -610,13 +692,13 @@ test.describe('Workroom input bar', () => {
       defaults: {
         voice_status: () => ({
           model: {
-            id: 'whisper-base-en-q5-1',
+            id: 'whisper-small-en-q5-1',
             revision: 'test-revision',
             engine: 'whisper_cpp',
             capability: 'speech_recognition',
-            displayName: 'Whisper Base English (Q5)',
+            displayName: 'Whisper Small English (Q5)',
             language: 'en',
-            downloadBytes: 59_721_011,
+            downloadBytes: 190_098_681,
             licenseName: 'MIT',
             licenseUrl: 'https://example.test/license',
             state: 'update_available',
@@ -647,13 +729,13 @@ test.describe('Workroom input bar', () => {
       defaults: {
         voice_status: () => ({
           model: {
-            id: 'whisper-base-en-q5-1',
+            id: 'whisper-small-en-q5-1',
             revision: 'test-revision',
             engine: 'whisper_cpp',
             capability: 'speech_recognition',
-            displayName: 'Whisper Base English (Q5)',
+            displayName: 'Whisper Small English (Q5)',
             language: 'en',
-            downloadBytes: 59_721_011,
+            downloadBytes: 190_098_681,
             licenseName: 'MIT',
             licenseUrl: 'https://example.test/license',
             state: 'ready',
@@ -667,7 +749,7 @@ test.describe('Workroom input bar', () => {
         voice_record_stop: () => ({
           text: 'local voice.',
           durationMs: 900,
-          modelId: 'whisper-base-en-q5-1',
+          modelId: 'whisper-small-en-q5-1',
           modelRevision: 'test-revision',
         }),
       },
@@ -692,13 +774,13 @@ test.describe('Workroom input bar', () => {
       defaults: {
         voice_status: () => ({
           model: {
-            id: 'whisper-base-en-q5-1',
+            id: 'whisper-small-en-q5-1',
             revision: 'test-revision',
             engine: 'whisper_cpp',
             capability: 'speech_recognition',
-            displayName: 'Whisper Base English (Q5)',
+            displayName: 'Whisper Small English (Q5)',
             language: 'en',
-            downloadBytes: 59_721_011,
+            downloadBytes: 190_098_681,
             licenseName: 'MIT',
             licenseUrl: 'https://example.test/license',
             state: 'ready',
@@ -731,13 +813,13 @@ test.describe('Workroom input bar', () => {
       defaults: {
         voice_status: () => ({
           model: {
-            id: 'whisper-base-en-q5-1',
+            id: 'whisper-small-en-q5-1',
             revision: 'recommended-revision',
             engine: 'whisper_cpp',
             capability: 'speech_recognition',
-            displayName: 'Whisper Base English (Q5)',
+            displayName: 'Whisper Small English (Q5)',
             language: 'en',
-            downloadBytes: 59_721_011,
+            downloadBytes: 190_098_681,
             licenseName: 'MIT',
             licenseUrl: 'https://example.test/license',
             state: 'update_available',

@@ -1636,6 +1636,8 @@ mod tests {
         current_rss_bytes()
     }
 
+    const RESIDENT_PROBE: &str =
+        "pdf_handles::tests::isolated_resident_retention_through_a_full_pass";
     const ISOLATED_ENV: &str = "GLASSWORK_PDF_HANDLES_ISOLATED";
 
     /// Exit code of an isolated child that could not measure — no PDFium,
@@ -1680,7 +1682,15 @@ mod tests {
     /// measure exits [`UNVERIFIED_EXIT`] and is reported as such here, not as
     /// a pass.
     fn run_isolated(test_name: &str) {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        // macOS can keep freed page bitmaps in its large-allocation cache
+        // even after pressure relief. Disable that cache at process startup
+        // only for the retention probe. The peak RSS probe uses normal malloc.
+        #[cfg(target_os = "macos")]
+        if test_name == RESIDENT_PROBE {
+            child.env("MallocLargeCache", "0");
+        }
+        let output = child
             .args([
                 test_name,
                 "--exact",
@@ -1721,7 +1731,7 @@ mod tests {
     #[test]
     fn opening_a_large_file_does_not_read_it_into_memory() {
         run_isolated("pdf_handles::tests::isolated_large_scan_open_and_render");
-        run_isolated("pdf_handles::tests::isolated_resident_retention_through_a_full_pass");
+        run_isolated(RESIDENT_PROBE);
     }
 
     /// Peak RSS is the gate. The footprint after the open is printed but not
@@ -1922,6 +1932,12 @@ mod tests {
             registry.page_content(&id, page).unwrap();
         }
         let full = settled_footprint_bytes().unwrap();
+        // Revisit every page with the same resident. A second pass must also fit
+        // the original budget, even when the process has rendered every page once.
+        for page in 1..=page_count {
+            registry.render_page(&id, page, 1696).unwrap();
+        }
+        let revisit = settled_footprint_bytes().unwrap();
         let peak_full = peak_rss_bytes();
         let elapsed = started.elapsed();
         assert_eq!(descriptor.pages.len(), page_count);
@@ -1929,11 +1945,12 @@ mod tests {
 
         let ratio = |after: u64| (after as f64 - before as f64) / file_size as f64;
         eprintln!(
-            "{MEASURED} resident {:.1} MiB scan ({page_count} pages) retains: after open {:.2}x, thumbnails {:.2}x, full pass {:.2}x (budgeted {RESIDENT_COST_MULTIPLIER}x; pass took {elapsed:?})",
+            "{MEASURED} resident {:.1} MiB scan ({page_count} pages) retains: after open {:.2}x, thumbnails {:.2}x, full pass {:.2}x, revisit {:.2}x (budgeted {RESIDENT_COST_MULTIPLIER}x; both passes took {elapsed:?})",
             mib(file_size),
             ratio(open),
             ratio(thumbnails),
-            ratio(full)
+            ratio(full),
+            ratio(revisit)
         );
         if let (Some(before), Some(after)) = (peak_before, peak_full) {
             eprintln!(
@@ -1942,6 +1959,11 @@ mod tests {
                 after.saturating_sub(before) as f64 / file_size as f64
             );
         }
+        assert!(
+            ratio(revisit) <= RESIDENT_COST_MULTIPLIER as f64,
+            "resident retained {:.2}x its file after revisiting every page",
+            ratio(revisit)
+        );
         assert!(
             ratio(full) <= RESIDENT_COST_MULTIPLIER as f64,
             "a resident retained {:.2}x its file after a full pass; RESIDENT_COST_MULTIPLIER is too low",

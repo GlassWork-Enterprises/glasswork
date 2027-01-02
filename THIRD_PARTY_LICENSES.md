@@ -364,15 +364,14 @@ Model weights obtained at runtime, not distributed:
     Use Policy (https://ai.google.dev/gemma/prohibited_use_policy). The
     picker links the model card, which states both, beside the Download
     button.
-  - Whisper base.en by OpenAI, for local dictation. The app fetches
-    ggml-base.en-q5_1.bin from https://huggingface.co/ggerganov/whisper.cpp
-    at revision c521a4b02f422512d734391fdf08bb08c0862f68 (declared MIT) in
-    the background the first time the app initializes local voice, which
-    a composer's dictation button or a conversation response's read-aloud
-    button does when it first renders, or from the voice dialog's Download
-    button. MIT License, Copyright (c)
-    2022 OpenAI (https://github.com/openai/whisper/blob/main/LICENSE). The
-    voice dialog links the license.
+  - Whisper small.en by OpenAI, for local dictation. On request the app
+    downloads ggml-small.en-q5_1.bin from https://huggingface.co/ggerganov/whisper.cpp
+    at revision 5359861c739e955e79d9a303bcbc70fb988958b1. Existing installs
+    can keep using Whisper base.en (ggml-base.en-q5_1.bin, revision
+    c521a4b02f422512d734391fdf08bb08c0862f68) until they update.
+    Both models are distributed under the MIT License, Copyright (c)
+    2022 OpenAI (https://github.com/openai/whisper/blob/main/LICENSE).
+    The voice dialog links the license.
   - Ollama models. GlassWork downloads none itself: its Pull buttons ask the
     user's own Ollama to pull a tag from the Ollama library, which ships a
     license with every tag below except qwen3-embedding:0.6b (its upstream,
@@ -1143,8 +1142,8 @@ Compiled into the desktop app for macOS, Windows and Linux: normal and build dep
 | xmlwriter | 0.1.0 | MIT | https://crates.io/crates/xmlwriter/0.1.0 | [478](#text-478) |
 | yoke | 0.8.2 | Unicode-3.0 | https://crates.io/crates/yoke/0.8.2 | [182](#text-182) |
 | yoke-derive | 0.8.2 | Unicode-3.0 | https://crates.io/crates/yoke-derive/0.8.2 | [182](#text-182) |
-| zbus | 5.19.2 | MIT | https://crates.io/crates/zbus/5.19.2 | [479](#text-479) |
-| zbus_macros | 5.19.2 | MIT | https://crates.io/crates/zbus_macros/5.19.2 | [479](#text-479) |
+| zbus | 5.19.3 | MIT | https://crates.io/crates/zbus/5.19.3 | [479](#text-479) |
+| zbus_macros | 5.19.3 | MIT | https://crates.io/crates/zbus_macros/5.19.3 | [479](#text-479) |
 | zbus_names | 4.3.5 | MIT | https://crates.io/crates/zbus_names/4.3.5 | [479](#text-479) |
 | zcheapstr | 1.4.0 | MIT | https://crates.io/crates/zcheapstr/1.4.0 | [480](#text-480) |
 | zerocopy | 0.8.48 | BSD-2-Clause OR Apache-2.0 OR MIT | https://crates.io/crates/zerocopy/0.8.48 | [481](#text-481), [482](#text-482), [483](#text-483) |

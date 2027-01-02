@@ -706,6 +706,19 @@ fn build_ingest_request(
         agent_web_access: None,
     };
 
+    // The gate resolves a relative path against the project folder and the
+    // ingestion job against the app's own, so only an absolute one names the
+    // same file to both.
+    if matches!(source_type, "file" | "folder") {
+        if let Some(path) = value.as_deref() {
+            if !std::path::Path::new(path).is_absolute() {
+                return Err(format!(
+                    "{source_type} sources require an absolute path in 'value', not '{path}'."
+                ));
+            }
+        }
+    }
+
     match source_type {
         "text" => {
             request.kind = "text".to_string();
@@ -800,6 +813,15 @@ mod tests {
     fn make_ctx(project_id: &str) -> Arc<GrBookContext> {
         init_test_db();
         Arc::new(GrBookContext::new(Some(project_id.to_string())))
+    }
+
+    #[test]
+    fn local_sources_need_an_absolute_path() {
+        for source_type in ["file", "folder"] {
+            let input = serde_json::json!({ "value": "notes/plan.md" });
+            let error = build_ingest_request("project", source_type, &input).unwrap_err();
+            assert!(error.contains("absolute path"), "{error}");
+        }
     }
 
     #[test]

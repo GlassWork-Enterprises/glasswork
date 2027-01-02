@@ -62,7 +62,7 @@ pub struct Work {
 }
 
 impl Work {
-    fn now(app: &AppHandle) -> Self {
+    pub fn now(app: &AppHandle) -> Self {
         let agent = app.try_state::<Arc<AgentState>>();
         let programs = app.try_state::<Arc<ProgramManager>>();
         let terminals = app.try_state::<PtyManager>();
@@ -82,6 +82,11 @@ impl Work {
     pub fn runs(self) -> usize {
         self.runs
     }
+
+    /// Programs the Code agent left running, and those in a terminal.
+    pub fn running_programs(self) -> usize {
+        self.programs + self.terminals
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,8 +94,6 @@ pub enum Leaving {
     CloseWindow,
     /// Cmd+Q or Quit in the app menu.
     Quit,
-    /// Restart to finish an update.
-    Restart,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +115,7 @@ pub fn decide(leaving: Leaving, available: bool, agreed: bool, work: Work) -> De
         _ if !available || !work.any() => Decision::Leave,
         Leaving::CloseWindow if agreed => Decision::Hide,
         Leaving::CloseWindow => Decision::AskToKeepWorking,
-        Leaving::Quit | Leaving::Restart => Decision::AskToStopTheWork,
+        Leaving::Quit => Decision::AskToStopTheWork,
     }
 }
 
@@ -146,6 +149,11 @@ impl Shown {
                 "✓".to_string()
             }
         });
+        let badge = match (crate::identity::DEVELOPMENT, badge) {
+            (true, Some(status)) => Some(format!("DEV {status}")),
+            (true, None) => Some("DEV".into()),
+            (false, status) => status,
+        };
         let activity = if work.runs > work.waiting {
             Activity::KeepingAwake
         } else if work.any() {
@@ -239,6 +247,12 @@ pub fn install(app: &tauri::App, agent: Arc<AgentState>, enabled: bool) {
         changed: tokio::sync::Notify::new(),
     });
     app.manage(keep.clone());
+    // Show the identity even on older Macs without background activity support.
+    if crate::identity::DEVELOPMENT {
+        if let Some(window) = main_window(app.handle()) {
+            platform::set_dock_badge(&window, Shown::of(false, Work::default(), 0).badge);
+        }
+    }
     if !keep.supported {
         return;
     }
@@ -372,12 +386,14 @@ struct WaitingSession {
     session_id: String,
 }
 
-/// Call `then(true)` when the app may quit or restart: at once when nothing
-/// would be lost, else when the user says so.
-pub fn may_leave(app: &AppHandle, leaving: Leaving, then: impl FnOnce(bool) + Send + 'static) {
+/// Call `then(true)` when the app may quit: at once when nothing would be
+/// lost, else when the user says so. The restart that finishes an update asks
+/// in the page instead (`lib/appUpdates.ts`).
+fn may_quit(app: &AppHandle, then: impl FnOnce(bool) + Send + 'static) {
     let work = Work::now(app);
     let keep = state(app).filter(|keep| keep.available());
-    let Some(keep) = keep.filter(|_| decide(leaving, true, true, work) != Decision::Leave) else {
+    let Some(keep) = keep.filter(|_| decide(Leaving::Quit, true, true, work) != Decision::Leave)
+    else {
         then(true);
         return;
     };
@@ -385,17 +401,13 @@ pub fn may_leave(app: &AppHandle, leaving: Leaving, then: impl FnOnce(bool) + Se
         then(false);
         return;
     };
-    let leave = match leaving {
-        Leaving::Restart => "Restart",
-        Leaving::Quit | Leaving::CloseWindow => "Quit",
-    };
     let mut dialog = app
         .dialog()
         .message(what_stops(work))
         .title("Quit and stop the work?")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
-            leave.to_string(),
+            "Quit".to_string(),
             "Keep Working".to_string(),
         ));
     // On a hidden or minimized window the question would be out of sight.
@@ -420,8 +432,8 @@ fn what_stops(work: Work) -> String {
     if work.runs > 0 {
         parts.push(count(work.runs, "agent run"));
     }
-    if work.programs + work.terminals > 0 {
-        parts.push(count(work.programs + work.terminals, "running program"));
+    if work.running_programs() > 0 {
+        parts.push(count(work.running_programs(), "running program"));
     }
     let mut message = format!("This stops {}.", parts.join(" and "));
     if work.runs > 0 {
@@ -473,7 +485,7 @@ fn ask_before_quitting(app: &tauri::App) -> tauri::Result<()> {
     app.on_menu_event(|app, event| {
         if event.id().as_ref() == QUIT_ITEM {
             let handle = app.clone();
-            may_leave(app, Leaving::Quit, move |quit| {
+            may_quit(app, move |quit| {
                 if quit {
                     handle.exit(0);
                 }

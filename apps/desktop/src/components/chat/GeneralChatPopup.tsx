@@ -7,6 +7,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
+import { EffortPicker } from '@/components/agent/EffortPicker';
 import { ModelPicker } from '@/components/agent/ModelPicker';
 import {
   CitationInspector,
@@ -69,7 +70,7 @@ import { FloatingChatPanel } from './FloatingChatPanel';
 import { useAgentStore, type AgentSession } from '@/stores/agentStore';
 import { useGeneralChatStore } from '@/stores/generalChatStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import type { WorkroomRunLane, WorkroomTurn } from '@/stores/surfaceSessionStore';
+import { useSurfaceSessionStore, type WorkroomRunLane, type WorkroomTurn } from '@/stores/surfaceSessionStore';
 
 function scopedAgentSession(session: AgentSession | undefined, startedAt: number): AgentSession | undefined {
   if (!session) return undefined;
@@ -81,6 +82,10 @@ function scopedAgentSession(session: AgentSession | undefined, startedAt: number
 
 const DEFAULT_CHAT_SIZE: FloatingPanelSize = { width: 736, height: 608 };
 const DEFAULT_CHAT_WITH_CITATION_SIZE: FloatingPanelSize = { width: 1_152, height: 608 };
+
+/** One draft for the popup, whichever thread it shows. */
+const CHAT_DRAFT_KEY = 'general-chat';
+
 export function GeneralChatPopup() {
   const open = useGeneralChatStore((state) => state.open);
   const activeThreadId = useGeneralChatStore((state) => state.activeThreadId);
@@ -105,7 +110,10 @@ export function GeneralChatPopup() {
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [turns, setTurns] = useState<WorkroomTurn[]>([]);
-  const [message, setMessage] = useState('');
+  const message = useSurfaceSessionStore((state) => state.composerDrafts[CHAT_DRAFT_KEY] ?? '');
+  const setMessage = useCallback((text: string) => {
+    useSurfaceSessionStore.getState().setComposerDraft(CHAT_DRAFT_KEY, text);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [deletingThreadId, setDeletingThreadId] = useState<string | null>(null);
@@ -506,6 +514,7 @@ export function GeneralChatPopup() {
                 testIdPrefix="general-chat"
               />
             <ConversationComposer
+                voice={voiceComposer}
                 textareaRef={messageTextareaRef}
                 value={message}
                 onValueChange={setMessage}
@@ -520,19 +529,26 @@ export function GeneralChatPopup() {
                 className="mx-auto w-full max-w-4xl"
                 testId="general-chat-composer"
                 error={error ? <ConversationError message={error} className="mb-2 px-2 text-xs" /> : null}
-                toolbar={<ModelPicker
-                  providerType={provider.providerType}
-                  model={provider.model}
-                  baseUrl={provider.baseUrl}
-                  onChange={(providerType, model) => {
-                    const baseUrl = providerType === provider.providerType ? provider.baseUrl : undefined;
-                    void setChatDefaultProvider(providerType, model, baseUrl).catch((cause) => {
-                      showError(cause, 'Could not save Chat model');
-                    });
-                  }}
-                  triggerVariant="compact"
-                  className="max-w-[14rem]"
-                />}
+                toolbar={<>
+                  <ModelPicker
+                    providerType={provider.providerType}
+                    model={provider.model}
+                    baseUrl={provider.baseUrl}
+                    onChange={(providerType, model) => {
+                      const baseUrl = providerType === provider.providerType ? provider.baseUrl : undefined;
+                      void setChatDefaultProvider(providerType, model, baseUrl).catch((cause) => {
+                        showError(cause, 'Could not save Chat model');
+                      });
+                    }}
+                    triggerVariant="compact"
+                    className="max-w-[14rem]"
+                  />
+                  <EffortPicker
+                    providerType={provider.providerType}
+                    model={provider.model}
+                    className="h-8 rounded-full bg-background-tertiary px-2.5 hover:bg-background-hover"
+                  />
+                </>}
                 actions={<VoiceInputButton
                     controller={voiceComposer}
                     disabled={submitting || (Boolean(activeRun) && !running)}

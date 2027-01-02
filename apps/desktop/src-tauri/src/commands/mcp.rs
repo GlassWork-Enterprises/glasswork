@@ -61,16 +61,11 @@ fn view(record: mcp_servers::McpServerRecord, manager: &ConnectorManager) -> Mcp
     let status = manager.status(&record.id);
     let tools = manager.tools(&record.id).unwrap_or_default();
     let (has_bearer_token, has_oauth_client, mut env_keys, status) = match (
-        keychain::get_connector_secret(&record.id, SECRET_FIELD_BEARER),
-        keychain::get_connector_secret(&record.id, SECRET_FIELD_CLIENT_ID),
+        keychain::has_connector_secret(&record.id, SECRET_FIELD_BEARER),
+        keychain::has_connector_secret(&record.id, SECRET_FIELD_CLIENT_ID),
         mcp::stdio_env(&record.id),
     ) {
-        (Ok(token), Ok(client), Ok(env)) => (
-            token.is_some(),
-            client.is_some(),
-            env.into_keys().collect(),
-            status,
-        ),
+        (Ok(token), Ok(client), Ok(env)) => (token, client, env.into_keys().collect(), status),
         (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => (
             false,
             false,

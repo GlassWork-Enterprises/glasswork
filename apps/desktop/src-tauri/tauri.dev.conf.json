@@ -1,0 +1,8 @@
+{
+  "productName": "GlassWork Dev",
+  "identifier": "com.glasswork.dev",
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["glasswork-dev"] } },
+    "updater": null
+  }
+}

@@ -420,6 +420,8 @@ async fn run_once() {
         .and_then(|value| value.parse().ok())
         .unwrap_or(200_000);
     std::fs::create_dir_all(&dir).unwrap();
+    // Where `text_edit` keeps a copy of each file it replaces.
+    let _app_data = crate::storage::run_results::test_app_data_dir::set(&dir);
 
     // One durable app database per session directory: the conversation
     // ledger, tool-result handles, and audit rows live here as in the app.

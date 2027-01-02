@@ -30,6 +30,9 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
+use crate::storage::file_backups;
+use crate::utils::atomic_file::write_file_if_unchanged;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum AccessDecision {
@@ -69,11 +72,9 @@ const DIR_BLOCKLIST: &[&str] = &[
     "Library/Keychains",
     ".local/share/keyrings",
     ".password-store",
-    // GlassWork's own encrypted API-key fallback store and its AES key.
-    // Nothing an agent does should read or rewrite the user's provider
-    // credentials, and this directory is the one the keychain fallback
-    // writes to (storage::keychain::storage_dir).
+    // Both builds protect legacy credentials and private app memory.
     ".glasswork",
+    ".glasswork-dev",
 ];
 
 /// Exact filenames denied outright, matched case-insensitively.
@@ -96,6 +97,24 @@ const FILE_BLOCKLIST: &[&str] = &[
 /// Extensions denied outright, matched case-insensitively. These name key
 /// material by format, not by guesswork about the filename.
 const EXT_BLOCKLIST: &[&str] = &["pem", "key", "p12", "pfx", "jks", "keystore"];
+
+/// Whether `name` is Git's own entry in a repository: the `.git` folder, or
+/// the `.git` file of a worktree or submodule. The spellings Windows and
+/// case-insensitive disks open as `.git` count too (`.GIT`, `.git.`,
+/// `.git::$INDEX_ALLOCATION`, the short name `GIT~1`), as Git itself
+/// refuses them in a tree.
+fn is_git_entry(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy().to_ascii_lowercase();
+    let name = name.split(':').next().unwrap_or_default();
+    matches!(name.trim_end_matches(['.', ' ']), ".git" | "git~1")
+}
+
+/// Whether `path` (normalized) is a repository's `.git` entry or lies in
+/// one. File tools may read it and never change it: Git owns those files.
+pub fn is_git_metadata(path: &Path) -> bool {
+    path.components()
+        .any(|component| matches!(component, Component::Normal(name) if is_git_entry(name)))
+}
 
 /// Programs that read a credential store, each with the subcommands that do
 /// (an empty list means the program always does). A program counts only in
@@ -242,8 +261,9 @@ fn resolve_components(path: &Path, links_left: &mut usize) -> PathBuf {
 /// allowlist only ever grew, so every project opened since launch stayed
 /// writable for every later run.
 ///
-/// Three answers, in order: the blocklists deny in every mode; the run's
-/// roots (`allowlist`) allow everything; read grants allow reads only. Any
+/// Three answers, in order: the blocklists deny in every mode, as does a
+/// change inside a `.git` folder; the run's roots (`allowlist`) allow
+/// everything; read grants allow reads only. Any
 /// other path needs approval, reads included (owner decision 2026-10-16:
 /// a read outside the workspace asks first).
 pub struct FileSandbox {
@@ -333,6 +353,10 @@ impl FileSandbox {
     /// [`resolve_for_policy`]. Prefer [`FileSandbox::check`].
     pub fn check_resolved(&self, path: &Path, operation: FileOperation) -> AccessDecision {
         if self.in_blocked_dir(path) {
+            return AccessDecision::Denied;
+        }
+
+        if operation.is_mutating() && is_git_metadata(path) {
             return AccessDecision::Denied;
         }
 
@@ -505,12 +529,14 @@ fn names_blocked_dir(token: &str) -> bool {
 /// it appears; a [`CREDENTIAL_STORE_COMMANDS`] program counts only in
 /// command position, so ordinary data words (`security`, `export`) do not.
 fn credential_store_reference(text: &str, language: ScriptLanguage) -> Option<String> {
-    let service = crate::storage::keychain::SERVICE_NAME;
-    if text
-        .to_ascii_lowercase()
-        .contains(&service.to_ascii_lowercase())
-    {
-        return Some(service.to_string());
+    let lower = text.to_ascii_lowercase();
+    for service in [
+        crate::identity::PRODUCTION_SERVICE,
+        crate::identity::DEV_SERVICE,
+    ] {
+        if lower.contains(service) {
+            return Some(service.to_string());
+        }
     }
     match language {
         ScriptLanguage::Shell => shell_credential_command(&command_segments(text))
@@ -814,6 +840,30 @@ impl Default for FileSandbox {
     }
 }
 
+/// What [`SandboxedFs::write`] wrote, and where it kept the file it replaced.
+#[derive(Debug)]
+pub struct WrittenFile {
+    pub path: PathBuf,
+    /// `None` when the file is new or already held the contents.
+    pub backup: Option<PathBuf>,
+}
+
+/// The bytes a write to `path` would replace; `None` when nothing is there.
+/// Swapping a file in never opens the old one, so its own write permission
+/// (a read-only file) is checked here, by opening it as an in-place write
+/// would.
+fn replaceable_bytes(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => {
+            std::fs::OpenOptions::new().write(true).open(path)?;
+            std::fs::read(path).map(Some)
+        }
+        Ok(_) => Err(std::io::Error::other("it is not a regular file")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// A filesystem handle bound to one sandbox and one working directory.
 ///
 /// Every method consults the policy before touching the disk, so a tool
@@ -870,15 +920,45 @@ impl SandboxedFs {
         }
     }
 
-    pub fn write(&self, raw: &str, contents: &[u8]) -> Result<PathBuf, String> {
+    /// Write `contents` to `raw` through a staging file, so a failure leaves
+    /// the old file whole. `authorize` resolves a symlink to its real file,
+    /// so the policy judges that file and the link itself survives.
+    ///
+    /// `based_on` is what an edit read before computing `contents`; the write
+    /// is refused when the file no longer holds it. A file about to be
+    /// replaced is copied aside first, and is not replaced without its copy.
+    pub fn write(
+        &self,
+        raw: &str,
+        contents: &[u8],
+        based_on: Option<&[u8]>,
+    ) -> Result<WrittenFile, String> {
         let path = self.authorize(raw, FileOperation::Write)?;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("Could not create '{}': {error}", parent.display()))?;
+        let failed = |error: String| format!("Could not write '{}': {error}", path.display());
+        let changed = || {
+            format!(
+                "'{}' changed on disk since it was read, so nothing was written. Read it again \
+                 and base the edit on its current text.",
+                path.display()
+            )
+        };
+        let current = replaceable_bytes(&path).map_err(|error| failed(error.to_string()))?;
+        if based_on.is_some() && current.as_deref() != based_on {
+            return Err(changed());
         }
-        std::fs::write(&path, contents)
-            .map_err(|error| format!("Could not write '{}': {error}", path.display()))?;
-        Ok(path)
+        // Nothing to replace, so no copy: repeating a write must not push
+        // older copies out.
+        if current.as_deref() == Some(contents) {
+            return Ok(WrittenFile { path, backup: None });
+        }
+        let backup = match current {
+            Some(_) => Some(file_backups::keep_text_file_copy(&path).map_err(failed)?),
+            None => None,
+        };
+        if !write_file_if_unchanged(&path, current.as_deref(), contents).map_err(failed)? {
+            return Err(changed());
+        }
+        Ok(WrittenFile { path, backup })
     }
 
     /// Whether the policy permits reading `path`. Directory walks use this
@@ -991,6 +1071,48 @@ mod tests {
                 sandbox.check_resolved(&home(name), FileOperation::Read),
                 AccessDecision::Denied,
                 "{name} should be denied"
+            );
+        }
+    }
+
+    #[test]
+    fn git_metadata_is_readable_and_never_writable() {
+        let workspace = home("workspace");
+        let sandbox = FileSandbox::for_workspace(vec![workspace.clone()]);
+        for name in [
+            ".git",
+            ".git/config",
+            ".git/hooks/post-checkout",
+            "nested/.git/info/attributes",
+            ".GIT/config",
+            ".git./config",
+            ".git::$INDEX_ALLOCATION/config",
+            "GIT~1/config",
+        ] {
+            let path = workspace.join(name);
+            for operation in [FileOperation::Write, FileOperation::Delete] {
+                assert_eq!(
+                    sandbox.check_resolved(&path, operation),
+                    AccessDecision::Denied,
+                    "{operation:?} {name}"
+                );
+            }
+            assert_eq!(
+                sandbox.check_resolved(&path, FileOperation::Read),
+                AccessDecision::Allowed,
+                "{name} should be readable"
+            );
+        }
+        for name in [
+            ".gitignore",
+            ".gitattributes",
+            ".github/workflows/ci.yml",
+            "site.git/notes.md",
+        ] {
+            assert_eq!(
+                sandbox.check_resolved(&workspace.join(name), FileOperation::Write),
+                AccessDecision::Allowed,
+                "{name} is an ordinary project file"
             );
         }
     }
@@ -1113,6 +1235,154 @@ mod tests {
             error.contains("blocked by the file security policy"),
             "{error}"
         );
+    }
+
+    /// A project file holding `old`, and the stand-in app data folder its
+    /// copies go to.
+    struct WriteFixture {
+        _app_data: crate::storage::run_results::test_app_data_dir::Guard,
+        root: tempfile::TempDir,
+        file: PathBuf,
+    }
+
+    impl WriteFixture {
+        fn new() -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let file = root.path().join("project").join("notes.md");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "old").unwrap();
+            Self {
+                _app_data: crate::storage::run_results::test_app_data_dir::set(
+                    &root.path().join("app-data"),
+                ),
+                root,
+                file,
+            }
+        }
+
+        fn write(&self, path: &Path, text: &str) -> Result<WrittenFile, String> {
+            SandboxedFs::unrestricted().write(&path.to_string_lossy(), text.as_bytes(), None)
+        }
+
+        fn project_entries(&self) -> usize {
+            std::fs::read_dir(self.file.parent().unwrap())
+                .unwrap()
+                .count()
+        }
+    }
+
+    #[test]
+    fn a_replaced_file_leaves_a_matching_copy_and_a_new_or_unchanged_one_leaves_none() {
+        let fixture = WriteFixture::new();
+        let replaced = fixture.write(&fixture.file, "new").unwrap();
+        let backup = replaced.backup.expect("a replaced file is copied first");
+        assert!(backup.starts_with(fixture.root.path().join("app-data")));
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(&fixture.file).unwrap(), "new");
+
+        let repeated = fixture.write(&fixture.file, "new").unwrap();
+        assert_eq!(repeated.backup, None);
+        let created = fixture.file.with_file_name("sub").join("created.md");
+        assert_eq!(fixture.write(&created, "new").unwrap().backup, None);
+        assert_eq!(std::fs::read_to_string(&created).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_file_is_not_replaced_when_its_copy_cannot_be_kept() {
+        let fixture = WriteFixture::new();
+        // A regular file where the app data folder must go.
+        std::fs::write(fixture.root.path().join("app-data"), "in the way").unwrap();
+        let error = fixture.write(&fixture.file, "new").unwrap_err();
+        assert!(
+            error.contains("could not create the backup directory"),
+            "{error}"
+        );
+        assert_eq!(std::fs::read_to_string(&fixture.file).unwrap(), "old");
+        assert_eq!(fixture.project_entries(), 1);
+    }
+
+    /// The edit read `old`, another program then saved the file: its text
+    /// must survive, and so must a removal.
+    #[test]
+    fn an_edit_never_overwrites_a_change_made_since_it_was_read() {
+        let fixture = WriteFixture::new();
+        let raw = fixture.file.to_string_lossy().into_owned();
+        let edit = || SandboxedFs::unrestricted().write(&raw, b"edited", Some(b"old"));
+        std::fs::write(&fixture.file, "saved elsewhere").unwrap();
+        let error = edit().unwrap_err();
+        assert!(error.contains("changed on disk"), "{error}");
+        assert!(error.contains("Read it again"), "{error}");
+        assert_eq!(
+            std::fs::read_to_string(&fixture.file).unwrap(),
+            "saved elsewhere"
+        );
+        std::fs::remove_file(&fixture.file).unwrap();
+        assert!(edit().unwrap_err().contains("changed on disk"));
+        assert!(!fixture.file.exists());
+
+        std::fs::write(&fixture.file, "old").unwrap();
+        edit().unwrap();
+        assert_eq!(std::fs::read_to_string(&fixture.file).unwrap(), "edited");
+    }
+
+    /// A folder that takes no new file fails the staging step, before the
+    /// old file is touched. A read-only file stays read-only.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_write_leaves_the_file_whole() {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = WriteFixture::new();
+        let chmod = |path: &Path, mode: u32| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let folder = fixture.file.parent().unwrap();
+        for (path, locked, unlocked) in [(folder, 0o555, 0o755), (&*fixture.file, 0o444, 0o644)] {
+            chmod(path, locked);
+            let result = fixture.write(&fixture.file, "new");
+            chmod(path, unlocked);
+            let error = result.unwrap_err();
+            assert!(error.contains("Could not write '"), "{error}");
+            assert_eq!(std::fs::read_to_string(&fixture.file).unwrap(), "old");
+            assert_eq!(fixture.project_entries(), 1, "no staging file is left");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_keeps_the_mode_and_goes_through_a_symlink() {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = WriteFixture::new();
+        let link = fixture.root.path().join("link.md");
+        std::os::unix::fs::symlink(&fixture.file, &link).unwrap();
+        for mode in [0o600, 0o755] {
+            std::fs::set_permissions(&fixture.file, std::fs::Permissions::from_mode(mode)).unwrap();
+            let text = format!("{mode:o}");
+            let written = fixture.write(&link, &text).unwrap();
+            assert_eq!(written.path, fixture.file.canonicalize().unwrap());
+            assert!(link.is_symlink(), "the link survives");
+            assert_eq!(std::fs::read_to_string(&fixture.file).unwrap(), text);
+            let now = std::fs::metadata(&fixture.file).unwrap().permissions();
+            assert_eq!(now.mode() & 0o777, mode);
+        }
+    }
+
+    /// A link into a protected location is judged by its target, and the
+    /// protected file is neither written nor copied.
+    #[cfg(unix)]
+    #[test]
+    fn a_protected_file_behind_a_link_is_neither_written_nor_copied() {
+        let fixture = WriteFixture::new();
+        let secret = fixture.root.path().join("server.pem");
+        std::fs::write(&secret, "secret").unwrap();
+        let link = fixture.root.path().join("link.md");
+        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        let error = fixture.write(&link, "new").unwrap_err();
+        assert!(
+            error.contains("blocked by the file security policy"),
+            "{error}"
+        );
+        assert_eq!(std::fs::read_to_string(&secret).unwrap(), "secret");
+        assert!(!fixture.root.path().join("app-data").exists());
     }
 
     /// The gate resolves `NeedsApproval` before a tool ever runs, so the
@@ -1319,6 +1589,7 @@ mod tests {
             "cat .env",
             "openssl x509 -in deploy/server.pem -noout",
             "cp ~/.glasswork/api_keys.enc /tmp/",
+            "cat ~/.glasswork-dev/MEMORY.md",
         ] {
             assert!(
                 matches!(
@@ -1348,6 +1619,7 @@ mod tests {
             "Get-StoredCredential -Target github",
             "keyring get some-service user",
             "echo com.glasswork.api_keys",
+            "echo com.glasswork.dev.api_keys",
             // A second line, a wrapper, a keyword and a nested shell each
             // still put the program in command position.
             "cd repo\nsecurity find-generic-password -a me -w",

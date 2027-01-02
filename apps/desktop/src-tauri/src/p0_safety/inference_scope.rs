@@ -82,6 +82,12 @@ fn cases() -> Vec<Case> {
             call: Call::Compaction { model: "gpt-5.4" },
         },
         Case {
+            slug: "compaction/chatgpt-plan-run",
+            what: "a ChatGPT plan run's compaction summarizes on the plan, never on the OpenAI key",
+            grant: "chatgpt",
+            call: Call::Compaction { model: "gpt-6-sol" },
+        },
+        Case {
             slug: "indexing/fresh-install",
             what: "a local Ollama run's project indexes on fresh-install settings (an OpenAI key stored)",
             grant: "ollama",
@@ -135,6 +141,15 @@ fn cases() -> Vec<Case> {
             grant: "openai",
             call: Call::GroundedAnswer {
                 model: "gpt-5.4",
+                keys: &["openai"],
+            },
+        },
+        Case {
+            slug: "grounded-answer/chatgpt-plan",
+            what: "a ChatGPT plan run's rescued Grounded Research answer, an OpenAI key being stored",
+            grant: "chatgpt",
+            call: Call::GroundedAnswer {
+                model: "gpt-6-sol",
                 keys: &["openai"],
             },
         },

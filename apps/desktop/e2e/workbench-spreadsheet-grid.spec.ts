@@ -99,6 +99,21 @@ async function applyOperationCalls(page: Page) {
     .map((call) => (call.args as any).request);
 }
 
+/** Hold every edit until `refuseEdit`, which fails the latest one the way the
+ *  host does when somebody else changed the workbook first. */
+async function holdEdits(page: Page) {
+  await mockTauriCommand(page, 'spreadsheet_apply_operations', () =>
+    new Promise((_resolve, reject) => {
+      (window as any).__REFUSE_SPREADSHEET_EDIT__ = () =>
+        reject(new Error('SPREADSHEET_REVISION_CONFLICT: the workbook changed. No operation was applied.'));
+    })
+  );
+}
+
+async function refuseEdit(page: Page) {
+  await page.evaluate(() => (window as any).__REFUSE_SPREADSHEET_EDIT__());
+}
+
 async function applyOperations(page: Page, actor: string, operations: unknown[]) {
   await page.evaluate(
     ({ modelId, actor, operations }) =>
@@ -1316,7 +1331,7 @@ test.describe('Workbench spreadsheet live grid', () => {
       .toBeTruthy();
 
     // The grid repaints from spreadsheet_model:cells_updated, which the mock
-    // fires after the apply resolves.
+    // fires as the apply resolves.
     await expect(cell(main, 'B2')).toHaveText('4242');
   });
 
@@ -2052,7 +2067,7 @@ test.describe('Workbench spreadsheet live grid', () => {
   // The modal gap the test above leaves open: the grid fallback standing
   // down on [aria-modal] kept grid cells unselected, but the webview's
   // NATIVE select-all then ran and highlighted the entire app behind the
-  // Settings overlay. MainLayout's modal guard preventDefaults mod+A while
+  // Settings overlay. SettingsOverlay's modal guard preventDefaults mod+A while
   // the modal is open unless the target is a text field, so the chord is a
   // deliberate no-op app-wide. Platform pinning is load-bearing in the
   // OPPOSITE direction from the other tests: the engine's native
@@ -4556,6 +4571,107 @@ test.describe('Workbench spreadsheet live grid', () => {
       .poll(() => page.evaluate(() => (window as any).__TAURI_MOCK_SPREADSHEET_STATE__().sequence))
       .toBe(4);
     await expect(page.getByText('Spreadsheet edit failed')).toHaveCount(0);
+  });
+
+  // A refused entry belongs to the sheet it was typed in. Reopening it on the
+  // sheet now showing would let the next click write it there. The entry
+  // contains "file" because the error toast swaps such text for generic copy.
+  test('an entry refused after a sheet switch is named and never lands on the new sheet', async ({ page }) => {
+    const main = await openSpreadsheetGrid(page);
+    await applyOperations(page, 'agent', [
+      { type: 'add_sheet', name: 'Sheet2' },
+      { type: 'set_cells', sheet_name: 'Sheet2', cells: [{ cell_ref: 'B5', value: 'keep' }] },
+    ]);
+    const tabs = main.getByTestId('spreadsheet-sheet-tabs');
+    const sheet2 = tabs.getByRole('button', { name: 'Sheet2', exact: true });
+    await expect(sheet2).toBeVisible();
+    await expect(cell(main, 'B5')).toHaveText(seededSpreadsheetCellValue(5, 2));
+    const applyCount = (await applyOperationCalls(page)).length;
+
+    await holdEdits(page);
+    await editCell(main, page, 'B5', 'Rent file');
+    await expect(cell(main, 'B5')).toHaveText('Rent file');
+    await sheet2.click();
+    await expect(cell(main, 'B5')).toHaveText('keep');
+    await refuseEdit(page);
+
+    await expect(page.getByText('"Rent file" was not saved in B5 on Sheet1. Enter it again.')).toBeVisible();
+    await expect(main.locator('input[data-spreadsheet-cell]')).toHaveCount(0);
+    await cell(main, 'C3').click();
+    await expect(selectionLabel(main)).toHaveText('C3');
+    await expect(cell(main, 'B5')).toHaveText('keep');
+    expect(await applyOperationCalls(page)).toHaveLength(applyCount + 1);
+
+    await tabs.getByRole('button', { name: 'Sheet1', exact: true }).click();
+    await expect(cell(main, 'B5')).toHaveText(seededSpreadsheetCellValue(5, 2));
+  });
+
+  test('an entry refused after a workbook switch is named and never lands in the new workbook', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('glasswork.workbenchTabs', JSON.stringify({
+      state: { tabIds: ['workbench-spreadsheet-e2e', 'workbench-spreadsheet-target-e2e'] }, version: 0,
+    })));
+    const main = await openSpreadsheetGrid(page);
+    const workbookTab = (id: string) =>
+      page.locator(`[data-session-id="${id}"]`).getByTestId('workbench-title-tab');
+    await expect(workbookTab('workbench-spreadsheet-e2e')).toHaveAttribute('aria-pressed', 'true');
+
+    await holdEdits(page);
+    await editCell(main, page, 'B5', 'Rent file');
+    await expect(cell(main, 'B5')).toHaveText('Rent file');
+    // The mock serves both workbooks from one state, so this one shows a
+    // Sheet1 too: the sheet's name alone must not pass for the same sheet.
+    await workbookTab('workbench-spreadsheet-target-e2e').click();
+    await expect(workbookTab('workbench-spreadsheet-target-e2e')).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      main.getByTestId('spreadsheet-sheet-tabs').getByRole('button', { name: 'Sheet1', exact: true })
+    ).toHaveClass(/bg-primary/);
+    await expect(cell(main, 'B5')).toHaveText(seededSpreadsheetCellValue(5, 2));
+    await refuseEdit(page);
+
+    await expect(
+      page.getByText('"Rent file" was not saved in B5 on Sheet1 of Model workbook. Enter it again.')
+    ).toBeVisible();
+    await expect(main.locator('input[data-spreadsheet-cell]')).toHaveCount(0);
+    await cell(main, 'C3').click();
+    await expect(selectionLabel(main)).toHaveText('C3');
+    await expect(cell(main, 'B5')).toHaveText(seededSpreadsheetCellValue(5, 2));
+    expect(await applyOperationCalls(page)).toHaveLength(1);
+  });
+
+  test('an entry refused on the sheet still showing reopens in its cell', async ({ page }) => {
+    const main = await openSpreadsheetGrid(page);
+    await holdEdits(page);
+    await editCell(main, page, 'B5', 'Rent file');
+    await expect(selectionLabel(main)).toHaveText('B6');
+    await refuseEdit(page);
+
+    const editor = main.locator('input[data-spreadsheet-cell="B5"]');
+    await expect(editor).toHaveValue('Rent file');
+    await editor.press('Enter');
+    await expect.poll(async () => (await applyOperationCalls(page)).length).toBe(2);
+    expect((await applyOperationCalls(page))[1].operations).toEqual([
+      { type: 'set_cells', sheet_name: 'Sheet1', cells: [{ cell_ref: 'B5', value: 'Rent file' }] },
+    ]);
+  });
+
+  test('a refused entry leaves the one being typed in the formula bar alone', async ({ page }) => {
+    const main = await openSpreadsheetGrid(page);
+    await holdEdits(page);
+    await editCell(main, page, 'B5', 'Rent file');
+    await expect(selectionLabel(main)).toHaveText('B6');
+    const formulaBar = main.getByLabel('Formula');
+    await formulaBar.click();
+    await formulaBar.fill('next');
+    await refuseEdit(page);
+
+    await expect(page.getByText('"Rent file" was not saved in B5 on Sheet1. Enter it again.')).toBeVisible();
+    await expect(formulaBar).toHaveValue('next');
+    await expect(main.locator('input[data-spreadsheet-cell]')).toHaveCount(0);
+    await formulaBar.press('Enter');
+    await expect.poll(async () => (await applyOperationCalls(page)).length).toBe(2);
+    expect((await applyOperationCalls(page))[1].operations).toEqual([
+      { type: 'set_cells', sheet_name: 'Sheet1', cells: [{ cell_ref: 'B6', value: 'next' }] },
+    ]);
   });
 
   test('export leaves the grid alone: the toast is the only surface', async ({ page }) => {

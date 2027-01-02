@@ -1258,7 +1258,7 @@ test.describe('Workroom sidebar', () => {
     await page.goto('/');
     await page.locator('header').getByRole('button', { name: /^Settings$/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Settings' });
-    await expect(dialog.getByRole('tab')).toHaveText(['General', 'Connectors', 'Feedback', 'Models', 'Storage']);
+    await expect(dialog.getByRole('tab')).toHaveText(['General', 'Connectors', 'Feedback', 'Models', 'Privacy', 'Storage']);
     const search = dialog.getByRole('searchbox', { name: 'Search settings' });
     await search.fill('anthropic');
     await search.press('Enter');

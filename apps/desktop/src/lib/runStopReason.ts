@@ -8,6 +8,7 @@ const PAUSE_LABELS: Record<string, string> = {
   max_iterations: 'Run paused — turn limit reached',
   max_tool_calls: 'Run paused — tool-call limit reached',
   max_output_tokens: 'Run paused — output-token limit reached',
+  chatgpt_plan_limit: 'Run paused — ChatGPT limit reached',
 };
 export function recoverableRunStopLabel(reason?: string | null): string | undefined {
   return reason && Object.prototype.hasOwnProperty.call(PAUSE_LABELS, reason) ? PAUSE_LABELS[reason] : undefined;

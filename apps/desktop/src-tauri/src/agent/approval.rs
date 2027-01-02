@@ -246,6 +246,8 @@ mod tests {
         ))
         .unwrap();
         let dir = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let _app_data = crate::storage::run_results::test_app_data_dir::set(app_data.path());
         let tool = TextEditTool::new(
             std::sync::Arc::new(parking_lot::Mutex::new(FileSandbox::new())),
             Some(dir.path().to_string_lossy().into_owned()),

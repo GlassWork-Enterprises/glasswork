@@ -1,8 +1,8 @@
 # GlassWork Privacy Policy
 
-_Last updated: December 21, 2026. Effective December 21, 2026, the date of the first public beta._
+_Last updated: January 1, 2027. Effective December 21, 2026, the date of the first public beta._
 
-GlassWork is a desktop AI command center. The current release needs no account: you use your own model-provider API keys or local models. This policy describes the data the current product handles. We do not sell personal data.
+GlassWork is a desktop AI command center. The current release needs no GlassWork account: you use your own model-provider API keys, your own ChatGPT plan, or local models. This policy describes the data the current product handles. We do not sell personal data.
 
 ## Who we are
 
@@ -16,9 +16,11 @@ The desktop app saves provider API keys and desktop connector secrets only in th
 - Windows: `%APPDATA%\com.glasswork.app\`
 - Linux: `~/.local/share/com.glasswork.app/`
 
-Project files remain in the folders you select. Work you start without a project goes to `GlassWork/Scratchpad` in your Desktop folder. The desktop app does not sync local conversations or project files to GlassWork. Content leaves the device only when a feature requires it, such as a model request, web request, or connected service call.
+Project files remain in the folders you select. Before GlassWork replaces one of your spreadsheets or text files, it keeps a copy of the old version in the app-data directory. Work you start without a project goes to `GlassWork/Scratchpad` in your Desktop folder. The desktop app does not sync local conversations or project files to GlassWork. Content leaves the device only when a feature requires it, such as a model request, web request, or connected service call.
 
-Connected provider keys call the selected provider directly from the desktop app. Those providers receive the prompts and attachments included in the request and apply their own privacy terms. On a fresh profile, Grounded Research uses local retrieval by default. If you choose a remote embedding provider, the app sends the text needed to build its index to that provider.
+Connected provider keys call the selected provider directly from the desktop app. Those providers receive the prompts and attachments included in the request and apply their own privacy terms. To check an API key you add, the app sends its provider one short, fixed test message with the key and none of your content. On a fresh profile, Grounded Research uses local retrieval by default. If you choose a remote embedding provider, the app sends the text needed to build its index to that provider.
+
+If you choose **Continue with ChatGPT**, you sign in at OpenAI in your browser, and OpenAI sends the app your account identifier, your name, email address and profile picture, your permission to use your plan, and the tokens for the sign-in. It also issues an identifier for this copy of GlassWork. The app sends OpenAI (`auth.openai.com` and `api.openai.com`) an identifier it made for this device, the name GlassWork, and, when you run a model on the plan, the prompts, files' content and tool results in that request. OpenAI applies its own privacy terms and counts the requests against your plan. The refresh token stays in the operating system credential vault; the identifiers, your email address, plan permission and model list stay in `~/.glasswork/chatgpt.json`. The app does not keep your name or picture. Nothing about this sign-in goes to GlassWork. **Sign out** in Settings > Models asks OpenAI to cancel the sign-in and removes the token and your email address from the device; the app keeps three identifiers, for this device, this copy of GlassWork and your account, so that a later sign-in on this device is recognised. You can also disconnect GlassWork in ChatGPT's own settings.
 
 When the agent searches the web, it sends the search query to Brave Search (`search.brave.com`) and, if Brave returns nothing, to DuckDuckGo (`html.duckduckgo.com`, then `lite.duckduckgo.com`). The model writes the query, so it can contain words from your request or your files. If you set an `EXA_API_KEY`, the query goes to Exa (`api.exa.ai`) first. Web pages the agent opens receive ordinary requests from your computer.
 
@@ -34,7 +36,7 @@ If GlassWork crashes, it writes a crash report on your device. GlassWork never s
 
 ## Account and hosted-service data
 
-The current desktop release offers no account sign-in and sends nothing to the GlassWork account service, even if an earlier build signed you in. If you create a GlassWork account, the hosted service may process:
+The current desktop release offers no GlassWork account sign-in and sends nothing to the GlassWork account service, even if an earlier build signed you in. If you create a GlassWork account, the hosted service may process:
 
 - Account identity from WorkOS AuthKit, including email address, name, identity identifier, organization membership, and entitlement data.
 - Hashed GlassWork API tokens and token metadata. The token-management endpoint stores only token hashes; the desktop sign-in handoff temporarily stores a short-lived plaintext token until its one-time code is exchanged or expires.
@@ -68,6 +70,7 @@ The current product relies on:
 - **Hugging Face**, which hosts the speech-to-text and EmbeddingGemma model files the app downloads when you turn those features on, and **Ollama**, which downloads the local models you choose.
 - **Stripe** for payment processing through the hosted checkout flow, which the current release does not offer.
 - **Model providers** you select with your own API keys.
+- **OpenAI**, when you sign in with ChatGPT to use your own plan.
 - **Railway** for hosted-service infrastructure.
 - **Neon-compatible Postgres** for GlassWork account and hosted-workflow data.
 - **Connected service providers** when the user explicitly configures and calls a connector.
@@ -76,7 +79,7 @@ Each provider processes data under its own terms and only receives data needed f
 
 ## Retention and deletion
 
-Local desktop data remains on the device until the user removes it. Provider keys remain in credential storage until removed.
+Local desktop data remains on the device until the user removes it. Provider keys remain in credential storage until removed, and a ChatGPT sign-in until you sign out or OpenAI ends it.
 
 Hosted data is retained for account operation, security, support, and applicable legal obligations. Billing records may be retained by GlassRouter or Stripe where legally required.
 

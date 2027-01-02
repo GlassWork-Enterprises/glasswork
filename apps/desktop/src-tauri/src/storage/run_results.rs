@@ -122,8 +122,10 @@ pub fn root() -> Option<PathBuf> {
 /// A test's stand-in for the app data dir, which never resolves inside a
 /// test harness. It exists so tests can prove the two PRODUCTION callers of
 /// `root()` — the loop builder's default and the launch sweep — really go
-/// through it; every other test passes an explicit root. Thread-local and
-/// cleared when the guard drops, so it cannot leak into another test.
+/// through it; every other test passes an explicit root. A test that has an
+/// agent replace a text file sets it too: `storage::file_backups` keeps the
+/// copy there. Thread-local and cleared when the guard drops, so it cannot
+/// leak into another test.
 #[cfg(test)]
 pub(crate) mod test_app_data_dir {
     use std::cell::RefCell;
@@ -140,7 +142,7 @@ pub(crate) mod test_app_data_dir {
         Guard(())
     }
 
-    pub(super) fn current() -> Option<PathBuf> {
+    pub(crate) fn current() -> Option<PathBuf> {
         DIR.with(|slot| slot.borrow().clone())
     }
 
@@ -285,7 +287,7 @@ fn record_path(root: &Path, run_id: &str) -> StorageResult<PathBuf> {
     Ok(root.join(format!("{run_id}.{FILE_EXTENSION}")))
 }
 
-fn create_private_dir(root: &Path) -> std::io::Result<()> {
+pub(super) fn create_private_dir(root: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
