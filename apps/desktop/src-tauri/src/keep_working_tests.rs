@@ -24,9 +24,9 @@ const TERMINAL: Work = Work {
 /// Every case there is: what leaves, whether the feature applies and is on,
 /// whether Keep Working was once chosen, and what goes on.
 #[test]
-fn closing_quitting_and_restarting_follow_the_table() {
+fn closing_and_quitting_follow_the_table() {
     use Decision::{AskAsBefore, AskToKeepWorking, AskToStopTheWork, Hide, Leave};
-    use Leaving::{CloseWindow, Quit, Restart};
+    use Leaving::{CloseWindow, Quit};
 
     // As before: only a close with a live run asks, and the answer Keep
     // Working, given on another day, changes nothing.
@@ -35,7 +35,6 @@ fn closing_quitting_and_restarting_follow_the_table() {
             let close = if work.runs > 0 { AskAsBefore } else { Leave };
             assert_eq!(decide(CloseWindow, false, agreed, work), close, "{work:?}");
             assert_eq!(decide(Quit, false, agreed, work), Leave, "{work:?}");
-            assert_eq!(decide(Restart, false, agreed, work), Leave, "{work:?}");
         }
     }
 
@@ -44,8 +43,6 @@ fn closing_quitting_and_restarting_follow_the_table() {
         (CloseWindow, true, Leave, Hide),
         (Quit, false, Leave, AskToStopTheWork),
         (Quit, true, Leave, AskToStopTheWork),
-        (Restart, false, Leave, AskToStopTheWork),
-        (Restart, true, Leave, AskToStopTheWork),
     ] {
         assert_eq!(decide(leaving, true, agreed, IDLE), idle, "{leaving:?}");
         for work in [RUN, WAITING_RUN, PROGRAM, TERMINAL] {
@@ -61,17 +58,24 @@ fn closing_quitting_and_restarting_follow_the_table() {
 #[test]
 fn the_dock_badge_shows_who_waits_then_that_it_works_then_that_it_is_done() {
     let badge = |hidden, work| Shown::of(hidden, work, 0).badge;
+    let label = |status| {
+        if cfg!(any(debug_assertions, dev)) {
+            Some(format!("DEV {status}"))
+        } else {
+            Some(String::from(status))
+        }
+    };
     let three_of_four_wait = Work {
         runs: 4,
         waiting: 3,
         programs: 1,
         ..IDLE
     };
-    assert_eq!(badge(true, three_of_four_wait).as_deref(), Some("3"));
+    assert_eq!(badge(true, three_of_four_wait), label("3"));
     for work in [RUN, PROGRAM, TERMINAL] {
-        assert_eq!(badge(true, work).as_deref(), Some("•"), "{work:?}");
+        assert_eq!(badge(true, work), label("•"), "{work:?}");
     }
-    assert_eq!(badge(true, IDLE).as_deref(), Some("✓"));
+    assert_eq!(badge(true, IDLE), label("✓"));
     for work in [
         IDLE,
         RUN,
@@ -80,7 +84,11 @@ fn the_dock_badge_shows_who_waits_then_that_it_works_then_that_it_is_done() {
         TERMINAL,
         three_of_four_wait,
     ] {
-        assert_eq!(badge(false, work), None, "{work:?}");
+        assert_eq!(
+            badge(false, work).as_deref(),
+            cfg!(any(debug_assertions, dev)).then_some("DEV"),
+            "{work:?}"
+        );
     }
 }
 

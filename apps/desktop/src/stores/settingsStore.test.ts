@@ -90,6 +90,21 @@ describe('settings store API key cache', () => {
     expect(useSettingsStore.getState().error).toContain('disk full');
   });
 
+  it('remembers an effort level per model and forgets it on the default', async () => {
+    vi.mocked(api.updateSettings).mockResolvedValue();
+    const { setReasoningEffort } = useSettingsStore.getState();
+    await setReasoningEffort('openai', 'model-a', 'high');
+    await setReasoningEffort('anthropic', 'model-b', 'max');
+    expect(useSettingsStore.getState().settings?.agent.reasoningEfforts).toEqual({
+      'openai/model-a': 'high',
+      'anthropic/model-b': 'max',
+    });
+
+    await setReasoningEffort('openai', 'model-a');
+    expect(useSettingsStore.getState().settings?.agent.reasoningEfforts).toEqual({ 'anthropic/model-b': 'max' });
+    expect(api.updateSettings).toHaveBeenLastCalledWith(useSettingsStore.getState().settings);
+  });
+
   it('persists a Chat-scoped model without changing the app default', async () => {
     vi.mocked(api.updateSettings).mockResolvedValue();
     const appDefault = useSettingsStore.getState().settings?.defaultProvider;

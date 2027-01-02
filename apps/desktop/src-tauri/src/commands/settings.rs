@@ -28,7 +28,9 @@ pub async fn update_settings(app: AppHandle, settings: AppSettings) -> Result<()
 /// API key. Backend only: the webview learns whether one is stored
 /// (`has_api_key`), never its value (SEC-02).
 pub(crate) fn stored_provider_key(provider: &str) -> Result<Option<String>, String> {
-    if provider == "ollama" {
+    // The ChatGPT plan has no key: `llm::openai_responses::chatgpt_plan` asks
+    // the sign-in for a token at each request.
+    if provider == "ollama" || crate::chatgpt::owns_credential(provider) {
         return Ok(None);
     }
     if crate::llm::is_managed_provider(provider) {
@@ -56,6 +58,7 @@ pub async fn has_api_key(provider: String) -> Result<bool, String> {
 #[tauri::command]
 pub async fn set_api_key(provider: String, api_key: String) -> Result<(), String> {
     let api_key = zeroize::Zeroizing::new(api_key);
+    refuse_chatgpt_credential(&provider)?;
     if api_key.trim().is_empty() {
         return Err("Enter a non-empty API key.".into());
     }
@@ -64,7 +67,19 @@ pub async fn set_api_key(provider: String, api_key: String) -> Result<(), String
 
 #[tauri::command]
 pub async fn delete_api_key(provider: String) -> Result<(), String> {
+    refuse_chatgpt_credential(&provider)?;
     storage::keychain::delete_api_key(&provider).map_err(|e| e.to_string())
+}
+
+/// A ChatGPT sign-in is made and ended only by its own commands, so the
+/// window can't plant or drop one under a provider's name.
+fn refuse_chatgpt_credential(provider: &str) -> Result<(), String> {
+    if crate::chatgpt::owns_credential(provider) {
+        return Err(
+            "The ChatGPT plan takes no API key. Sign in to it in Settings > Models.".into(),
+        );
+    }
+    Ok(())
 }
 
 #[derive(serde::Serialize)]

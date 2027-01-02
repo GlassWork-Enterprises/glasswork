@@ -413,7 +413,7 @@ fn redact_values<'a>(
 /// first by exact match (it may have no recognizable shape), then known
 /// credential shapes, and only then is the text cut to `max_chars`, so
 /// truncation can never expose part of a secret. A cut is marked with `…`.
-pub(super) fn bounded(text: &str, api_key: Option<&str>, max_chars: usize) -> String {
+pub(crate) fn bounded(text: &str, api_key: Option<&str>, max_chars: usize) -> String {
     let text = scrub_key(text, api_key);
     let safe = redact_text(&text);
     let mut bounded: String = safe.chars().take(max_chars).collect();

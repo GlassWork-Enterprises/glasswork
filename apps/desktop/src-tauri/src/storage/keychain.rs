@@ -12,7 +12,11 @@ type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// The OS-vault service every GlassWork secret is filed under. The file
 /// sandbox refuses agent commands that name it (`security::sandbox`).
-pub const SERVICE_NAME: &str = "com.glasswork.api_keys";
+pub const SERVICE_NAME: &str = if crate::identity::DEVELOPMENT {
+    crate::identity::DEV_SERVICE
+} else {
+    crate::identity::PRODUCTION_SERVICE
+};
 
 /// Packaged smoke tests disable credential access for their entire
 /// process lifetime, including crash recovery. HOME does not isolate the
@@ -584,6 +588,19 @@ fn delete_os_keychain_secret(
     .into())
 }
 
+pub(crate) fn storage_dir() -> Result<PathBuf, Box<dyn std::error::Error + Send + Sync>> {
+    let dir = match smoke_storage_dir()? {
+        Some(dir) => dir,
+        None => dirs::home_dir()
+            .ok_or("Could not determine home directory")?
+            .join(".glasswork"),
+    };
+    if !dir.exists() {
+        fs::create_dir_all(&dir)?;
+    }
+    Ok(dir)
+}
+
 type Secrets = HashMap<String, String>;
 
 const VAULT_ERROR: &str = if cfg!(target_os = "linux") {
@@ -638,7 +655,9 @@ fn migrate_legacy(
 // migration blocks changes until restart, so a stale key cannot reappear.
 fn prepare_vault() -> StoreResult<()> {
     static MIGRATION: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
-    if cfg!(test) {
+    // Old builds used the production namespace. Never import or remove
+    // those files when starting a development checkout.
+    if cfg!(test) || crate::identity::DEVELOPMENT {
         return Ok(());
     }
     MIGRATION.get_or_init(|| {
@@ -1045,7 +1064,9 @@ mod macos_write_tests {
         assert_eq!(security_quote(""), "''");
         assert_eq!(
             add_generic_password_line("glasswork:openai", "sk-1").unwrap(),
-            "add-generic-password -a 'glasswork:openai' -s 'com.glasswork.api_keys' -w 'sk-1' -U\n"
+            format!(
+                "add-generic-password -a 'glasswork:openai' -s '{SERVICE_NAME}' -w 'sk-1' -U\n"
+            )
         );
     }
 

@@ -8,6 +8,7 @@ import type {
   CrashReportRevealRequest,
   FrontendCrashReportRequest,
 } from '@/lib/ipc/crashReports';
+import type { ChatGptModelList, ChatGptSignedOut, ChatGptStatus } from '@/lib/ipc/chatgpt';
 import type { ProgramRequest, ProgramView } from '@/lib/ipc/programs';
 import type { LiveRunsSnapshot } from '@/lib/ipc/liveRuns';
 import type {
@@ -192,6 +193,14 @@ export async function tauriListen<T>(
   return listen<T>(event, (e) => handler(e.payload));
 }
 
+/** What a restart would stop (`commands/keep_working.rs`). */
+export interface WorkGoingOn {
+  /** Live agent runs, those waiting for approval included. */
+  runs: number;
+  /** Programs the Code agent left running, and those in a terminal. */
+  programs: number;
+}
+
 export type ProviderInfo = {
   name: string;
   description: string;
@@ -226,6 +235,7 @@ export const PROVIDER_INFO: Record<string, ProviderInfo> = {
   zai: { name: 'Z.ai', description: 'Z.ai GLM open models', requiresKey: true, defaultModel: catalogDefaultModel('zai') },
   kimi: { name: 'Kimi', description: 'Moonshot Kimi models', requiresKey: true, defaultModel: catalogDefaultModel('kimi') },
   qwen: { name: 'Qwen', description: 'Alibaba Model Studio Qwen and DeepSeek models (US endpoint; activate Model Studio for that region)', requiresKey: true, defaultModel: catalogDefaultModel('qwen') },
+  chatgpt: { name: 'ChatGPT plan', description: 'OpenAI models on your own ChatGPT plan', requiresKey: false, defaultModel: '' },
   ollama: { name: 'Ollama', description: 'Models served by your Ollama app', requiresKey: false, defaultModel: 'llama3.1' },
 };
 
@@ -257,8 +267,7 @@ export async function loadProviderInfo(): Promise<Record<string, ProviderInfo>> 
  *  runs on a signed-in account's token, not a provider key. */
 export const MANAGED_PROVIDER_IDS: ReadonlySet<string> = new Set(['glasswork_pro', 'glasswork_cloud']);
 
-/** Providers that take a user's own API key: Settings > Models lists them,
- *  and the first-run screen offers them. */
+/** Providers that take a user's own API key: Settings > Models lists them. */
 export function apiKeyProviders(providerInfo: Record<string, ProviderInfo>) {
   return Object.entries(providerInfo)
     .filter(([id, info]) => info.requiresKey && !MANAGED_PROVIDER_IDS.has(id))
@@ -354,8 +363,14 @@ export const api = {
   /** Whether this computer can keep working with the window closed (macOS 14.6+). */
   keepWorkingSupported: () => tauriInvoke<boolean>('keep_working_supported'),
 
-  /** Ask before a restart stops work. True when the app may restart. */
-  keepWorkingMayRestart: () => tauriInvoke<boolean>('keep_working_may_restart'),
+  /** What a restart would stop. */
+  keepWorkingNow: () => tauriInvoke<WorkGoingOn>('keep_working_now'),
+
+  /** Keep unsent text across the restart that finishes an update. */
+  unsentSave: (content: string) => tauriInvoke<void>('unsent_save', { content }),
+
+  /** The text kept by `unsentSave`, once. */
+  unsentTake: () => tauriInvoke<string | null>('unsent_take'),
 
   spreadsheetGridFetchRange: (request: SpreadsheetGridFetchRangeRequest) =>
     tauriInvoke<SpreadsheetGridRange>('spreadsheet_grid_fetch_range', { request }),
@@ -603,6 +618,18 @@ export const api = {
     tauriInvoke<void>('set_api_key', { provider, apiKey }),
 
   deleteApiKey: (provider: string) => tauriInvoke<void>('delete_api_key', { provider }),
+
+  // ChatGPT plan sign-in (Settings > Models)
+  chatgptStatus: () => tauriInvoke<ChatGptStatus>('chatgpt_status'),
+
+  /** Answers once the browser part has ended, however it ended. */
+  chatgptSignIn: () => tauriInvoke<ChatGptStatus>('chatgpt_sign_in'),
+
+  chatgptCancelSignIn: () => tauriInvoke<void>('chatgpt_cancel_sign_in'),
+
+  chatgptSignOut: () => tauriInvoke<ChatGptSignedOut>('chatgpt_sign_out'),
+
+  chatgptModels: () => tauriInvoke<ChatGptModelList>('chatgpt_models'),
 
   // GlassWork account (dormant: PRODUCT_AVAILABILITY.cloudAccountUi)
   cloudSaveToken: (token: string) =>
