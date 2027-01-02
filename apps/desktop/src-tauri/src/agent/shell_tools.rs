@@ -442,7 +442,7 @@ impl ShellTool {
     /// the project directory ran the command somewhere the model did not ask,
     /// without a word.
     fn folder(&self, input: &serde_json::Value) -> Result<Option<String>, ToolResult> {
-        let Some(requested) = input.get("cwd").and_then(|v| v.as_str()) else {
+        let Some(requested) = super::tools::path_argument(input, "cwd") else {
             return Ok(self.default_cwd.clone());
         };
         let resolved = super::path_util::resolve_path(requested, self.default_cwd.as_deref());

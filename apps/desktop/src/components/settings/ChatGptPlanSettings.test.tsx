@@ -9,7 +9,7 @@ vi.mock('@/stores/chatgptStore', () => ({
   chatGptPlanReady: () => false,
   useChatGptStore: () => mocks.state,
 }));
-vi.mock('@/lib/chatgptPlan', () => ({ openChatGptUsage: () => {} }));
+vi.mock('@/lib/chatgptPlan', () => ({ openChatGptUsage: () => {}, openPrivacyPolicy: () => {} }));
 vi.mock('@/lib/confirmAction', () => ({ confirmAction: async () => false }));
 
 import { ChatGptPlanSettings } from './ChatGptPlanSettings';
@@ -46,6 +46,12 @@ describe('the ChatGPT plan row', () => {
     const off = row({ ...signedIn, planEnabled: false });
     expect(off).toContain('Plan use is off');
     expect(off).toContain('Turn on plan use');
+  });
+
+  it('links the privacy policy before a sign-in, and only then', () => {
+    for (const status of [null, signedOut]) expect(row(status)).toMatch(/<button[^>]*>privacy policy<\/button>/);
+    expect(row({ ...signedOut, state: 'signing_in' })).not.toContain('privacy policy');
+    expect(row({ ...signedOut, state: 'signed_in', planEnabled: true })).not.toContain('privacy policy');
   });
 
   it('announces a problem', () => {

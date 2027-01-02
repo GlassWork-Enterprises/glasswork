@@ -115,6 +115,8 @@ pub(crate) struct FakeOpenAi {
     /// Raw answers for `/v1/responses`, in order.
     answers: Mutex<VecDeque<Vec<u8>>>,
     issued: Mutex<Issued>,
+    /// The page the browser was left with, once it has one.
+    shown: Arc<Mutex<Option<String>>>,
     /// What happened, in order: requests here and saves in [`MemoryStore`].
     pub(crate) journal: Arc<Mutex<Vec<String>>>,
 }
@@ -137,6 +139,7 @@ impl FakeOpenAi {
             requests: Mutex::default(),
             answers: Mutex::default(),
             issued: Mutex::default(),
+            shown: Arc::default(),
             journal: Arc::default(),
         });
         let server = Arc::downgrade(&fake);
@@ -188,6 +191,17 @@ impl FakeOpenAi {
         self.issued.lock().refresh.clone()
     }
 
+    /// The answer the browser was left with at the end of the last sign-in.
+    pub(crate) fn shown(&self) -> String {
+        for _ in 0..500 {
+            if let Some(page) = self.shown.lock().take() {
+                return page;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the browser was shown nothing");
+    }
+
     /// The person's browser: reads the authorize address, then returns to
     /// GlassWork's loopback address with `reply`.
     pub(crate) fn browser(
@@ -216,11 +230,14 @@ impl FakeOpenAi {
             fake.issued.lock().authorize = query;
             let host = back.socket_addrs(|| None).unwrap()[0];
             let target = back[url::Position::BeforePath..].to_string();
+            let shown = Arc::clone(&fake.shown);
+            shown.lock().take();
             std::thread::spawn(move || {
                 // A browser opens a spare connection, and asks for an icon.
                 let _spare = TcpStream::connect(host).unwrap();
                 get(host, "/favicon.ico");
-                get(host, &target);
+                let page = get(host, &target);
+                *shown.lock() = Some(page);
             });
             Ok(())
         }
@@ -509,13 +526,15 @@ pub(crate) fn text_answer(text: &str) -> Vec<u8> {
     ])
 }
 
-fn get(host: std::net::SocketAddr, target: &str) {
+fn get(host: std::net::SocketAddr, target: &str) -> String {
     let mut socket = TcpStream::connect(host).unwrap();
     socket
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     let _ = write!(socket, "GET {target} HTTP/1.1\r\nHost: {host}\r\n\r\n");
-    let _ = socket.read_to_end(&mut Vec::new());
+    let mut answer = Vec::new();
+    let _ = socket.read_to_end(&mut answer);
+    String::from_utf8_lossy(&answer).into_owned()
 }
 
 fn read_request(socket: &mut TcpStream) -> Option<Request> {

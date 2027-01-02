@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { openChatGptUsage } from '@/lib/chatgptPlan';
+import { openChatGptUsage, openPrivacyPolicy } from '@/lib/chatgptPlan';
 import { confirmAction } from '@/lib/confirmAction';
 import type { ChatGptStatus } from '@/lib/ipc/chatgpt';
 import { useChatGptStore } from '@/stores/chatgptStore';
@@ -68,6 +68,15 @@ export function ChatGptPlanSettings() {
           )}
         </div>
       </div>
+      {(!status || status.state === 'signed_out') && (
+        <p className="text-xs text-muted-foreground">
+          What GlassWork and OpenAI receive is in the{' '}
+          <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={openPrivacyPolicy}>
+            privacy policy
+          </button>
+          .
+        </p>
+      )}
       {problem && (
         <p role="alert" className="text-sm text-status-yellow">
           {problem}

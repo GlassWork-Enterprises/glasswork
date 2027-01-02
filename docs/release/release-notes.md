@@ -5,16 +5,8 @@ are cut by `.github/workflows/release.yml`, which ships a fixed `releaseBody`,
 so the entry for the version being cut is the text to paste into the GitHub
 release.
 
-## v0.0.2-beta.1 — unreleased
+## Next version — unreleased
 
-- **File search reads documents.** It searches the text of Word, Excel,
-  PowerPoint and PDF files, says which page, slide, row or paragraph matched,
-  and lists what it could not search. Scanned PDFs are listed, not read.
-- **Current models for every provider.** The list adds this year's releases,
-  including Claude Fable 5.2 and Opus 5.6 and OpenAI's Astra 6.2, and drops
-  models their providers have retired. Prices, limits and defaults now all
-  come from GlassRouter's list, so a new model works without an app change
-  to recognize its name.
 - **Use your ChatGPT plan.** Settings > Models > Continue with ChatGPT signs
   in with your own Plus or Pro plan, with no API key. Its models appear in the
   model picker, and requests go to OpenAI and count against your plan's
@@ -25,6 +17,17 @@ release.
   choices. A new install that finds Ollama models now asks instead of picking
   one. Settings > Models tests each key you save and says if the provider
   refuses it.
+
+## v0.0.2-beta.2 — unreleased
+
+- **File search reads documents.** It searches the text of Word, Excel,
+  PowerPoint and PDF files, says which page, slide, row or paragraph matched,
+  and lists what it could not search. Scanned PDFs are listed, not read.
+- **Current models for every provider.** The list adds this year's releases,
+  including Claude Fable 5.2 and Opus 5.6 and OpenAI's Astra 6.2, and drops
+  models their providers have retired. Prices, limits and defaults now all
+  come from GlassRouter's list, so a new model works without an app change
+  to recognize its name.
 - A damaged `.xls`, `.xlsb` or `.ods` file is less likely to crash the app.
   Old `.xls` workbooks with shared formulas now import. Editable imports of
   `.xls` or `.xlsb` workbooks with unsupported array or unresolved shared
