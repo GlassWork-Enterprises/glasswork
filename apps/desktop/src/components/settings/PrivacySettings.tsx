@@ -73,14 +73,16 @@ export function PrivacySettings() {
       <Part title="Sign in with ChatGPT">
         <p>
           You sign in at OpenAI in your browser, and the app sends OpenAI an ID it made for your computer. OpenAI
-          sends the app your name, email address, profile picture and account ID, and whether GlassWork may use your
-          plan. The app doesn&apos;t keep your name or picture. When you use a model on your plan, your request goes
-          to OpenAI, with the files and results it uses. Nothing about this sign-in comes to us.
+          sends the app your name, email address, profile picture and account ID, an ID for your copy of GlassWork,
+          and whether GlassWork may use your plan. The app doesn&apos;t keep your name or picture. When you use a
+          model on your plan, your request goes to OpenAI, with the files and results it uses. Nothing about this
+          sign-in comes to us.
         </p>
         <p>
           Signing out in Settings &gt; Models asks OpenAI to cancel the sign-in, and removes its token and your email
-          address from your computer. The app keeps IDs for your computer and your ChatGPT account, so that it
-          recognizes you if you sign in again. You can also remove GlassWork&apos;s access in ChatGPT&apos;s settings.
+          address from your computer. The app keeps the IDs for your computer, your copy of GlassWork and your ChatGPT
+          account, so that it recognizes you if you sign in again. You can also remove GlassWork&apos;s access in
+          ChatGPT&apos;s settings.
         </p>
       </Part>
 
