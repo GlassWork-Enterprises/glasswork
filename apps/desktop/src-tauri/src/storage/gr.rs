@@ -2687,6 +2687,7 @@ fn analysis_from_evidence_build(query: &str, mode: &str, evidence: GrEvidenceBui
         // Filled in by the caller, which knows which provider ran.
         model_substituted_for: None,
         answered_by: None,
+        answer_check_failed: false,
         unsupported,
     }
 }

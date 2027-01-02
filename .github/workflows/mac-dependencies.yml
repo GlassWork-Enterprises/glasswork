@@ -1,0 +1,71 @@
+name: Compile Mac release dependencies
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+    outputs:
+      artifact:
+        value: ${{ jobs.compile.outputs.artifact }}
+      checksum:
+        value: ${{ jobs.compile.outputs.checksum }}
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-latest
+    env:
+      TARGET: ${{ inputs.target }}
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      checksum: ${{ steps.pack.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.11.0'
+      - uses: pnpm/action-setup@v5
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Prepare the same Rust target and native resources as the universal build
+        run: |
+          set -euo pipefail
+          case "$TARGET" in
+            aarch64-apple-darwin|x86_64-apple-darwin) ;;
+            *) exit 1 ;;
+          esac
+          rustup target add "$TARGET"
+          pnpm install --frozen-lockfile
+          bash scripts/vendor-pdfium.sh mac-arm64 resources/pdfium/aarch64-apple-darwin
+          bash scripts/vendor-pdfium.sh mac-x64 resources/pdfium/x86_64-apple-darwin
+      - name: Compile without credentials, signing or bundling
+        run: |
+          pnpm --dir apps/desktop exec tauri build --no-bundle --no-sign \
+            --config src-tauri/tauri.release.conf.json --target "$TARGET" -- --locked
+      - name: Remove the app and pack only dependency outputs
+        id: pack
+        working-directory: apps/desktop/src-tauri
+        run: |
+          set -euo pipefail
+          cargo clean --release --target "$TARGET" -p glasswork
+          test ! -e "target/$TARGET/release/glasswork"
+          cd target
+          # Both builds have the same host. Transfer the host tools only once.
+          dirs=("$TARGET/release")
+          if [[ "$TARGET" == aarch64-apple-darwin ]]; then dirs+=(release); fi
+          archive="$RUNNER_TEMP/$TARGET.tar.gz"
+          COPYFILE_DISABLE=1 tar -czf "$archive" "${dirs[@]}"
+          echo "checksum=$(shasum -a 256 "$archive" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: mac-deps-${{ inputs.target }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/${{ inputs.target }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

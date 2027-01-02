@@ -28,6 +28,10 @@ const TICK_SECS: u64 = 30;
 /// while this loop kept firing saved routines as real agent runs — unattended
 /// work with no way for anyone to see, edit or stop it, which is exactly the
 /// hidden automation AGENTS.md rules out. Flip both together.
+///
+/// Before this is ever true: a routine must get the person's clear yes before
+/// it runs on their ChatGPT plan (provider `chatgpt`). OpenAI's terms ask for
+/// consent to background use. Nothing here asks for it yet.
 pub(crate) const ROUTINES_ENABLED: bool = false;
 
 /// Payload of the `routines:due` event.

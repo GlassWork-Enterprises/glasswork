@@ -3,6 +3,7 @@ pub mod artifact_modes;
 pub mod artifact_versions;
 pub mod attachments;
 pub mod chart_export;
+pub mod chatgpt;
 pub mod cloud;
 pub mod context_ledger;
 pub mod conversation;

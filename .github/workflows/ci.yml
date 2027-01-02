@@ -130,9 +130,11 @@ jobs:
           python3 -m pip install --quiet --disable-pip-version-check 'PyYAML>=6.0'
           python3 apps/desktop/src-tauri/evals/doc-tasks/validate_corpus.py
 
+  # Delay four short jobs by one setup cycle. A failed predecessor must
+  # still let its independent successor run. Cancellation stops both.
   eval-grader:
-    needs: packaging-changes
-    if: needs.packaging-changes.outputs.readme != 'true'
+    needs: [packaging-changes, rust-licenses]
+    if: ${{ !cancelled() && needs.packaging-changes.outputs.readme != 'true' }}
     # Independent artifact readers grade every format without compiling
     # the same engines that produced the outputs.
     name: Eval grader self-test
@@ -152,8 +154,8 @@ jobs:
         run: python3 -m unittest discover -s evals/safety -v
 
   build:
-    needs: packaging-changes
-    if: needs.packaging-changes.outputs.readme != 'true'
+    needs: [packaging-changes, lint-and-typecheck]
+    if: ${{ !cancelled() && needs.packaging-changes.outputs.readme != 'true' }}
     # Tauri builds require platform-specific toolchains (Xcode on mac, MSVC on
     # Windows, webkit2gtk on Linux) and take 10+ minutes. Keep this fast,
     # platform-neutral frontend gate separate; the Windows package job below
@@ -713,11 +715,7 @@ jobs:
   e2e:
     needs: packaging-changes
     if: needs.packaging-changes.outputs.readme != 'true'
-    name: Playwright Linux (${{ matrix.shard }}/2)
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
+    name: Playwright Linux
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -774,14 +772,14 @@ jobs:
           GLASSPDF_PDFIUM_LIB_DIR: ${{ runner.temp }}/pdfium/lib
           GLASSDOCX_CLI: ${{ github.workspace }}/packages/glassdocx/target/debug/glassdocx
           GLASSSLIDES_CLI: ${{ github.workspace }}/packages/glassslides/target/debug/glassslides
-        run: pnpm --dir apps/desktop e2e --shard=${{ matrix.shard }}/2
+        run: pnpm --dir apps/desktop e2e --workers=2
 
       # Retain failed first-attempt traces even when a retry makes the job green.
       - name: Upload Playwright artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results-${{ matrix.shard }}
+          name: playwright-results
           path: |
             apps/desktop/test-results/
             apps/desktop/playwright-report/
@@ -793,17 +791,13 @@ jobs:
     if: always() && needs.packaging-changes.outputs.readme != 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Require both Linux shards
+      - name: Require the full Linux suite
         run: test "${{ needs.e2e.result }}" = success
 
   windows-web:
     needs: packaging-changes
     if: needs.packaging-changes.outputs.readme != 'true'
-    name: Windows frontend + Playwright (${{ matrix.shard }}/2)
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
+    name: Windows frontend + Playwright
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -823,20 +817,19 @@ jobs:
       # Exercise the Windows host rather than treating the Linux gates as a
       # proxy for platform behavior.
       - name: Run frontend tests on Windows
-        if: matrix.shard == 1
         run: pnpm --dir apps/desktop test
 
       - name: Install Playwright Chromium
         run: pnpm --dir apps/desktop exec playwright install chromium
 
       - name: Run Playwright suite on Windows
-        run: pnpm --dir apps/desktop e2e --shard=${{ matrix.shard }}/2
+        run: pnpm --dir apps/desktop e2e --workers=2
 
       - name: Retain Windows Playwright attempt evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-playwright-results-${{ matrix.shard }}
+          name: windows-playwright-results
           path: |
             apps/desktop/test-results/
             apps/desktop/playwright-report/
@@ -1402,8 +1395,8 @@ jobs:
           manifest-path: apps/desktop/src-tauri/Cargo.toml
 
   third-party-licenses:
-    needs: packaging-changes
-    if: needs.packaging-changes.outputs.readme != 'true'
+    needs: [packaging-changes, cloud-api]
+    if: ${{ !cancelled() && needs.packaging-changes.outputs.readme != 'true' }}
     # THIRD_PARTY_LICENSES.md ships in every installer. It must match
     # Cargo.lock, pnpm-lock.yaml and NOTICE; regenerate it with
     # `node scripts/third-party-licenses.mjs`.
@@ -1431,8 +1424,8 @@ jobs:
         run: node scripts/third-party-licenses.mjs --check
 
   npm-licenses:
-    needs: packaging-changes
-    if: needs.packaging-changes.outputs.readme != 'true'
+    needs: [packaging-changes, test]
+    if: ${{ !cancelled() && needs.packaging-changes.outputs.readme != 'true' }}
     # License gate for the pnpm workspace; allowlist and reviewed exceptions
     # live in scripts/check-npm-licenses.mjs.
     name: npm dependency licenses

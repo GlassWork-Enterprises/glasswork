@@ -34,6 +34,9 @@ impl BudgetedChatClient {
         if target.provider == "ollama" {
             return Err(denied("Ollama spending cannot be established from its provider name or endpoint: even a loopback daemon can forward to cloud models. This bounded task was not started. Use an independently verified on-device transport or a supported priced model; changing this conversation's allowance does not reset prior spending."));
         }
+        if target.provider == crate::chatgpt::PROVIDER_ID {
+            return Err(denied("A ChatGPT plan has no price per request and takes no limit on the length of an answer, so GlassWork can't hold this conversation to a spending limit on it. No request was sent. Choose a model with an API key that supports spending limits in Settings > Models, or deliberately start a new conversation without a dollar allowance."));
+        }
         if target.provider != "openai" {
             return Err(denied("This provider has no verified bounded spending transport. No request was sent. Select a model with a verified bounded transport in Settings > Models, or deliberately start a new conversation without a dollar allowance. This conversation retains its original allowance."));
         }

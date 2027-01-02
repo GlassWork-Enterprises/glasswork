@@ -1,6 +1,6 @@
 # Providers
 
-GlassWork runs model calls through your own provider API keys or through local models with Ollama. It needs no GlassWork account.
+GlassWork runs model calls through your own provider API keys, your own ChatGPT plan, or local models with Ollama. It needs no GlassWork account.
 
 ## Connected Provider Keys
 
@@ -14,6 +14,36 @@ Connected provider keys are the simplest local path:
 6. Choose the provider and model from the model picker in the Workroom or Workbench composer.
 
 Saving keys requires access to the OS credential vault. With connected keys, the desktop app calls the provider directly and that provider bills you directly.
+
+## ChatGPT plan
+
+With a ChatGPT Plus or Pro plan you can run OpenAI's models with no API key:
+
+1. Choose **Continue with ChatGPT** on the first-launch screen or in
+   Settings > Models, or **Connect ChatGPT Plus or Pro** in the model picker.
+2. Sign in and allow plan use in your browser, then return to GlassWork.
+3. Choose a model under **ChatGPT plan** in the model picker. Signing in
+   changes your model only when the one you had cannot run.
+
+What to know:
+
+- Requests go from the desktop app to OpenAI (`api.openai.com`) and count
+  against your plan's limits. The picker shows **Using ChatGPT plan**;
+  **Manage usage** opens your usage page in ChatGPT.
+- At the limit, the run stops and says so. GlassWork never moves a run from
+  your plan to an API key or another model, because that could cost money.
+- The plan answers chat and agent runs only. OpenAI embeddings for Grounded
+  Research still need an OpenAI API key.
+- GlassWork keeps one sign-in on each device: a refresh token in the OS
+  credential vault, and your email address, plan
+  permission and model list in `~/.glasswork/chatgpt.json`.
+- **Sign out** in Settings > Models stops runs that use the plan, asks OpenAI
+  to cancel the sign-in, and removes it from this device. You can also
+  disconnect GlassWork in ChatGPT's own settings; the next request here then
+  asks you to reconnect.
+
+OpenAI's support for plan use in other apps is new, and OpenAI decides which
+plans, workspaces and models it covers.
 
 ## Effort
 
@@ -51,7 +81,8 @@ models — if a settings screen asks for one on the local path, that is a bug.
 
 1. Install Ollama from https://ollama.com/download and start the service.
 2. In GlassWork, open the model picker and choose a local model; GlassWork
-   downloads it with progress shown up front.
+   downloads it with progress shown up front. Settings > Models lists the
+   models you have, at the bottom, and makes one your default.
 
 `OLLAMA_HOST` overrides the endpoint for everything GlassWork asks Ollama —
 chat, runtime status, downloads, and embeddings — so the four can never
@@ -206,6 +237,7 @@ vectors" notice rather than silently worse answers.
 
 - If authentication fails, confirm the key is active in the provider dashboard and save it again under Settings > Models.
 - If a model call fails, confirm the model id is available to that account and region.
+- If a run says that your ChatGPT connection has ended, reconnect under Settings > Models. If it says that OpenAI no longer lets GlassWork use your plan, the decision was OpenAI's, not GlassWork's: check that your plan is still Plus or Pro, then turn on plan use again under Settings > Models. Until it works, use an API key or a local model.
 - If a key was rotated, paste the new key under Settings > Models and save; it replaces the old one.
 - If a local Ollama model is missing, run `ollama list` and pull the model before using it in GlassWork.
 - If local embeddings fail, check `ollama list` for the embedder tag and that the Ollama service is running; the model picker's retrieval-embedder column reports per-model install status.

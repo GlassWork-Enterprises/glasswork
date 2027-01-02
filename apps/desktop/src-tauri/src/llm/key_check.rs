@@ -1,6 +1,6 @@
-//! Proves a pasted provider key works before GlassWork stores it: one short
+//! Proves a pasted provider key works before the first run needs it: one short
 //! chat request to the model the key will run, through the same adapters a
-//! Workroom run uses, sorted into the few outcomes the first-run screen
+//! Workroom run uses, sorted into the few outcomes Settings > Models
 //! explains. The provider's own message always rides along as `detail`.
 
 use serde::Serialize;

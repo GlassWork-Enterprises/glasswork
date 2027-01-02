@@ -5,6 +5,8 @@ use super::traits::{
 use crate::model_catalog::ReasoningEffort;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
 
 const PROVIDER_NAME: &str = "Anthropic";
 const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
@@ -24,6 +26,8 @@ fn max_tokens_for(model: &str, effort: Option<ReasoningEffort>) -> u32 {
         })
 }
 const API_VERSION: &str = "2023-06-01";
+/// Tag on `Message::reasoning_details` entries this adapter owns.
+const THINKING_DETAIL_TYPE: &str = "anthropic_thinking";
 
 /// True when the reply was cut short rather than finished. Claude 4.5 and
 /// later accept a request whose input plus `max_tokens` exceeds the context
@@ -205,16 +209,22 @@ enum AnthropicContentBlock {
         #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
         cache_control: BlockCacheControl,
     },
+    #[serde(rename = "thinking")]
+    Thinking { thinking: String, signature: String },
+    #[serde(rename = "redacted_thinking")]
+    RedactedThinking { data: String },
 }
 
 impl AnthropicContentBlock {
-    /// Attach a cache breakpoint to this block.
+    /// Attach a cache breakpoint to this block. Thinking blocks cannot carry
+    /// one, and never end a message.
     fn cache_here(&mut self) {
         let slot = match self {
             Self::Text { cache_control, .. }
             | Self::ToolUse { cache_control, .. }
             | Self::ToolResult { cache_control, .. }
             | Self::Image { cache_control, .. } => cache_control,
+            Self::Thinking { .. } | Self::RedactedThinking { .. } => return,
         };
         *slot = Some(CacheControl::ephemeral());
     }
@@ -285,6 +295,53 @@ enum AnthropicResponseBlock {
         name: String,
         input: serde_json::Value,
     },
+    #[serde(rename = "thinking")]
+    Thinking {
+        #[serde(default)]
+        thinking: String,
+        #[serde(default)]
+        signature: String,
+    },
+    #[serde(rename = "redacted_thinking")]
+    RedactedThinking { data: String },
+    /// A block type this build does not know. The rest of the reply stands.
+    #[serde(other)]
+    Unknown,
+}
+
+/// The thinking blocks of one reply, kept so the next request of the run can
+/// send them back.
+#[derive(Default)]
+struct ReplyThinking {
+    blocks: Vec<AnthropicContentBlock>,
+    /// A block followed text or a tool call. History keeps no such position,
+    /// and the API rejects reordered blocks.
+    misplaced: bool,
+}
+
+impl ReplyThinking {
+    fn push(&mut self, block: AnthropicContentBlock, after_output: bool) {
+        self.misplaced |= after_output;
+        self.blocks.push(block);
+    }
+
+    /// The history entry for these blocks: all of them or none, because the
+    /// API rejects part of a run. `prefix` identifies the request that
+    /// produced them (see [`AnthropicAdapter::replay_thinking`]).
+    fn into_details(self, model: &str, prefix: &str) -> Option<Vec<serde_json::Value>> {
+        let unsigned = self.blocks.iter().any(|block| {
+            matches!(block, AnthropicContentBlock::Thinking { signature, .. } if signature.is_empty())
+        });
+        if self.blocks.is_empty() || self.misplaced || unsigned {
+            return None;
+        }
+        Some(vec![json!({
+            "type": THINKING_DETAIL_TYPE,
+            "model": model,
+            "prefix": prefix,
+            "blocks": self.blocks,
+        })])
+    }
 }
 
 #[derive(Deserialize)]
@@ -328,11 +385,42 @@ struct AnthropicStreamEvent {
     usage: Option<AnthropicStreamUsage>,
 }
 
+/// One stream event, or `None` for a type this adapter does not read: a
+/// keep-alive `ping`, or a type the API added later.
+fn parse_stream_event(data: &str) -> Result<Option<AnthropicStreamEvent>, serde_json::Error> {
+    let event: serde_json::Value = serde_json::from_str(data)?;
+    let read = event["type"].as_str().is_none_or(|kind| {
+        matches!(
+            kind,
+            "message_start"
+                | "content_block_start"
+                | "content_block_delta"
+                | "content_block_stop"
+                | "message_delta"
+                | "message_stop"
+                | "error"
+        )
+    });
+    read.then(|| serde_json::from_value(event)).transpose()
+}
+
+/// The content block the stream is writing.
+enum StreamBlock {
+    Text,
+    /// Index into the reply's tool calls.
+    Tool(usize),
+    Thinking,
+    /// A block type this build does not know: its deltas are not answer text.
+    Unknown,
+}
+
 #[derive(Deserialize)]
 struct AnthropicStreamDelta {
     stop_reason: Option<String>,
     text: Option<String>,
     partial_json: Option<String>,
+    thinking: Option<String>,
+    signature: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -341,6 +429,8 @@ struct AnthropicStreamContentBlock {
     kind: String,
     id: Option<String>,
     name: Option<String>,
+    /// A string on `redacted_thinking`; other block types may differ.
+    data: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -495,6 +585,62 @@ impl AnthropicAdapter {
         (system_message, result)
     }
 
+    /// Put the thinking blocks of earlier replies back in front of the text
+    /// and tool calls they led to, and return the fingerprint of this
+    /// request, which [`ReplyThinking::into_details`] stores with the reply.
+    ///
+    /// The API ties a block to the model, system prompt, tools and messages
+    /// that produced it, and newer models reject the request when any of them
+    /// changed. GlassWork does change them: it clears old tool results,
+    /// compacts, and rebuilds the system prompt for each run. So a block goes
+    /// back only when everything before it is what its reply was given, and a
+    /// block that no longer matches drops the ones before it too: the API
+    /// accepts a run of blocks without its oldest, not with a gap.
+    fn replay_thinking(
+        model: &str,
+        system: Option<&str>,
+        tools: Option<&[ToolDefinition]>,
+        messages: &[Message],
+        sent: &mut [AnthropicMessage],
+    ) -> String {
+        let mut prefix = Sha256::new();
+        prefix.update(json!([system, tools]).to_string());
+        let mut replay: Vec<(usize, Vec<AnthropicContentBlock>)> = Vec::new();
+        // `convert_messages` sends one message for each one that is not System.
+        let sources = messages
+            .iter()
+            .filter(|message| !matches!(message.role, MessageRole::System));
+        for (index, (source, message)) in sources.zip(sent.iter()).enumerate() {
+            let detail = source
+                .reasoning_details
+                .iter()
+                .flatten()
+                .find(|detail| detail["type"] == THINKING_DETAIL_TYPE);
+            if let Some(detail) = detail {
+                let current = format!("{:x}", prefix.clone().finalize());
+                match serde_json::from_value(detail["blocks"].clone()) {
+                    Ok(blocks) if detail["model"] == model && detail["prefix"] == current => {
+                        replay.push((index, blocks));
+                    }
+                    _ => replay.clear(),
+                }
+            }
+            prefix.update(json!(message).to_string());
+        }
+        for (index, mut blocks) in replay {
+            let content = &mut sent[index].content;
+            match content {
+                AnthropicContent::Text(text) => blocks.push(AnthropicContentBlock::Text {
+                    text: std::mem::take(text),
+                    cache_control: None,
+                }),
+                AnthropicContent::Blocks(rest) => blocks.append(rest),
+            }
+            *content = AnthropicContent::Blocks(blocks);
+        }
+        format!("{:x}", prefix.finalize())
+    }
+
     /// Mark the last two messages as cache breakpoints so a growing
     /// conversation caches incrementally.
     ///
@@ -579,6 +725,13 @@ impl AnthropicAdapter {
         let base_url = base_url.unwrap_or(DEFAULT_BASE_URL);
 
         let (system_message, mut anthropic_messages) = Self::convert_messages(&messages);
+        let prefix = Self::replay_thinking(
+            model,
+            system_message.as_deref(),
+            tools,
+            &messages,
+            &mut anthropic_messages,
+        );
         if policy.caches() {
             Self::mark_history_cache_breakpoints(&mut anthropic_messages);
         }
@@ -628,21 +781,38 @@ impl AnthropicAdapter {
 
         let mut content = String::new();
         let mut tool_calls = Vec::new();
+        let mut reply_thinking = ReplyThinking::default();
 
-        for block in &anthropic_response.content {
+        for block in anthropic_response.content {
+            let after_output = !content.is_empty() || !tool_calls.is_empty();
             match block {
                 AnthropicResponseBlock::Text { text } => {
-                    content.push_str(text);
+                    content.push_str(&text);
                 }
                 AnthropicResponseBlock::ToolUse { id, name, input } => {
                     tool_calls.push(ToolCall {
-                        id: id.clone(),
+                        id,
                         function: ToolCallFunction {
-                            name: name.clone(),
-                            arguments: serde_json::to_string(input).unwrap_or_default(),
+                            name,
+                            arguments: serde_json::to_string(&input).unwrap_or_default(),
                         },
                     });
                 }
+                AnthropicResponseBlock::Thinking {
+                    thinking,
+                    signature,
+                } => reply_thinking.push(
+                    AnthropicContentBlock::Thinking {
+                        thinking,
+                        signature,
+                    },
+                    after_output,
+                ),
+                AnthropicResponseBlock::RedactedThinking { data } => reply_thinking.push(
+                    AnthropicContentBlock::RedactedThinking { data },
+                    after_output,
+                ),
+                AnthropicResponseBlock::Unknown => {}
             }
         }
 
@@ -668,7 +838,7 @@ impl AnthropicAdapter {
                 Some(tool_calls)
             },
             fallback: None,
-            reasoning_details: None,
+            reasoning_details: reply_thinking.into_details(model, &prefix),
         })
     }
 
@@ -689,6 +859,13 @@ impl AnthropicAdapter {
         let base_url = base_url.unwrap_or(DEFAULT_BASE_URL);
 
         let (system_message, mut anthropic_messages) = Self::convert_messages(&messages);
+        let prefix = Self::replay_thinking(
+            model,
+            system_message.as_deref(),
+            tools,
+            &messages,
+            &mut anthropic_messages,
+        );
         Self::mark_history_cache_breakpoints(&mut anthropic_messages);
 
         let effort = self.effort_for(model);
@@ -739,7 +916,8 @@ impl AnthropicAdapter {
         let mut tool_calls: Vec<ToolCall> = Vec::new();
         let mut stop_reason = None;
         let mut message_stopped = false;
-        let mut current_tool: Option<usize> = None;
+        let mut current_block = StreamBlock::Text;
+        let mut reply_thinking = ReplyThinking::default();
         let mut response_model = model.to_string();
         let mut usage = AnthropicStreamUsage::default();
 
@@ -761,13 +939,16 @@ impl AnthropicAdapter {
                 if data.trim().is_empty() {
                     continue;
                 }
-                let event = serde_json::from_str::<AnthropicStreamEvent>(&data).map_err(|_| {
+                let event = parse_stream_event(&data).map_err(|_| {
                     super::IncompleteReply::new(
                         PROVIDER_NAME,
                         "invalid message stream event",
                         std::mem::take(&mut content),
                     )
                 })?;
+                let Some(event) = event else {
+                    continue;
+                };
                 match event.event_type.as_str() {
                     "message_start" => {
                         if let Some(message) = &event.message {
@@ -780,7 +961,7 @@ impl AnthropicAdapter {
                         }
                     }
                     "content_block_start" => {
-                        current_tool = match &event.content_block {
+                        current_block = match &event.content_block {
                             Some(block) if block.kind == "tool_use" => {
                                 let name = block.name.clone().unwrap_or_default();
                                 if !name.is_empty() {
@@ -793,26 +974,70 @@ impl AnthropicAdapter {
                                         arguments: String::new(),
                                     },
                                 });
-                                Some(tool_calls.len() - 1)
+                                StreamBlock::Tool(tool_calls.len() - 1)
                             }
-                            _ => None,
+                            Some(block)
+                                if matches!(
+                                    block.kind.as_str(),
+                                    "thinking" | "redacted_thinking"
+                                ) =>
+                            {
+                                let opened = if block.kind == "thinking" {
+                                    AnthropicContentBlock::Thinking {
+                                        thinking: String::new(),
+                                        signature: String::new(),
+                                    }
+                                } else {
+                                    let data = block.data.as_ref().and_then(|data| data.as_str());
+                                    AnthropicContentBlock::RedactedThinking {
+                                        data: data.unwrap_or_default().to_owned(),
+                                    }
+                                };
+                                let after_output = !content.is_empty() || !tool_calls.is_empty();
+                                reply_thinking.push(opened, after_output);
+                                on_delta(StreamDelta::Reasoning(""));
+                                StreamBlock::Thinking
+                            }
+                            Some(block) if block.kind != "text" => StreamBlock::Unknown,
+                            _ => StreamBlock::Text,
                         };
                     }
                     "content_block_stop" => {
-                        current_tool = None;
+                        current_block = StreamBlock::Text;
                     }
                     "content_block_delta" => {
-                        if let Some(delta) = &event.delta {
-                            if let Some(text) = &delta.text {
-                                content.push_str(text);
-                                on_delta(StreamDelta::Answer(text));
+                        let Some(delta) = &event.delta else {
+                            continue;
+                        };
+                        match current_block {
+                            StreamBlock::Text => {
+                                if let Some(text) = &delta.text {
+                                    content.push_str(text);
+                                    on_delta(StreamDelta::Answer(text));
+                                }
                             }
-                            if let Some(partial) = &delta.partial_json {
-                                if let Some(index) = current_tool {
+                            StreamBlock::Tool(index) => {
+                                if let Some(partial) = &delta.partial_json {
                                     tool_calls[index].function.arguments.push_str(partial);
                                     on_delta(StreamDelta::ToolCallArguments(partial));
                                 }
                             }
+                            StreamBlock::Thinking => {
+                                let text = delta.thinking.as_deref().unwrap_or_default();
+                                if let Some(AnthropicContentBlock::Thinking {
+                                    thinking,
+                                    signature,
+                                }) = reply_thinking.blocks.last_mut()
+                                {
+                                    thinking.push_str(text);
+                                    signature
+                                        .push_str(delta.signature.as_deref().unwrap_or_default());
+                                }
+                                // Often empty: the API then only shows that
+                                // the model is still thinking.
+                                on_delta(StreamDelta::Reasoning(text));
+                            }
+                            StreamBlock::Unknown => {}
                         }
                     }
                     "message_delta" => {
@@ -866,6 +1091,14 @@ impl AnthropicAdapter {
         }
 
         if content.trim().is_empty() && tool_calls.is_empty() && !output_limit_reached {
+            if !reply_thinking.blocks.is_empty() {
+                return Err(super::IncompleteReply::new(
+                    PROVIDER_NAME,
+                    "the model stopped after thinking, without an answer",
+                    content,
+                )
+                .into());
+            }
             return Err("Anthropic returned no assistant content on the stream.".into());
         }
 
@@ -885,7 +1118,7 @@ impl AnthropicAdapter {
                 Some(tool_calls)
             },
             fallback: None,
-            reasoning_details: None,
+            reasoning_details: reply_thinking.into_details(model, &prefix),
         })
     }
 
@@ -1224,6 +1457,294 @@ mod tests {
         );
         let calls = response.tool_calls.expect("one tool call");
         assert_eq!(calls[0].function.arguments, r#"{"path":"a.rs"}"#);
+    }
+
+    fn json_reply(body: serde_json::Value) -> Vec<u8> {
+        crate::llm::test_http::response(
+            "200 OK",
+            &[("Content-Type", "application/json")],
+            body.to_string().as_bytes(),
+        )
+    }
+
+    async fn plain_chat(base_url: &str, messages: Vec<Message>) -> ChatResponse {
+        AnthropicAdapter::new()
+            .chat(
+                "claude-opus-5",
+                Some("test-key"),
+                Some(base_url),
+                messages,
+                None,
+            )
+            .await
+            .expect("the reply is readable")
+    }
+
+    /// A model that thinks by default opens its reply with thinking, whose
+    /// text is empty unless asked for. That used to fail the whole reply.
+    #[tokio::test]
+    async fn a_reply_may_open_with_thinking_or_hold_an_unknown_block() {
+        let (address, _requests) = crate::llm::test_http::serve(vec![json_reply(json!({
+            "model": "claude-opus-5",
+            "stop_reason": "end_turn",
+            "content": [
+                {"type": "thinking", "thinking": "", "signature": "EqMB"},
+                {"type": "redacted_thinking", "data": "ZW5j"},
+                {"type": "a_later_block", "text": "not the answer", "items": [1]},
+                {"type": "text", "text": "Hi."},
+            ],
+            "usage": {"input_tokens": 4, "output_tokens": 7},
+        }))]);
+        let response = plain_chat(&format!("http://{address}"), vec![Message::user("hi")]).await;
+        assert_eq!(response.complete_text(), Some("Hi."));
+        let details = response.reasoning_details.expect("thinking is kept");
+        assert_eq!(
+            details[0]["blocks"],
+            json!([
+                {"type": "thinking", "thinking": "", "signature": "EqMB"},
+                {"type": "redacted_thinking", "data": "ZW5j"},
+            ])
+        );
+    }
+
+    /// Thinking events reach the loop, empty ones too, so its stall clock
+    /// sees a model that thinks for minutes. A ping, an event type and a
+    /// block type this build does not know change nothing.
+    #[tokio::test]
+    async fn a_stream_reports_thinking_and_ignores_what_it_does_not_know() {
+        let (address, _requests) = crate::llm::test_http::serve(vec![complete_sse(&[
+            (
+                "message_start",
+                r#"{"type":"message_start","message":{"model":"claude-opus-5","usage":{"input_tokens":4}}}"#,
+            ),
+            (
+                "content_block_start",
+                r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"#,
+            ),
+            ("ping", r#"{"type":"ping"}"#),
+            (
+                "content_block_delta",
+                r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":""}}"#,
+            ),
+            (
+                "content_block_delta",
+                r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Add tax."}}"#,
+            ),
+            (
+                "content_block_delta",
+                r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"EqMB"}}"#,
+            ),
+            (
+                "content_block_stop",
+                r#"{"type":"content_block_stop","index":0}"#,
+            ),
+            (
+                "a_later_event",
+                r#"{"type":"a_later_event","delta":"other shape","usage":[]}"#,
+            ),
+            (
+                "content_block_start",
+                r#"{"type":"content_block_start","index":1,"content_block":{"type":"a_later_block","data":{}}}"#,
+            ),
+            (
+                "content_block_delta",
+                r#"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"not the answer"}}"#,
+            ),
+            (
+                "content_block_stop",
+                r#"{"type":"content_block_stop","index":1}"#,
+            ),
+            (
+                "content_block_start",
+                r#"{"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}"#,
+            ),
+            (
+                "content_block_delta",
+                r#"{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Hi."}}"#,
+            ),
+        ])]);
+        let mut seen = Vec::new();
+        let response = AnthropicAdapter::new()
+            .chat_streamed(
+                "claude-opus-5",
+                Some("test-key"),
+                Some(&format!("http://{address}")),
+                vec![Message::user("hi")],
+                None,
+                &mut |delta| match delta {
+                    StreamDelta::Reasoning(text) => seen.push(format!("thinking:{text}")),
+                    StreamDelta::Answer(text) => seen.push(format!("answer:{text}")),
+                    _ => {}
+                },
+            )
+            .await
+            .expect("streamed response");
+        assert_eq!(
+            seen,
+            vec![
+                "thinking:",
+                "thinking:",
+                "thinking:Add tax.",
+                "thinking:",
+                "answer:Hi."
+            ]
+        );
+        assert_eq!(response.content, "Hi.");
+        assert_eq!(
+            response.reasoning_details.expect("thinking is kept")[0]["blocks"],
+            json!([{"type": "thinking", "thinking": "Add tax.", "signature": "EqMB"}])
+        );
+    }
+
+    /// Within a run the model gets its thinking back ahead of the tool call it
+    /// led to. Once something before a block changes, as when a stale tool
+    /// result is cleared, newer models reject that block, so it stays home
+    /// and takes the earlier ones with it.
+    #[tokio::test]
+    async fn thinking_goes_back_with_its_tool_call_until_the_history_changes() {
+        let done = || {
+            json_reply(json!({
+                "model": "claude-opus-5",
+                "content": [{"type": "text", "text": "Done."}],
+                "usage": {"input_tokens": 4, "output_tokens": 7},
+            }))
+        };
+        let (address, requests) = crate::llm::test_http::serve(vec![
+            complete_sse(&[
+                (
+                    "content_block_start",
+                    r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"#,
+                ),
+                (
+                    "content_block_delta",
+                    r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"first"}}"#,
+                ),
+                (
+                    "content_block_stop",
+                    r#"{"type":"content_block_stop","index":0}"#,
+                ),
+                (
+                    "content_block_start",
+                    r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"inspect","input":{}}}"#,
+                ),
+                (
+                    "content_block_stop",
+                    r#"{"type":"content_block_stop","index":1}"#,
+                ),
+                (
+                    "message_delta",
+                    r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#,
+                ),
+            ]),
+            json_reply(json!({
+                "model": "claude-opus-5",
+                "stop_reason": "tool_use",
+                "content": [
+                    {"type": "thinking", "thinking": "", "signature": "second"},
+                    {"type": "tool_use", "id": "toolu_2", "name": "inspect", "input": {}},
+                ],
+                "usage": {"input_tokens": 4, "output_tokens": 7},
+            })),
+            done(),
+            done(),
+        ]);
+        let base_url = format!("http://{address}");
+        let follow_up = |reply: ChatResponse, id: &str| {
+            [
+                Message::assistant_with_tool_calls(
+                    reply.content,
+                    reply.tool_calls.expect("a tool call"),
+                )
+                .with_reasoning_details(reply.reasoning_details.expect("thinking is kept")),
+                Message::tool_result(id, "rows: 12"),
+            ]
+        };
+        let sent_messages = || {
+            let request = requests.recv().expect("a request");
+            let (_, body) = request.split_once("\r\n\r\n").expect("a body");
+            let body: serde_json::Value = serde_json::from_str(body).expect("a JSON body");
+            body["messages"].clone()
+        };
+
+        let mut history = vec![
+            Message::system("Be brief."),
+            Message::user("Check both sheets."),
+        ];
+        let first = AnthropicAdapter::new()
+            .chat_streamed(
+                "claude-opus-5",
+                Some("test-key"),
+                Some(&base_url),
+                history.clone(),
+                None,
+                &mut |_| {},
+            )
+            .await
+            .expect("thinking then a tool call");
+        sent_messages();
+        history.extend(follow_up(first, "toolu_1"));
+
+        let second = plain_chat(&base_url, history.clone()).await;
+        assert_eq!(
+            sent_messages()[1]["content"],
+            json!([
+                {"type": "thinking", "thinking": "", "signature": "first"},
+                {"type": "tool_use", "id": "toolu_1", "name": "inspect", "input": {},
+                    "cache_control": {"type": "ephemeral"}},
+            ])
+        );
+        history.extend(follow_up(second, "toolu_2"));
+
+        plain_chat(&base_url, history.clone()).await;
+        let sent = sent_messages();
+        assert_eq!(sent[1]["content"][0]["signature"], "first");
+        assert_eq!(sent[3]["content"][0]["signature"], "second");
+
+        history[3].content = "[cleared]".to_string();
+        plain_chat(&base_url, history).await;
+        let sent = sent_messages();
+        assert_eq!(sent[1]["content"][0]["type"], "tool_use");
+        assert_eq!(sent[3]["content"][0]["type"], "tool_use");
+    }
+
+    /// Thinking alone is no answer: the stream reports an incomplete reply,
+    /// and the plain reply holds no complete text.
+    #[tokio::test]
+    async fn a_reply_that_only_thinks_is_not_an_answer() {
+        let (address, _requests) = crate::llm::test_http::serve(vec![
+            complete_sse(&[
+                (
+                    "content_block_start",
+                    r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"#,
+                ),
+                (
+                    "message_delta",
+                    r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"}}"#,
+                ),
+            ]),
+            json_reply(json!({
+                "model": "claude-opus-5",
+                "stop_reason": "end_turn",
+                "content": [{"type": "thinking", "thinking": "Hm.", "signature": "EqMB"}],
+                "usage": {"input_tokens": 4, "output_tokens": 7},
+            })),
+        ]);
+        let base_url = format!("http://{address}");
+        let error = AnthropicAdapter::new()
+            .chat_streamed(
+                "claude-opus-5",
+                Some("test-key"),
+                Some(&base_url),
+                vec![Message::user("hi")],
+                None,
+                &mut |_| {},
+            )
+            .await
+            .expect_err("thinking is not an answer");
+        assert!(error.is::<crate::llm::IncompleteReply>(), "{error}");
+        let plain = plain_chat(&base_url, vec![Message::user("hi")]).await;
+        assert_eq!(plain.content, "");
+        assert_eq!(plain.complete_text(), None);
     }
 
     /// `input_tokens` is only the uncached remainder: the prompt adds cache

@@ -263,7 +263,9 @@ pub enum StreamDelta<'a> {
     /// Assistant answer text.
     Answer(&'a str),
     /// Model reasoning/thinking text. Preview-only: never part of the
-    /// returned [`ChatResponse::content`].
+    /// returned [`ChatResponse::content`]. Empty when the provider reports
+    /// thinking without its text: nothing to show, but the model is working,
+    /// so it refreshes the stall clock.
     Reasoning(&'a str),
     /// The model started writing a tool call with this function name.
     /// Emitted once per tool call, when the name first arrives.

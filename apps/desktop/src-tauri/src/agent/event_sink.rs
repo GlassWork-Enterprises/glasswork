@@ -1063,6 +1063,7 @@ impl RunLedger {
                             | "max_tool_calls"
                             | "max_output_tokens"
                             | "service_cost_unknown"
+                            | "chatgpt_plan_limit"
                     )
                 ) {
                     "Run paused"
