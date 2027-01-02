@@ -29,6 +29,31 @@ test('GlassSlides renders source slides, searches and records a verified version
   expect(calls.filter((call) => call.cmd === 'artifact_mode_export')).toHaveLength(0);
 });
 
+test('moving a presentation keeps unfinished edits in place until the batch is resolved', async ({ page }) => {
+  await openDeck(page);
+  await mockTauriCommand(page, 'workbench_open_window', () => null);
+  const reader = page.getByTestId('glass-slides-reader');
+  const move = page.getByRole('button', { name: 'Move board.pptx to new window' });
+  const moves = async () => (await getTauriCalls(page)).filter((call) => call.cmd === 'workbench_open_window');
+  await reader.getByRole('button', { name: 'Select Title object' }).click();
+  await reader.getByLabel('Selected shape text').fill('Revised source title');
+  await move.click();
+  await expect(page.locator('[data-sonner-toast][data-type="error"]').first()).toContainText('pending presentation edits');
+  await expect(reader.getByLabel('Selected shape text')).toHaveValue('Revised source title');
+  await reader.getByRole('button', { name: 'Edit text', exact: true }).click();
+  await move.click();
+  const discard = reader.getByRole('button', { name: 'Discard all', exact: true });
+  await expect(discard).toBeVisible();
+  expect(await moves()).toHaveLength(0);
+  await discard.click();
+  await move.click();
+  await expect(reader).toHaveCount(0);
+  expect(await moves()).toHaveLength(1);
+  await page.getByTestId('workbench-home-session').filter({ hasText: 'board.pptx' }).click();
+  await expect.poll(moves).toHaveLength(2);
+  await expect(reader).toHaveCount(0);
+});
+
 test('GlassSlides fills each render with faces it receives once and shows it through a Blob URL', async ({ page }) => {
   await openDeck(page);
   const reader = page.getByTestId('glass-slides-reader');

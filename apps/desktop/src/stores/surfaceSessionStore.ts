@@ -617,6 +617,11 @@ export const useSurfaceSessionStore = create<SurfaceSessionState>()((set, get) =
       };
     }),
   upsertWorkbenchSession: (session) => {
+    // A late save may resolve after its editor moved to another window.
+    if (useWorkbenchTabsStore.getState().detached.has(session.id)) {
+      get().hydrateWorkbenchSessions([session]);
+      return;
+    }
     // Upsert is the "this session is in front of the user" path (open,
     // handoff, import, saves to the visible session), so it also joins the
     // title-bar working set. Bulk record loads go through
@@ -643,6 +648,7 @@ export const useSurfaceSessionStore = create<SurfaceSessionState>()((set, get) =
       return { workbenchSessions };
     }),
   setActiveWorkbenchSession: (projectId, mode, sessionId, opts) => {
+    if (useWorkbenchTabsStore.getState().detached.has(sessionId)) return;
     if (opts?.openTab !== false) {
       useWorkbenchTabsStore.getState().openTab(sessionId);
     }

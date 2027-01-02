@@ -12,8 +12,9 @@ async fn appkit<T: Send + 'static>(
     window: tauri::WebviewWindow,
     action: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
-    if window.label() != "main" {
-        return Err("Spreadsheet clipboard is only available in the main window.".into());
+    if window.label() != "main" && super::workbench_window::editor_session(window.label()).is_none()
+    {
+        return Err("Spreadsheet clipboard is only available in GlassWork editors.".into());
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
     window

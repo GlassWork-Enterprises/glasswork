@@ -220,6 +220,12 @@ export interface ArtifactModeOpenSourceResponse {
   viewerPath?: string | null;
 }
 
+export interface WorkbenchCloseRequest {
+  returnToWorkbench: boolean;
+  tabIndex?: number;
+  group?: { tabIds: string[]; activeTabId: string };
+}
+
 export interface WorkbenchListSessionsRequest {
   projectId?: string | null;
   kind?: 'spreadsheet' | 'word' | 'slides' | string | null;

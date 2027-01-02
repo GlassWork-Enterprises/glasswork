@@ -1,5 +1,7 @@
 import type { AppSettings } from '@/lib/ipc/settings';
-import { create } from 'zustand';import { api } from '@/lib/tauri';
+import { create } from 'zustand';
+import { api } from '@/lib/tauri';
+import { hasDetachedWorkbenchWindow } from './workbenchTabsStore';
 import { effortKey } from '@/lib/effortLevels';
 import type { RouterEffortLevel } from '@/lib/glassrouterCatalog';
 import {
@@ -101,6 +103,14 @@ function keyStatus(state: SettingsState, provider: string, stored: boolean) {
   return { keyReadErrors, _apiKeyStored: new Map(state._apiKeyStored).set(provider, stored) };
 }
 
+// Each webview has its own store. Re-read before changing a shared setting
+// or starting a run, and never overwrite a newer choice on a failed read.
+export async function refreshSharedSettings() {
+  await useSettingsStore.getState().fetchSettings();
+  const { error } = useSettingsStore.getState();
+  if (error) throw new Error(error);
+}
+
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   loading: false,
@@ -159,6 +169,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   setAskBeforeActing: async (ask) => {
+    if (hasDetachedWorkbenchWindow()) await refreshSharedSettings();
     const current = get().settings ?? DEFAULT_SETTINGS;
     const next: AppSettings = {
       ...current,
@@ -182,6 +193,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   setDefaultProvider: async (providerType, model, baseUrl) => {
+    if (hasDetachedWorkbenchWindow()) await refreshSharedSettings();
     const current = get().settings ?? DEFAULT_SETTINGS;
     const next: AppSettings = {
       ...current,

@@ -1,3 +1,4 @@
+import { useBeforeWindowMove } from './windowMove';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, MessageSquare, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -455,6 +456,16 @@ export function GlassSlidesWorkspace({ path, viewState, onDocumentSaved, onHisto
   // review panel below applies the whole batch as one transaction.
   const shapeDraftKey = selected ? `shape:${JSON.stringify([selected.anchor, selectedCell?.row, selectedCell?.column])}` : null;
   const notesDraftKey = slide ? `notes:${slide.part}` : null;
+  useBeforeWindowMove(() => {
+    const currentText = cell ? slideShapeText(cell) : selected ? slideShapeText(selected) || selected.retained_text : '';
+    const editingShape = shapeDraftKey && draft.capture(shapeDraftKey) && text !== currentText;
+    const editingNotes = notesDraftKey && draft.capture(notesDraftKey) && notes !== (slide?.notes ?? '');
+    const inserting = insertText && draft.capture('insert');
+    if (busy || stagedRef.current.length || unrecorded.current || !draft.durable ||
+        editingShape || editingNotes || inserting) {
+      throw new Error('Finish or discard the pending presentation edits first.');
+    }
+  });
   const stageText = () => {
     if (textBlocker || !selected) return;
     const stored = stage(selectedCell ? { op: 'set_table_cell_text', anchor: selected.anchor, row: selectedCell.row, column: selectedCell.column, text }

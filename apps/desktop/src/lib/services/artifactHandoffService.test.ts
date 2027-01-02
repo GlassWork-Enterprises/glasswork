@@ -43,7 +43,7 @@ vi.mock('@/stores/navigationStore', () => ({
 }));
 
 vi.mock('@/stores/workbenchTabsStore', () => ({
-  useWorkbenchTabsStore: { getState: () => ({ tabIds: Object.keys(mocks.openSessions) }) },
+  useWorkbenchTabsStore: { getState: () => ({ tabIds: Object.keys(mocks.openSessions), detached: new Map() }) },
 }));
 
 vi.mock('@/stores/projectStore', () => ({

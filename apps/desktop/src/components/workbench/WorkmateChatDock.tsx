@@ -1,3 +1,4 @@
+import { useBeforeWindowMove } from './windowMove';
 import type { ConversationCitation } from '@/lib/ipc/research';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EffortPicker } from '@/components/agent/EffortPicker';
@@ -21,6 +22,7 @@ import {
   appendWorkbenchCommand,
   loadWorkbenchChatTranscript,
   startWorkbenchAgentRun,
+  tracksWorkbenchRun,
   workbenchRuntimeIdFor,
   workbenchThreadIdFor,
 } from '@/lib/services/workbenchService';
@@ -108,7 +110,6 @@ export function WorkmateChatDock({
   const setDefaultProvider = useSettingsStore((state) => state.setDefaultProvider);
   const setAskBeforeActing = useSettingsStore((state) => state.setAskBeforeActing);
   const fullAccess = useSurfaceSessionStore((state) => state.fullAccess);
-  const setFullAccess = useSurfaceSessionStore((state) => state.setFullAccess);
   const hydratedSessionsRef = useRef(new Set<string>());
   useConversationComposerFocus({
     textareaRef: commandTextareaRef,
@@ -148,6 +149,9 @@ export function WorkmateChatDock({
   // Per-artifact tray: a screenshot pasted here belongs to this document's
   // next message, not to whatever the Workroom composer is holding.
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  useBeforeWindowMove(() => {
+    if (attachments.length) throw new Error('Send or remove the attached images first.');
+  });
   const attachmentInput = useImageAttachmentInput(
     useCallback((attachment: Attachment) => setAttachments((current) => [...current, attachment]), [])
   );
@@ -205,7 +209,7 @@ export function WorkmateChatDock({
     let cleanup: (() => void) | undefined;
     void subscribeToConversationLedgerEvents((payload) => {
       if (disposed || payload.threadId !== threadId) return;
-      if (ownRunLiveRef.current) return;
+      if (ownRunLiveRef.current && tracksWorkbenchRun(agentSessionId)) return;
       if (payload.runId && payload.runId === lastOwnRunIdRef.current) return;
       if (timer != null) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
@@ -226,7 +230,7 @@ export function WorkmateChatDock({
       if (timer != null) window.clearTimeout(timer);
       cleanup?.();
     };
-  }, [hydrateThreadTurns, threadId, threadKey]);
+  }, [agentSessionId, hydrateThreadTurns, threadId, threadKey]);
 
   // Point this document's chat at a Workroom thread (or back at its own).
   // The picker lists what can be adopted; this only records the choice.
@@ -430,7 +434,8 @@ export function WorkmateChatDock({
                 className="h-9 max-w-[240px] bg-control px-2.5 py-0 text-xs hover:bg-control-hover"
                 onChange={(provider, model) => {
                   const previous = settings?.defaultProvider;
-                  void setDefaultProvider(provider, model, provider === previous?.providerType ? previous.baseUrl : undefined);
+                  void setDefaultProvider(provider, model, provider === previous?.providerType ? previous.baseUrl : undefined)
+                    .catch((error) => showError(error, 'Could not save the model', { force: true }));
                 }}
               />
               <EffortPicker
@@ -443,8 +448,8 @@ export function WorkmateChatDock({
               <WorkToolsMenu
                 fullAccess={fullAccess}
                 onFullAccessChange={(value) => {
-                  setFullAccess(value);
-                  void setAskBeforeActing(!value).catch(() => {});
+                  void setAskBeforeActing(!value)
+                    .catch((error) => showError(error, 'Could not save the approval setting', { force: true }));
                 }}
                 projectId={session.projectId}
                 onAttachFiles={() => void attachmentInput.pickFiles()}

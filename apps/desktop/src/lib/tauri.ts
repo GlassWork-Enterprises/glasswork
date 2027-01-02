@@ -58,6 +58,7 @@ import type {
   ArtifactVersionListRequest,
   ArtifactVersionRecord,
   WorkbenchAppendCommandRequest,
+  WorkbenchCloseRequest,
   WorkbenchDeleteSessionRequest,
   WorkbenchListSessionsRequest,
   WorkbenchSpreadsheetPreview,
@@ -592,6 +593,18 @@ export const api = {
   glassSlidesCheckAssertions: (request: { path: string; expected_revision: SlidesRevision }) => tauriInvoke<SlidesAssertionResult[]>('glass_slides_check_assertions', { request }),
   glassSlidesLayoutOracle: (request: { path: string; expected_revision: SlidesRevision; slide_index: number }) => tauriInvoke<SlidesOracleReport>('glass_slides_layout_oracle', { request }),
   glassSlidesExportPdf: (request: { path: string; expected_revision: SlidesRevision; allow_gaps: boolean }) => tauriInvoke<SlidesPdfExport>('glass_slides_export_pdf', { request }),
+
+  workbenchOpenWindow: (request: { sessionId: string; windowId?: string }) =>
+    tauriInvoke<void>('workbench_open_window', { request }),
+
+  workbenchTabDragTargets: () =>
+    tauriInvoke<Array<{ label: string; x: number; y: number; width: number; height: number; scale: number }>>('workbench_tab_drag_targets'),
+
+  workbenchTrackWindowDrag: (request: { dragId: number; sessionId?: string }) =>
+    tauriInvoke<void>('workbench_track_window_drag', { request }),
+
+  workbenchCloseWindow: (request: WorkbenchCloseRequest) =>
+    tauriInvoke<void>('workbench_close_window', { request }),
 
   workbenchListSessions: <T = unknown>(request: WorkbenchListSessionsRequest) =>
     tauriInvoke<T[]>('workbench_list_sessions', { request }),

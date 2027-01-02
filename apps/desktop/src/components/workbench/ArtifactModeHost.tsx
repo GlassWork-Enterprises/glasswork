@@ -84,7 +84,10 @@ import { WorkmateCodePanel } from './WorkmateCodePanel';
 import { WorkbenchHome } from './WorkbenchHome';
 import { SlidesWorkspace } from './SlidesWorkspace';
 import { GlassSlidesWorkspace, type SlidesAppliedDocument, type SlidesHistoryStep } from './GlassSlidesWorkspace';
-import type { DocxAppliedDocument, DocxRestoredDocument, DocxViewState } from './DocxReaderWorkspace';
+import type { DocxAppliedDocument, DocxRestoredDocument } from './DocxReaderWorkspace';
+import { detachedWindowId } from '@/lib/platform';
+import { useWorkbenchTabsStore } from '@/stores/workbenchTabsStore';
+import { documentViews, EditorSession, useBeforeWindowMove } from './windowMove';
 import type { EarlierVersion } from '@/hooks/useEarlierVersionRecovery';
 import type { PdfAppliedDocument, PdfHistoryStepRecord, PdfOriginalDocument } from './PdfReaderWorkspace';
 import { WordWorkspace, wordExportBody } from './WordWorkspace';
@@ -113,7 +116,7 @@ import {
 import { WorkmateChatDock } from './WorkmateChatDock';
 import { RebuildConsentDialog } from './RebuildConsentDialog';
 import { exportWithRebuildConsent, newExportId } from './rebuildConsent';
-import { savableModelId, saveWorkbook, useWorkbookSaveStore } from './workbookSave';
+import { finishPendingEdits, savableModelId, saveWorkbook, useWorkbookSaveStore } from './workbookSave';
 import { VerificationStrip, type SpreadsheetCheckRow } from './VerificationStrip';
 import { SpreadsheetChangeInspector } from './spreadsheet/SpreadsheetChangeInspector';
 import { openSpreadsheetWorkbook } from '@/lib/spreadsheetWorkbook';
@@ -171,9 +174,6 @@ function patchTone(color: string): string {
   if (color === 'red') return 'border-status-red/40 bg-status-red/10 text-status-red';
   return 'border-border bg-background-tertiary text-muted-foreground';
 }
-
-// Workroom unmounts the whole surface. Keep view positions for this window.
-const documentViews = new Map<string, DocxViewState>();
 
 export interface ArtifactModeHostProps {
   projectId?: string | null;
@@ -438,20 +438,23 @@ function ArtifactModeWorkspace({
       setSpreadsheetCitationTarget(null);
       return;
     }
-    if (pendingSpreadsheetCitationTarget?.sessionId !== session.id) {
+    // A background workbook returned with its window mounts only when its
+    // tab is selected. A new citation takes precedence over the saved cell.
+    if (pendingSpreadsheetCitationTarget?.sessionId !== session.id && !documentViewState?.selection) {
       setSpreadsheetCitationTarget((current) =>
         current?.sessionId === session.id ? current : null
       );
       return;
     }
-    const target = takePendingSpreadsheetCitationTarget(session.id);
+    const target = takePendingSpreadsheetCitationTarget(session.id) ?? documentViewState?.selection;
     if (!target) return;
+    if (documentViewState) delete documentViewState.selection;
     setActiveSpreadsheetSheets((current) => ({
       ...current,
       [session.id]: target.sheetName,
     }));
     setSpreadsheetCitationTarget(target);
-  }, [pendingSpreadsheetCitationTarget, session, takePendingSpreadsheetCitationTarget]);
+  }, [documentViewState, pendingSpreadsheetCitationTarget, session, takePendingSpreadsheetCitationTarget]);
   useEffect(() => {
     if (!session) {
       setArtifactCitationTarget(null);
@@ -467,6 +470,7 @@ function ArtifactModeWorkspace({
     if (target) setArtifactCitationTarget(target);
   }, [pendingArtifactCitationTarget, session, takePendingArtifactCitationTarget]);
   useEffect(() => {
+    if (detachedWindowId) return;
     // Unscoped on purpose: the same fetch seeds the cross-project cache the
     // Workbench home list paints from. Auto-activation below still only
     // considers the active project's sessions.
@@ -493,7 +497,7 @@ function ArtifactModeWorkspace({
         const homePins = surfaceState.workbenchHomePins;
         const byKind = new Set<WorkbenchMode>();
         for (const item of items) {
-          if (byKind.has(item.kind)) continue;
+          if (byKind.has(item.kind) || useWorkbenchTabsStore.getState().detached.has(item.id)) continue;
           byKind.add(item.kind);
           const key = workbenchProjectKey(activeProjectId ?? null, item.kind);
           // An explicitly chosen HOME ("+" / Home button) is a choice too —
@@ -986,6 +990,21 @@ function ArtifactModeWorkspace({
   const savableId = savableModelId(session);
   const saving = useWorkbookSaveStore((state) => Boolean(session && state.saving[session.id]));
   const unsaved = useWorkbookSaveStore((state) => Boolean(session && state.unsaved[session.id]));
+  useBeforeWindowMove(async (action) => {
+    if (saving || exporting || switchingVersionId) {
+      throw new Error('Wait for the file operation to finish first.');
+    }
+    // A window close flushes these edits in confirmWorkbookClose instead.
+    if (action === 'move' && savableId && !(await finishPendingEdits(savableId))) {
+      throw new Error('Finish editing the spreadsheet cell before moving the tab.');
+    }
+    const cell = spreadsheetGridRef.current?.getActiveCell();
+    if (cell && documentViewState && activeSessionId) {
+      documentViewState.selection = {
+        sessionId: activeSessionId, sheetName: cell.sheetName, cellRef: cell.cell,
+      };
+    }
+  }, activeSessionId);
   const saveActiveSpreadsheet = () => {
     if (!session || exporting) return;
     // A spreadsheet without a live workbook has only its export.
@@ -1041,6 +1060,7 @@ function ArtifactModeWorkspace({
     // menu (Reload / Inspect Element) — grid chrome, code panel, chat dock
     // alike. Suppressed at this root; text inputs and textareas keep the
     // native edit menu (see lib/nativeContextMenu.ts).
+    <EditorSession.Provider value={session.id}>
     <div
       className="relative flex h-full min-h-0 flex-col bg-transparent"
       onContextMenu={suppressNativeContextMenu}
@@ -1093,7 +1113,7 @@ function ArtifactModeWorkspace({
         {mode !== 'spreadsheet' && !usesDocxRibbon && (
         <div className="flex min-h-10 items-center justify-between gap-4 bg-transparent px-4 py-1">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex shrink-0 items-center gap-1">
+            {!detachedWindowId && <div className="flex shrink-0 items-center gap-1">
               <WorkbenchChromeButton
                 icon={Home}
                 label="Workbench home"
@@ -1109,7 +1129,7 @@ function ArtifactModeWorkspace({
                 label="Open another Workbench tab"
                 onClick={openNewWorkbenchTab}
               />
-            </div>
+            </div>}
             <button
               type="button"
               aria-label="Show file location"
@@ -1485,6 +1505,7 @@ function ArtifactModeWorkspace({
         onAnswer={answerRebuildConsent}
       />
     </div>
+    </EditorSession.Provider>
   );
 }
 

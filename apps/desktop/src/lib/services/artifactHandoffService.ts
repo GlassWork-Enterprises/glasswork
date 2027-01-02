@@ -25,9 +25,11 @@ import {
 } from '@/lib/services/workbenchService';
 import { liveRuntimeIdForThread } from '@/lib/services/threadRuntime';
 import { useAgentStore } from '@/stores/agentStore';
-import { useWorkbenchTabsStore } from '@/stores/workbenchTabsStore';
 import { useNavigationStore } from '@/stores/navigationStore';
 import { useSurfaceSessionStore } from '@/stores/surfaceSessionStore';
+import { detachedWindowId } from '@/lib/platform';
+import { useWorkbenchTabsStore } from '@/stores/workbenchTabsStore';
+import { focusDetachedTab, openOnMain, revealCitation } from './workbenchWindow';
 import type { ResolvedAnchor } from '@/stores/surfaceSessionStore';
 
 /** True when a transcript file path can hand off to the Workbench
@@ -170,7 +172,7 @@ export async function openCitationInWorkbench(args: {
       modelId: target.modelId,
     });
     if (target.artifactAnchor) {
-      useSurfaceSessionStore.getState().setPendingArtifactCitationTarget({
+      revealCitation({
         sessionId: session.id,
         anchor: target.artifactAnchor,
       });
@@ -317,7 +319,7 @@ export async function openArtifactInWorkbench(args: ArtifactHandoff): Promise<Wo
   const path = resolveProjectFilePath(args.path, projectId);
   const key = `${projectId ?? ''}:${kind}:${path}`;
   const pending = inflightHandoffs.get(key);
-  const run = pending ?? openResolvedArtifact(projectId, path, kind).then((session) => activateArtifact(session, args.threadId));
+  const run = pending ?? openResolvedArtifact(projectId, path, kind, args.threadId);
   if (!pending) inflightHandoffs.set(key, run);
   try {
     return await run;
@@ -330,8 +332,14 @@ async function openResolvedArtifact(
   projectId: string | null,
   path: string,
   kind: Exclude<WorkbenchMode, 'spreadsheet'>,
+  threadId?: string | null,
 ): Promise<WorkbenchSession> {
   const existing = await findSessionForPath(projectId, path, null, kind);
+  if (existing && focusDetachedTab(existing.id)) return existing;
+  if (existing && detachedWindowId && !useWorkbenchTabsStore.getState().tabIds.includes(existing.id)) {
+    await openOnMain(existing.id);
+    return existing;
+  }
   // A matched session may sit at a later version of the cited file (a reader
   // edit moved it to `_vNN`). Its workspace shows `sourcePath`, so refresh
   // that file — re-importing the cited prior version would replace the
@@ -356,7 +364,11 @@ async function openResolvedArtifact(
         title: imported.title || null,
         importModel: importModelFromResponse(imported),
       });
-  return session;
+  if (detachedWindowId && !useWorkbenchTabsStore.getState().tabIds.includes(session.id)) {
+    await openOnMain(session.id);
+    return session;
+  }
+  return activateArtifact(session, threadId);
 }
 
 /** Move an open document session onto a file the agent saved beside it (a
@@ -424,12 +436,13 @@ export async function openSpreadsheetInWorkbench(args: ArtifactHandoff & {
   const run = pending ?? openResolvedSpreadsheet(projectId, path, {
     citedModelId: args.modelId,
     preserveExistingModel: Boolean(args.modelId || args.anchor),
-  }).then((session) => activateArtifact(session, args.threadId));
+    threadId: args.threadId,
+  });
   if (!pending) inflightHandoffs.set(key, run);
   try {
     const session = await run;
     if (args.anchor) {
-      useSurfaceSessionStore.getState().setPendingSpreadsheetCitationTarget({
+      revealCitation({
         sessionId: session.id,
         sheetName: args.anchor.sheetName,
         cellRef: args.anchor.cellRef,
@@ -447,9 +460,15 @@ async function openResolvedSpreadsheet(
   options: {
     citedModelId?: string | null;
     preserveExistingModel: boolean;
+    threadId?: string | null;
   }
 ): Promise<WorkbenchSession> {
   const existing = await findSessionForPath(projectId, path, options.citedModelId);
+  if (existing && focusDetachedTab(existing.id)) return existing;
+  if (existing && detachedWindowId && !useWorkbenchTabsStore.getState().tabIds.includes(existing.id)) {
+    await openOnMain(existing.id);
+    return existing;
+  }
 
   let session: WorkbenchSession;
   if (existing) {
@@ -508,5 +527,9 @@ async function openResolvedSpreadsheet(
       });
     }
   }
-  return session;
+  if (detachedWindowId && !useWorkbenchTabsStore.getState().tabIds.includes(session.id)) {
+    await openOnMain(session.id);
+    return session;
+  }
+  return activateArtifact(session, options.threadId);
 }

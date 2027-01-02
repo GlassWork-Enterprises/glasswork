@@ -63,6 +63,8 @@ const NETWORK_IPC: Record<string, (args: IpcArgs) => string[]> = {
 const LOCAL_IPC = new Set([
   'plugin:event|listen',
   'plugin:event|unlisten',
+  // Tauri window/plugin.rs returns the keys of the local window manager.
+  'plugin:window|get_all_windows',
   'get_settings',
   'has_api_key',
   'smoke_ipc_requested',

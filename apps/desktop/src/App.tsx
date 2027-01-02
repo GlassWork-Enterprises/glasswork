@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { MainLayout } from './components/layout/MainLayout';
 import { Toaster } from './components/ui/sonner-toaster';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -29,6 +29,10 @@ import { initWaitingThreadListener } from './lib/waitingThread';
 import { initLiveRuns } from '@/lib/services/liveRuns';
 import { restoreUnsent } from '@/lib/unsentAfterUpdate';
 import { showError } from '@/lib/toast';
+import { detachedWindowId } from '@/lib/platform';
+import { initWorkbenchWindows } from '@/lib/services/workbenchWindow';
+
+const WorkbenchWindow = lazy(() => import('./components/workbench/WorkbenchWindow'));
 
 function AppContent() {
   const { initialized, initialize } = useNavigationStore();
@@ -92,6 +96,7 @@ function AppContent() {
 
   useEffect(() => initGeneralChatRunListeners(), []);
   useEffect(() => initWorkbenchRunListeners(), []);
+  useEffect(() => initWorkbenchWindows(), []);
   useEffect(() => initWaitingThreadListener(), []);
   useWorkroomAgentLifecycle();
   // After every listener above: they carry and finish what this restores.
@@ -183,7 +188,11 @@ function AppContent() {
 function App() {
   return (
     <ErrorBoundary>
-      <AppContent />
+      {detachedWindowId ? (
+        <Suspense fallback={<LoadingScreen />}>
+          <WorkbenchWindow windowId={detachedWindowId} />
+        </Suspense>
+      ) : <AppContent />}
     </ErrorBoundary>
   );
 }

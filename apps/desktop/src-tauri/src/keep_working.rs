@@ -328,6 +328,12 @@ pub fn ask_to_keep_working(window: &tauri::Window) {
 
 /// Hide the main window, out of full screen first.
 pub fn hide(app: &AppHandle) {
+    hide_while(app, |_| true);
+}
+
+/// A detached editor can return its tab during the full-screen animation.
+/// Recheck before hiding so the last visible window cannot disappear.
+pub fn hide_while(app: &AppHandle, still_needed: fn(&AppHandle) -> bool) {
     let Some(window) = main_window(app) else {
         return;
     };
@@ -342,7 +348,7 @@ pub fn hide(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(LEAVE_FULL_SCREEN).await;
         // Back in full screen: the user went on in the window.
-        if !window.is_fullscreen().unwrap_or(true) {
+        if !window.is_fullscreen().unwrap_or(true) && still_needed(&app) {
             hide_now(&app, &window);
         }
     });
@@ -356,6 +362,20 @@ fn hide_now(app: &AppHandle, window: &WebviewWindow) {
     }
 }
 
+/// Closing a detached editor should bring back an explicitly hidden main
+/// window, without disturbing a minimized window or another app.
+pub fn main_hidden(app: &AppHandle) -> bool {
+    state(app).is_some_and(|keep| keep.window_hidden())
+}
+
+/// A detached editor can show main directly on every platform, including
+/// those where the macOS Dock watcher never runs. Resume approval clocks.
+pub fn main_shown(app: &AppHandle) {
+    if let Some(keep) = state(app).filter(|keep| keep.window_hidden()) {
+        keep.set_window_hidden(false);
+    }
+}
+
 /// The user asks for GlassWork: a click on the Dock icon, a second launch, a
 /// `glasswork://` link. Does nothing while the window can be seen.
 pub fn bring_back(app: &AppHandle) {
@@ -365,7 +385,7 @@ pub fn bring_back(app: &AppHandle) {
     let reachable =
         || window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false);
     let was_hidden = keep.window_hidden();
-    if !keep.supported || (!was_hidden && reachable()) {
+    if !was_hidden && (!keep.supported || reachable()) {
         return;
     }
     or_warn("show the window", window.show());
