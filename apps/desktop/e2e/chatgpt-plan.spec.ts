@@ -118,15 +118,16 @@ test.describe('the ChatGPT plan row in Settings > Models', () => {
   test('signs in: the wait, the one-time dialog, and the account, above the API keys', async ({ page }) => {
     await launch(page, { welcomeSeen: false });
     const row = await openModels(page);
-    await expect(row).toContainText('Use your ChatGPT Plus or Pro plan in GlassWork. No API key needed.');
+    await expect(row).toContainText('Use your ChatGPT Plus or Pro plan, with no API key.');
+    await expect(row).toContainText('Only ChatGPT Plus and Pro plans supported.');
     const keys = page.getByRole('heading', { name: 'Provider API keys' });
     expect((await row.boundingBox())!.y).toBeLessThan((await keys.boundingBox())!.y);
 
-    await row.getByRole('button', { name: 'privacy policy' }).click();
+    await row.getByRole('button', { name: 'Privacy policy' }).click();
     await expect.poll(async () => (await callsTo(page, 'plugin:shell|open')).map((args) => args.path)).toEqual([PRIVACY_URL]);
 
     await row.getByRole('button', { name: 'Continue with ChatGPT' }).click();
-    await expect(row).toContainText('Waiting for sign-in');
+    await expect(row).toContainText('Finish signing in to ChatGPT in your browser.');
     await expect(row.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(row.getByRole('button', { name: 'Continue with ChatGPT' })).toHaveCount(0);
 
@@ -166,7 +167,7 @@ test.describe('the ChatGPT plan row in Settings > Models', () => {
     await launch(page);
     const row = await openModels(page);
     await row.getByRole('button', { name: 'Continue with ChatGPT' }).click();
-    await expect(row).toContainText('Waiting for sign-in');
+    await expect(row).toContainText('Finish signing in to ChatGPT in your browser.');
     await endSignIn(page, null, 'ChatGPT sign-in was declined.');
     await expect(row.getByRole('alert')).toHaveText('ChatGPT sign-in was declined.');
     await expect(row.getByRole('button', { name: 'Continue with ChatGPT' })).toBeVisible();
@@ -179,7 +180,7 @@ test.describe('the ChatGPT plan row in Settings > Models', () => {
     });
     const row = await openModels(page);
     await row.getByRole('button', { name: 'Continue with ChatGPT' }).click();
-    await expect(row).toContainText('Waiting for sign-in');
+    await expect(row).toContainText('Finish signing in to ChatGPT in your browser.');
     await endSignIn(page, SIGNED_IN);
     await expect(page.getByText('Plan Model One on your ChatGPT plan is now your default model.')).toBeVisible();
     await page.getByRole('button', { name: 'Close settings' }).click();
@@ -191,16 +192,38 @@ test.describe('the ChatGPT plan row in Settings > Models', () => {
     const row = await openModels(page);
     await expect(row).toContainText('Plan use is off');
     await row.getByRole('button', { name: 'Turn on plan use' }).click();
-    await expect(row).toContainText('Waiting for sign-in');
+    await expect(row).toContainText('Finish signing in to ChatGPT in your browser.');
     await endSignIn(page, SIGNED_IN);
     await expect(row.getByRole('button', { name: 'Turn on plan use' })).toHaveCount(0);
     await expect(row).toContainText('ana@example.com');
   });
 
-  test('an ended sign-in says so', async ({ page }) => {
+  test('an account that never gets plan use is told why instead of going in circles', async ({ page }) => {
+    const off = { ...SIGNED_IN, planEnabled: false, models: [] };
+    await launch(page, { status: off });
+    const row = await openModels(page);
+    await row.getByRole('button', { name: 'Turn on plan use' }).click();
+    await endSignIn(page, off);
+    await expect(row.getByRole('alert')).toContainText('ChatGPT only accepts Plus and Pro subscriptions');
+    await expect(row.getByRole('button', { name: 'Turn on plan use' })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
+  });
+
+  test('plan use that OpenAI took back names OpenAI, and can be turned on again', async ({ page }) => {
+    await launch(page, { status: { ...SIGNED_IN, planEnabled: false, planStopped: true, models: [] } });
+    const row = await openModels(page);
+    await expect(row.getByRole('alert')).toContainText('OpenAI no longer lets GlassWork use your ChatGPT plan.');
+    await expect(row).not.toContainText('Plan use is off');
+    await row.getByRole('button', { name: 'Turn on plan use' }).click();
+    await endSignIn(page, SIGNED_IN);
+    await expect(row.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('an ended sign-in offers to reconnect, without a warning', async ({ page }) => {
     await launch(page, { status: { ...SIGNED_OUT, ended: true } });
     const row = await openModels(page);
-    await expect(row).toContainText('Your ChatGPT sign-in has ended.');
+    await expect(row).toContainText('Your ChatGPT connection has ended.');
+    await expect(row.getByRole('alert')).toHaveCount(0);
     await expect(row.getByRole('button', { name: 'Continue with ChatGPT' })).toBeVisible();
   });
 

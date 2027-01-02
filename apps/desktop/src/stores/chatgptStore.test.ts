@@ -28,7 +28,7 @@ const store = () => useChatGptStore.getState();
 
 describe('the ChatGPT plan sign-in', () => {
   beforeEach(() => {
-    useChatGptStore.setState({ status: signedOut, models: [], modelsError: null, problem: null });
+    useChatGptStore.setState({ status: signedOut, models: [], modelsError: null, problem: null, planStillOff: false });
     mocks.api.chatgptStatus.mockResolvedValue(signedOut);
     mocks.api.chatgptModels.mockResolvedValue({ models: [MODEL], error: null });
     mocks.adopt.mockResolvedValue(null);
@@ -73,6 +73,23 @@ describe('the ChatGPT plan sign-in', () => {
     }
     expect(mocks.api.chatgptModels).not.toHaveBeenCalled();
     expect(mocks.adopt).not.toHaveBeenCalled();
+  });
+
+  it('knows when plan use stayed off though it was asked for, and not after a first sign-in or a cancel', async () => {
+    const off = { ...signedIn, planEnabled: false };
+    mocks.api.chatgptSignIn.mockResolvedValue(off);
+    await store().signIn();
+    expect(store().planStillOff).toBe(false);
+    await store().signIn();
+    expect(store().planStillOff).toBe(true);
+
+    mocks.api.chatgptCancelSignIn.mockResolvedValue(undefined);
+    mocks.api.chatgptSignIn.mockImplementation(async () => {
+      await store().cancelSignIn();
+      return off;
+    });
+    await store().signIn();
+    expect(store().planStillOff).toBe(false);
   });
 
   it('shows why a sign-in failed over what the host still holds', async () => {

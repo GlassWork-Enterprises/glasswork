@@ -3,7 +3,7 @@ import { MainLayout } from './components/layout/MainLayout';
 import { Toaster } from './components/ui/sonner-toaster';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingScreen } from './components/LoadingScreen';
-import { ChatGptWelcomeDialog } from './components/onboarding/ChatGptWelcomeDialog';
+import { ChatGptWelcomeDialog } from './components/chatgpt/ChatGptWelcomeDialog';
 import { FirstRunScreen } from './components/onboarding/FirstRunScreen';
 import { ModelSetupDialog } from './components/onboarding/ModelSetupDialog';
 import { InstantTitleTooltip } from './components/layout/InstantTitleTooltip';

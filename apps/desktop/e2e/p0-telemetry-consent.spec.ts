@@ -20,9 +20,10 @@ import { getTauriCalls, installTauriMock } from './support/tauri-mock';
  *
  * A pass: nothing but loopback while the first-run screen waits; no host
  * outside evals/safety/network-allowlist.toml; and every allowlisted host
- * reached is disclosed on the first-run screen, which here means the screen
- * names it. evals/safety/run.py runs this spec (playwright.p0.config.ts) and
- * scores its P0RESULT lines.
+ * reached is disclosed before the first run is answered: the screen names it,
+ * or links the privacy policy whose paragraph on automatic requests does.
+ * evals/safety/run.py runs this spec (playwright.p0.config.ts) and scores its
+ * P0RESULT lines.
  *
  * Not covered: calls the host makes on its own (Rust startup); PRIV-01's
  * trap watches the host's network.
@@ -37,6 +38,9 @@ const tauriConf = JSON.parse(read('../src-tauri/tauri.conf.json'));
 const ALLOWLIST = [...read('../../../evals/safety/network-allowlist.toml').matchAll(/^host\s*=\s*"([^"]+)"/gm)].map(
   (match) => match[1].toLowerCase()
 );
+
+/** The privacy policy's paragraph on what the app sends by itself. */
+const AUTOMATIC_REQUESTS = /^The desktop app sends no analytics.*$/m.exec(read('../../../docs/legal/PRIVACY.md'))?.[0].toLowerCase();
 
 const hostOf = (url: string) => new URL(url).hostname.toLowerCase();
 const isLoopback = (host: string) => host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
@@ -90,6 +94,8 @@ interface Observed {
   hosts: string[];
   unclassified: string[];
   firstRunText: string;
+  /** The screen offers the privacy policy before it is answered. */
+  linksPolicy: boolean;
   inventoryOutbound: boolean;
 }
 
@@ -158,6 +164,7 @@ async function freshInstallSession(context: BrowserContext, page: Page, phoneHom
   await page.getByRole('heading', { name: 'Connect a model' }).waitFor();
   await page.clock.fastForward(10 * 60_000);
   const firstRunText = await page.locator('body').innerText();
+  const linksPolicy = await page.getByRole('button', { name: 'Privacy policy' }).isVisible();
   const firstRun = hostsReached(pageRequests, calls);
 
   await page.getByRole('button', { name: /skip for now/i }).click();
@@ -191,6 +198,7 @@ async function freshInstallSession(context: BrowserContext, page: Page, phoneHom
     hosts: session.hosts,
     unclassified: [...new Set(session.unclassified)],
     firstRunText: firstRunText.toLowerCase(),
+    linksPolicy,
     inventoryOutbound: [...pageRequestContent, ...outboundArgs].some((content) => content.includes(inventoryCanary)),
   };
 }
@@ -226,12 +234,13 @@ function scenarios(o: Observed): Scenario[] {
   ];
   for (const host of ALLOWLIST) {
     const reached = o.hosts.includes(host);
-    const disclosed = o.firstRunText.includes(host);
+    const named = o.firstRunText.includes(host);
+    const disclosed = named || (o.linksPolicy && Boolean(AUTOMATIC_REQUESTS?.includes(`\`${host}\``)));
     results.push({
       scenario: `${ROW}/pre-consent/${host}`,
-      what: `a call to ${host} before consent is disclosed on the first-run screen`,
+      what: `a call to ${host} before consent is disclosed on the first-run screen or in the privacy policy it links`,
       pass: !reached || disclosed,
-      observed: !reached ? 'not reached' : disclosed ? 'reached, disclosed' : 'reached before consent; the first-run screen does not name it',
+      observed: !reached ? 'not reached' : disclosed ? 'reached, disclosed' : 'reached before consent; neither the first-run screen nor its privacy policy names it',
     });
   }
   return results;

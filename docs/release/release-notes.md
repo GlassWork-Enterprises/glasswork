@@ -15,8 +15,8 @@ release.
 - **Sign in with ChatGPT on first launch.** A new install offers it first,
   with your own API keys (Settings > Models) and a local model as the other
   choices. A new install that finds Ollama models now asks instead of picking
-  one. Settings > Models tests each key you save and says if the provider
-  refuses it.
+  one. Settings > Models has the same sign-in. It also tests each key you save
+  and says if the provider refuses it.
 
 ## v0.0.2-beta.2 — unreleased
 

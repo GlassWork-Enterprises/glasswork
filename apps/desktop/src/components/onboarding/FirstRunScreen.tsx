@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from 'react';
-import { ArrowLeft, ChevronRight, Cpu, Download, KeyRound, Loader2, RefreshCw, type LucideIcon } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { ArrowLeft, ChevronRight, Cpu, Download, KeyRound, Loader2, type LucideIcon } from 'lucide-react';
 import glassWorkLogo from '@/assets/logo.png';
+import { ChatGptSignIn } from '@/components/chatgpt/ChatGptSignIn';
 import { CopyableBlock } from '@/components/common/CopyableBlock';
-import { WindowControls } from '@/components/layout/WindowControls';
-import { ChatGptSignIn } from '@/components/onboarding/ChatGptSignIn';
 import { ProblemNotice } from '@/components/common/ProblemNotice';
+import { WindowControls } from '@/components/layout/WindowControls';
 import { Button } from '@/components/ui/button';
 import { defaultLocalModelTag, ollamaChatModels, recordFirstRunOutcome, type FirstRunProblem } from '@/lib/firstRun';
 import type { LocalModelCatalog, LocalModelRuntimeStatus } from '@/lib/ipc/models';
@@ -15,6 +15,8 @@ import { cn } from '@/lib/utils';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 const OLLAMA_DOWNLOAD_URL = 'https://ollama.com/download';
+/** How often the local view looks again while it has no model to offer. */
+const OLLAMA_LOOK_MS = 3000;
 
 /**
  * The accounts a person can sign in with, in the order shown. To add one,
@@ -35,8 +37,8 @@ function errorText(error: unknown): string {
  * models, go to Settings > Models to add provider keys, or pick a local
  * Ollama model. Skip for now lands in Workroom with nothing set. No GlassWork
  * account, credits, folders or projects. When it shows: lib/firstRun.ts.
- * It names github.com, which the update check (lib/appUpdates.ts) reaches
- * once the screen is answered (PRIV-05).
+ * The privacy policy it links names github.com, which the update check
+ * (lib/appUpdates.ts) reaches once the screen is answered (PRIV-05).
  */
 export function FirstRunScreen({ onDone }: { onDone: (next: 'workroom' | 'model-settings') => void }) {
   const [view, setView] = useState<'choices' | 'local'>('choices');
@@ -117,7 +119,6 @@ export function FirstRunScreen({ onDone }: { onDone: (next: 'workroom' | 'model-
               Skip for now
             </Button>
           </div>
-          <p className="mt-3 text-xs text-foreground-muted">GlassWork checks github.com for updates and installs them.</p>
         </div>
       </main>
     </div>
@@ -151,18 +152,19 @@ function LocalModelPanel({ onConnected }: { onConnected: () => void }) {
   // undefined while the first check runs; null when the check itself failed.
   const [runtime, setRuntime] = useState<LocalModelRuntimeStatus | null | undefined>(undefined);
   const [catalog, setCatalog] = useState<LocalModelCatalog>(LOCAL_MODEL_CATALOG_FALLBACK);
-  const [checking, setChecking] = useState(false);
+  const looking = useRef(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [problem, setProblem] = useState<FirstRunProblem | null>(null);
 
   const refresh = useCallback(async () => {
-    setChecking(true);
+    if (looking.current) return;
+    looking.current = true;
     try {
       setRuntime(await api.localModelRuntimeStatus());
     } catch {
       setRuntime(null);
     } finally {
-      setChecking(false);
+      looking.current = false;
     }
   }, []);
 
@@ -181,6 +183,20 @@ function LocalModelPanel({ onConnected }: { onConnected: () => void }) {
   }, [refresh]);
 
   const models = ollamaChatModels(runtime ?? null);
+  const found = models.length > 0;
+
+  // Installing Ollama or pulling a model happens in another window: look again
+  // on the way back, and while there is nothing to offer yet.
+  useEffect(() => {
+    const look = () => void refresh();
+    window.addEventListener('focus', look);
+    const timer = found ? undefined : window.setInterval(look, OLLAMA_LOOK_MS);
+    return () => {
+      window.removeEventListener('focus', look);
+      window.clearInterval(timer);
+    };
+  }, [found, refresh]);
+
   const chosen = selected && models.includes(selected) ? selected : (models[0] ?? null);
   const displayName = (tag: string) =>
     catalog.models.find((entry) => entry.model === tag || `${entry.model}:latest` === tag)?.displayName;
@@ -196,13 +212,6 @@ function LocalModelPanel({ onConnected }: { onConnected: () => void }) {
     }
     onConnected();
   };
-
-  const checkAgain = (
-    <Button type="button" variant="outline" onClick={() => void refresh()} disabled={checking}>
-      <RefreshCw className={cn('mr-2 h-4 w-4', checking && 'animate-spin')} aria-hidden />
-      Check again
-    </Button>
-  );
 
   if (runtime === undefined) {
     return (
@@ -220,24 +229,21 @@ function LocalModelPanel({ onConnected }: { onConnected: () => void }) {
         <div className="text-sm">
           <p className="font-medium">Ollama is not running on this computer.</p>
           <p className="mt-1 text-foreground-secondary">
-            Ollama runs models locally, with no API key. Install it, open it, then check again.
+            Ollama runs models locally, with no API key. Install it and open it, and your models appear here.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            title={installUrl}
-            onClick={() => {
-              openInBrowser(installUrl).catch((error) =>
-                setProblem({ headline: 'Could not open the download page.', detail: errorText(error), tone: 'error' })
-              );
-            }}
-          >
-            <Download className="mr-2 h-4 w-4" aria-hidden />
-            Download Ollama
-          </Button>
-          {checkAgain}
-        </div>
+        <Button
+          type="button"
+          title={installUrl}
+          onClick={() => {
+            openInBrowser(installUrl).catch((error) =>
+              setProblem({ headline: 'Could not open the download page.', detail: errorText(error), tone: 'error' })
+            );
+          }}
+        >
+          <Download className="mr-2 h-4 w-4" aria-hidden />
+          Download Ollama
+        </Button>
         {problem && <ProblemNotice problem={problem} />}
       </div>
     );
@@ -250,11 +256,10 @@ function LocalModelPanel({ onConnected }: { onConnected: () => void }) {
         <div className="text-sm">
           <p className="font-medium">Ollama is running but has no models yet.</p>
           <p className="mt-1 text-foreground-secondary">
-            Download {tag ? 'the default model' : 'a model'} in Terminal, then check again.
+            Download {tag ? 'the default model' : 'a model'} in Terminal, and it appears here.
           </p>
         </div>
         {tag && <CopyableBlock value={`ollama pull ${tag}`} label="Terminal" className="my-0" />}
-        {checkAgain}
       </div>
     );
   }
@@ -286,12 +291,9 @@ function LocalModelPanel({ onConnected }: { onConnected: () => void }) {
         })}
       </div>
       {problem && <ProblemNotice problem={problem} />}
-      <div className="flex gap-2">
-        <Button type="button" className="min-w-0 flex-1" onClick={() => void chooseModel()}>
-          <span className="truncate">Use {chosen ? (displayName(chosen) ?? chosen) : 'this model'}</span>
-        </Button>
-        {checkAgain}
-      </div>
+      <Button type="button" className="w-full min-w-0" onClick={() => void chooseModel()}>
+        <span className="truncate">Use {chosen ? (displayName(chosen) ?? chosen) : 'this model'}</span>
+      </Button>
     </div>
   );
 }

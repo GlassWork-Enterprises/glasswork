@@ -34,6 +34,7 @@ const signedIn: ChatGptStatus = {
   email: 'ana@example.com',
   planEnabled: true,
   ended: false,
+  planStopped: false,
   models: [{ slug: 'plan-model-one', displayName: 'Plan Model One' }],
 };
 

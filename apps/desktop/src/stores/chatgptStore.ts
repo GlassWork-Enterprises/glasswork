@@ -14,6 +14,8 @@ interface ChatGptState {
   modelsError: string | null;
   /** Why the last sign-in or sign-out did not finish as asked. */
   problem: string | null;
+  /** Plan use stayed off though the person asked for it while signed in. */
+  planStillOff: boolean;
   refresh: () => Promise<ChatGptStatus | null>;
   signIn: () => Promise<void>;
   cancelSignIn: () => Promise<void>;
@@ -30,11 +32,15 @@ const UNCONFIRMED_SIGN_OUT =
 export const chatGptPlanReady = (status: ChatGptStatus | null): boolean =>
   status?.state === 'signed_in' && status.planEnabled;
 
+/** Set by Cancel, so a sign-in the person gave up is not read as OpenAI's no. */
+let cancelled = false;
+
 export const useChatGptStore = create<ChatGptState>((set, get) => ({
   status: null,
   models: [],
   modelsError: null,
   problem: null,
+  planStillOff: false,
 
   refresh: async () => {
     try {
@@ -49,10 +55,13 @@ export const useChatGptStore = create<ChatGptState>((set, get) => ({
 
   signIn: async () => {
     const before = get().status;
-    set({ problem: null, status: before && { ...before, state: 'signing_in' } });
+    cancelled = false;
+    set({ problem: null, planStillOff: false, status: before && { ...before, state: 'signing_in' } });
     try {
       const status = await api.chatgptSignIn();
-      set({ status, models: status.models });
+      const planStillOff =
+        !cancelled && before?.state === 'signed_in' && status.state === 'signed_in' && !status.planEnabled;
+      set({ status, models: status.models, planStillOff });
       if (!chatGptPlanReady(status)) return;
       await get().loadModels();
       const adopted = await adoptChatGptModelAsDefault(get().models);
@@ -68,11 +77,12 @@ export const useChatGptStore = create<ChatGptState>((set, get) => ({
   },
 
   cancelSignIn: async () => {
+    cancelled = true;
     await api.chatgptCancelSignIn().catch((error) => set({ problem: message(error) }));
   },
 
   signOut: async () => {
-    set({ problem: null });
+    set({ problem: null, planStillOff: false });
     try {
       const { confirmed } = await api.chatgptSignOut();
       await get().refresh();

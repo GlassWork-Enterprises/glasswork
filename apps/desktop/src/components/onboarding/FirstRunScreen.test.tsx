@@ -11,6 +11,7 @@ describe('FirstRunScreen', () => {
       // Before anyone signs in, where their requests go and the policy.
       'sends OpenAI your requests',
       'Privacy policy',
+      'Only ChatGPT Plus and Pro plans supported.',
       'Use my own API keys',
       'Use a model on this computer',
       'Skip for now',
@@ -19,7 +20,7 @@ describe('FirstRunScreen', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     // The title band stays a window-drag region.
     expect(markup).toContain('data-tauri-drag-region');
-    for (const retired of [/GlassWork account/i, /credit/i, /GlassRouter/i, /GlassWork Pro/i, /folder/i, /project/i]) {
+    for (const retired of [/GlassWork account/i, /credit/i, /GlassRouter/i, /GlassWork Pro/i, /folder/i, /project/i, /github\.com/i]) {
       expect(markup).not.toMatch(retired);
     }
   });

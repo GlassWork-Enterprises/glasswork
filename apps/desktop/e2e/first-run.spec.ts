@@ -107,9 +107,9 @@ const MODELS: ChatGptModel[] = [
   { slug: 'plan-model-one', displayName: 'Plan Model One' },
   { slug: 'plan-model-two', displayName: 'Plan Model Two' },
 ];
-const SIGNED_OUT: ChatGptStatus = { state: 'signed_out', email: null, planEnabled: false, ended: false, models: [] };
+const SIGNED_OUT: ChatGptStatus = { state: 'signed_out', email: null, planEnabled: false, ended: false, planStopped: false, models: [] };
 const SIGNED_IN: ChatGptStatus = {
-  state: 'signed_in', email: 'ana@example.com', planEnabled: true, ended: false, models: [],
+  state: 'signed_in', email: 'ana@example.com', planEnabled: true, ended: false, planStopped: false, models: [],
 };
 
 /** A signed-out ChatGPT host. As the real one does, a sign-in waits for the
@@ -182,6 +182,12 @@ test.describe('First-run model setup', () => {
     await expect(page.getByText(/GlassRouter|credits/i)).toHaveCount(0);
     expect((await getTauriCalls(page)).some((call) => call.cmd === 'chatgpt_sign_in')).toBe(false);
 
+    // OpenAI's terms: the policy can be read before signing in.
+    await page.getByRole('button', { name: 'Privacy policy' }).click();
+    await expect
+      .poll(async () => (await callsTo(page, 'plugin:shell|open')).map((args) => args.path))
+      .toEqual(['https://github.com/GlassWork-Enterprises/glasswork/blob/main/docs/legal/PRIVACY.md']);
+
     await continueWithChatGpt(page).click();
     await expect(waitingForBrowser(page)).toBeVisible();
     await endSignIn(page, SIGNED_IN);
@@ -203,8 +209,8 @@ test.describe('First-run model setup', () => {
     await expect(page.getByRole('alert')).toHaveCount(0);
 
     await continueWithChatGpt(page).click();
-    await endSignIn(page, null, 'ChatGPT sign-in was declined, so nothing changed.');
-    await expect(page.getByRole('alert')).toHaveText('ChatGPT sign-in was declined, so nothing changed.');
+    await endSignIn(page, null, 'ChatGPT sign-in was declined.');
+    await expect(page.getByRole('alert')).toHaveText('ChatGPT sign-in was declined.');
     await expect(continueWithChatGpt(page)).toBeVisible();
     await expect(firstRunHeading(page)).toBeVisible();
     expect((await getTauriCalls(page)).some((call) => call.cmd === 'update_settings')).toBe(false);
@@ -219,7 +225,14 @@ test.describe('First-run model setup', () => {
     await expect(page.getByText(/Signed in as ana@example\.com\. Plan use is off/)).toBeVisible();
     await expect(firstRunHeading(page)).toBeVisible();
 
+    await expect(page.getByText('Only ChatGPT Plus and Pro plans supported.')).toBeVisible();
+
+    // An account that can never get plan use is told so, not sent round again.
     await page.getByRole('button', { name: 'Turn on plan use' }).click();
+    await endSignIn(page, { ...SIGNED_IN, planEnabled: false });
+    await expect(page.getByRole('alert')).toContainText('ChatGPT only accepts Plus and Pro subscriptions');
+
+    await page.getByRole('button', { name: 'Try again' }).click();
     await expect(waitingForBrowser(page)).toBeVisible();
     await endSignIn(page, SIGNED_IN);
     await closeWelcome(page);
@@ -232,6 +245,7 @@ test.describe('First-run model setup', () => {
     await page.goto('/');
     await continueWithChatGpt(page).click();
     await endSignIn(page, SIGNED_IN);
+    await expect(page.getByRole('alert')).toContainText('ChatGPT only accepts Plus and Pro subscriptions');
     await expect(page.getByRole('alert')).toContainText(reason);
     await expect(firstRunHeading(page)).toBeVisible();
     expect(await recordedOutcome(page)).toBeNull();
@@ -267,7 +281,7 @@ test.describe('First-run model setup', () => {
     await expect(firstRunHeading(page)).toHaveCount(0);
   });
 
-  test('Ollama started after launch: Check again lists its models; pick one and land in Workroom on it', async ({ page }) => {
+  test('Ollama started after launch: its models appear by themselves; pick one and land in Workroom on it', async ({ page }) => {
     await install(page, { local_model_runtime_status: ollama(false, []) });
     await page.goto('/');
     await page.getByRole('button', { name: 'Use a model on this computer' }).click();
@@ -277,7 +291,6 @@ test.describe('First-run model setup', () => {
       'local_model_runtime_status',
       ollama(true, ['nomic-embed-text:latest', 'qwen3:14b', 'gemma4:e4b'])
     );
-    await page.getByRole('button', { name: 'Check again' }).click();
 
     const models = page.getByRole('radiogroup', { name: 'Installed Ollama models' });
     // Embedders cannot chat, so they are not offered.
@@ -293,7 +306,7 @@ test.describe('First-run model setup', () => {
     expect(await recordedOutcome(page)).toBe('connected');
   });
 
-  test('Ollama not running: install link and Check again; running with no models: the pull command', async ({ page }) => {
+  test('Ollama not running: install link; running with no models: the pull command', async ({ page }) => {
     await install(page, { local_model_runtime_status: ollama(false, []) });
     await page.goto('/');
     await page.getByRole('button', { name: 'Use a model on this computer' }).click();
@@ -307,7 +320,6 @@ test.describe('First-run model setup', () => {
       .toContain('https://ollama.com/download');
 
     await mockTauriCommand(page, 'local_model_runtime_status', ollama(true, []));
-    await page.getByRole('button', { name: 'Check again' }).click();
     await expect(page.getByText('Ollama is running but has no models yet.')).toBeVisible();
     await expect(page.getByText('ollama pull gemma4:e4b')).toBeVisible();
     await expect(firstRunHeading(page)).toBeVisible();
@@ -329,12 +341,12 @@ test.describe('First-run model setup', () => {
   });
 
   // PRIV-05: the update check is the one automatic request a fresh install
-  // makes, so the screen names its host before it runs.
-  test('the screen names github.com, which the update check reaches only once the screen is answered', async ({ page }) => {
+  // makes. The privacy policy, which the screen links, names its host.
+  test('the update check runs only once the screen is answered', async ({ page }) => {
     await install(page);
     await page.goto('/');
     await expect(firstRunHeading(page)).toBeVisible();
-    await expect(page.getByText('GlassWork checks github.com for updates and installs them.')).toBeVisible();
+    await expect(page.getByText(/github\.com/)).toHaveCount(0);
     const updateChecks = async () =>
       (await getTauriCalls(page)).filter((call) => call.cmd === 'plugin:updater|check').length;
     expect(await updateChecks()).toBe(0);
