@@ -31,6 +31,7 @@ mod glass_slides_pdf;
 mod glass_tabular;
 mod gr;
 pub mod headless;
+mod identity;
 mod image_preview;
 mod keep_working;
 mod llm;
@@ -78,7 +79,18 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     background_process::prewarm_login_shell_path();
 
-    let app = tauri::Builder::default()
+    let mut context = tauri::generate_context!();
+    if identity::DEVELOPMENT {
+        for window in &mut context.config_mut().app.windows {
+            window.title = identity::NAME.into();
+            // On macOS 14+ give the development WebView its own persistent store.
+            #[cfg(target_os = "macos")]
+            {
+                window.data_store_identifier = Some(*b"GlassWork-Dev-v1");
+            }
+        }
+    }
+    let builder = tauri::Builder::default()
         // Must be the first registered plugin: a second launch (e.g. a
         // glasswork:// URL opened on Windows/Linux) forwards its argv to the
         // running instance, and the deep-link feature re-emits any URLs in it
@@ -92,8 +104,15 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+    let builder = if identity::DEVELOPMENT {
+        builder.append_invoke_initialization_script(
+            "\nObject.defineProperty(window, '__GLASSWORK_DEV__', { value: true });",
+        )
+    } else {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    };
+    let app = builder
         // Deep-link handler: glasswork:// URLs are emitted to the frontend as
         // `deep-link://new-url` events. Used for account sign-in callbacks and
         // browser source capture.
@@ -120,7 +139,7 @@ pub fn run() {
         })
         .on_window_event(app_runtime::on_window_event)
         .invoke_handler(invoke_handler())
-        .build(tauri::generate_context!())
+        .build(context)
         .unwrap_or_else(|error| {
             tracing::error!("GlassWork failed to start: {}", error);
             eprintln!("GlassWork failed to start: {error}");

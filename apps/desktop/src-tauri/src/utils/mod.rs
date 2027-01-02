@@ -16,7 +16,7 @@ pub use http::shared_http_client;
 /// (`FileSandbox::grant_read`), so a preview path a tool hands back can be
 /// inspected; the rest of the temp directory, which other apps share, asks.
 pub fn tool_temp_dir() -> std::path::PathBuf {
-    std::env::temp_dir().join("glasswork")
+    std::env::temp_dir().join(crate::identity::TEMP_FOLDER)
 }
 
 /// What a user reads when macOS refuses a file read with EPERM. Its privacy
